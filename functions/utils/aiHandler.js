@@ -1,0 +1,331 @@
+const admin = require('firebase-admin');
+const fetch = require('node-fetch');
+
+// Generic utilities used by career advisor remain intact
+
+// Career advisor: resolve active provider and load its config from career_ai/ai_providers/items/{provider}
+async function getAIConfig(provider) {
+  const db = admin.firestore();
+  // If provider not specified, get active provider
+  if (!provider) {
+    const activeSnap = await db.collection('career_ai').doc('model_config').collection('items').doc('active_provider').get();
+    provider = activeSnap.exists ? activeSnap.data()?.provider : 'openai';
+  }
+  const provSnap = await db.collection('career_ai').doc('ai_providers').collection('items').doc(provider).get();
+  if (!provSnap.exists) throw new Error(`Career provider config missing: ${provider}`);
+  const d = provSnap.data() || {};
+  return {
+    provider,
+    apiKey: d.apiKey || d.api_key || '',
+    apiBase: d.apiBase || d.base_url || undefined,
+    model: d.model || 'gpt-4o-mini',
+    temperature: d.temperature ?? 0.7,
+    maxTokens: d.maxTokens ?? d.max_tokens ?? 1200,
+    topP: d.top_p ?? undefined,
+    extraHeaders: d.extra_headers || undefined,
+  };
+}
+
+// Career advisor: prefer career_ai prompts, fallback to app_config then legacy /prompts
+async function getPromptTemplate(type) {
+  const careerPath = `career_ai/ai_prompts/items/${type}`;
+  const careerDoc = await admin.firestore().doc(careerPath).get();
+  if (careerDoc.exists) {
+    const d = careerDoc.data() || {};
+    return { ...d, template: d.template || d.content || '' };
+  }
+  throw new Error('Prompt template not found in career_ai');
+}
+
+function fillTemplate(template, variables) {
+  let filled = template;
+  for (const [key, value] of Object.entries(variables)) {
+    const placeholder = `{{${key}}}`;
+    filled = filled.replaceAll(placeholder, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  }
+  return filled;
+}
+
+async function callLLM(providerConfig, prompt) {
+  const body = {
+    model: providerConfig.model,
+    temperature: providerConfig.temperature,
+    max_tokens: providerConfig.maxTokens,
+    messages: [
+      { role: 'system', content: 'You are Akeko+, an AI career advisor.' },
+      { role: 'user', content: prompt }
+    ]
+  };
+
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${providerConfig.apiKey}`
+    },
+    body: JSON.stringify(body)
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`LLM HTTP ${response.status}: ${text}`);
+  }
+
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content || '';
+}
+
+// Career-specific provider-agnostic call using resolved config from career_ai
+async function callLLMCareer(config, promptOrMessages) {
+  let messages;
+  if (typeof promptOrMessages === 'string') {
+    messages = [
+      { role: 'system', content: 'You are Akeko+, an AI career advisor.' },
+      { role: 'user', content: promptOrMessages },
+    ];
+  } else {
+    messages = promptOrMessages;
+  }
+  const providerCfg = {
+    providerId: (config.provider || 'openai').toLowerCase(),
+    apiBase: config.apiBase || (config.provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1'),
+    apiKey: config.apiKey,
+    model: config.model,
+    temperature: config.temperature ?? 0.7,
+    maxTokens: config.maxTokens ?? 1200,
+  };
+  return callLLMGeneric(providerCfg, messages);
+}
+
+// ===== Tutor-specific helpers (tutor_ai) =====
+
+// Load active provider from tutor_ai/model_config/items/active_provider
+async function loadTutorActiveProvider() {
+  const doc = await admin.firestore().doc('tutor_ai/model_config/items/active_provider').get();
+  return doc.exists ? (doc.data() || {}) : { provider: 'openai' };
+}
+
+// Load provider config from tutor_ai/ai_providers/items/{provider}
+async function loadTutorProviderConfig(providerId) {
+  const pid = providerId || (await loadTutorActiveProvider()).provider || 'openai';
+  const doc = await admin.firestore().doc(`tutor_ai/ai_providers/items/${pid}`).get();
+  if (!doc.exists) throw new Error(`Tutor provider config missing: ${pid}`);
+  const d = doc.data() || {};
+  return {
+    provider: pid,
+    apiKey: d.apiKey || d.api_key || '',
+    apiBase: d.apiBase || d.base_url || undefined,
+    model: d.model || 'gpt-4o-mini',
+    temperature: d.temperature ?? 0.7,
+    maxTokens: d.maxTokens ?? d.max_tokens ?? 1200,
+    extraHeaders: d.extra_headers || undefined,
+  };
+}
+
+// Tutor prompts from tutor_ai/ai_prompts/items/{promptId}
+async function getTutorAIPrompt(promptId) {
+  const doc = await admin.firestore().doc(`tutor_ai/ai_prompts/items/${promptId}`).get();
+  if (!doc.exists) throw new Error(`Tutor AI prompt not found: ${promptId}`);
+  const d = doc.data() || {};
+  return { id: d.id || promptId, content: d.content || d.template || '' };
+}
+
+// Tutor global settings from tutor_ai/model_config/items/settings (fallback to legacy tutor_settings)
+async function getTutorSettings() {
+  const doc = await admin.firestore().doc('tutor_ai/model_config/items/settings').get();
+  if (doc.exists) return doc.data();
+  // Fallback legacy
+  const legacy = await admin.firestore().collection('tutor_settings').doc('default').get();
+  if (legacy.exists) return legacy.data();
+  return { enable_ocr: true, enable_stt: true, enable_tts: true, default_voice_language: 'en', default_voice_name: 'en-US-Wavenet-F' };
+}
+
+// Legacy prompt support if needed
+async function getTutorPrompt(promptId) {
+  const doc = await admin.firestore().collection('prompts_tutor').doc(promptId).get();
+  if (!doc.exists) throw new Error(`Tutor prompt not found: ${promptId}`);
+  return doc.data();
+}
+
+function fillTemplateLoose(template, variables) {
+  let filled = template;
+  for (const [key, value] of Object.entries(variables)) {
+    const placeholder = `{{${key}}}`;
+    filled = filled.replaceAll(placeholder, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  }
+  return filled;
+}
+
+// Provider-agnostic chat completion across OpenAI/OpenRouter/DeepSeek (OpenAI-compatible)
+async function callLLMGeneric(providerCfg, messages, overrides = {}) {
+  const model = overrides.model || providerCfg.model;
+  const temperature = overrides.temperature ?? providerCfg.temperature ?? 0.7;
+  const max_tokens = overrides.maxTokens ?? providerCfg.maxTokens ?? 1200;
+  const apiBase = providerCfg.apiBase || 'https://api.openai.com/v1';
+
+  const body = {
+    model,
+    temperature,
+    max_tokens,
+    messages,
+  };
+
+  const url = `${apiBase}/chat/completions`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${providerCfg.apiKey}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`LLM (${providerCfg.providerId || 'openai'}) HTTP ${response.status}: ${text}`);
+  }
+
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content || '';
+}
+
+// High-level provider switch using config.provider field
+async function callLLMProvider(config, messagesOrPrompt) {
+  // Accept either a string prompt or messages array; convert to OpenAI messages
+  let messages;
+  if (typeof messagesOrPrompt === 'string') {
+    messages = [
+      { role: 'system', content: 'You are Akeko+, an AI tutor.' },
+      { role: 'user', content: messagesOrPrompt },
+    ];
+  } else {
+    messages = messagesOrPrompt;
+  }
+
+  const provider = (config.provider || 'openai').toLowerCase();
+  // Map config into callLLMGeneric-compatible shape
+  const providerCfg = {
+    providerId: provider,
+    apiBase: config.apiBase || (provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1'),
+    apiKey: config.apiKey,
+    model: config.model,
+    temperature: config.temperature ?? 0.7,
+    maxTokens: config.maxTokens ?? 1200,
+  };
+  return callLLMGeneric(providerCfg, messages);
+}
+
+// Google Vision OCR via HTTP API (expects public URL)
+async function visionExtractText(imageUrl, apiKey) {
+  if (!apiKey) throw new Error('Vision API key missing');
+
+  // Fetch image bytes then send to Vision API as base64
+  const imgResp = await fetch(imageUrl);
+  if (!imgResp.ok) throw new Error(`Fetch image failed: ${imgResp.status}`);
+  const imgBuf = await imgResp.buffer();
+  const imgB64 = imgBuf.toString('base64');
+
+  const visionResp = await fetch(`https://vision.googleapis.com/v1/images:annotate?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      requests: [{
+        image: { content: imgB64 },
+        features: [{ type: 'TEXT_DETECTION' }],
+      }],
+    }),
+  });
+
+  if (!visionResp.ok) {
+    const text = await visionResp.text();
+    throw new Error(`Vision HTTP ${visionResp.status}: ${text}`);
+  }
+  const data = await visionResp.json();
+  const full = data.responses?.[0]?.fullTextAnnotation?.text || '';
+  return full.trim();
+}
+
+// Google Speech-to-Text via HTTP API (expects public URL)
+async function speechToTextFromUrl(audioUrl, apiKey, languageCode = 'en-US') {
+  if (!apiKey) throw new Error('Speech API key missing');
+  const aResp = await fetch(audioUrl);
+  if (!aResp.ok) throw new Error(`Fetch audio failed: ${aResp.status}`);
+  const aBuf = await aResp.buffer();
+  const aB64 = aBuf.toString('base64');
+
+  const speechResp = await fetch(`https://speech.googleapis.com/v1/speech:recognize?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      config: { languageCode },
+      audio: { content: aB64 },
+    }),
+  });
+  if (!speechResp.ok) {
+    const text = await speechResp.text();
+    throw new Error(`Speech HTTP ${speechResp.status}: ${text}`);
+  }
+  const data = await speechResp.json();
+  const transcript = data.results?.[0]?.alternatives?.[0]?.transcript || '';
+  return transcript.trim();
+}
+
+// Google Text-to-Speech: synthesize and upload to Firebase Storage, return public URL
+async function synthesizeTTSAndUpload(text, languageCode, apiKey, { uid, sessionId, voiceName = undefined }) {
+  if (!apiKey) throw new Error('TTS API key missing');
+  const voice = {
+    languageCode: languageCode || 'en-US',
+  };
+  if (voiceName) voice.name = voiceName;
+
+  const ttsResp = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      input: { text },
+      voice,
+      audioConfig: { audioEncoding: 'MP3', speakingRate: 1.0 },
+    }),
+  });
+  if (!ttsResp.ok) {
+    const text = await ttsResp.text();
+    throw new Error(`TTS HTTP ${ttsResp.status}: ${text}`);
+  }
+  const data = await ttsResp.json();
+  const audioB64 = data.audioContent;
+  const buffer = Buffer.from(audioB64, 'base64');
+
+  const bucket = admin.storage().bucket();
+  const filePath = `users/${uid}/tutor_sessions/${sessionId}/tts/tts_${Date.now()}.mp3`;
+  const file = bucket.file(filePath);
+  const token = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  await file.save(buffer, {
+    contentType: 'audio/mpeg',
+    metadata: { metadata: { firebaseStorageDownloadTokens: token } },
+    resumable: false,
+  });
+
+  const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(filePath)}?alt=media&token=${token}`;
+  return publicUrl;
+}
+
+module.exports = {
+  // career advisor exports
+  getAIConfig,
+  getPromptTemplate,
+  fillTemplate,
+  callLLM,
+  callLLMCareer,
+  // tutor exports
+  loadTutorActiveProvider,
+  loadTutorProviderConfig,
+  getTutorAIPrompt,
+  getTutorSettings,
+  getTutorPrompt,
+  fillTemplateLoose,
+  callLLMGeneric,
+  callLLMProvider,
+  visionExtractText,
+  speechToTextFromUrl,
+  synthesizeTTSAndUpload,
+};

@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+import '../../routes/app_routes.dart';
+import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/appbar_global.dart';
+import '../../widgets/common/bottom_nav_global.dart';
+import '../../services/exam_prep_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+class ExamPrepIntroPage extends StatefulWidget {
+  const ExamPrepIntroPage({super.key});
+
+  @override
+  State<ExamPrepIntroPage> createState() => _ExamPrepIntroPageState();
+}
+
+class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
+  final _service = ExamPrepService();
+  List<Map<String, String>> recentSessions = [];
+  bool _loadingSessions = true;
+
+  String _progressPercent(String ratio) {
+    final parts = ratio.split('/');
+    if (parts.length != 2) return ratio;
+    final done = int.tryParse(parts[0]) ?? 0;
+    final total = int.tryParse(parts[1]) ?? 1;
+    final pct = ((done / total) * 100).round();
+    return '$pct%';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecent();
+  }
+
+  Future<void> _loadRecent() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      // Fallback sample when not signed in
+      setState(() {
+        recentSessions = [
+          {'exam': 'WAEC', 'subject': 'Mathematics', 'progress': '40%', 'date': 'Nov 2, 2025'},
+          {'exam': 'JAMB', 'subject': 'English', 'progress': '25%', 'date': 'Oct 29, 2025'},
+          {'exam': 'Custom', 'subject': 'Biology – Cells', 'progress': '53%', 'date': 'Oct 25, 2025'},
+        ];
+        _loadingSessions = false;
+      });
+      return;
+    }
+    final items = await _service.fetchRecentSessions(uid: uid, limit: 10);
+    setState(() {
+      recentSessions = items;
+      _loadingSessions = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: const AppbarGlobal(),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 45),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Centered page title under the app bar
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Align(
+                alignment: Alignment.center,
+                child: Text(
+                  'Exam Prep AI Assistant',
+                  style: theme.textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+            // Intro card with robot icon
+            Card(
+              elevation: 2,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(Icons.smart_toy_outlined, size: 32),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        'Prepare for exams with AI-powered practice, clear explanations, and adaptive learning.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+            // What you can do — compact horizontal cards
+            Text('What you can do', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 120,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: const [
+                    _FeatureCard(
+                      icon: Icons.topic_outlined,
+                      title: 'Course/Topic-based',
+                      subtitle: 'Focus per chapter or topic',
+                    ),
+                    _FeatureCard(
+                      icon: Icons.description_outlined,
+                      title: 'From your notes',
+                      subtitle: 'Generate quick questions',
+                    ),
+                    _FeatureCard(
+                      icon: Icons.timer_outlined,
+                      title: 'Timed sessions',
+                      subtitle: 'Track and improve',
+                    ),
+                    _FeatureCard(
+                      icon: Icons.lightbulb_outline,
+                      title: 'Step-by-step',
+                      subtitle: 'Clear explanations',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+            // Recent sessions (responsive height, inner list scrollable)
+            Text('Recent sessions', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Card(
+              elevation: 1,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: LayoutBuilder(
+                builder: (ctx, constraints) {
+                  // Estimate a responsive height relative to viewport
+                  final h = MediaQuery.of(context).size.height;
+                  final recentHeight = (h * 0.34).clamp(200.0, 380.0);
+                  return SizedBox(
+                    height: recentHeight.toDouble(),
+                    child: _loadingSessions
+                        ? const Center(child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: CircularProgressIndicator(),
+                          ))
+                        : ListView.separated(
+                            primary: false,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            itemCount: recentSessions.length,
+                            separatorBuilder: (_, __) => const Divider(height: 0),
+                            itemBuilder: (ctx, i) {
+                              final s = recentSessions[i];
+                              return ListTile(
+                                leading: const Icon(Icons.history),
+                                title: Text(
+                                  '${s['exam']} • ${s['subject']}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  'Progress: ${s['progress']} • ${s['date']}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () => setState(() => recentSessions.removeAt(i)),
+                                ),
+                                onTap: () {
+                                  Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.examPrepSessionSetup,
+                                    arguments: {
+                                      'exam': s['exam'],
+                                      'subject': s['subject'],
+                                    },
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                  );
+                },
+              ),
+            ),
+
+            const SizedBox(height: 12),
+            // Spacer at end handled by bottomSheet sticky CTA
+          ],
+        ),
+      ),
+      bottomNavigationBar: const BottomNavGlobal(currentIndex: 3),
+      bottomSheet: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () {
+                Navigator.pushNamed(context, AppRoutes.examPrepModeSelect);
+              },
+              child: const Text('Get Started'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FeatureCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  const _FeatureCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: 220,
+      margin: const EdgeInsets.only(right: 12),
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 24, color: theme.colorScheme.onPrimaryContainer),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(title, style: theme.textTheme.bodyMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

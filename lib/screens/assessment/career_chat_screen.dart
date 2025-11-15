@@ -1,0 +1,137 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../../services/ai_career_service.dart';
+
+class CareerChatScreen extends StatefulWidget {
+  final String chatId;
+  final String reportId;
+  final String careerTitle;
+  const CareerChatScreen({
+    super.key,
+    required this.chatId,
+    required this.reportId,
+    required this.careerTitle,
+  });
+
+  @override
+  State<CareerChatScreen> createState() => _CareerChatScreenState();
+}
+
+class _CareerChatScreenState extends State<CareerChatScreen> {
+  final TextEditingController _ctrl = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Ask AI — ${widget.careerTitle}')),
+      body: Column(
+        children: [
+          Expanded(child: _messagesList()),
+          _inputBar(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _messagesList() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return const SizedBox.shrink();
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: AICareerService().messagesStream(uid, widget.chatId),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final arr = List<Map<String, dynamic>>.from(
+          (snap.data?.data()?['messages'] as List? ?? const []).map(
+            (e) => Map<String, dynamic>.from(e as Map),
+          ),
+        );
+        return ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: arr.length,
+          itemBuilder: (context, i) {
+            final data = arr[i];
+            final role = (data['role'] ?? 'assistant') as String;
+            final content = (data['content'] ?? '') as String;
+            final isUser = role == 'user';
+            return Align(
+              alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                constraints: const BoxConstraints(maxWidth: 480),
+                decoration: BoxDecoration(
+                  color: isUser
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : Theme.of(context).colorScheme.surfaceVariant,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(content),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _inputBar(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _ctrl,
+                minLines: 1,
+                maxLines: 5,
+                decoration: const InputDecoration(hintText: 'Ask a question…'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton.icon(
+              onPressed: _sending ? null : _send,
+              icon: const Icon(Icons.send_outlined),
+              label: const Text('Send'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _send() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _sending = true);
+    try {
+      final uid = FirebaseAuth.instance.currentUser!.uid;
+      await AICareerService().sendChatMessage(
+        uid: uid,
+        chatId: widget.chatId,
+        reportId: widget.reportId,
+        message: text,
+      );
+      _ctrl.clear();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to send message.')),
+        );
+      }
+    } finally {
+      setState(() => _sending = false);
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "akeko-cloud-functions",
+  "private": true,
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.5.0",
+    "firebase-functions": "^5.1.0",
+    "node-fetch": "^2.6.7",
+    "pdf-lib": "^1.17.1"
+  }
+}

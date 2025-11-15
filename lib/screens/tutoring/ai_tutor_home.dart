@@ -1,0 +1,505 @@
+// Top-level imports
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import '../../routes/app_routes.dart';
+import '../../widgets/common/bottom_nav_global.dart';
+import '../../utils/constants.dart';
+import '../../widgets/appbar_global.dart';
+
+class AITutorHomePage extends StatefulWidget {
+  const AITutorHomePage({super.key});
+
+  @override
+  State<AITutorHomePage> createState() => _AITutorHomePageState();
+}
+
+class _AITutorHomePageState extends State<AITutorHomePage> {
+  final _db = FirebaseFirestore.instance;
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _sessionsStream(String uid) {
+    return _db
+        .collection('users')
+        .doc(uid)
+        .collection('tutor_sessions')
+        .orderBy('last_updated', descending: true)
+        .snapshots();
+  }
+
+  Future<void> _startNewSession() async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => const _NewSessionDialog(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      appBar: const AppbarGlobal(),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            color: isDark ? Colors.blueGrey.shade800 : Colors.blue.shade50,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Icon(Icons.smart_toy_outlined, size: 48),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: const [
+                        Text(
+                          'Meet Your Personal AI Tutor',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Ask any academic question, get step-by-step help and examples.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          // What you can do — compact horizontal cards
+          Text(
+            'What you can do',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 120,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: const [
+                  _TutorFeatureCard(
+                    icon: Icons.menu_book_outlined,
+                    title: 'Study by topic',
+                    subtitle: 'Get guided explanations',
+                  ),
+                  _TutorFeatureCard(
+                    icon: Icons.assignment_turned_in_outlined,
+                    title: 'Do assignments',
+                    subtitle: 'Step-by-step help',
+                  ),
+                  _TutorFeatureCard(
+                    icon: Icons.upload_file_outlined,
+                    title: 'Type or upload',
+                    subtitle: 'Image/PDF/DOCX',
+                  ),
+                  _TutorFeatureCard(
+                    icon: Icons.mic_none_outlined,
+                    title: 'Use voice',
+                    subtitle: 'Speak your question',
+                  ),
+                  _TutorFeatureCard(
+                    icon: Icons.translate_outlined,
+                    title: 'Local language',
+                    subtitle: 'Get explanations',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Your Tutor Sessions',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          if (user == null)
+            const Text('Sign in to view and start tutor sessions')
+          else
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _sessionsStream(user.uid),
+              builder: (ctx, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final docs = snap.data?.docs ?? [];
+                if (docs.isEmpty) {
+                  return const Text('No sessions yet. Start one below.');
+                }
+                return ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemBuilder: (ctx, i) {
+                    final d = docs[i];
+                    final data = d.data();
+                    final subject = data['subject'] ?? 'Subject';
+                    final level = data['level'] ?? 'Level';
+                    final ts = (data['last_updated'] as Timestamp?)?.toDate();
+                    final subtitle = ts == null
+                        ? level
+                        : '$level • ${ts.toLocal()}';
+                    return ListTile(
+                      leading: const CircleAvatar(
+                        child: Icon(Icons.menu_book_outlined),
+                      ),
+                      title: Text(
+                        subject,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.aiTutorChat,
+                          arguments: {
+                            'sessionId': d.id,
+                            'subject': subject,
+                            'level': level,
+                          },
+                        );
+                      },
+                    );
+                  },
+                  separatorBuilder: (ctx, i) => const SizedBox(height: 8),
+                  itemCount: docs.length,
+                );
+              },
+            ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _startNewSession,
+        icon: const Icon(Icons.add),
+        label: const Text('Start a Session with Your Tutor'),
+      ),
+      bottomNavigationBar: const BottomNavGlobal(currentIndex: 2),
+    );
+  }
+}
+
+class _NewSessionDialog extends StatefulWidget {
+  const _NewSessionDialog();
+
+  @override
+  State<_NewSessionDialog> createState() => _NewSessionDialogState();
+}
+
+class _NewSessionDialogState extends State<_NewSessionDialog> {
+  final _subjects = const [
+    'English',
+    'Math',
+    'Biology',
+    'Chemistry',
+    'Physics',
+    'Government',
+    'Economics',
+    'Agriculture',
+    'Literature',
+    'Other',
+  ];
+  final _levels = const [
+    'Primary',
+    'Junior Secondary',
+    'Senior Secondary',
+    'Undergraduate',
+    'Postgraduate',
+    'Other',
+  ];
+  String? _subject;
+  String? _level;
+  final _otherSubjectController = TextEditingController();
+  final _otherLevelController = TextEditingController();
+
+  Future<void> _createSession() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || _subject == null || _level == null) return;
+    final subjectFinal =
+        _subject == 'Other' && _otherSubjectController.text.trim().isNotEmpty
+        ? _otherSubjectController.text.trim()
+        : _subject!;
+    final levelFinal =
+        _level == 'Other' && _otherLevelController.text.trim().isNotEmpty
+        ? _otherLevelController.text.trim()
+        : _level!;
+    final doc = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('tutor_sessions')
+        .doc();
+    try {
+      await doc.set({
+        'subject': subjectFinal,
+        'level': levelFinal,
+        'created_at': FieldValue.serverTimestamp(),
+        'last_updated': FieldValue.serverTimestamp(),
+        'messages': [],
+      });
+    } catch (e) {
+      final msg = e is FirebaseException
+          ? (e.message ?? 'Permission denied or network error')
+          : 'Could not start session';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not start session: $msg')));
+      return;
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+    Navigator.pushNamed(
+      context,
+      AppRoutes.aiTutorChat,
+      arguments: {
+        'sessionId': doc.id,
+        'subject': subjectFinal,
+        'level': levelFinal,
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final surface = theme.colorScheme.surface;
+    final borderColor = isDark
+        ? const Color(0xFF3A3A3A)
+        : const Color(0xFFE0E0E0);
+
+    return AlertDialog(
+      backgroundColor: surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF1F5FF),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.school_outlined),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              'New Tutorial Session',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<String>(
+              value: _subject,
+              items: _subjects
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                  .toList(),
+              onChanged: (v) => setState(() => _subject = v),
+              decoration: InputDecoration(
+                labelText: 'Select Subject',
+                prefixIcon: const Icon(Icons.menu_book_outlined),
+                filled: true,
+                fillColor: isDark
+                    ? const Color(0xFF1F1F1F)
+                    : const Color(0xFFF7F7F7),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+              ),
+              isExpanded: true,
+              menuMaxHeight: 320,
+            ),
+            if (_subject == 'Other')
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: TextField(
+                  controller: _otherSubjectController,
+                  decoration: InputDecoration(
+                    labelText: 'Enter Subject',
+                    prefixIcon: const Icon(Icons.edit_outlined),
+                    filled: true,
+                    fillColor: isDark
+                        ? const Color(0xFF1F1F1F)
+                        : const Color(0xFFF7F7F7),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _level,
+              items: _levels
+                  .map((l) => DropdownMenuItem(value: l, child: Text(l)))
+                  .toList(),
+              onChanged: (v) => setState(() => _level = v),
+              decoration: InputDecoration(
+                labelText: 'Select Level',
+                prefixIcon: const Icon(Icons.stairs_outlined),
+                filled: true,
+                fillColor: isDark
+                    ? const Color(0xFF1F1F1F)
+                    : const Color(0xFFF7F7F7),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+              ),
+              isExpanded: true,
+              menuMaxHeight: 320,
+            ),
+            if (_level == 'Other')
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: TextField(
+                  controller: _otherLevelController,
+                  decoration: InputDecoration(
+                    labelText: 'Enter Level',
+                    prefixIcon: const Icon(Icons.edit_outlined),
+                    filled: true,
+                    fillColor: isDark
+                        ? const Color(0xFF1F1F1F)
+                        : const Color(0xFFF7F7F7),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton.icon(
+          onPressed: _subject != null && _level != null ? _createSession : null,
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Start'),
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(100, 40),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TutorFeatureCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  const _TutorFeatureCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
+      width: 220,
+      margin: const EdgeInsets.only(right: 12),
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.12 : 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          )
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 26),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

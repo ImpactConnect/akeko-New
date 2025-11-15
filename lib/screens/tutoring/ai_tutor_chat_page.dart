@@ -1,0 +1,699 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import '../../utils/constants.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:record/record.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
+import 'dart:typed_data';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/pdf.dart';
+
+class AITutorChatPage extends StatefulWidget {
+  final String sessionId;
+  final String subject;
+  final String level;
+  const AITutorChatPage({
+    super.key,
+    required this.sessionId,
+    required this.subject,
+    required this.level,
+  });
+
+  @override
+  State<AITutorChatPage> createState() => _AITutorChatPageState();
+}
+
+class _AITutorChatPageState extends State<AITutorChatPage> {
+  final _controller = TextEditingController();
+  final FocusNode _textFocus = FocusNode();
+  final _db = FirebaseFirestore.instance;
+  final _storage = FirebaseStorage.instance;
+  final _imagePicker = ImagePicker();
+  final AudioRecorder _audioRecorder = AudioRecorder();
+  bool _isSending = false;
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream(String uid) {
+    return _db
+        .collection('users')
+        .doc(uid)
+        .collection('tutor_sessions')
+        .doc(widget.sessionId)
+        .collection('messages')
+        .orderBy('createdAt')
+        .snapshots();
+  }
+
+  Future<bool> _sendMessage(String text) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || text.trim().isEmpty) return false;
+    setState(() => _isSending = true);
+    try {
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .add({
+            'role': 'user',
+            'type': 'text',
+            'content': text.trim(),
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .update({'last_updated': FieldValue.serverTimestamp()});
+    } catch (e) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to send (queued offline): ${e is FirebaseException ? e.message ?? 'Firestore error' : 'Network error'}',
+          ),
+        ),
+      );
+    }
+    // Fire-and-forget Cloud Function call; do not block UI clear/enable
+    final payload = {
+      'uid': user.uid,
+      'sessionId': widget.sessionId,
+      'subject': widget.subject,
+      'level': widget.level,
+      'text': text.trim(),
+      'input_type': 'text',
+    };
+    // Run without awaiting and with timeout
+    Future(() async {
+      try {
+        await http
+            .post(
+              Uri.parse(
+                '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+              ),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    });
+    setState(() => _isSending = false);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 52,
+        title: Text(
+          '${widget.subject} • ${widget.level}',
+          softWrap: false,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontSize: 14),
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'pdf') {
+                _exportSessionAsPdf();
+              } else if (value == 'docx') {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('DOCX export coming soon')),
+                );
+              }
+            },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem<String>(
+                value: 'pdf',
+                child: Text('Export session as PDF'),
+              ),
+              PopupMenuItem<String>(
+                value: 'docx',
+                child: Text('Export session as DOCX'),
+              ),
+            ],
+          )
+        ],
+      ),
+      body: user == null
+          ? const Center(child: Text('Sign in to use AI Tutor'))
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _messagesStream(user.uid),
+              builder: (ctx, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final docs = snap.data?.docs ?? const [];
+                final messages = docs.map((d) => d.data()).toList();
+                return Column(
+                  children: [
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: messages.length,
+                        itemBuilder: (ctx, i) {
+                          final m = messages[i];
+                          final role =
+                              (m['role'] as String?) ??
+                              (m['sender'] as String?) ??
+                              'assistant';
+                          final isUser = role == 'user';
+                          final isSystem = role == 'system';
+                          final ts =
+                              (m['createdAt'] as Timestamp?)?.toDate() ??
+                              (m['time'] as Timestamp?)?.toDate();
+                          final timeText = ts != null
+                              ? '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}'
+                              : '';
+                          final theme = Theme.of(context);
+                          final isDark = theme.brightness == Brightness.dark;
+                          final bubbleBg = isSystem
+                              ? theme.colorScheme.surfaceVariant.withOpacity(
+                                  0.4,
+                                )
+                              : (isUser
+                                    ? (isDark
+                                          ? Colors.lightBlue.shade700
+                                          : Colors.lightBlue.shade100)
+                                    : theme.cardColor);
+                          final contentColor = isSystem
+                              ? theme.textTheme.bodyMedium?.color
+                              : (isUser
+                                    ? (isDark ? Colors.white : Colors.black87)
+                                    : theme.textTheme.bodyMedium?.color);
+                          final maxWidth =
+                              MediaQuery.of(context).size.width * 0.78;
+                          return Align(
+                            alignment: isUser
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Container(
+                              constraints: BoxConstraints(maxWidth: maxWidth),
+                              margin: EdgeInsets.only(
+                                top: 6,
+                                bottom: 6,
+                                left: isUser ? 64 : 8,
+                                right: isUser ? 8 : 64,
+                              ),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: bubbleBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: isSystem
+                                    ? Border(
+                                        left: BorderSide(
+                                          color: theme.colorScheme.secondary,
+                                          width: 4,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (((m['content'] as String?)?.isNotEmpty ??
+                                          false) ||
+                                      ((m['message'] as String?)?.isNotEmpty ??
+                                          false))
+                                    Text(
+                                      (m['content'] as String?) ??
+                                          (m['message'] as String? ?? ''),
+                                    ),
+                                  if ((m['transcript'] as String?)
+                                          ?.isNotEmpty ??
+                                      false) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Transcript: ${m['transcript']}',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontStyle: FontStyle.italic,
+                                            color: theme.hintColor,
+                                          ),
+                                    ),
+                                  ],
+                                  if (!isUser &&
+                                      ((((m['voiceUrl'] as String?)
+                                                  ?.isNotEmpty ??
+                                              false) ||
+                                          ((m['voice_url'] as String?)
+                                                  ?.isNotEmpty ??
+                                              false)))) ...[
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Play answer',
+                                          icon: const Icon(Icons.play_arrow),
+                                          onPressed: () {
+                                            final url =
+                                                (m['voiceUrl'] as String?) ??
+                                                (m['voice_url'] as String? ??
+                                                    '');
+                                            _openUrl(url);
+                                          },
+                                        ),
+                                        const Text('Play audio'),
+                                      ],
+                                    ),
+                                  ],
+                                  if (timeText.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Align(
+                                      alignment: Alignment.bottomRight,
+                                      child: Text(
+                                        timeText,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: theme.hintColor),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _controller,
+                                minLines: 1,
+                                maxLines: 4,
+                                decoration: const InputDecoration(
+                                  hintText: 'Ask a question or type a topic…',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              icon: const Icon(Icons.add),
+                              onPressed: _showInputOptions,
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton(
+                              onPressed: _isSending
+                                  ? null
+                                  : () {
+                                      final text = _controller.text.trim();
+                                      if (text.isEmpty) return;
+                                      // Clear immediately so the button re-enables
+                                      _controller.clear();
+                                      FocusScope.of(context).unfocus();
+                                      // Fire-and-forget send; don't await to avoid UI lock
+                                      _sendMessage(text);
+                                    },
+                              child: const Icon(Icons.send),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+    );
+  }
+
+  void _showInputOptions() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) {
+        return Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Attach file',
+                icon: const Icon(Icons.attach_file),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadFile();
+                },
+              ),
+              const SizedBox(width: 12),
+              IconButton(
+                tooltip: 'Camera',
+                icon: const Icon(Icons.camera_alt_outlined),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _captureImage();
+                },
+              ),
+              const SizedBox(width: 12),
+              IconButton(
+                tooltip: 'Voice',
+                icon: const Icon(Icons.mic_none),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _startVoiceNote();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickAndUploadFile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final result = await FilePicker.platform.pickFiles();
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      final path = file.path;
+      if (path == null) return;
+      final uploadRef = _storage.ref().child(
+        'users/${user.uid}/tutor_sessions/${widget.sessionId}/attachments/${DateTime.now().millisecondsSinceEpoch}_${file.name}',
+      );
+      await uploadRef.putFile(File(path));
+      final url = await uploadRef.getDownloadURL();
+      await _addAttachmentMessage(
+        type: 'file',
+        message: file.name,
+        url: url,
+        extra: {'size': file.size, 'extension': file.extension},
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to attach file: $e')));
+    }
+  }
+
+  Future<void> _captureImage() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final xFile = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 80,
+      );
+      if (xFile == null) return;
+      final uploadRef = _storage.ref().child(
+        'users/${user.uid}/tutor_sessions/${widget.sessionId}/images/${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+      await uploadRef.putFile(File(xFile.path));
+      final url = await uploadRef.getDownloadURL();
+      await _addAttachmentMessage(type: 'image', message: 'Image', url: url);
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to capture image: $e')));
+    }
+  }
+
+  Future<void> _pickImageFromGallery() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final xFile = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+      );
+      if (xFile == null) return;
+      final uploadRef = _storage.ref().child(
+        'users/${user.uid}/tutor_sessions/${widget.sessionId}/images/${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+      await uploadRef.putFile(File(xFile.path));
+      final url = await uploadRef.getDownloadURL();
+      await _addAttachmentMessage(type: 'image', message: 'Image', url: url);
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
+    }
+  }
+
+  Future<void> _addAttachmentMessage({
+    required String type,
+    required String message,
+    required String url,
+    Map<String, dynamic>? extra,
+  }) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final doc = _db
+        .collection('users')
+        .doc(user.uid)
+        .collection('tutor_sessions')
+        .doc(widget.sessionId);
+    try {
+      await doc.collection('messages').add({
+        'role': 'user',
+        'type': type,
+        'content': message,
+        'url': url,
+        'extra': extra,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      await doc.update({'last_updated': FieldValue.serverTimestamp()});
+
+      // Notify backend to process attachment if supported
+      try {
+        final payload = {
+          'uid': user.uid,
+          'sessionId': widget.sessionId,
+          'subject': widget.subject,
+          'level': widget.level,
+          'input_type': type,
+          if (type == 'image') 'image_url': url,
+          if (type == 'file') 'file_url': url,
+        };
+        // Fire-and-forget; do not await
+        Future(() async {
+          try {
+            if (type == 'image') {
+              await http
+                  .post(
+                    Uri.parse(
+                      '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}',
+                    ),
+                    headers: {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'uid': user.uid,
+                      'sessionId': widget.sessionId,
+                      'image_url': url,
+                    }),
+                  )
+                  .timeout(const Duration(seconds: 10));
+            } else if (type == 'audio') {
+              await http
+                  .post(
+                    Uri.parse(
+                      '${Constants.functionsBaseUrl}${Constants.processAudioForSttEndpoint}',
+                    ),
+                    headers: {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'uid': user.uid,
+                      'sessionId': widget.sessionId,
+                      'audio_url': url,
+                    }),
+                  )
+                  .timeout(const Duration(seconds: 10));
+            }
+          } catch (_) {}
+        });
+      } catch (_) {}
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to save attachment: $e')));
+    }
+  }
+
+  Future<void> _startVoiceNote() async {
+    if (!await _audioRecorder.hasPermission()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Microphone permission denied')),
+      );
+      return;
+    }
+    try {
+      final tmpDir = await getTemporaryDirectory();
+      final filePath = p.join(
+        tmpDir.path,
+        'voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+      );
+      await _audioRecorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 128000,
+          sampleRate: 44100,
+        ),
+        path: filePath,
+      );
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          return AlertDialog(
+            title: const Text('Recording Voice Note'),
+            content: const Text('Speak now, then tap Stop to send.'),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  final path = await _audioRecorder.stop();
+                  Navigator.pop(ctx);
+                  if (path == null) return;
+                  await _uploadAudio(path);
+                },
+                child: const Text('Stop'),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Voice note error: $e')));
+    }
+  }
+
+  Future<void> _uploadAudio(String path) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final name = 'voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      final uploadRef = _storage.ref().child(
+        'users/${user.uid}/tutor_sessions/${widget.sessionId}/audio/$name',
+      );
+      await uploadRef.putFile(File(path));
+      final url = await uploadRef.getDownloadURL();
+      await _addAttachmentMessage(
+        type: 'audio',
+        message: 'Voice note',
+        url: url,
+      );
+      // Backend is notified in _addAttachmentMessage for audio via STT endpoint
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to upload voice note: $e')),
+      );
+    }
+  }
+
+  
+
+  @override
+  void dispose() {
+    _textFocus.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _exportSessionAsPdf() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final qs = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .orderBy('createdAt')
+          .get();
+      final msgs = qs.docs.map((d) => d.data()).toList();
+
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          build: (ctx) {
+            final header = pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('Study Session',
+                    style: pw.TextStyle(
+                        fontSize: 20, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 6),
+                pw.Text('${widget.subject} • ${widget.level}'),
+                pw.SizedBox(height: 12),
+                pw.Divider(),
+              ],
+            );
+            final entries = msgs.map((m) {
+              final role = (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
+              final time = (m['createdAt'] is Timestamp)
+                  ? (m['createdAt'] as Timestamp).toDate().toLocal().toString()
+                  : '';
+              final content = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+              return pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    role == 'user' ? 'You' : role == 'system' ? 'System' : 'AI Tutor',
+                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                  ),
+                  if (time.isNotEmpty) pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
+                  pw.SizedBox(height: 4),
+                  pw.Text(content),
+                  pw.SizedBox(height: 10),
+                ],
+              );
+            }).toList();
+            return [header, ...entries];
+          },
+        ),
+      );
+
+      final bytes = await doc.save();
+      final filename = 'session-${DateTime.now().millisecondsSinceEpoch}.pdf';
+      final ref = _storage.ref().child(
+          'exports/${user.uid}/${widget.sessionId}/$filename');
+      await ref.putData(Uint8List.fromList(bytes),
+          SettableMetadata(contentType: 'application/pdf'));
+      final url = await ref.getDownloadURL();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF exported. Opening…')),
+      );
+      await _openUrl(url);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Export failed: ${e is FirebaseException ? e.message ?? 'Firestore/Storage error' : 'Unexpected error'}')),
+      );
+    }
+  }
+
+  Future<void> _openUrl(String url) async {
+    if (url.isEmpty) return;
+    final uri = Uri.parse(url);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Could not open URL')));
+    }
+  }
+}

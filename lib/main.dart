@@ -1,0 +1,312 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'theme/app_theme.dart';
+import 'widgets/appbar_global.dart';
+import 'screens/home/home_page.dart';
+import 'routes/app_routes.dart';
+import 'screens/splash/splash_screen.dart';
+import 'screens/auth/welcome_screen.dart';
+import 'screens/auth/sign_in_screen.dart';
+import 'screens/auth/sign_up_screen.dart';
+import 'screens/auth/role_selection_screen.dart';
+import 'screens/profile/profile_completion_student.dart';
+import 'screens/profile/profile_completion_tutor.dart';
+import 'screens/profile/profile_completion_mentor.dart';
+import 'widgets/common/bottom_nav_global.dart';
+import 'screens/profile/profile_page.dart';
+import 'screens/scholarship/opportunities_list.dart';
+import 'screens/scholarship/opportunity_detail.dart';
+import 'screens/browser/in_app_browser.dart';
+import 'screens/home/post_detail_page.dart';
+// Assessment screens
+import 'screens/assessment/assessment_intro_page.dart';
+import 'screens/assessment/assessment_basic_info_page.dart';
+import 'screens/assessment/assessment_strengths_page.dart';
+import 'screens/assessment/assessment_interests_page.dart';
+import 'screens/assessment/assessment_personality_page.dart';
+import 'screens/assessment/assessment_aspirations_page.dart';
+import 'screens/assessment/assessment_self_reflection_page.dart';
+import 'screens/assessment/assessment_review_page.dart';
+import 'screens/assessment/career_shortlist_screen.dart';
+import 'screens/assessment/career_detail_screen.dart';
+import 'screens/assessment/career_chat_screen.dart';
+import 'package:provider/provider.dart';
+import 'providers/theme_provider.dart';
+import 'screens/settings/app_settings_screen.dart';
+// AI Tutor
+import 'screens/tutoring/ai_tutor_home.dart';
+import 'screens/tutoring/ai_tutor_chat_page.dart';
+// Exam Prep AI
+import 'screens/exam_prep/exam_intro_page.dart';
+import 'screens/exam_prep/exam_mode_selection_page.dart';
+import 'screens/exam_prep/exam_subject_selection_page.dart';
+import 'screens/exam_prep/exam_session_setup_page.dart';
+import 'screens/exam_prep/exam_question_page.dart';
+import 'screens/exam_prep/exam_summary_page.dart';
+import 'screens/exam_prep/custom_method_selection_page.dart';
+import 'screens/exam_prep/custom_topic_selection_page.dart';
+import 'screens/exam_prep/custom_difficulty_page.dart';
+import 'screens/exam_prep/upload_notes_page.dart';
+import 'screens/exam_prep/note_summary_page.dart';
+import 'screens/exam_prep/note_question_page.dart';
+import 'screens/exam_prep/custom_course_topic_page.dart';
+import 'screens/exam_prep/custom_focus_practice_page.dart';
+import 'widgets/common/toolkits_sheet.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  // Ensure persistent auth on web so users stay signed in across sessions
+  if (kIsWeb) {
+    try {
+      await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+    } catch (_) {
+      // Non-web platforms don't support setPersistence; ignore safely
+    }
+  }
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  // This widget is the root of your application.
+  @override
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider(
+      create: (_) => ThemeProvider(),
+      child: Builder(
+        builder: (context) => MaterialApp(
+          title: 'Akeko+',
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: context.watch<ThemeProvider>().mode,
+          initialRoute: AppRoutes.splash,
+          routes: {
+            AppRoutes.splash: (_) => const SplashScreen(),
+            AppRoutes.welcome: (_) => const WelcomeScreen(),
+            // Map signIn route to WelcomeScreen to unify UX
+            AppRoutes.signIn: (_) => const WelcomeScreen(),
+            AppRoutes.signUp: (_) => const SignUpScreen(),
+            AppRoutes.roleSelection: (_) => const RoleSelectionScreen(),
+            AppRoutes.profileStudent: (_) => const ProfileCompletionStudent(),
+            AppRoutes.profileTutor: (_) => const ProfileCompletionTutor(),
+            AppRoutes.profileMentor: (_) => const ProfileCompletionMentor(),
+            AppRoutes.profilePage: (_) => const ProfilePage(),
+            AppRoutes.home: (_) => const MyHomePage(title: 'Akeko+'),
+            AppRoutes.scholarshipList: (_) => const OpportunitiesListScreen(),
+            AppRoutes.scholarshipDetail: (_) => const OpportunityDetailScreen(),
+            AppRoutes.inAppBrowser: (_) => const InAppBrowserScreen(),
+            AppRoutes.postDetail: (_) => const PostDetailPage(),
+            AppRoutes.settings: (_) => const AppSettingsScreen(),
+            // AI Tutor
+            AppRoutes.aiTutorHome: (_) => const AITutorHomePage(),
+            // Entry route without args
+            AppRoutes.careerAssessmentIntro: (_) => const AssessmentIntroPage(),
+            // Exam Prep AI static routes
+            AppRoutes.examPrepIntro: (_) => const ExamPrepIntroPage(),
+            AppRoutes.examPrepModeSelect: (_) => const ExamPrepModeSelectionPage(),
+            AppRoutes.examPrepCustomMethod: (_) => const ExamPrepCustomMethodSelectionPage(),
+            AppRoutes.examPrepTopicSelect: (_) => const ExamPrepCustomTopicSelectionPage(),
+            AppRoutes.examPrepCourseTopicForm: (_) => const ExamPrepCourseTopicFormPage(),
+            AppRoutes.examPrepDifficulty: (_) => const ExamPrepCustomDifficultyPage(),
+            AppRoutes.examPrepUploadNotes: (_) => const ExamPrepUploadNotesPage(),
+            AppRoutes.examPrepNoteSummary: (_) => const ExamPrepNoteSummaryPage(),
+            AppRoutes.examPrepNoteQuestions: (_) => const ExamPrepNoteQuestionPage(),
+            // Static mapping for shortlist/detail when no args are needed
+          },
+          onGenerateRoute: (settings) {
+            final args = settings.arguments as Map<String, dynamic>?;
+            switch (settings.name) {
+              case AppRoutes.aiTutorChat:
+                final sessionId = args?['sessionId'] as String?;
+                final subject = args?['subject'] as String?;
+                final level = args?['level'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => AITutorChatPage(
+                    sessionId: sessionId ?? '',
+                    subject: subject ?? 'Subject',
+                    level: level ?? 'Level',
+                  ),
+                );
+              case AppRoutes.careerAssessmentBasic:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentBasicInfoPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentStrengths:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentStrengthsPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentInterests:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentInterestsPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentPersonality:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentPersonalityPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentAspirations:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentAspirationsPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentSelfReflection:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentSelfReflectionPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentReview:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => AssessmentReviewPage(assessmentId: id ?? ''),
+                );
+              // Exam Prep AI with args
+              case AppRoutes.examPrepSubjectSelect:
+                final exam = args?['exam'] as String? ?? 'Exam';
+                return MaterialPageRoute(
+                  builder: (_) => ExamPrepSubjectSelectionPage(exam: exam),
+                );
+              case AppRoutes.examPrepSessionSetup:
+                final exam = args?['exam'] as String? ?? 'Exam';
+                final subject = args?['subject'] as String? ?? 'Subject';
+                return MaterialPageRoute(
+                  builder: (_) => ExamPrepSessionSetupPage(exam: exam, subject: subject),
+                );
+              case AppRoutes.examPrepQuestion:
+                final exam = args?['exam'] as String? ?? 'Exam';
+                final subject = args?['subject'] as String? ?? 'Subject';
+                final count = args?['questionCount'] as int? ?? 10;
+                final mode = args?['mode'] as String? ?? 'Practice';
+                final questionType = args?['questionType'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => ExamPrepQuestionPage(
+                    exam: exam,
+                    subject: subject,
+                    questionCount: count,
+                    mode: mode,
+                    questionType: questionType,
+                  ),
+                );
+              case AppRoutes.examPrepFocusPractice:
+                final course = args?['course'] as String? ?? 'Course';
+                final topics = args?['topics'] as String? ?? 'Topics';
+                return MaterialPageRoute(
+                  builder: (_) => ExamPrepFocusPracticePage(course: course, topics: topics),
+                );
+              case AppRoutes.examPrepSummary:
+                return MaterialPageRoute(builder: (_) => const ExamPrepSummaryPage());
+              case AppRoutes.careerShortlist:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => CareerShortlistScreen(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerDetail:
+                final assessmentId = args?['assessmentId'] as String?;
+                final careerTitle = args?['careerTitle'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => CareerDetailScreen(
+                    assessmentId: assessmentId ?? '',
+                    careerTitle: careerTitle ?? 'Career Detail',
+                  ),
+                );
+              case AppRoutes.careerChat:
+                final chatId = args?['chatId'] as String?;
+                final reportId = args?['reportId'] as String?;
+                final careerTitle = args?['careerTitle'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => CareerChatScreen(
+                    chatId: chatId ?? '',
+                    reportId: reportId ?? '',
+                    careerTitle: careerTitle ?? 'Ask AI',
+                  ),
+                );
+            }
+            return null;
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class MyHomePage extends StatefulWidget {
+  const MyHomePage({super.key, required this.title});
+
+  // This widget is the home page of your application. It is stateful, meaning
+  // that it has a State object (defined below) that contains fields that affect
+  // how it looks.
+
+  // This class is the configuration for the state. It holds the values (in this
+  // case the title) provided by the parent (in this case the App widget) and
+  // used by the build method of the State. Fields in a Widget subclass are
+  // always marked "final".
+
+  final String title;
+
+  @override
+  State<MyHomePage> createState() => _MyHomePageState();
+}
+
+class _MyHomePageState extends State<MyHomePage> {
+  int _selectedIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    // This method is rerun every time setState is called, for instance as done
+    // by the _incrementCounter method above.
+    //
+    // The Flutter framework has been optimized to make rerunning build methods
+    // fast, so that you can just rebuild anything that needs updating rather
+    // than having to individually change instances of widgets.
+    return Scaffold(
+      appBar: const AppbarGlobal(),
+      body: const HomePageBody(),
+      bottomNavigationBar: const BottomNavGlobal(currentIndex: 0),
+    );
+  }
+}
+
+class _ToolkitChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _ToolkitChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [Icon(icon), const SizedBox(width: 8), Text(label)],
+        ),
+      ),
+    );
+  }
+}

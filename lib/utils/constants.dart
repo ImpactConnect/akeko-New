@@ -1,0 +1,19 @@
+class Constants {
+  static const String appName = 'Akeko+';
+
+  // Cloud Functions base URL per the AI Career Advisor guide
+  // Example: https://us-central1-<your-project-id>.cloudfunctions.net
+  static const String functionsBaseUrl =
+      'https://us-central1-akeko-b7b96.cloudfunctions.net';
+
+  // Cloud Function endpoints (HTTP) used by the AI advisor
+  static const String generateShortlistEndpoint = '/generateShortlist';
+  static const String generateCareerDetailEndpoint = '/generateCareerDetail';
+  static const String exportCareerReportPdfEndpoint = '/exportCareerReportPdf';
+  static const String chatCareerFollowupEndpoint = '/chatCareerFollowup';
+  // AI Tutor endpoints
+  static const String generateTutorResponseEndpoint = '/generateTutorResponse';
+  static const String processImageForOcrEndpoint = '/processImageForOCR';
+  static const String processAudioForSttEndpoint = '/processAudioForSTT';
+  static const String generateTutorTtsEndpoint = '/generateTTS';
+}
