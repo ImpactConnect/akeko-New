@@ -32,7 +32,13 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Ask AI — ${widget.careerTitle}')),
+      appBar: AppBar(
+        title: Text(
+          'Ask AI — ${widget.careerTitle}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
       body: Column(
         children: [
           Expanded(child: _messagesList()),
@@ -64,17 +70,29 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
             final role = (data['role'] ?? 'assistant') as String;
             final content = (data['content'] ?? '') as String;
             final isUser = role == 'user';
+            final theme = Theme.of(context);
+            final bubbleColor = isUser
+                ? theme.colorScheme.primaryContainer
+                : theme.colorScheme.surfaceVariant;
+            final radius = BorderRadius.only(
+              topLeft: const Radius.circular(14),
+              topRight: const Radius.circular(14),
+              bottomLeft: Radius.circular(isUser ? 14 : 4),
+              bottomRight: Radius.circular(isUser ? 4 : 14),
+            );
             return Align(
               alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
               child: Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                constraints: const BoxConstraints(maxWidth: 480),
+                margin: EdgeInsets.only(
+                  bottom: 10,
+                  left: isUser ? 64 : 0,
+                  right: isUser ? 0 : 64,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                constraints: const BoxConstraints(maxWidth: 560),
                 decoration: BoxDecoration(
-                  color: isUser
-                      ? Theme.of(context).colorScheme.primaryContainer
-                      : Theme.of(context).colorScheme.surfaceVariant,
-                  borderRadius: BorderRadius.circular(12),
+                  color: bubbleColor,
+                  borderRadius: radius,
                 ),
                 child: Text(content),
               ),

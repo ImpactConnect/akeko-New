@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'theme/app_theme.dart';
 import 'widgets/appbar_global.dart';
@@ -58,6 +59,15 @@ import 'widgets/common/toolkits_sheet.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  // Enable App Check debug providers in development to avoid callable failures
+  try {
+    await FirebaseAppCheck.instance.activate(
+      androidProvider: AndroidProvider.debug,
+      appleProvider: AppleProvider.debug,
+    );
+  } catch (_) {
+    // Safe to ignore if platform/provider not available
+  }
   // Ensure persistent auth on web so users stay signed in across sessions
   if (kIsWeb) {
     try {

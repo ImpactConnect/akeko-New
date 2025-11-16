@@ -93,7 +93,7 @@ class AICareerService {
     required String careerTitle,
     bool force = false,
   }) async {
-    // Cache check: latest report with this careerTitle (new path)
+    // Cache check: latest report with this careerTitle
     final reports = _db
         .collection('users')
         .doc(uid)
@@ -102,13 +102,32 @@ class AICareerService {
         .where('career_title', isEqualTo: careerTitle)
         .orderBy('generated_at', descending: true)
         .limit(1);
+
+    // Some environments may require a composite index for where+orderBy.
+    // To avoid hard failures, we fall back to a simpler query without orderBy
+    // if the first attempt throws.
+    Future<QuerySnapshot<Map<String, dynamic>>> _tryGet() async {
+      try {
+        return await q.get();
+      } catch (_) {
+        return await reports
+            .where('career_title', isEqualTo: careerTitle)
+            .limit(1)
+            .get();
+      }
+    }
+
     Map<String, dynamic>? cached;
     String? cachedId;
     if (!force) {
-      final qs = await q.get();
-      if (qs.docs.isNotEmpty) {
-        cached = qs.docs.first.data();
-        cachedId = qs.docs.first.id;
+      try {
+        final qs = await _tryGet();
+        if (qs.docs.isNotEmpty) {
+          cached = qs.docs.first.data();
+          cachedId = qs.docs.first.id;
+        }
+      } catch (_) {
+        // ignore cache read errors; proceed to generation
       }
     }
     if (cached != null &&
@@ -118,17 +137,25 @@ class AICareerService {
     }
 
     // Call Callable Function to generate detail
-    await _callable('generateCareerDetail').call({
-      'userId': uid,
-      'careerTitle': careerTitle,
-      'assessmentId': assessmentId,
-    });
+    try {
+      await _callable('generateCareerDetail').call({
+        'userId': uid,
+        'careerTitle': careerTitle,
+        'assessmentId': assessmentId,
+      });
+    } catch (_) {
+      // If generation fails (e.g., offline/AppCheck), continue to try reading any cached doc
+    }
 
     // Read newly generated/cached report
-    final qs = await q.get();
-    if (qs.docs.isEmpty) return null;
-    final doc = qs.docs.first;
-    return _normalizeReport(doc.id, doc.data());
+    try {
+      final qs = await _tryGet();
+      if (qs.docs.isEmpty) return null;
+      final doc = qs.docs.first;
+      return _normalizeReport(doc.id, doc.data());
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<String?> exportCareerReportPdf({
@@ -174,16 +201,54 @@ class AICareerService {
     required String uid,
     required String reportId,
   }) async {
-    final ref = _db
+    final chats = _db
         .collection('users')
         .doc(uid)
-        .collection('career_followup_chat')
-        .doc();
+        .collection('career_followup_chat');
+
+    // Reuse existing chat session for this report if found
+    try {
+      final qs = await chats
+          .where('relatedReportId', isEqualTo: reportId)
+          .limit(1)
+          .get();
+      if (qs.docs.isNotEmpty) {
+        return qs.docs.first.id;
+      }
+    } catch (_) {
+      // ignore and create new
+    }
+
+    final ref = chats.doc();
     await ref.set({
       'userId': uid,
       'relatedReportId': reportId,
+      'messages': [],
       'updated_at': FieldValue.serverTimestamp(),
     });
+
+    // Seed chat with a friendly, career-specific greeting message
+    try {
+      final reportSnap = await _db
+          .collection('users')
+          .doc(uid)
+          .collection('career_reports')
+          .doc(reportId)
+          .get();
+      final title = (reportSnap.data() ?? const {})['career_title'] as String?;
+      final cleanTitle = (title ?? '').trim().isNotEmpty ? title!.trim() : 'this career path';
+      await ref.update({
+        'messages': FieldValue.arrayUnion([
+          {
+            'role': 'assistant',
+            'content': 'Hi, I am here to assist you on the ${cleanTitle} Career Path. Ask me any question on this path.',
+            'timestamp': DateTime.now().toIso8601String(),
+          },
+        ]),
+      });
+    } catch (_) {
+      // Best-effort only; ignore greeting seed errors
+    }
     return ref.id;
   }
 
@@ -281,12 +346,29 @@ class AICareerService {
   }
 
   Map<String, dynamic> _normalizeReport(String? id, Map<String, dynamic> data) {
+    // Prefer structured JSON; if absent, attempt to parse text as JSON.
+    Map<String, dynamic>? jsonDetail;
+    final dj = data['detail_json'];
+    if (dj is Map) {
+      jsonDetail = Map<String, dynamic>.from(dj);
+    } else {
+      final txt = data['detail_text'];
+      if (txt is String && txt.trim().isNotEmpty) {
+        try {
+          final parsed = jsonDecode(txt);
+          if (parsed is Map) {
+            jsonDetail = Map<String, dynamic>.from(parsed);
+          }
+        } catch (_) {}
+      }
+    }
+
     final out = <String, dynamic>{
       'id': id,
       'careerTitle': data['career_title'],
       'generatedAt': data['generated_at'],
-      'detailJson': data['detail_json'],
-      'detailText': data['detail_text'],
+      'detailJson': jsonDetail,
+      'detailText': jsonDetail == null ? data['detail_text'] : null,
       'saved': data['saved'] ?? false,
       'pdfUrl': data['pdfUrl'],
     };

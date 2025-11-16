@@ -17,6 +17,19 @@ class _CareerShortlistScreenState extends State<CareerShortlistScreen> {
   List<Map<String, dynamic>> _items = const [];
   String? _error;
 
+  String _sanitizeTitle(String raw) {
+    var t = raw.trim();
+    // Remove list numbering like "1. " (already handled below but keep robust)
+    t = t.replaceFirst(RegExp(r'^\s*\d+\.?\s*'), '');
+    // Remove markdown emphasis markers
+    t = t.replaceAll('**', '');
+    t = t.replaceAll('*', '');
+    t = t.replaceAll('_', '');
+    // Collapse extra spaces
+    t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -116,10 +129,7 @@ class _CareerShortlistScreenState extends State<CareerShortlistScreen> {
                   ...List.generate(_items.length > 5 ? 5 : _items.length, (i) {
                     final it = _items[i];
                     final titleRaw = (it['title'] ?? '').toString();
-                    final title = titleRaw.replaceFirst(
-                      RegExp(r'^\s*\d+\.?\s*'),
-                      '',
-                    );
+                    final title = _sanitizeTitle(titleRaw);
                     final score = _normalizeScore(it['score'], i);
                     final summary = (it['shortSummary'] ?? '').toString();
                     final badgeColor = score >= 80

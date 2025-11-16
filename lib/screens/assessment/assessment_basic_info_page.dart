@@ -196,7 +196,7 @@ class _AssessmentBasicInfoPageState extends State<AssessmentBasicInfoPage> {
       }
     }
     if (mounted) {
-      Navigator.pushNamed(context, AppRoutes.home);
+      Navigator.pushNamed(context, AppRoutes.careerAssessmentIntro);
     }
   }
 

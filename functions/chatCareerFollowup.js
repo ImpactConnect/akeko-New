@@ -13,7 +13,10 @@ exports.chatCareerFollowup = functions.runWith({ secrets: ['OPENAI_API_KEY'] }).
     // Resolve report context from new users/* path
     const reportRef = db.collection('users').doc(userId).collection('career_reports').doc(reportId);
     const reportSnap = await reportRef.get();
-    const reportData = reportSnap.exists ? (reportSnap.data()?.detail_json || {}) : {};
+    const reportDoc = reportSnap.exists ? reportSnap.data() : {};
+    const reportData = reportDoc?.detail_json || {};
+    const reportText = reportDoc?.detail_text || '';
+    const careerTitle = reportDoc?.career_title || '';
 
     const chatRef = db.collection('users').doc(userId).collection('career_followup_chat').doc(chatId);
     const chatDoc = await chatRef.get();
@@ -24,11 +27,13 @@ exports.chatCareerFollowup = functions.runWith({ secrets: ['OPENAI_API_KEY'] }).
     const promptDoc = await getPromptTemplate('followup_chat_prompt');
 
     const variables = {
-      career_summary: reportData?.careerDescription || '',
+      career_summary: reportData?.careerDescription || reportText || '',
       chat_history: history,
-      user_message: message
+      user_message: message,
+      career_title: careerTitle,
+      guardrails: `Only answer using the context of the "${careerTitle}" career path. If asked about other topics, say you can only assist with this career path and invite a question specific to it.`
     };
-    const prompt = fillTemplate(promptDoc.template, variables);
+    const prompt = `${fillTemplate(promptDoc.template, variables)}\n\nYou are strictly limited to the provided career context for "${careerTitle}".`;
     const raw = await callLLMCareer(aiConfig, prompt);
 
     const reply = { role: 'assistant', content: raw, timestamp: new Date().toISOString() };

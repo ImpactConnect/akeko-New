@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/appbar_global.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/bottom_nav_global.dart';
 
 class AssessmentIntroPage extends StatelessWidget {
   const AssessmentIntroPage({super.key});
@@ -204,7 +205,7 @@ class AssessmentIntroPage extends StatelessWidget {
           ],
         ),
       ),
-      // No global bottom bar on this screen
+      bottomNavigationBar: const BottomNavGlobal(currentIndex: 0),
     );
   }
 
