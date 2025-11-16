@@ -76,9 +76,9 @@ class _ToolkitChip extends StatelessWidget {
       onTap: () {
         Navigator.pop(context);
         if (comingSoon || routeName == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$label coming soon')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$label coming soon')));
         } else {
           Navigator.pushNamed(context, routeName!);
         }
@@ -91,11 +91,7 @@ class _ToolkitChip extends StatelessWidget {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon),
-            const SizedBox(width: 8),
-            Text(label),
-          ],
+          children: [Icon(icon), const SizedBox(width: 8), Text(label)],
         ),
       ),
     );

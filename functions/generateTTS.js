@@ -11,7 +11,7 @@ exports.generateTTS = functions.https.onRequest(async (req, res) => {
     }
 
     const settings = await getTutorSettings();
-    const TTS_KEY = process.env.GOOGLE_TTS_API_KEY || process.env.GOOGLE_TTS_API_KEY;
+    const TTS_KEY = process.env.GOOGLE_TTS_API_KEY || process.env.GOOGLE_API_KEY || '';
     const voiceUrl = await synthesizeTTSAndUpload(text, language || settings?.default_voice_language || 'en-US', TTS_KEY, {
       uid,
       sessionId,

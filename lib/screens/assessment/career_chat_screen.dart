@@ -102,8 +102,14 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
             const SizedBox(width: 8),
             ElevatedButton.icon(
               onPressed: _sending ? null : _send,
-              icon: const Icon(Icons.send_outlined),
-              label: const Text('Send'),
+              icon: _sending
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send_outlined),
+              label: Text(_sending ? 'Sending' : 'Send'),
             ),
           ],
         ),
@@ -127,7 +133,11 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to send message.')),
+          SnackBar(
+            content: const Text('Failed to send message'),
+            action: SnackBarAction(label: 'Retry', onPressed: _send),
+            duration: const Duration(seconds: 4),
+          ),
         );
       }
     } finally {

@@ -36,11 +36,12 @@ function providers() {
     },
     openai: {
       provider: 'openai',
-      model: 'gpt-4.1',
+      model: 'gpt-4o-mini',
       api_key: '',
       temperature: 0.75,
       max_tokens: 4096,
-      base_url: 'https://api.openai.com/v1/chat/completions',
+      // API root; code appends endpoint
+      base_url: 'https://api.openai.com/v1',
     },
     deepseek: {
       provider: 'deepseek',
@@ -48,7 +49,8 @@ function providers() {
       api_key: '',
       temperature: 0.65,
       max_tokens: 4096,
-      base_url: 'https://api.deepseek.com/v1/chat/completions',
+      // API root; code appends endpoint
+      base_url: 'https://api.deepseek.com/v1',
     },
     openrouter: {
       provider: 'openrouter',
@@ -56,7 +58,8 @@ function providers() {
       api_key: '',
       temperature: 0.7,
       max_tokens: 4096,
-      base_url: 'https://openrouter.ai/api/v1/chat/completions',
+      // API root; code appends endpoint
+      base_url: 'https://openrouter.ai/api/v1',
       extra_headers: {
         'HTTP-Referer': 'akeko.app',
         'X-Title': 'Akeko+ AI Tutor',

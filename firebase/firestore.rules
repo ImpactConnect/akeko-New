@@ -63,6 +63,20 @@ service cloud.firestore {
       // Career Assessments per user (owner-only)
       match /career_assessments/{assessmentId} {
         allow read, create, update, delete: if isSignedIn() && request.auth.uid == uid;
+
+        // Shortlist generation sessions under an assessment (owner-only)
+        match /shortlist_sessions/{sessionId} {
+          allow read, create: if isSignedIn() && request.auth.uid == uid;
+          // Sessions are immutable from client; no client updates/deletes
+          allow update, delete: if false;
+        }
+
+        // Career detail generation sessions under an assessment (owner-only)
+        match /detail_sessions/{sessionId} {
+          allow read, create: if isSignedIn() && request.auth.uid == uid;
+          // Sessions are immutable from client; no client updates/deletes
+          allow update, delete: if false;
+        }
       }
 
       // Career recommendations cache (shortlist) — owner can read; writes only via Admin SDK

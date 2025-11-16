@@ -35,7 +35,10 @@ class ExamPrepModeSelectionPage extends StatelessWidget {
               child: InkWell(
                 onTap: () {
                   if (m['label'] == 'Custom Prep') {
-                    Navigator.pushNamed(context, AppRoutes.examPrepCustomMethod);
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.examPrepCustomMethod,
+                    );
                   } else {
                     Navigator.pushNamed(
                       context,

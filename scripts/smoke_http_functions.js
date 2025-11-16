@@ -24,6 +24,12 @@ async function run() {
     processImageForOCR: `${base}/processImageForOCR`,
     processAudioForSTT: `${base}/processAudioForSTT`,
     generateTTS: `${base}/generateTTS`,
+    examAnswerEvaluate: `${base}/examAnswerEvaluate`,
+    examExplainLike10: `${base}/examExplainLike10`,
+    examTeachTopic: `${base}/examTeachTopic`,
+    examAnalyzeResults: `${base}/examAnalyzeResults`,
+    examPredictCorrectAnswer: `${base}/examPredictCorrectAnswer`,
+    examExplainQuestion: `${base}/examExplainQuestion`,
   };
 
   console.log('Smoke: generateTutorResponse (expect 400 due missing fields)');
@@ -37,6 +43,24 @@ async function run() {
 
   console.log('Smoke: generateTTS (expect 400 due missing fields)');
   console.log(await postJson(endpoints.generateTTS, { uid: 'test' }));
+
+  console.log('Smoke: examAnswerEvaluate (expect 400 due missing fields)');
+  console.log(await postJson(endpoints.examAnswerEvaluate, { question: 'Q?', options: [], student_answer: '' }));
+
+  console.log('Smoke: examExplainLike10 (expect 400 due missing fields)');
+  console.log(await postJson(endpoints.examExplainLike10, { topic: 'Photosynthesis' }));
+
+  console.log('Smoke: examTeachTopic (expect 400 due missing fields)');
+  console.log(await postJson(endpoints.examTeachTopic, { subject: 'Biology' }));
+
+  console.log('Smoke: examAnalyzeResults (expect 400 due missing fields)');
+  console.log(await postJson(endpoints.examAnalyzeResults, { questions_json: 'not-an-array' }));
+
+  console.log('Smoke: examPredictCorrectAnswer (expect 400 due missing fields)');
+  console.log(await postJson(endpoints.examPredictCorrectAnswer, { question: 'Which is...', options: null }));
+
+  console.log('Smoke: examExplainQuestion (expect 400 due missing fields)');
+  console.log(await postJson(endpoints.examExplainQuestion, { question: 'Why...', topic: 'Algebra' }));
 
   console.log('Smoke complete');
 }

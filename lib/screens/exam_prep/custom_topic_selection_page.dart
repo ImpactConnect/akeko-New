@@ -6,10 +6,12 @@ class ExamPrepCustomTopicSelectionPage extends StatefulWidget {
   const ExamPrepCustomTopicSelectionPage({super.key});
 
   @override
-  State<ExamPrepCustomTopicSelectionPage> createState() => _ExamPrepCustomTopicSelectionPageState();
+  State<ExamPrepCustomTopicSelectionPage> createState() =>
+      _ExamPrepCustomTopicSelectionPageState();
 }
 
-class _ExamPrepCustomTopicSelectionPageState extends State<ExamPrepCustomTopicSelectionPage> {
+class _ExamPrepCustomTopicSelectionPageState
+    extends State<ExamPrepCustomTopicSelectionPage> {
   final topics = const [
     'Algebra',
     'Geometry',
@@ -52,8 +54,14 @@ class _ExamPrepCustomTopicSelectionPageState extends State<ExamPrepCustomTopicSe
             onPressed: selected.isEmpty
                 ? null
                 : () {
-                    Navigator.pushNamed(context, AppRoutes.examPrepSessionSetup,
-                        arguments: {'exam': 'Custom', 'subject': selected.join(', ')});
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.examPrepSessionSetup,
+                      arguments: {
+                        'exam': 'Custom',
+                        'subject': selected.join(', '),
+                      },
+                    );
                   },
             child: const Text('Continue'),
           ),

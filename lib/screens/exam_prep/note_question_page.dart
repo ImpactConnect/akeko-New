@@ -6,7 +6,8 @@ class ExamPrepNoteQuestionPage extends StatefulWidget {
   const ExamPrepNoteQuestionPage({super.key});
 
   @override
-  State<ExamPrepNoteQuestionPage> createState() => _ExamPrepNoteQuestionPageState();
+  State<ExamPrepNoteQuestionPage> createState() =>
+      _ExamPrepNoteQuestionPageState();
 }
 
 class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
@@ -21,7 +22,9 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Generated question based on your notes will appear here.'),
+            const Text(
+              'Generated question based on your notes will appear here.',
+            ),
             const Spacer(),
             SizedBox(
               width: double.infinity,

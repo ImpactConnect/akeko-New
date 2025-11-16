@@ -36,12 +36,13 @@ function providers() {
     },
     openai: {
       provider: 'openai',
-      model: 'gpt-4.1',
+      model: 'gpt-4o-mini',
       api_key: '',
       max_tokens: 4096,
       temperature: 0.75,
       top_p: 1,
-      base_url: 'https://api.openai.com/v1/chat/completions',
+      // Base URL should be the API root; endpoints are appended in code
+      base_url: 'https://api.openai.com/v1',
     },
     deepseek: {
       provider: 'deepseek',
@@ -49,7 +50,8 @@ function providers() {
       api_key: '',
       max_tokens: 4096,
       temperature: 0.65,
-      base_url: 'https://api.deepseek.com/v1/chat/completions',
+      // Use API root; code appends `/chat/completions` for OpenAI-compatible providers
+      base_url: 'https://api.deepseek.com/v1',
     },
     openrouter: {
       provider: 'openrouter',
@@ -57,7 +59,8 @@ function providers() {
       api_key: '',
       max_tokens: 4096,
       temperature: 0.7,
-      base_url: 'https://openrouter.ai/api/v1/chat/completions',
+      // Use API root; code appends `/chat/completions`
+      base_url: 'https://openrouter.ai/api/v1',
       extra_headers: {
         'HTTP-Referer': 'akeko.app',
         'X-Title': 'Akeko+ Career Advisor',

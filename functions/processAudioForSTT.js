@@ -22,7 +22,7 @@ exports.processAudioForSTT = functions.https.onRequest(async (req, res) => {
 
     // Speech-to-Text via Google API
     const modelCfg = await loadTutorProviderConfig();
-    const SPEECH_KEY = process.env.GOOGLE_SPEECH_API_KEY || process.env.GOOGLE_SPEECH_API_KEY;
+    const SPEECH_KEY = process.env.GOOGLE_SPEECH_API_KEY || process.env.GOOGLE_API_KEY || '';
     const rawTranscript = await speechToTextFromUrl(
       audio_url,
       SPEECH_KEY,

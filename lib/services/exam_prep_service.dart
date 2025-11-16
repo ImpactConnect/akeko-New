@@ -32,8 +32,9 @@ class ExamPrepService {
     if (createdAt is Timestamp) {
       dateStr = DateFormat('MMM d, yyyy').format(createdAt.toDate());
     } else if (createdAt is num) {
-      dateStr = DateFormat('MMM d, yyyy')
-          .format(DateTime.fromMillisecondsSinceEpoch((createdAt * 1000).round()));
+      dateStr = DateFormat(
+        'MMM d, yyyy',
+      ).format(DateTime.fromMillisecondsSinceEpoch((createdAt * 1000).round()));
     } else {
       dateStr = '';
     }
@@ -45,7 +46,9 @@ class ExamPrepService {
       progress = '${pct.round()}%';
     } else {
       final score = (s['score'] is num) ? (s['score'] as num).toDouble() : 0.0;
-      final questions = (s['questions'] is List) ? (s['questions'] as List) : const [];
+      final questions = (s['questions'] is List)
+          ? (s['questions'] as List)
+          : const [];
       final total = questions.isNotEmpty ? questions.length : 1;
       final computed = ((score / total) * 100).clamp(0, 100).round();
       progress = '$computed%';
@@ -57,5 +60,43 @@ class ExamPrepService {
       'progress': progress,
       'date': dateStr,
     };
+  }
+
+  Future<String> startSession({
+    required String uid,
+    required String exam,
+    required String subject,
+    required int questionCount,
+    String mode = 'Practice',
+  }) async {
+    final doc = _sessionsCol.doc();
+    await doc.set({
+      'user_id': uid,
+      'created_at': FieldValue.serverTimestamp(),
+      'last_updated': FieldValue.serverTimestamp(),
+      'mode': exam,
+      'subject': subject,
+      'question_count': questionCount,
+      'status': 'in_progress',
+      'progress_percent': 0,
+    });
+    return doc.id;
+  }
+
+  Future<void> completeSession({
+    required String sessionId,
+    required String uid,
+    required int correct,
+    required int total,
+  }) async {
+    final pct = total > 0 ? ((correct / total) * 100).round() : 0;
+    await _sessionsCol.doc(sessionId).update({
+      'user_id': uid,
+      'last_updated': FieldValue.serverTimestamp(),
+      'status': 'completed',
+      'score': correct,
+      'total': total,
+      'progress_percent': pct,
+    });
   }
 }

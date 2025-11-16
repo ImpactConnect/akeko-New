@@ -16,4 +16,13 @@ class Constants {
   static const String processImageForOcrEndpoint = '/processImageForOCR';
   static const String processAudioForSttEndpoint = '/processAudioForSTT';
   static const String generateTutorTtsEndpoint = '/generateTTS';
+
+  // Exam Prep AI endpoints (HTTP onRequest)
+  static const String examAnswerEvaluateEndpoint = '/examAnswerEvaluate';
+  static const String examExplainLike10Endpoint = '/examExplainLike10';
+  static const String examTeachTopicEndpoint = '/examTeachTopic';
+  static const String examAnalyzeResultsEndpoint = '/examAnalyzeResults';
+  static const String examPredictCorrectAnswerEndpoint =
+      '/examPredictCorrectAnswer';
+  static const String examExplainQuestionEndpoint = '/examExplainQuestion';
 }

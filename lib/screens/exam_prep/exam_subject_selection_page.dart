@@ -7,10 +7,12 @@ class ExamPrepSubjectSelectionPage extends StatefulWidget {
   const ExamPrepSubjectSelectionPage({super.key, required this.exam});
 
   @override
-  State<ExamPrepSubjectSelectionPage> createState() => _ExamPrepSubjectSelectionPageState();
+  State<ExamPrepSubjectSelectionPage> createState() =>
+      _ExamPrepSubjectSelectionPageState();
 }
 
-class _ExamPrepSubjectSelectionPageState extends State<ExamPrepSubjectSelectionPage> {
+class _ExamPrepSubjectSelectionPageState
+    extends State<ExamPrepSubjectSelectionPage> {
   final List<String> subjects = const [
     'Mathematics',
     'English',
@@ -26,7 +28,9 @@ class _ExamPrepSubjectSelectionPageState extends State<ExamPrepSubjectSelectionP
 
   @override
   Widget build(BuildContext context) {
-    final filtered = subjects.where((s) => s.toLowerCase().contains(query.toLowerCase())).toList();
+    final filtered = subjects
+        .where((s) => s.toLowerCase().contains(query.toLowerCase()))
+        .toList();
     return Scaffold(
       appBar: AppBar(title: Text('Select Subject — ${widget.exam}')),
       body: Padding(
@@ -34,7 +38,10 @@ class _ExamPrepSubjectSelectionPageState extends State<ExamPrepSubjectSelectionP
         child: Column(
           children: [
             TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search subject'),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search subject',
+              ),
               onChanged: (v) => setState(() => query = v),
             ),
             const SizedBox(height: 12),
@@ -61,10 +68,7 @@ class _ExamPrepSubjectSelectionPageState extends State<ExamPrepSubjectSelectionP
                         Navigator.pushNamed(
                           context,
                           AppRoutes.examPrepSessionSetup,
-                          arguments: {
-                            'exam': widget.exam,
-                            'subject': selected,
-                          },
+                          arguments: {'exam': widget.exam, 'subject': selected},
                         );
                       },
                 child: const Text('Continue'),

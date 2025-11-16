@@ -8,8 +8,14 @@ class ExamPrepCustomMethodSelectionPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final methods = [
-      {'label': 'Course/Topic-based Practice', 'route': AppRoutes.examPrepCourseTopicForm},
-      {'label': 'Practice from My Notes', 'route': AppRoutes.examPrepUploadNotes},
+      {
+        'label': 'Course/Topic-based Practice',
+        'route': AppRoutes.examPrepCourseTopicForm,
+      },
+      {
+        'label': 'Practice from My Notes',
+        'route': AppRoutes.examPrepUploadNotes,
+      },
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('Custom Prep')),

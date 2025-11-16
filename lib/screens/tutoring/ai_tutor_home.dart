@@ -459,7 +459,7 @@ class _TutorFeatureCard extends StatelessWidget {
             color: Colors.black.withOpacity(isDark ? 0.12 : 0.06),
             blurRadius: 8,
             offset: const Offset(0, 3),
-          )
+          ),
         ],
       ),
       child: Padding(

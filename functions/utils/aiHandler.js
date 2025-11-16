@@ -4,6 +4,23 @@ const fetch = require('node-fetch');
 // Generic utilities used by career advisor remain intact
 
 // Career advisor: resolve active provider and load its config from career_ai/ai_providers/items/{provider}
+function resolveApiKey(providerId, initialKey) {
+  const prov = (providerId || 'openai').toLowerCase();
+  let key = initialKey || '';
+  if (!key || key === 'ENV_VAR_REFERENCE' || key === 'ENV') {
+    if (prov === 'openai') {
+      key = process.env.OPENAI_API_KEY || '';
+    } else if (prov === 'google' || prov === 'gemini') {
+      key = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+    } else if (prov === 'deepseek') {
+      key = process.env.DEEPSEEK_API_KEY || '';
+    } else if (prov === 'openrouter') {
+      key = process.env.OPENROUTER_API_KEY || '';
+    }
+  }
+  return key;
+}
+
 async function getAIConfig(provider) {
   const db = admin.firestore();
   // If provider not specified, get active provider
@@ -14,9 +31,10 @@ async function getAIConfig(provider) {
   const provSnap = await db.collection('career_ai').doc('ai_providers').collection('items').doc(provider).get();
   if (!provSnap.exists) throw new Error(`Career provider config missing: ${provider}`);
   const d = provSnap.data() || {};
+  const resolvedKey = resolveApiKey(provider, d.apiKey || d.api_key || '');
   return {
     provider,
-    apiKey: d.apiKey || d.api_key || '',
+    apiKey: resolvedKey,
     apiBase: d.apiBase || d.base_url || undefined,
     model: d.model || 'gpt-4o-mini',
     temperature: d.temperature ?? 0.7,
@@ -97,6 +115,46 @@ async function callLLMCareer(config, promptOrMessages) {
   return callLLMGeneric(providerCfg, messages);
 }
 
+// ===== Exam Prep helpers (exam_prep) =====
+// Load active provider from exam_prep/config
+async function loadExamActiveProvider() {
+  const doc = await admin.firestore().doc('exam_prep/config').get();
+  return doc.exists ? ((doc.data() || {}).active_provider || 'openai') : 'openai';
+}
+
+// Load provider config from exam_prep/ai_providers/items/{provider}
+async function loadExamProviderConfig(providerId) {
+  const pid = providerId || (await loadExamActiveProvider());
+  const doc = await admin.firestore().doc(`exam_prep/ai_providers/items/${pid}`).get();
+  if (!doc.exists) throw new Error(`Exam Prep provider config missing: ${pid}`);
+  const d = doc.data() || {};
+  // Resolve API key from env if placeholder present
+  const resolvedKey = resolveApiKey(d.provider || pid || 'openai', d.apiKey || d.api_key || '');
+  return {
+    provider: d.provider || pid || 'openai',
+    apiKey: resolvedKey,
+    apiBase: d.apiBase || d.base_url || undefined,
+    model: d.model || 'gpt-4o-mini',
+    temperature: d.temperature ?? 0.4,
+    maxTokens: d.maxTokens ?? d.max_tokens ?? 2048,
+    extraHeaders: d.extra_headers || undefined,
+  };
+}
+
+// Exam Prep system prompts from exam_prep/system_prompts/items/{promptId}
+async function getExamPrompt(promptId) {
+  const doc = await admin.firestore().doc(`exam_prep/system_prompts/items/${promptId}`).get();
+  if (!doc.exists) throw new Error(`Exam Prep prompt not found: ${promptId}`);
+  const d = doc.data() || {};
+  return { id: d.id || promptId, content: d.template || d.content || '' };
+}
+
+// Exam Prep settings from exam_prep/ai_settings
+async function getExamSettings() {
+  const doc = await admin.firestore().doc('exam_prep/ai_settings').get();
+  return doc.exists ? (doc.data() || {}) : {};
+}
+
 // ===== Tutor-specific helpers (tutor_ai) =====
 
 // Load active provider from tutor_ai/model_config/items/active_provider
@@ -111,9 +169,10 @@ async function loadTutorProviderConfig(providerId) {
   const doc = await admin.firestore().doc(`tutor_ai/ai_providers/items/${pid}`).get();
   if (!doc.exists) throw new Error(`Tutor provider config missing: ${pid}`);
   const d = doc.data() || {};
+  const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
   return {
     provider: pid,
-    apiKey: d.apiKey || d.api_key || '',
+    apiKey: resolvedKey,
     apiBase: d.apiBase || d.base_url || undefined,
     model: d.model || 'gpt-4o-mini',
     temperature: d.temperature ?? 0.7,
@@ -316,6 +375,11 @@ module.exports = {
   fillTemplate,
   callLLM,
   callLLMCareer,
+  // exam prep exports
+  loadExamActiveProvider,
+  loadExamProviderConfig,
+  getExamPrompt,
+  getExamSettings,
   // tutor exports
   loadTutorActiveProvider,
   loadTutorProviderConfig,

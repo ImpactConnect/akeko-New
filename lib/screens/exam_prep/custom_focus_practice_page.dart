@@ -5,10 +5,15 @@ import '../../widgets/common/toolkits_sheet.dart';
 class ExamPrepFocusPracticePage extends StatefulWidget {
   final String course;
   final String topics;
-  const ExamPrepFocusPracticePage({super.key, required this.course, required this.topics});
+  const ExamPrepFocusPracticePage({
+    super.key,
+    required this.course,
+    required this.topics,
+  });
 
   @override
-  State<ExamPrepFocusPracticePage> createState() => _ExamPrepFocusPracticePageState();
+  State<ExamPrepFocusPracticePage> createState() =>
+      _ExamPrepFocusPracticePageState();
 }
 
 class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
@@ -16,7 +21,11 @@ class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
   int questionCount = 10;
 
   List<String> _deriveFocus(String topics) {
-    final items = topics.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final items = topics
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
     if (items.isEmpty) return ['Revise core concepts'];
     return items.map((t) => 'Focus: $t fundamentals').toList();
   }
@@ -34,23 +43,28 @@ class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
           children: [
             Card(
               elevation: 1,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${widget.course}', style: theme.textTheme.titleMedium),
+                    Text(
+                      '${widget.course}',
+                      style: theme.textTheme.titleMedium,
+                    ),
                     const SizedBox(height: 4),
-                    Text('Topics: ${widget.topics}', style: theme.textTheme.bodySmall),
+                    Text(
+                      'Topics: ${widget.topics}',
+                      style: theme.textTheme.bodySmall,
+                    ),
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: [
-                        for (final f in focus)
-                          Chip(label: Text(f)),
-                      ],
+                      children: [for (final f in focus) Chip(label: Text(f))],
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -65,7 +79,9 @@ class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
             const SizedBox(height: 16),
             Card(
               elevation: 1,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -76,23 +92,29 @@ class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
                       title: const Text('Multiple Choice (MCQ)'),
                       value: 'MCQ',
                       groupValue: questionType,
-                      onChanged: (v) => setState(() => questionType = v ?? 'MCQ'),
+                      onChanged: (v) =>
+                          setState(() => questionType = v ?? 'MCQ'),
                     ),
                     RadioListTile<String>(
                       title: const Text('Theory / Open Answer'),
                       value: 'Theory',
                       groupValue: questionType,
-                      onChanged: (v) => setState(() => questionType = v ?? 'MCQ'),
+                      onChanged: (v) =>
+                          setState(() => questionType = v ?? 'MCQ'),
                     ),
                     const SizedBox(height: 12),
-                    Text('Number of questions', style: theme.textTheme.titleSmall),
+                    Text(
+                      'Number of questions',
+                      style: theme.textTheme.titleSmall,
+                    ),
                     Slider(
                       value: questionCount.toDouble(),
                       min: 5,
                       max: 50,
                       divisions: 9,
                       label: '$questionCount',
-                      onChanged: (v) => setState(() => questionCount = v.round()),
+                      onChanged: (v) =>
+                          setState(() => questionCount = v.round()),
                     ),
                     const SizedBox(height: 12),
                     SizedBox(

@@ -39,9 +39,24 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
       // Fallback sample when not signed in
       setState(() {
         recentSessions = [
-          {'exam': 'WAEC', 'subject': 'Mathematics', 'progress': '40%', 'date': 'Nov 2, 2025'},
-          {'exam': 'JAMB', 'subject': 'English', 'progress': '25%', 'date': 'Oct 29, 2025'},
-          {'exam': 'Custom', 'subject': 'Biology – Cells', 'progress': '53%', 'date': 'Oct 25, 2025'},
+          {
+            'exam': 'WAEC',
+            'subject': 'Mathematics',
+            'progress': '40%',
+            'date': 'Nov 2, 2025',
+          },
+          {
+            'exam': 'JAMB',
+            'subject': 'English',
+            'progress': '25%',
+            'date': 'Oct 29, 2025',
+          },
+          {
+            'exam': 'Custom',
+            'subject': 'Biology – Cells',
+            'progress': '53%',
+            'date': 'Oct 25, 2025',
+          },
         ];
         _loadingSessions = false;
       });
@@ -80,7 +95,9 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
             // Intro card with robot icon
             Card(
               elevation: 2,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Row(
@@ -147,7 +164,9 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
             const SizedBox(height: 8),
             Card(
               elevation: 1,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: LayoutBuilder(
                 builder: (ctx, constraints) {
                   // Estimate a responsive height relative to viewport
@@ -156,16 +175,19 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                   return SizedBox(
                     height: recentHeight.toDouble(),
                     child: _loadingSessions
-                        ? const Center(child: Padding(
-                            padding: EdgeInsets.all(12),
-                            child: CircularProgressIndicator(),
-                          ))
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(12),
+                              child: CircularProgressIndicator(),
+                            ),
+                          )
                         : ListView.separated(
                             primary: false,
                             physics: const BouncingScrollPhysics(),
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             itemCount: recentSessions.length,
-                            separatorBuilder: (_, __) => const Divider(height: 0),
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 0),
                             itemBuilder: (ctx, i) {
                               final s = recentSessions[i];
                               return ListTile(
@@ -182,7 +204,9 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                 ),
                                 trailing: IconButton(
                                   icon: const Icon(Icons.delete_outline),
-                                  onPressed: () => setState(() => recentSessions.removeAt(i)),
+                                  onPressed: () => setState(
+                                    () => recentSessions.removeAt(i),
+                                  ),
                                 ),
                                 onTap: () {
                                   Navigator.pushNamed(
@@ -264,7 +288,11 @@ class _FeatureCard extends StatelessWidget {
                 color: theme.colorScheme.primaryContainer,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, size: 24, color: theme.colorScheme.onPrimaryContainer),
+              child: Icon(
+                icon,
+                size: 24,
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -272,7 +300,12 @@ class _FeatureCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(title, style: theme.textTheme.bodyMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(
+                    title,
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     subtitle,

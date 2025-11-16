@@ -107,14 +107,22 @@ class MyApp extends StatelessWidget {
             AppRoutes.careerAssessmentIntro: (_) => const AssessmentIntroPage(),
             // Exam Prep AI static routes
             AppRoutes.examPrepIntro: (_) => const ExamPrepIntroPage(),
-            AppRoutes.examPrepModeSelect: (_) => const ExamPrepModeSelectionPage(),
-            AppRoutes.examPrepCustomMethod: (_) => const ExamPrepCustomMethodSelectionPage(),
-            AppRoutes.examPrepTopicSelect: (_) => const ExamPrepCustomTopicSelectionPage(),
-            AppRoutes.examPrepCourseTopicForm: (_) => const ExamPrepCourseTopicFormPage(),
-            AppRoutes.examPrepDifficulty: (_) => const ExamPrepCustomDifficultyPage(),
-            AppRoutes.examPrepUploadNotes: (_) => const ExamPrepUploadNotesPage(),
-            AppRoutes.examPrepNoteSummary: (_) => const ExamPrepNoteSummaryPage(),
-            AppRoutes.examPrepNoteQuestions: (_) => const ExamPrepNoteQuestionPage(),
+            AppRoutes.examPrepModeSelect: (_) =>
+                const ExamPrepModeSelectionPage(),
+            AppRoutes.examPrepCustomMethod: (_) =>
+                const ExamPrepCustomMethodSelectionPage(),
+            AppRoutes.examPrepTopicSelect: (_) =>
+                const ExamPrepCustomTopicSelectionPage(),
+            AppRoutes.examPrepCourseTopicForm: (_) =>
+                const ExamPrepCourseTopicFormPage(),
+            AppRoutes.examPrepDifficulty: (_) =>
+                const ExamPrepCustomDifficultyPage(),
+            AppRoutes.examPrepUploadNotes: (_) =>
+                const ExamPrepUploadNotesPage(),
+            AppRoutes.examPrepNoteSummary: (_) =>
+                const ExamPrepNoteSummaryPage(),
+            AppRoutes.examPrepNoteQuestions: (_) =>
+                const ExamPrepNoteQuestionPage(),
             // Static mapping for shortlist/detail when no args are needed
           },
           onGenerateRoute: (settings) {
@@ -182,7 +190,8 @@ class MyApp extends StatelessWidget {
                 final exam = args?['exam'] as String? ?? 'Exam';
                 final subject = args?['subject'] as String? ?? 'Subject';
                 return MaterialPageRoute(
-                  builder: (_) => ExamPrepSessionSetupPage(exam: exam, subject: subject),
+                  builder: (_) =>
+                      ExamPrepSessionSetupPage(exam: exam, subject: subject),
                 );
               case AppRoutes.examPrepQuestion:
                 final exam = args?['exam'] as String? ?? 'Exam';
@@ -190,6 +199,7 @@ class MyApp extends StatelessWidget {
                 final count = args?['questionCount'] as int? ?? 10;
                 final mode = args?['mode'] as String? ?? 'Practice';
                 final questionType = args?['questionType'] as String?;
+                final sessionId = args?['sessionId'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => ExamPrepQuestionPage(
                     exam: exam,
@@ -197,16 +207,20 @@ class MyApp extends StatelessWidget {
                     questionCount: count,
                     mode: mode,
                     questionType: questionType,
+                    sessionId: sessionId,
                   ),
                 );
               case AppRoutes.examPrepFocusPractice:
                 final course = args?['course'] as String? ?? 'Course';
                 final topics = args?['topics'] as String? ?? 'Topics';
                 return MaterialPageRoute(
-                  builder: (_) => ExamPrepFocusPracticePage(course: course, topics: topics),
+                  builder: (_) =>
+                      ExamPrepFocusPracticePage(course: course, topics: topics),
                 );
               case AppRoutes.examPrepSummary:
-                return MaterialPageRoute(builder: (_) => const ExamPrepSummaryPage());
+                return MaterialPageRoute(
+                  builder: (_) => const ExamPrepSummaryPage(),
+                );
               case AppRoutes.careerShortlist:
                 final id = args?['assessmentId'] as String?;
                 return MaterialPageRoute(

@@ -18,7 +18,9 @@ class ExamPrepUploadNotesPage extends StatelessWidget {
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File picker coming soon')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('File picker coming soon')),
+                );
               },
               icon: const Icon(Icons.upload_file),
               label: const Text('Upload PDF'),

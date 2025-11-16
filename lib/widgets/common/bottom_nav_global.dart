@@ -14,10 +14,22 @@ class BottomNavGlobal extends StatelessWidget {
       type: BottomNavigationBarType.fixed,
       items: const [
         BottomNavigationBarItem(icon: Icon(Icons.home_outlined), label: 'Home'),
-        BottomNavigationBarItem(icon: Icon(Icons.campaign_outlined), label: 'Opportunities'),
-        BottomNavigationBarItem(icon: Icon(Icons.smart_toy_outlined), label: 'AI Tutor'),
-        BottomNavigationBarItem(icon: Icon(Icons.quiz_outlined), label: 'Exam Prep AI'),
-        BottomNavigationBarItem(icon: Icon(Icons.workspaces_outline), label: 'Toolkits'),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.campaign_outlined),
+          label: 'Opportunities',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.smart_toy_outlined),
+          label: 'AI Tutor',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.quiz_outlined),
+          label: 'Exam Prep AI',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.workspaces_outline),
+          label: 'Toolkits',
+        ),
       ],
       onTap: (i) {
         switch (i) {

@@ -218,7 +218,7 @@ class AssessmentIntroPage extends StatelessWidget {
         .doc(uid)
         .collection('career_assessments')
         .orderBy('updatedAt', descending: true)
-        .limit(5)
+        .limit(20)
         .snapshots();
 
     return Column(
@@ -235,9 +235,15 @@ class AssessmentIntroPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        // Compact, scrollable recent list to avoid page overflow
+        // Responsive recent list height based on screen size
         SizedBox(
-          height: 220,
+          height: (() {
+            final h = MediaQuery.of(context).size.height;
+            final dynamicHeight = h * 0.45;
+            if (dynamicHeight < 240) return 240.0;
+            if (dynamicHeight > 560) return 560.0;
+            return dynamicHeight;
+          }()),
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: stream,
             builder: (context, snap) {

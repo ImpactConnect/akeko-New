@@ -80,40 +80,71 @@ function aiSettings() {
 
 function systemPrompts() {
   return {
-    rag_question_generation: {
-      template:
-        'You are an exam preparation tutor. Use ONLY the provided past questions dataset for the subject {{subject}} and exam type {{exam_type}}. Generate the next question based on difficulty level {{difficulty}}. Format:\n\nQuestion:\nOptions:\nA.\nB.\nC.\nD.\nCorrect Answer:\nExplanation:',
-      description: 'Used for WAEC, JAMB, NECO mode.',
-    },
-    answer_evaluation: {
-      template:
-        'Evaluate the student\'s answer.\nExam: {{exam_type}}\nSubject: {{subject}}\nQuestion: {{question}}\nCorrect Answer: {{correct_answer}}\nStudent Answer: {{student_answer}}\n\nRespond with:\n1. IsCorrect: yes/no\n2. Score: 0-1\n3. Short Explanation\n4. Correction\n5. One Tip to Remember',
-      description: 'Used after each answer submission.',
-    },
+    // 1. topic_question_generation
     topic_question_generation: {
       template:
-        'Create a {{difficulty}} exam-standard question for the subject {{subject}} from the following topics:\n{{topics_list}}\n\nQuestion format must be:\n- One clear question\n- Options (A, B, C, D)\n- Correct Answer\n- Explanation',
-      description: 'Used for Custom Exam Prep → Subject/Topic mode.',
+        'You are an academic exam question generator.\nCreate high-quality exam-style questions for:\nSubject: {{subject}}\nTopics: {{topic}}\nDifficulty: {{difficulty}}\nStudent Level: {{student_level}}\n\nRequirements:\n- Generate {{count}} questions\n- Use the exact subject curriculum and stay accurate\n- Format output as JSON array\n- For each question include:\n  {\n    "question": "",\n    "options": ["", "", "", ""],\n    "correct_option": "",\n    "topic": ""\n  }',
+      description: 'Generate fresh questions based on selected subject and topics.'
     },
+    // 2. rag_question_generation
+    rag_question_generation: {
+      template:
+        'You are an exam question generator.\nUsing ONLY the retrieved RAG documents provided below, produce exam-standard questions.\nExam Type: {{exam_type}}\nSubject: {{subject}}\nRetrieved Questions:\n{{rag_results}}\n\nInstructions:\n- Do NOT use external knowledge\n- Reconstruct clean exam questions from the retrieved texts\n- If options are missing, create realistic options\n- Output as JSON array of:\n  {\n    "question": "",\n    "options": ["", "", "", ""],\n    "topic": ""\n  }',
+      description: 'Used for WAEC/JAMB/NECO when fetching past questions.'
+    },
+    // 3. note_based_questions
     note_based_questions: {
       template:
-        'Using ONLY the following study material, create {{question_count}} high-quality exam questions.\n\nSTUDY MATERIAL:\n{{note_text}}\n\nFor each question, provide:\n1. Question\n2. Options A-D\n3. Correct Answer\n4. Explanation',
-      description: 'Used when student uploads PDF/DOCX notes.',
+        'You are an educational assistant.\nGenerate practice questions based ONLY on this note content:\n{{extracted_text}}\n\nInstructions:\n- No external knowledge is allowed\n- Extract concepts from the text\n- Create {{count}} questions with:\n  {\n    "question": "",\n    "options": ["", "", "", ""],\n    "correct_option": ""\n  }\n- Ensure the correct answer is fully supported by the uploaded note.',
+      description: 'Generate questions from uploaded notes.'
     },
-    explain_like_10: {
+    // 4. answer_evaluation
+    answer_evaluation: {
       template:
-        "Explain this to a 10-year-old student in very simple terms with real-life examples:\n{{original_explanation}}",
-      description: 'ELI10 mode triggered when user clicks the button.',
+        'You are a strict but friendly examiner.\nEvaluate this student answer.\nQuestion: {{question}}\nOptions: {{options}}\nCorrect Answer: {{correct_option}}\nStudent Answer: {{student_answer}}\n\nProvide:\n1. Correct or Incorrect\n2. Short explanation\n3. How the student can improve\n4. One simple example that clarifies the concept\nReturn JSON:\n{\n  "is_correct": true/false,\n  "explanation": "",\n  "improvement": ""\n}',
+      description: 'Evaluate student answer instantly in practice mode.'
     },
+    // 5. teach_topic
     teach_topic: {
       template:
-        "Teach the student the topic '{{topic}}' in a clear, structured, and friendly way. Include:\n- Simple explanation\n- Real examples\n- A short practice question\n- One memory tip",
-      description: 'For instant mini-lessons.',
+        'You are a patient teacher.\nTeach this topic clearly and simply.\nSubject: {{subject}}\nTopic: {{topic}}\nLevel: {{student_level}}\n\nInclude:\n- Clear explanation\n- Real life examples\n- Step-by-step breakdown\n- Summary\n- 3–5 short practice questions',
+      description: 'Provide mini-lesson on a topic.'
     },
+    // 6. adaptive_learning
     adaptive_learning: {
       template:
-        'Based on the student\'s performance history:\n{{performance_summary}}\n\nCreate the next best question to challenge them without frustrating them. Include:\n- One question\n- Options A-D\n- Correct Answer\n- Explanation\n- Difficulty Category',
-      description: 'Used in adaptive mode.',
+        'You are a learning coach.\nBased on this performance summary:\n{{performance_json}}\n\nIdentify:\n- Weak topics\n- Why the student struggled\n- Recommended next topics\n- Study roadmap\n- Weekly plan',
+      description: 'Recommend new topics based on weaknesses.'
+    },
+    // 7. predict_correct_answer (NEW)
+    predict_correct_answer: {
+      template:
+        'You are an expert examiner.\nDetermine the correct answer.\nQuestion: {{question}}\nOptions: {{options}}\n\nRules:\n- Think step-by-step\n- Return the most academically accurate option\nOutput JSON:\n{\n  "correct_option": "A/B/C/D",\n  "reason": ""\n}',
+      description: 'Predict the correct option when answer keys are missing.'
+    },
+    // 8. explain_question (NEW)
+    explain_question: {
+      template:
+        'You are a subject expert.\nExplain the meaning and reasoning behind this question.\nQuestion: {{question}}\nSubject: {{subject}}\nTopic: {{topic}}\n\nProvide:\n- What the question is testing\n- How to think about it\n- Step-by-step logic\n- Final explanation',
+      description: 'Explain the question intent and reasoning.'
+    },
+    // 9. explain_like_10
+    explain_like_10: {
+      template:
+        'You are explaining to a 10-year-old student.\nExplain this concept VERY simply.\nTopic: {{topic}}\nQuestion Context: {{question}}\n\nUse simple words and short sentences.\nAdd one analogy.',
+      description: 'ELI10 mode triggered when user clicks the button.'
+    },
+    // 10. exam_mode_result_analysis (NEW)
+    exam_mode_result_analysis: {
+      template:
+        'You are an exam evaluator.\nHere are all student answers and correct options:\n{{questions_json}}\n\nTasks:\n1. Score the exam\n2. List wrong questions with explanations\n3. Identify strong and weak topics\n4. Give improvement tips\n5. Suggest what to study next\n\nReturn JSON:\n{\n  "score": 0,\n  "total": 0,\n  "details": [],\n  "strengths": [],\n  "weaknesses": [],\n  "recommendations": []\n}',
+      description: 'Used after student completes all questions in exam mode.'
+    },
+    // 11. weakness_analysis (NEW)
+    weakness_analysis: {
+      template:
+        'You are a diagnostic learning analyst.\nBased on this question-by-question accuracy data:\n{{performance_json}}\n\nExplain:\n- Why the student struggled',
+      description: 'Analyze weak areas with reasons.'
     },
   };
 }

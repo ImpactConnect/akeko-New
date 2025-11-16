@@ -8,9 +8,13 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:record/record.dart';
+import 'dart:io';
+// Replaced legacy downloads_path_provider_28 with FileSaver for modern Android MediaStore
+import 'package:file_saver/file_saver.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:open_filex/open_filex.dart';
+import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
 import 'package:pdf/widgets.dart' as pw;
@@ -147,7 +151,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                 child: Text('Export session as DOCX'),
               ),
             ],
-          )
+          ),
         ],
       ),
       body: user == null
@@ -602,8 +606,6 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     }
   }
 
-  
-
   @override
   void dispose() {
     _textFocus.dispose();
@@ -634,9 +636,13 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             final header = pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text('Study Session',
-                    style: pw.TextStyle(
-                        fontSize: 20, fontWeight: pw.FontWeight.bold)),
+                pw.Text(
+                  'Study Session',
+                  style: pw.TextStyle(
+                    fontSize: 20,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
                 pw.SizedBox(height: 6),
                 pw.Text('${widget.subject} • ${widget.level}'),
                 pw.SizedBox(height: 12),
@@ -644,19 +650,28 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               ],
             );
             final entries = msgs.map((m) {
-              final role = (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
+              final role =
+                  (m['role'] as String?) ??
+                  (m['sender'] as String?) ??
+                  'assistant';
               final time = (m['createdAt'] is Timestamp)
                   ? (m['createdAt'] as Timestamp).toDate().toLocal().toString()
                   : '';
-              final content = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+              final content =
+                  (m['content'] as String?) ?? (m['message'] as String? ?? '');
               return pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    role == 'user' ? 'You' : role == 'system' ? 'System' : 'AI Tutor',
+                    role == 'user'
+                        ? 'You'
+                        : role == 'system'
+                        ? 'System'
+                        : 'AI Tutor',
                     style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                   ),
-                  if (time.isNotEmpty) pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
+                  if (time.isNotEmpty)
+                    pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
                   pw.SizedBox(height: 4),
                   pw.Text(content),
                   pw.SizedBox(height: 10),
@@ -669,21 +684,46 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       );
 
       final bytes = await doc.save();
-      final filename = 'session-${DateTime.now().millisecondsSinceEpoch}.pdf';
-      final ref = _storage.ref().child(
-          'exports/${user.uid}/${widget.sessionId}/$filename');
-      await ref.putData(Uint8List.fromList(bytes),
-          SettableMetadata(contentType: 'application/pdf'));
-      final url = await ref.getDownloadURL();
+      final filename =
+          'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
+      String? savedPath;
+      try {
+        savedPath = await FileSaver.instance.saveFile(
+          name: filename,
+          bytes: bytes,
+          ext: 'pdf',
+          mimeType: MimeType.pdf,
+        );
+      } catch (e) {
+        // Fall back: save to app documents directory if FileSaver fails
+        try {
+          final dir = await getApplicationDocumentsDirectory();
+          final filePath = p.join(dir.path, filename);
+          final outFile = File(filePath);
+          await outFile.writeAsBytes(bytes, flush: true);
+          savedPath = filePath;
+        } catch (_) {}
+      }
+
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('PDF exported. Opening…')),
-      );
-      await _openUrl(url);
+      if (savedPath != null && savedPath.isNotEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Saved: $filename')));
+        await OpenFilex.open(savedPath);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Export failed: unable to save file')),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Export failed: ${e is FirebaseException ? e.message ?? 'Firestore/Storage error' : 'Unexpected error'}')),
+        SnackBar(
+          content: Text(
+            'Export failed: ${e is FirebaseException ? e.message ?? 'Firestore/Storage error' : 'Unexpected error'}',
+          ),
+        ),
       );
     }
   }
@@ -692,8 +732,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     if (url.isEmpty) return;
     final uri = Uri.parse(url);
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Could not open URL')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not open URL')));
     }
   }
 }

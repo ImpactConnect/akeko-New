@@ -6,10 +6,12 @@ class ExamPrepCustomDifficultyPage extends StatefulWidget {
   const ExamPrepCustomDifficultyPage({super.key});
 
   @override
-  State<ExamPrepCustomDifficultyPage> createState() => _ExamPrepCustomDifficultyPageState();
+  State<ExamPrepCustomDifficultyPage> createState() =>
+      _ExamPrepCustomDifficultyPageState();
 }
 
-class _ExamPrepCustomDifficultyPageState extends State<ExamPrepCustomDifficultyPage> {
+class _ExamPrepCustomDifficultyPageState
+    extends State<ExamPrepCustomDifficultyPage> {
   String difficulty = 'Medium';
 
   @override
@@ -48,7 +50,10 @@ class _ExamPrepCustomDifficultyPageState extends State<ExamPrepCustomDifficultyP
               Navigator.pushNamed(
                 context,
                 AppRoutes.examPrepSessionSetup,
-                arguments: {'exam': 'Custom', 'subject': 'Difficulty $difficulty'},
+                arguments: {
+                  'exam': 'Custom',
+                  'subject': 'Difficulty $difficulty',
+                },
               );
             },
             child: const Text('Continue'),

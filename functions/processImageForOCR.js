@@ -22,7 +22,7 @@ exports.processImageForOCR = functions.https.onRequest(async (req, res) => {
 
     // Extract raw text via Vision API
     const modelCfg = await loadTutorProviderConfig();
-    const OCR_KEY = process.env.GOOGLE_VISION_API_KEY || process.env.GOOGLE_VISION_API_KEY;
+    const OCR_KEY = process.env.GOOGLE_VISION_API_KEY || process.env.GOOGLE_API_KEY || '';
     const extracted = await visionExtractText(image_url, OCR_KEY);
 
     // Clean/normalize extracted text via LLM using app_config prompt

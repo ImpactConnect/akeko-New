@@ -66,7 +66,7 @@ exports.generateTutorResponse = functions.https.onRequest(async (req, res) => {
     // Optional TTS
     let voiceUrl = null;
     if (tutorSettings?.enable_tts || tutorSettings?.tts?.enabled) {
-      const TTS_KEY = process.env.GOOGLE_TTS_API_KEY || process.env.GOOGLE_TTS_API_KEY; // keep env only
+      const TTS_KEY = process.env.GOOGLE_TTS_API_KEY || process.env.GOOGLE_API_KEY || '';
       try {
         const voiceName = tutorSettings?.default_voice_name || undefined;
         const langCode = language || tutorSettings?.default_voice_language || 'en-US';
