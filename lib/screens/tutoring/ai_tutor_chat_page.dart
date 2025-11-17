@@ -43,6 +43,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   final _imagePicker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
   bool _isSending = false;
+  bool _awaitingAI = false;
+  DateTime? _lastUserSendAt;
+  List<Map<String, dynamic>> _cachedMessages = [];
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream(String uid) {
     return _db
@@ -58,7 +61,11 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   Future<bool> _sendMessage(String text) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || text.trim().isEmpty) return false;
-    setState(() => _isSending = true);
+    setState(() {
+      _isSending = true;
+      _awaitingAI = true;
+      _lastUserSendAt = DateTime.now();
+    });
     try {
       await _db
           .collection('users')
@@ -159,19 +166,39 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _messagesStream(user.uid),
               builder: (ctx, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
+                // Avoid full-screen blank during transient waits by rendering cached messages
                 final docs = snap.data?.docs ?? const [];
-                final messages = docs.map((d) => d.data()).toList();
-                return Column(
+                List<Map<String, dynamic>> messages;
+                if (snap.hasData) {
+                  messages = docs.map((d) => d.data()).toList();
+                  _cachedMessages = messages;
+                } else {
+                  messages = _cachedMessages;
+                }
+                // Determine whether to show an inline "Thinking" status
+                DateTime? lastAssistantTs;
+                for (final m in messages) {
+                  final role = (m['role'] as String?) ?? (m['sender'] as String?) ?? '';
+                  if (role == 'assistant') {
+                    final ts = (m['createdAt'] as Timestamp?)?.toDate() ?? (m['time'] as Timestamp?)?.toDate();
+                    if (ts != null && (lastAssistantTs == null || ts.isAfter(lastAssistantTs))) {
+                      lastAssistantTs = ts;
+                    }
+                  }
+                }
+                final showThinking = _awaitingAI && !((lastAssistantTs != null) && (_lastUserSendAt == null || lastAssistantTs!.isAfter(_lastUserSendAt!)));
+
+                return Stack(
                   children: [
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: messages.length,
-                        itemBuilder: (ctx, i) {
-                          final m = messages[i];
+                    Column(
+                      children: [
+                        Expanded(
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(16),
+                            physics: const ClampingScrollPhysics(),
+                            itemCount: messages.length,
+                            itemBuilder: (ctx, i) {
+                              final m = messages[i];
                           final role =
                               (m['role'] as String?) ??
                               (m['sender'] as String?) ??
@@ -293,49 +320,93 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                               ),
                             ),
                           );
-                        },
-                      ),
-                    ),
-                    SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _controller,
-                                minLines: 1,
-                                maxLines: 4,
-                                decoration: const InputDecoration(
-                                  hintText: 'Ask a question or type a topic…',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton(
-                              icon: const Icon(Icons.add),
-                              onPressed: _showInputOptions,
-                            ),
-                            const SizedBox(width: 8),
-                            ElevatedButton(
-                              onPressed: _isSending
-                                  ? null
-                                  : () {
-                                      final text = _controller.text.trim();
+                            },
+                          ),
+                        ),
+                        SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _controller,
+                                    focusNode: _textFocus,
+                                    textInputAction: TextInputAction.send,
+                                    onSubmitted: (value) {
+                                      final text = value.trim();
                                       if (text.isEmpty) return;
-                                      // Clear immediately so the button re-enables
                                       _controller.clear();
-                                      FocusScope.of(context).unfocus();
-                                      // Fire-and-forget send; don't await to avoid UI lock
                                       _sendMessage(text);
                                     },
-                              child: const Icon(Icons.send),
+                                    minLines: 1,
+                                    maxLines: 4,
+                                    decoration: const InputDecoration(
+                                      hintText: 'Ask a question or type a topic…',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  icon: const Icon(Icons.add),
+                                  onPressed: _showInputOptions,
+                                ),
+                                const SizedBox(width: 8),
+                                ElevatedButton(
+                                  onPressed: _isSending
+                                      ? null
+                                      : () {
+                                          final text = _controller.text.trim();
+                                          if (text.isEmpty) return;
+                                          // Clear immediately so the button re-enables
+                                          _controller.clear();
+                                          // Keep focus so user can type the next message seamlessly
+                                          _textFocus.requestFocus();
+                                          // Fire-and-forget send; don't await to avoid UI lock
+                                          _sendMessage(text);
+                                        },
+                                  child: const Icon(Icons.send),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (showThinking)
+                      Positioned(
+                        bottom: 72,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface.withOpacity(0.9),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.08),
+                                  blurRadius: 8,
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: const [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                                SizedBox(width: 8),
+                                Text('Analyzing your question…'),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 );
               },

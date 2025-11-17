@@ -170,11 +170,12 @@ async function loadTutorProviderConfig(providerId) {
   if (!doc.exists) throw new Error(`Tutor provider config missing: ${pid}`);
   const d = doc.data() || {};
   const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
+  const defaultModel = (pid === 'google' || pid === 'gemini') ? 'gemini-1.5-flash' : 'gpt-4o-mini';
   return {
     provider: pid,
     apiKey: resolvedKey,
     apiBase: d.apiBase || d.base_url || undefined,
-    model: d.model || 'gpt-4o-mini',
+    model: d.model || defaultModel,
     temperature: d.temperature ?? 0.7,
     maxTokens: d.maxTokens ?? d.max_tokens ?? 1200,
     extraHeaders: d.extra_headers || undefined,
@@ -220,15 +221,75 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
   const model = overrides.model || providerCfg.model;
   const temperature = overrides.temperature ?? providerCfg.temperature ?? 0.7;
   const max_tokens = overrides.maxTokens ?? providerCfg.maxTokens ?? 1200;
-  const apiBase = providerCfg.apiBase || 'https://api.openai.com/v1';
+  const provider = (providerCfg.providerId || 'openai').toLowerCase();
 
+  // Branch: Google Gemini (Generative Language API)
+  if (provider === 'google' || provider === 'gemini') {
+    const apiKey = providerCfg.apiKey;
+    if (!apiKey) throw new Error('Google/Gemini API key missing');
+
+    // Convert OpenAI-style messages -> Gemini contents
+    let systemText = '';
+    const contents = [];
+    for (const m of messages || []) {
+      const role = (m.role || 'user').toLowerCase();
+      if (role === 'system') {
+        systemText += `${m.content || ''}\n`;
+        continue;
+      }
+      if (role === 'user') {
+        const text = systemText ? `${systemText.trim()}\n\n${m.content || ''}` : (m.content || '');
+        systemText = '';
+        contents.push({ role: 'user', parts: [{ text }] });
+      } else if (role === 'assistant') {
+        contents.push({ role: 'model', parts: [{ text: m.content || '' }] });
+      } else {
+        contents.push({ role: 'user', parts: [{ text: m.content || '' }] });
+      }
+    }
+    if (contents.length === 0) {
+      const text = systemText || '';
+      contents.push({ role: 'user', parts: [{ text }] });
+    }
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const body = {
+      contents,
+      generationConfig: {
+        temperature,
+        maxOutputTokens: max_tokens,
+      },
+    };
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`LLM (gemini) HTTP ${response.status}: ${text}`);
+    }
+    const data = await response.json();
+    const cand = data.candidates?.[0];
+    let out = '';
+    if (cand?.content?.parts?.length) {
+      out = cand.content.parts.map((p) => p.text || '').filter(Boolean).join('\n');
+    } else {
+      out = cand?.output_text || '';
+    }
+    return (out || '').trim();
+  }
+
+  // Default: OpenAI-compatible providers (OpenAI, OpenRouter, DeepSeek)
+  const apiBase = providerCfg.apiBase || 'https://api.openai.com/v1';
   const body = {
     model,
     temperature,
     max_tokens,
     messages,
   };
-
   const url = `${apiBase}/chat/completions`;
   const response = await fetch(url, {
     method: 'POST',
@@ -243,7 +304,6 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
     const text = await response.text();
     throw new Error(`LLM (${providerCfg.providerId || 'openai'}) HTTP ${response.status}: ${text}`);
   }
-
   const data = await response.json();
   return data.choices?.[0]?.message?.content || '';
 }

@@ -14,7 +14,7 @@ class ExamPrepService {
     try {
       final qs = await _sessionsCol
           .where('user_id', isEqualTo: uid)
-          .orderBy('created_at', descending: true)
+          .orderBy('last_updated', descending: true)
           .limit(limit)
           .get();
       return qs.docs.map((d) => _mapSessionDoc(d.data())).toList();
@@ -39,11 +39,16 @@ class ExamPrepService {
       dateStr = '';
     }
 
-    // Try progress_percent first; fallback to score/questions
+    // Try progress_percent first; fallback to current_index/question_count then score/questions
     String progress;
     final pct = s['progress_percent'];
     if (pct is num) {
       progress = '${pct.round()}%';
+    } else if (s['current_index'] is num && s['question_count'] is num) {
+      final ci = (s['current_index'] as num).toDouble();
+      final qc = (s['question_count'] as num).toDouble();
+      final computed = qc > 0 ? ((ci / qc) * 100).clamp(0, 100).round() : 0;
+      progress = '$computed%';
     } else {
       final score = (s['score'] is num) ? (s['score'] as num).toDouble() : 0.0;
       final questions = (s['questions'] is List)
@@ -79,6 +84,7 @@ class ExamPrepService {
       'question_count': questionCount,
       'status': 'in_progress',
       'progress_percent': 0,
+      'current_index': 0,
     });
     return doc.id;
   }
@@ -98,5 +104,35 @@ class ExamPrepService {
       'total': total,
       'progress_percent': pct,
     });
+  }
+
+  Future<void> updateProgress({
+    required String sessionId,
+    required String uid,
+    required int currentIndex,
+    required int questionCount,
+  }) async {
+    final pct = questionCount > 0
+        ? ((currentIndex / questionCount) * 100).clamp(0, 100).round()
+        : 0;
+    await _sessionsCol.doc(sessionId).update({
+      'user_id': uid,
+      'last_updated': FieldValue.serverTimestamp(),
+      'status': 'in_progress',
+      'current_index': currentIndex,
+      'question_count': questionCount,
+      'progress_percent': pct,
+    });
+  }
+
+  Future<int> getSavedIndex({
+    required String sessionId,
+  }) async {
+    final doc = await _sessionsCol.doc(sessionId).get();
+    final data = doc.data();
+    if (data == null) return 0;
+    final idx = data['current_index'];
+    if (idx is num) return idx.round();
+    return 0;
   }
 }

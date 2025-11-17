@@ -48,18 +48,50 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _resumeIfNeeded();
+  }
+
+  Future<void> _resumeIfNeeded() async {
+    final sessionId = widget.sessionId;
+    if (sessionId == null) return;
+    final saved = await _service.getSavedIndex(sessionId: sessionId);
+    if (!mounted) return;
+    setState(() => index = saved.clamp(0, widget.questionCount - 1));
+  }
+
+  Future<void> _saveProgress(int idx) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final sessionId = widget.sessionId;
+    if (uid == null || sessionId == null) return;
+    await _service.updateProgress(
+      sessionId: sessionId,
+      uid: uid,
+      currentIndex: idx,
+      questionCount: widget.questionCount,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final current = questions[index % questions.length];
     final isTheory = (widget.questionType ?? 'MCQ') == 'Theory';
     final opts = current['options'] as List<String>;
     final isExamMode = widget.mode.toLowerCase() == 'exam';
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          '${widget.subject} — Q${index + 1}/${widget.questionCount}',
+    return WillPopScope(
+      onWillPop: () async {
+        await _saveProgress(index);
+        return true;
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: index == 0,
+          title: Text(
+            '${widget.subject} — Q${index + 1}/${widget.questionCount}',
+          ),
         ),
-      ),
-      body: Padding(
+        body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,24 +178,39 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                 ],
               ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () async {
-                  // Tally correctness for MCQ
-                  final currentAns =
-                      (questions[index % questions.length]['answer']
+            Row(
+              children: [
+                if (index > 0)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        setState(() {
+                          index = (index - 1).clamp(0, widget.questionCount - 1);
+                          selectedOption = null;
+                        });
+                        await _saveProgress(index);
+                      },
+                      child: const Text('Back'),
+                    ),
+                  ),
+                if (index > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      // Tally correctness for MCQ
+                      final currentAns =
+                          (questions[index % questions.length]['answer']
                           as String?);
-                  if (selectedOption != null &&
-                      currentAns != null &&
-                      selectedOption == currentAns) {
-                    correctCount += 1;
-                  }
-                  // Record answer for analysis
-                  _answers.add({
-                    'question': current['q'],
-                    'options': opts,
-                    'correct_option': currentAns,
+                      if (selectedOption != null &&
+                          currentAns != null &&
+                          selectedOption == currentAns) {
+                        correctCount += 1;
+                      }
+                      // Record answer for analysis
+                      _answers.add({
+                        'question': current['q'],
+                        'options': opts,
+                        'correct_option': currentAns,
                     'student_answer': selectedOption,
                   });
 
@@ -232,17 +279,21 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       index += 1;
                       selectedOption = null;
                     });
+                    await _saveProgress(index);
                   }
-                },
-                child: Text(
-                  index + 1 >= widget.questionCount ? 'Finish' : 'Next',
+                    },
+                    child: Text(
+                      index + 1 >= widget.questionCount ? 'Finish' : 'Next',
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
+        ),
+        // No global bottom bar on this screen
       ),
-      // No global bottom bar on this screen
     );
   }
 }

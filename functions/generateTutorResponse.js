@@ -1,4 +1,5 @@
 const functions = require('firebase-functions');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const {
   getTutorSettings,
@@ -8,7 +9,12 @@ const {
   synthesizeTTSAndUpload,
 } = require('./utils/aiHandler');
 
-exports.generateTutorResponse = functions.https.onRequest(async (req, res) => {
+// Declare only the required secret to avoid interactive prompts during deploy
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+
+exports.generateTutorResponse = functions
+  .runWith({ secrets: [GEMINI_API_KEY] })
+  .https.onRequest(async (req, res) => {
   try {
     const data = req.body || {};
     const { uid, sessionId, text, subject, level } = data;
@@ -31,6 +37,19 @@ exports.generateTutorResponse = functions.https.onRequest(async (req, res) => {
     // Tutor settings and provider selection
     const tutorSettings = await getTutorSettings();
     const modelCfg = await loadTutorProviderConfig();
+    // Log the resolved provider/model for observability
+    try {
+      await admin
+        .firestore()
+        .collection('ai_logs')
+        .add({
+          function: 'generateTutorResponse',
+          step: 'LLM_call_init',
+          provider: modelCfg?.provider || 'unknown',
+          model: modelCfg?.model || 'unknown',
+          timestamp: new Date().toISOString(),
+        });
+    } catch (_) {}
 
     // Build prompt using tutor prompt templates
     // Build prompt from app_config prompts per spec
@@ -41,6 +60,18 @@ exports.generateTutorResponse = functions.https.onRequest(async (req, res) => {
     let llmText;
     try {
       llmText = await callLLMProvider(modelCfg, finalPrompt);
+      try {
+        await admin
+          .firestore()
+          .collection('ai_logs')
+          .add({
+            function: 'generateTutorResponse',
+            step: 'LLM_call_success',
+            provider: modelCfg?.provider || 'unknown',
+            model: modelCfg?.model || 'unknown',
+            timestamp: new Date().toISOString(),
+          });
+      } catch (_) {}
     } catch (e) {
       // Fallback: try next provider if defined from tutor_ai settings
       const fallbacks = tutorSettings?.fallbackProviderOrder || [];
@@ -52,6 +83,19 @@ exports.generateTutorResponse = functions.https.onRequest(async (req, res) => {
           const altModelCfg = await loadTutorProviderConfig(pid);
           llmText = await callLLMProvider(altModelCfg, finalPrompt);
           success = true;
+          try {
+            await admin
+              .firestore()
+              .collection('ai_logs')
+              .add({
+                function: 'generateTutorResponse',
+                step: 'LLM_fallback_success',
+                provider: altModelCfg?.provider || pid,
+                model: altModelCfg?.model || 'unknown',
+                error: e.message,
+                timestamp: new Date().toISOString(),
+              });
+          } catch (_) {}
           break;
         } catch (_) {
           // continue

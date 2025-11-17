@@ -151,32 +151,70 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                     final subtitle = ts == null
                         ? level
                         : '$level • ${ts.toLocal()}';
-                    return ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.menu_book_outlined),
+                    return Dismissible(
+                      key: ValueKey(d.id),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        color: Colors.redAccent,
+                        child: const Icon(Icons.delete_outline, color: Colors.white),
                       ),
-                      title: Text(
-                        subject,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.pushNamed(
-                          context,
-                          AppRoutes.aiTutorChat,
-                          arguments: {
-                            'sessionId': d.id,
-                            'subject': subject,
-                            'level': level,
-                          },
+                      confirmDismiss: (_) async {
+                        return await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Delete session?'),
+                                content: const Text(
+                                    'This will remove the session and its messages.'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Delete'),
+                                  ),
+                                ],
+                              ),
+                            ) ??
+                            false;
+                      },
+                      onDismissed: (_) async {
+                        final uid = user.uid;
+                        await _deleteSessionWithMessages(uid: uid, sessionId: d.id);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Session deleted')),
                         );
                       },
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.menu_book_outlined),
+                        ),
+                        title: Text(
+                          subject,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          Navigator.pushNamed(
+                            context,
+                            AppRoutes.aiTutorChat,
+                            arguments: {
+                              'sessionId': d.id,
+                              'subject': subject,
+                              'level': level,
+                            },
+                          );
+                        },
+                      ),
                     );
                   },
                   separatorBuilder: (ctx, i) => const SizedBox(height: 8),
@@ -189,7 +227,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _startNewSession,
         icon: const Icon(Icons.add),
-        label: const Text('Start a Session with Your Tutor'),
+        label: const Text('Start a Session'),
       ),
       bottomNavigationBar: const BottomNavGlobal(currentIndex: 2),
     );
@@ -503,3 +541,33 @@ class _TutorFeatureCard extends StatelessWidget {
     );
   }
 }
+  Future<void> _deleteSessionWithMessages({required String uid, required String sessionId}) async {
+    // Delete messages in batches to avoid orphaned docs
+    final db = FirebaseFirestore.instance;
+    final msgsCol = db
+        .collection('users')
+        .doc(uid)
+        .collection('tutor_sessions')
+        .doc(sessionId)
+        .collection('messages');
+    try {
+      QuerySnapshot<Map<String, dynamic>> snap;
+      do {
+        snap = await msgsCol.limit(500).get();
+        if (snap.docs.isNotEmpty) {
+          final batch = db.batch();
+          for (final d in snap.docs) {
+            batch.delete(d.reference);
+          }
+          await batch.commit();
+        }
+      } while (snap.docs.isNotEmpty);
+    } catch (_) {}
+    // Delete the session document
+    await db
+        .collection('users')
+        .doc(uid)
+        .collection('tutor_sessions')
+        .doc(sessionId)
+        .delete();
+  }
