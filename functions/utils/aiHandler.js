@@ -1,5 +1,12 @@
 const admin = require('firebase-admin');
 const fetch = require('node-fetch');
+let functionsConfig = {};
+try {
+  // Access Firebase Functions runtime config when available
+  functionsConfig = require('firebase-functions').config() || {};
+} catch (e) {
+  functionsConfig = {};
+}
 
 // Generic utilities used by career advisor remain intact
 
@@ -9,13 +16,13 @@ function resolveApiKey(providerId, initialKey) {
   let key = initialKey || '';
   if (!key || key === 'ENV_VAR_REFERENCE' || key === 'ENV') {
     if (prov === 'openai') {
-      key = process.env.OPENAI_API_KEY || '';
+      key = process.env.OPENAI_API_KEY || functionsConfig.openai?.api_key || functionsConfig.openai?.key || '';
     } else if (prov === 'google' || prov === 'gemini') {
-      key = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+      key = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || functionsConfig.google?.genai_api_key || functionsConfig.gemini?.api_key || functionsConfig.google?.api_key || '';
     } else if (prov === 'deepseek') {
-      key = process.env.DEEPSEEK_API_KEY || '';
+      key = process.env.DEEPSEEK_API_KEY || functionsConfig.deepseek?.api_key || '';
     } else if (prov === 'openrouter') {
-      key = process.env.OPENROUTER_API_KEY || '';
+      key = process.env.OPENROUTER_API_KEY || functionsConfig.openrouter?.api_key || '';
     }
   }
   return key;

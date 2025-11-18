@@ -210,6 +210,7 @@ class MyApp extends StatelessWidget {
                 final mode = args?['mode'] as String? ?? 'Practice';
                 final questionType = args?['questionType'] as String?;
                 final sessionId = args?['sessionId'] as String?;
+                final providedQuestions = args?['questions'] as List<dynamic>?;
                 return MaterialPageRoute(
                   builder: (_) => ExamPrepQuestionPage(
                     exam: exam,
@@ -218,6 +219,9 @@ class MyApp extends StatelessWidget {
                     mode: mode,
                     questionType: questionType,
                     sessionId: sessionId,
+                    questions: providedQuestions
+                        ?.map((e) => Map<String, dynamic>.from(e as Map))
+                        .toList(),
                   ),
                 );
               case AppRoutes.examPrepFocusPractice:

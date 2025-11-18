@@ -88,7 +88,10 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
                   left: isUser ? 64 : 0,
                   right: isUser ? 0 : 64,
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 constraints: const BoxConstraints(maxWidth: 560),
                 decoration: BoxDecoration(
                   color: bubbleColor,

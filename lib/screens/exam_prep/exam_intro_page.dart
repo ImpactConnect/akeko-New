@@ -182,56 +182,57 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                             ),
                           )
                         : (recentSessions.isEmpty
-                            ? Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Text(
-                                    'No recent sessions yet',
-                                    style: theme.textTheme.bodyMedium,
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Text(
+                                      'No recent sessions yet',
+                                      style: theme.textTheme.bodyMedium,
+                                    ),
                                   ),
-                                ),
-                              )
-                            : ListView.separated(
-                                primary: false,
-                                physics: const BouncingScrollPhysics(),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                itemCount: recentSessions.length,
-                                separatorBuilder: (_, __) =>
-                                    const Divider(height: 0),
-                                itemBuilder: (ctx, i) {
-                                  final s = recentSessions[i];
-                                  return ListTile(
-                                    leading: const Icon(Icons.history),
-                                    title: Text(
-                                      '${s['exam']} • ${s['subject']}',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: Text(
-                                      'Progress: ${s['progress']} • ${s['date']}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    trailing: IconButton(
-                                      icon: const Icon(Icons.delete_outline),
-                                      onPressed: () => setState(
-                                        () => recentSessions.removeAt(i),
+                                )
+                              : ListView.separated(
+                                  primary: false,
+                                  physics: const BouncingScrollPhysics(),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
+                                  itemCount: recentSessions.length,
+                                  separatorBuilder: (_, __) =>
+                                      const Divider(height: 0),
+                                  itemBuilder: (ctx, i) {
+                                    final s = recentSessions[i];
+                                    return ListTile(
+                                      leading: const Icon(Icons.history),
+                                      title: Text(
+                                        '${s['exam']} • ${s['subject']}',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                    ),
-                                    onTap: () {
-                                      Navigator.pushNamed(
-                                        context,
-                                        AppRoutes.examPrepSessionSetup,
-                                        arguments: {
-                                          'exam': s['exam'],
-                                          'subject': s['subject'],
-                                        },
-                                      );
-                                    },
-                                  );
-                                },
-                              )),
+                                      subtitle: Text(
+                                        'Progress: ${s['progress']} • ${s['date']}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      trailing: IconButton(
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: () => setState(
+                                          () => recentSessions.removeAt(i),
+                                        ),
+                                      ),
+                                      onTap: () {
+                                        Navigator.pushNamed(
+                                          context,
+                                          AppRoutes.examPrepSessionSetup,
+                                          arguments: {
+                                            'exam': s['exam'],
+                                            'subject': s['subject'],
+                                          },
+                                        );
+                                      },
+                                    );
+                                  },
+                                )),
                   );
                 },
               ),

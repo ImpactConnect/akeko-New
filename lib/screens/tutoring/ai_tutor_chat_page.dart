@@ -178,15 +178,24 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                 // Determine whether to show an inline "Thinking" status
                 DateTime? lastAssistantTs;
                 for (final m in messages) {
-                  final role = (m['role'] as String?) ?? (m['sender'] as String?) ?? '';
+                  final role =
+                      (m['role'] as String?) ?? (m['sender'] as String?) ?? '';
                   if (role == 'assistant') {
-                    final ts = (m['createdAt'] as Timestamp?)?.toDate() ?? (m['time'] as Timestamp?)?.toDate();
-                    if (ts != null && (lastAssistantTs == null || ts.isAfter(lastAssistantTs))) {
+                    final ts =
+                        (m['createdAt'] as Timestamp?)?.toDate() ??
+                        (m['time'] as Timestamp?)?.toDate();
+                    if (ts != null &&
+                        (lastAssistantTs == null ||
+                            ts.isAfter(lastAssistantTs))) {
                       lastAssistantTs = ts;
                     }
                   }
                 }
-                final showThinking = _awaitingAI && !((lastAssistantTs != null) && (_lastUserSendAt == null || lastAssistantTs!.isAfter(_lastUserSendAt!)));
+                final showThinking =
+                    _awaitingAI &&
+                    !((lastAssistantTs != null) &&
+                        (_lastUserSendAt == null ||
+                            lastAssistantTs!.isAfter(_lastUserSendAt!)));
 
                 return Stack(
                   children: [
@@ -199,127 +208,141 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                             itemCount: messages.length,
                             itemBuilder: (ctx, i) {
                               final m = messages[i];
-                          final role =
-                              (m['role'] as String?) ??
-                              (m['sender'] as String?) ??
-                              'assistant';
-                          final isUser = role == 'user';
-                          final isSystem = role == 'system';
-                          final ts =
-                              (m['createdAt'] as Timestamp?)?.toDate() ??
-                              (m['time'] as Timestamp?)?.toDate();
-                          final timeText = ts != null
-                              ? '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}'
-                              : '';
-                          final theme = Theme.of(context);
-                          final isDark = theme.brightness == Brightness.dark;
-                          final bubbleBg = isSystem
-                              ? theme.colorScheme.surfaceVariant.withOpacity(
-                                  0.4,
-                                )
-                              : (isUser
-                                    ? (isDark
-                                          ? Colors.lightBlue.shade700
-                                          : Colors.lightBlue.shade100)
-                                    : theme.cardColor);
-                          final contentColor = isSystem
-                              ? theme.textTheme.bodyMedium?.color
-                              : (isUser
-                                    ? (isDark ? Colors.white : Colors.black87)
-                                    : theme.textTheme.bodyMedium?.color);
-                          final maxWidth =
-                              MediaQuery.of(context).size.width * 0.78;
-                          return Align(
-                            alignment: isUser
-                                ? Alignment.centerRight
-                                : Alignment.centerLeft,
-                            child: Container(
-                              constraints: BoxConstraints(maxWidth: maxWidth),
-                              margin: EdgeInsets.only(
-                                top: 6,
-                                bottom: 6,
-                                left: isUser ? 64 : 8,
-                                right: isUser ? 8 : 64,
-                              ),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: bubbleBg,
-                                borderRadius: BorderRadius.circular(12),
-                                border: isSystem
-                                    ? Border(
-                                        left: BorderSide(
-                                          color: theme.colorScheme.secondary,
-                                          width: 4,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (((m['content'] as String?)?.isNotEmpty ??
-                                          false) ||
-                                      ((m['message'] as String?)?.isNotEmpty ??
-                                          false))
-                                    Text(
-                                      (m['content'] as String?) ??
-                                          (m['message'] as String? ?? ''),
-                                    ),
-                                  if ((m['transcript'] as String?)
-                                          ?.isNotEmpty ??
-                                      false) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Transcript: ${m['transcript']}',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontStyle: FontStyle.italic,
-                                            color: theme.hintColor,
-                                          ),
-                                    ),
-                                  ],
-                                  if (!isUser &&
-                                      ((((m['voiceUrl'] as String?)
+                              final role =
+                                  (m['role'] as String?) ??
+                                  (m['sender'] as String?) ??
+                                  'assistant';
+                              final isUser = role == 'user';
+                              final isSystem = role == 'system';
+                              final ts =
+                                  (m['createdAt'] as Timestamp?)?.toDate() ??
+                                  (m['time'] as Timestamp?)?.toDate();
+                              final timeText = ts != null
+                                  ? '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}'
+                                  : '';
+                              final theme = Theme.of(context);
+                              final isDark =
+                                  theme.brightness == Brightness.dark;
+                              final bubbleBg = isSystem
+                                  ? theme.colorScheme.surfaceVariant
+                                        .withOpacity(0.4)
+                                  : (isUser
+                                        ? (isDark
+                                              ? Colors.lightBlue.shade700
+                                              : Colors.lightBlue.shade100)
+                                        : theme.cardColor);
+                              final contentColor = isSystem
+                                  ? theme.textTheme.bodyMedium?.color
+                                  : (isUser
+                                        ? (isDark
+                                              ? Colors.white
+                                              : Colors.black87)
+                                        : theme.textTheme.bodyMedium?.color);
+                              final maxWidth =
+                                  MediaQuery.of(context).size.width * 0.78;
+                              return Align(
+                                alignment: isUser
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    maxWidth: maxWidth,
+                                  ),
+                                  margin: EdgeInsets.only(
+                                    top: 6,
+                                    bottom: 6,
+                                    left: isUser ? 64 : 8,
+                                    right: isUser ? 8 : 64,
+                                  ),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: bubbleBg,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: isSystem
+                                        ? Border(
+                                            left: BorderSide(
+                                              color:
+                                                  theme.colorScheme.secondary,
+                                              width: 4,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (((m['content'] as String?)
                                                   ?.isNotEmpty ??
                                               false) ||
-                                          ((m['voice_url'] as String?)
+                                          ((m['message'] as String?)
                                                   ?.isNotEmpty ??
-                                              false)))) ...[
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: 'Play answer',
-                                          icon: const Icon(Icons.play_arrow),
-                                          onPressed: () {
-                                            final url =
-                                                (m['voiceUrl'] as String?) ??
-                                                (m['voice_url'] as String? ??
-                                                    '');
-                                            _openUrl(url);
-                                          },
+                                              false))
+                                        Text(
+                                          (m['content'] as String?) ??
+                                              (m['message'] as String? ?? ''),
                                         ),
-                                        const Text('Play audio'),
+                                      if ((m['transcript'] as String?)
+                                              ?.isNotEmpty ??
+                                          false) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Transcript: ${m['transcript']}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                fontStyle: FontStyle.italic,
+                                                color: theme.hintColor,
+                                              ),
+                                        ),
                                       ],
-                                    ),
-                                  ],
-                                  if (timeText.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Align(
-                                      alignment: Alignment.bottomRight,
-                                      child: Text(
-                                        timeText,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(color: theme.hintColor),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          );
+                                      if (!isUser &&
+                                          ((((m['voiceUrl'] as String?)
+                                                      ?.isNotEmpty ??
+                                                  false) ||
+                                              ((m['voice_url'] as String?)
+                                                      ?.isNotEmpty ??
+                                                  false)))) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              tooltip: 'Play answer',
+                                              icon: const Icon(
+                                                Icons.play_arrow,
+                                              ),
+                                              onPressed: () {
+                                                final url =
+                                                    (m['voiceUrl']
+                                                        as String?) ??
+                                                    (m['voice_url']
+                                                            as String? ??
+                                                        '');
+                                                _openUrl(url);
+                                              },
+                                            ),
+                                            const Text('Play audio'),
+                                          ],
+                                        ),
+                                      ],
+                                      if (timeText.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Align(
+                                          alignment: Alignment.bottomRight,
+                                          child: Text(
+                                            timeText,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: theme.hintColor,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
                             },
                           ),
                         ),
@@ -342,7 +365,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                     minLines: 1,
                                     maxLines: 4,
                                     decoration: const InputDecoration(
-                                      hintText: 'Ask a question or type a topic…',
+                                      hintText:
+                                          'Ask a question or type a topic…',
                                       border: OutlineInputBorder(),
                                     ),
                                   ),
@@ -381,9 +405,14 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                         right: 0,
                         child: Center(
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surface.withOpacity(0.9),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.surface.withOpacity(0.9),
                               borderRadius: BorderRadius.circular(20),
                               boxShadow: [
                                 BoxShadow(
@@ -398,7 +427,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                 SizedBox(
                                   width: 16,
                                   height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 ),
                                 SizedBox(width: 8),
                                 Text('Analyzing your question…'),

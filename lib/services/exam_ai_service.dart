@@ -168,4 +168,57 @@ class ExamAIService {
     } catch (_) {}
     return 'This question explanation will be available once AI services are connected.';
   }
+
+  Future<Map<String, dynamic>> generateFocusQuestions({
+    required String course,
+    required String topics,
+    required int questionCount,
+    required String questionType,
+  }) async {
+    final url = Uri.parse(_base + Constants.examGenerateQuestionsEndpoint);
+    final payload = {
+      'course': course,
+      'topics': topics,
+      'question_count': questionCount,
+      'question_type': questionType,
+    };
+    try {
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) return data;
+      }
+    } catch (_) {}
+    return {'focus_areas': const [], 'questions': const []};
+  }
+
+  Future<List<String>> generateFocusAreas({
+    required String course,
+    required String topics,
+  }) async {
+    final url = Uri.parse(_base + Constants.examGenerateFocusAreasEndpoint);
+    final payload = {
+      'course': course,
+      'topics': topics,
+    };
+    try {
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final areas = (data is Map<String, dynamic>)
+            ? (data['focus_areas'] as List?)?.map((e) => e.toString()).toList()
+            : null;
+        return List<String>.from(areas ?? const []);
+      }
+    } catch (_) {}
+    return const [];
+  }
 }

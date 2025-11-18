@@ -236,12 +236,15 @@ class AICareerService {
           .doc(reportId)
           .get();
       final title = (reportSnap.data() ?? const {})['career_title'] as String?;
-      final cleanTitle = (title ?? '').trim().isNotEmpty ? title!.trim() : 'this career path';
+      final cleanTitle = (title ?? '').trim().isNotEmpty
+          ? title!.trim()
+          : 'this career path';
       await ref.update({
         'messages': FieldValue.arrayUnion([
           {
             'role': 'assistant',
-            'content': 'Hi, I am here to assist you on the ${cleanTitle} Career Path. Ask me any question on this path.',
+            'content':
+                'Hi, I am here to assist you on the ${cleanTitle} Career Path. Ask me any question on this path.',
             'timestamp': DateTime.now().toIso8601String(),
           },
         ]),

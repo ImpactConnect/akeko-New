@@ -6,7 +6,8 @@ class ExamPrepModeSelectionPage extends StatefulWidget {
   const ExamPrepModeSelectionPage({super.key});
 
   @override
-  State<ExamPrepModeSelectionPage> createState() => _ExamPrepModeSelectionPageState();
+  State<ExamPrepModeSelectionPage> createState() =>
+      _ExamPrepModeSelectionPageState();
 }
 
 class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {

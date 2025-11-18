@@ -125,9 +125,22 @@ class ExamPrepService {
     });
   }
 
-  Future<int> getSavedIndex({
+  Future<void> saveSessionData({
     required String sessionId,
+    required String uid,
+    List<String>? focusAreas,
+    List<Map<String, dynamic>>? questions,
   }) async {
+    final payload = {
+      'user_id': uid,
+      'last_updated': FieldValue.serverTimestamp(),
+      if (focusAreas != null) 'focus_areas': focusAreas,
+      if (questions != null) 'questions': questions,
+    };
+    await _sessionsCol.doc(sessionId).set(payload, SetOptions(merge: true));
+  }
+
+  Future<int> getSavedIndex({required String sessionId}) async {
     final doc = await _sessionsCol.doc(sessionId).get();
     final data = doc.data();
     if (data == null) return 0;
