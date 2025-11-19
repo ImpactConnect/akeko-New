@@ -216,19 +216,69 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                       ),
                                       trailing: IconButton(
                                         icon: const Icon(Icons.delete_outline),
-                                        onPressed: () => setState(
-                                          () => recentSessions.removeAt(i),
-                                        ),
+                                        onPressed: () async {
+                                          final confirmed = await showDialog<bool>(
+                                                context: context,
+                                                builder: (ctx) => AlertDialog(
+                                                  title: const Text('Delete session?'),
+                                                  content: const Text(
+                                                    'This will remove the session from your history.',
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                      onPressed: () => Navigator.pop(ctx, false),
+                                                      child: const Text('Cancel'),
+                                                    ),
+                                                    TextButton(
+                                                      onPressed: () => Navigator.pop(ctx, true),
+                                                      child: const Text('Delete'),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ) ??
+                                              false;
+                                          if (!confirmed) return;
+                                          final sessionId = s['sessionId']?.toString();
+                                          if (sessionId != null && sessionId.isNotEmpty) {
+                                            try {
+                                              final service = ExamPrepService();
+                                              await service.deleteSession(sessionId: sessionId);
+                                              setState(() => recentSessions.removeAt(i));
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                const SnackBar(content: Text('Session deleted')),
+                                              );
+                                            } catch (_) {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                const SnackBar(content: Text('Failed to delete session')),
+                                              );
+                                            }
+                                          }
+                                        },
                                       ),
                                       onTap: () {
-                                        Navigator.pushNamed(
-                                          context,
-                                          AppRoutes.examPrepSessionSetup,
-                                          arguments: {
-                                            'exam': s['exam'],
-                                            'subject': s['subject'],
-                                          },
-                                        );
+                                        final status = s['status'];
+                                        final sessionId = s['sessionId'];
+                                        if (status == 'completed' &&
+                                            sessionId != null) {
+                                          Navigator.pushNamed(
+                                            context,
+                                            AppRoutes.examPrepSummary,
+                                            arguments: {
+                                              'sessionId': sessionId,
+                                              'mode': s['exam'],
+                                              'subject': s['subject'],
+                                            },
+                                          );
+                                        } else {
+                                          Navigator.pushNamed(
+                                            context,
+                                            AppRoutes.examPrepSessionSetup,
+                                            arguments: {
+                                              'exam': s['exam'],
+                                              'subject': s['subject'],
+                                            },
+                                          );
+                                        }
                                       },
                                     );
                                   },

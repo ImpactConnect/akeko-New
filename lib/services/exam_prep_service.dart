@@ -7,22 +7,6 @@ class ExamPrepService {
   CollectionReference<Map<String, dynamic>> get _sessionsCol =>
       _db.collection('exam_prep').doc('sessions').collection('items');
 
-  Future<List<Map<String, String>>> fetchRecentSessions({
-    required String uid,
-    int limit = 10,
-  }) async {
-    try {
-      final qs = await _sessionsCol
-          .where('user_id', isEqualTo: uid)
-          .orderBy('last_updated', descending: true)
-          .limit(limit)
-          .get();
-      return qs.docs.map((d) => _mapSessionDoc(d.data())).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
   Map<String, String> _mapSessionDoc(Map<String, dynamic> s) {
     final mode = s['mode']?.toString() ?? 'Exam';
     final subject = s['subject']?.toString() ?? 'Unknown Subject';
@@ -42,7 +26,9 @@ class ExamPrepService {
     // Try progress_percent first; fallback to current_index/question_count then score/questions
     String progress;
     final pct = s['progress_percent'];
-    if (pct is num) {
+    if (s['status']?.toString() == 'completed') {
+      progress = '100%';
+    } else if (pct is num) {
       progress = '${pct.round()}%';
     } else if (s['current_index'] is num && s['question_count'] is num) {
       final ci = (s['current_index'] as num).toDouble();
@@ -95,7 +81,8 @@ class ExamPrepService {
     required int correct,
     required int total,
   }) async {
-    final pct = total > 0 ? ((correct / total) * 100).round() : 0;
+    // Progress should reflect completion, not score. Mark as 100% on completion.
+    final pct = 100;
     await _sessionsCol.doc(sessionId).update({
       'user_id': uid,
       'last_updated': FieldValue.serverTimestamp(),
@@ -130,12 +117,32 @@ class ExamPrepService {
     required String uid,
     List<String>? focusAreas,
     List<Map<String, dynamic>>? questions,
+    List<Map<String, dynamic>>? answers,
+    Map<String, dynamic>? extra,
   }) async {
     final payload = {
       'user_id': uid,
       'last_updated': FieldValue.serverTimestamp(),
       if (focusAreas != null) 'focus_areas': focusAreas,
       if (questions != null) 'questions': questions,
+      if (answers != null) 'answers': answers,
+      if (extra != null) ...extra,
+    };
+    await _sessionsCol.doc(sessionId).set(payload, SetOptions(merge: true));
+  }
+
+  Future<void> saveAnalysisRequest({
+    required String sessionId,
+    required String uid,
+    required List<Map<String, dynamic>> questionsJson,
+    String? prompt,
+  }) async {
+    final payload = {
+      'user_id': uid,
+      'last_updated': FieldValue.serverTimestamp(),
+      'analysis_requested_at': FieldValue.serverTimestamp(),
+      'analysis_payload': questionsJson,
+      if (prompt != null) 'analysis_prompt': prompt,
     };
     await _sessionsCol.doc(sessionId).set(payload, SetOptions(merge: true));
   }
@@ -147,5 +154,96 @@ class ExamPrepService {
     final idx = data['current_index'];
     if (idx is num) return idx.round();
     return 0;
+  }
+
+  Future<Map<String, dynamic>?> getSession({required String sessionId}) async {
+    try {
+      final doc = await _sessionsCol.doc(sessionId).get();
+      return doc.data();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> getLatestSessionForUser({
+    required String uid,
+    String? subject,
+  }) async {
+    try {
+      // Fetch a few recent sessions, and optionally pick the first matching subject
+      final qs = await _sessionsCol
+          .where('user_id', isEqualTo: uid)
+          .orderBy('last_updated', descending: true)
+          .limit(5)
+          .get();
+      if (qs.docs.isEmpty) return null;
+      if (subject != null && subject.isNotEmpty) {
+        for (final d in qs.docs) {
+          final data = d.data();
+          if (data['subject']?.toString() == subject) {
+            return {...data, 'sessionId': d.id};
+          }
+        }
+      }
+      final d = qs.docs.first;
+      final data = d.data();
+      return {...data, 'sessionId': d.id};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveAnalysisResult({
+    required String sessionId,
+    required String uid,
+    required Map<String, dynamic> analysis,
+  }) async {
+    await _sessionsCol.doc(sessionId).set({
+      'user_id': uid,
+      'last_updated': FieldValue.serverTimestamp(),
+      'analysis_result': analysis,
+    }, SetOptions(merge: true));
+  }
+
+  Future<Map<String, dynamic>?> getAnalysisResult({
+    required String sessionId,
+  }) async {
+    try {
+      final doc = await _sessionsCol.doc(sessionId).get();
+      final data = doc.data();
+      if (data == null) return null;
+      final res = data['analysis_result'];
+      return res is Map<String, dynamic> ? res : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<Map<String, String>>> fetchRecentSessions({
+    required String uid,
+    int limit = 10,
+  }) async {
+    try {
+      final qs = await _sessionsCol
+          .where('user_id', isEqualTo: uid)
+          .orderBy('last_updated', descending: true)
+          .limit(limit)
+          .get();
+      return qs.docs.map((d) {
+        final data = d.data();
+        final mapped = _mapSessionDoc(data);
+        return {
+          ...mapped,
+          'status': data['status']?.toString() ?? 'in_progress',
+          'sessionId': d.id,
+        };
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> deleteSession({required String sessionId}) async {
+    await _sessionsCol.doc(sessionId).delete();
   }
 }

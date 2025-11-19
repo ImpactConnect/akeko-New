@@ -7,61 +7,28 @@ admin.initializeApp({
 
 const db = admin.firestore();
 
-async function seedExamPrep() {
-  console.log('Seeding Firestore: exam_prep prompts and provider config');
+async function seedExamPrepPrompts() {
+  console.log('Seeding exam_prep/system_prompts items…');
 
-  // Minimal provider config — replace apiKey with env reference or real key
-  await db
-    .doc('exam_prep/ai_providers/items/openai')
-    .set(
-      {
-        provider: 'openai',
-        apiKey: 'ENV',
-        apiBase: 'https://api.openai.com/v1',
-        model: 'gpt-4o-mini',
-        temperature: 0.5,
-        maxTokens: 2000,
-        updatedAt: new Date(),
-      },
-      { merge: true }
-    );
+  const hintTemplate = (
+    "You are Akeko+, a helpful exam tutor.\n" +
+    "Provide 2–3 concise hints for the question below without revealing the correct option.\n" +
+    "Focus on definitions, relationships, and elimination logic. Keep each hint one sentence.\n\n" +
+    "Subject: {{subject}}\nTopic: {{topic}}\nQuestion: {{question}}\n\n" +
+    "Return as a short markdown bullet list."
+  );
 
-  await db.doc('exam_prep/config').set({ active_provider: 'openai' }, { merge: true });
+  await db.doc('exam_prep/system_prompts/items/question_hint').set({
+    id: 'question_hint',
+    title: 'Exam Question Hints',
+    content: hintTemplate,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }, { merge: true });
 
-  // Focus Areas prompt — returns max 5 concise bullets
-  await db
-    .doc('exam_prep/system_prompts/items/focus_areas')
-    .set(
-      {
-        id: 'focus_areas',
-        template:
-          'You are Akeko+, an exam prep assistant. Subject: {{course}}. Topic(s): {{topics}}. Generate up to 5 concise, student-friendly focus areas that best prepare for these topics. Avoid duplication and keep each item short (6–12 words). Return ONLY valid JSON: {"focus_areas": ["string", ...]} — no explanations.',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      { merge: true }
-    );
-
-  // Focus Questions prompt — uses focus areas to generate questions
-  await db
-    .doc('exam_prep/system_prompts/items/focus_questions')
-    .set(
-      {
-        id: 'focus_questions',
-        template:
-          'You are Akeko+, an exam prep assistant. Subject: {{course}}. Topic(s): {{topics}}. First, derive concise focus areas internally. Then generate {{question_count}} practice questions of type {{question_type}} strictly aligned with the topics. Return ONLY valid JSON: {"focus_areas": ["string"], "questions": [{"question": "string", "options": ["string"] | null, "correct_option": "string" | null}]}. For MCQ, include 3–5 options and a correct_option. For Theory, set options=null and correct_option=null. No text outside JSON.',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      { merge: true }
-    );
-
-  console.log('Seeding complete.');
+  console.log('Seeded: exam_prep/system_prompts/items/question_hint');
 }
 
-seedExamPrep()
+seedExamPrepPrompts()
   .then(() => process.exit(0))
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  });
+  .catch((e) => { console.error(e); process.exit(1); });

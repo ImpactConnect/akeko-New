@@ -29,11 +29,11 @@ exports.examExplainQuestion = functions.https.onRequest(async (req, res) => {
 
     const modelCfg = await loadExamProviderConfig();
     const providerCfg = toProviderCfg(modelCfg);
-    const promptDoc = await getExamPrompt('explain_question');
+    const promptDoc = await getExamPrompt('question_hint');
     const finalPrompt = fillTemplateLoose(promptDoc.content || '', { question, subject, topic: topic || '' });
 
     const messages = [
-      { role: 'system', content: 'You are Akeko+, a subject expert.' },
+      { role: 'system', content: 'You are Akeko+, a helpful tutor who gives concise, near-answer hints without revealing the full solution.' },
       { role: 'user', content: finalPrompt },
     ];
 

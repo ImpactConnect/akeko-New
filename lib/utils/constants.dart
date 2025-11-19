@@ -26,5 +26,7 @@ class Constants {
       '/examPredictCorrectAnswer';
   static const String examExplainQuestionEndpoint = '/examExplainQuestion';
   static const String examGenerateQuestionsEndpoint = '/examGenerateQuestions';
-  static const String examGenerateFocusAreasEndpoint = '/examGenerateFocusAreas';
+  static const String examGenerateFocusAreasEndpoint =
+      '/examGenerateFocusAreas';
+  static const String examSummarizeNotesEndpoint = '/examSummarizeNotes';
 }

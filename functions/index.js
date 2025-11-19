@@ -7,6 +7,7 @@ if (EXAM_ONLY) {
   // Export ONLY the two exam endpoints to avoid secret manager requirements during targeted deploys
   exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
   exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
+  exports.examSummarizeNotes = require('./examSummarizeNotes').examSummarizeNotes;
 } else {
   exports.generateShortlist = require('./generateShortlist').generateShortlist;
   exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
@@ -26,6 +27,7 @@ if (EXAM_ONLY) {
   exports.examExplainQuestion = require('./generateExamExplainQuestion').examExplainQuestion;
   exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
   exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
+  exports.examSummarizeNotes = require('./examSummarizeNotes').examSummarizeNotes;
   // RAG pipeline functions
   exports.embedDocument = require('./embedDocument').embedDocument;
   exports.indexVectors = require('./indexVectors').indexVectors;

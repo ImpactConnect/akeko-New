@@ -201,10 +201,7 @@ class ExamAIService {
     required String topics,
   }) async {
     final url = Uri.parse(_base + Constants.examGenerateFocusAreasEndpoint);
-    final payload = {
-      'course': course,
-      'topics': topics,
-    };
+    final payload = {'course': course, 'topics': topics};
     try {
       final res = await http.post(
         url,
@@ -221,4 +218,140 @@ class ExamAIService {
     } catch (_) {}
     return const [];
   }
+
+  Future<Map<String, dynamic>> summarizeNotesText({
+    required String text,
+  }) async {
+    final url = Uri.parse(_base + Constants.examSummarizeNotesEndpoint);
+    final payload = {'note_text': text};
+    try {
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) return data;
+      }
+    } catch (_) {}
+    // Fallback: lightweight heuristic if server unreachable
+    final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final sentences = cleaned.split(RegExp(r'(?<=[.!?])\s+'));
+    final summarySentences = sentences.take(5).toList();
+    final summary = summarySentences.join(' ');
+    // Heuristic question generation when server unreachable
+    List<Map<String, dynamic>> hQuestions = _deriveQuestionsHeuristic(text, 5);
+    return {
+      'summary': summary.isNotEmpty
+          ? summary
+          : cleaned.substring(0, cleaned.length.clamp(0, 280)),
+      'insights': const [
+        'AI summarization unavailable. This is a quick fallback.',
+      ],
+      'focus_areas': const [],
+      'questions': hQuestions,
+    };
+  }
+
+  List<Map<String, dynamic>> _deriveQuestionsHeuristic(String text, int count) {
+    final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final sentences = cleaned
+        .split(RegExp(r'(?<=[.!?])\s+'))
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
+    final out = <Map<String, dynamic>>[];
+    for (
+      var i = 0;
+      i < (count < sentences.length ? count : sentences.length);
+      i++
+    ) {
+      final s = sentences[i].trim();
+      final q = s.length > 60 ? 'Explain: $s' : 'Define: $s';
+      out.add({
+        'question': q,
+        'options': const <String>[],
+        'answer': '',
+        'explanation': '',
+      });
+    }
+    if (out.isEmpty) {
+      out.add({
+        'question': 'Summarize the main idea from the notes.',
+        'options': const <String>[],
+        'answer': '',
+        'explanation': '',
+      });
+    }
+    return out;
+  }
+
+  Future<Map<String, dynamic>> summarizeNotesFile({
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    final url = Uri.parse(_base + Constants.examSummarizeNotesEndpoint);
+    final payload = {'file_name': fileName, 'file_base64': base64Encode(bytes)};
+    try {
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) return data;
+      }
+    } catch (_) {}
+    return {
+      'summary':
+          'Could not summarize the uploaded note right now. Paste notes text instead to proceed.',
+      'insights': const [
+        'Try providing text directly if file processing is unavailable.',
+      ],
+      'focus_areas': const [],
+    };
+  }
+
+  static const Set<String> _stopwords = {
+    'the',
+    'and',
+    'a',
+    'an',
+    'of',
+    'to',
+    'in',
+    'is',
+    'it',
+    'for',
+    'on',
+    'as',
+    'by',
+    'with',
+    'that',
+    'this',
+    'from',
+    'at',
+    'or',
+    'be',
+    'are',
+    'was',
+    'were',
+    'but',
+    'not',
+    'can',
+    'could',
+    'should',
+    'would',
+    'will',
+    'into',
+    'about',
+    'over',
+    'under',
+    'between',
+    'within',
+    'without',
+    'then',
+    'than',
+  };
 }

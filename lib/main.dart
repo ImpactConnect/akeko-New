@@ -234,6 +234,7 @@ class MyApp extends StatelessWidget {
               case AppRoutes.examPrepSummary:
                 return MaterialPageRoute(
                   builder: (_) => const ExamPrepSummaryPage(),
+                  settings: settings,
                 );
               case AppRoutes.careerShortlist:
                 final id = args?['assessmentId'] as String?;
