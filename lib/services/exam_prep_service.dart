@@ -1,5 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 
 class ExamPrepService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -53,6 +56,47 @@ class ExamPrepService {
     };
   }
 
+  // --- Offline cache helpers ---
+  Future<Directory> _cacheDir() async {
+    final base = await getApplicationDocumentsDirectory();
+    final dir = Directory('${base.path}${Platform.pathSeparator}exam_prep_cache');
+    if (!(await dir.exists())) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<void> _saveCache(String sessionId, Map<String, dynamic> data) async {
+    try {
+      final dir = await _cacheDir();
+      final file = File('${dir.path}${Platform.pathSeparator}$sessionId.json');
+      await file.writeAsString(jsonEncode(data), flush: true);
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> _loadCache(String sessionId) async {
+    try {
+      final dir = await _cacheDir();
+      final file = File('${dir.path}${Platform.pathSeparator}$sessionId.json');
+      if (await file.exists()) {
+        final txt = await file.readAsString();
+        final obj = jsonDecode(txt);
+        if (obj is Map<String, dynamic>) return obj;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _deleteCache(String sessionId) async {
+    try {
+      final dir = await _cacheDir();
+      final file = File('${dir.path}${Platform.pathSeparator}$sessionId.json');
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
+
   Future<String> startSession({
     required String uid,
     required String exam,
@@ -61,7 +105,7 @@ class ExamPrepService {
     String mode = 'Practice',
   }) async {
     final doc = _sessionsCol.doc();
-    await doc.set({
+    final payload = {
       'user_id': uid,
       'created_at': FieldValue.serverTimestamp(),
       'last_updated': FieldValue.serverTimestamp(),
@@ -71,6 +115,12 @@ class ExamPrepService {
       'status': 'in_progress',
       'progress_percent': 0,
       'current_index': 0,
+    };
+    await doc.set(payload);
+    // Save initial cache copy (with sessionId for convenience)
+    await _saveCache(doc.id, {
+      ...payload,
+      'sessionId': doc.id,
     });
     return doc.id;
   }
@@ -83,14 +133,23 @@ class ExamPrepService {
   }) async {
     // Progress should reflect completion, not score. Mark as 100% on completion.
     final pct = 100;
-    await _sessionsCol.doc(sessionId).update({
+    final payload = {
       'user_id': uid,
       'last_updated': FieldValue.serverTimestamp(),
       'status': 'completed',
       'score': correct,
       'total': total,
       'progress_percent': pct,
-    });
+    };
+    await _sessionsCol.doc(sessionId).update(payload);
+    // Update local cache
+    try {
+      final snap = await _sessionsCol.doc(sessionId).get();
+      final data = snap.data();
+      if (data != null) {
+        await _saveCache(sessionId, {...data, 'sessionId': sessionId});
+      }
+    } catch (_) {}
   }
 
   Future<void> updateProgress({
@@ -102,14 +161,23 @@ class ExamPrepService {
     final pct = questionCount > 0
         ? ((currentIndex / questionCount) * 100).clamp(0, 100).round()
         : 0;
-    await _sessionsCol.doc(sessionId).update({
+    final payload = {
       'user_id': uid,
       'last_updated': FieldValue.serverTimestamp(),
       'status': 'in_progress',
       'current_index': currentIndex,
       'question_count': questionCount,
       'progress_percent': pct,
-    });
+    };
+    await _sessionsCol.doc(sessionId).update(payload);
+    // Update cache
+    try {
+      final snap = await _sessionsCol.doc(sessionId).get();
+      final data = snap.data();
+      if (data != null) {
+        await _saveCache(sessionId, {...data, 'sessionId': sessionId});
+      }
+    } catch (_) {}
   }
 
   Future<void> saveSessionData({
@@ -129,6 +197,14 @@ class ExamPrepService {
       if (extra != null) ...extra,
     };
     await _sessionsCol.doc(sessionId).set(payload, SetOptions(merge: true));
+    // Merge into cache
+    try {
+      final snap = await _sessionsCol.doc(sessionId).get();
+      final data = snap.data();
+      if (data != null) {
+        await _saveCache(sessionId, {...data, 'sessionId': sessionId});
+      }
+    } catch (_) {}
   }
 
   Future<void> saveAnalysisRequest({
@@ -145,6 +221,14 @@ class ExamPrepService {
       if (prompt != null) 'analysis_prompt': prompt,
     };
     await _sessionsCol.doc(sessionId).set(payload, SetOptions(merge: true));
+    // Update cache
+    try {
+      final snap = await _sessionsCol.doc(sessionId).get();
+      final data = snap.data();
+      if (data != null) {
+        await _saveCache(sessionId, {...data, 'sessionId': sessionId});
+      }
+    } catch (_) {}
   }
 
   Future<int> getSavedIndex({required String sessionId}) async {
@@ -157,9 +241,16 @@ class ExamPrepService {
   }
 
   Future<Map<String, dynamic>?> getSession({required String sessionId}) async {
+    // Local-first: try cache, then cloud
+    final cached = await _loadCache(sessionId);
+    if (cached != null) return cached;
     try {
       final doc = await _sessionsCol.doc(sessionId).get();
-      return doc.data();
+      final data = doc.data();
+      if (data != null) {
+        await _saveCache(sessionId, {...data, 'sessionId': sessionId});
+      }
+      return data;
     } catch (_) {
       return null;
     }
@@ -203,6 +294,14 @@ class ExamPrepService {
       'last_updated': FieldValue.serverTimestamp(),
       'analysis_result': analysis,
     }, SetOptions(merge: true));
+    // Update cache
+    try {
+      final snap = await _sessionsCol.doc(sessionId).get();
+      final data = snap.data();
+      if (data != null) {
+        await _saveCache(sessionId, {...data, 'sessionId': sessionId});
+      }
+    } catch (_) {}
   }
 
   Future<Map<String, dynamic>?> getAnalysisResult({
@@ -245,5 +344,6 @@ class ExamPrepService {
 
   Future<void> deleteSession({required String sessionId}) async {
     await _sessionsCol.doc(sessionId).delete();
+    await _deleteCache(sessionId);
   }
 }

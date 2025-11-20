@@ -17,8 +17,11 @@ import 'package:open_filex/open_filex.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
+import 'package:archive/archive.dart' as arch;
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -46,6 +49,86 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   bool _awaitingAI = false;
   DateTime? _lastUserSendAt;
   List<Map<String, dynamic>> _cachedMessages = [];
+  // Persistent cache
+  String? _cacheFilePath;
+  bool _cacheLoaded = false;
+  bool _useCloudStream = true; // Only subscribe to cloud when local cache is empty
+
+  @override
+  void initState() {
+    super.initState();
+    _prepareCache();
+  }
+
+  Future<void> _prepareCache() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final cacheDir = Directory(p.join(dir.path, 'tutor_cache'));
+      if (!await cacheDir.exists()) {
+        await cacheDir.create(recursive: true);
+      }
+      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'anon';
+      _cacheFilePath = p.join(cacheDir.path, '${uid}__${widget.sessionId}.json');
+      await _loadCacheFromDisk();
+      setState(() {
+        _cacheLoaded = true;
+        _useCloudStream = _cachedMessages.isEmpty; // fetch from cloud only if no local data
+      });
+    } catch (_) {
+      setState(() {
+        _cacheLoaded = true;
+        _useCloudStream = true;
+      });
+    }
+  }
+
+  Future<void> _loadCacheFromDisk() async {
+    if (_cacheFilePath == null) return;
+    final file = File(_cacheFilePath!);
+    if (await file.exists()) {
+      try {
+        final raw = await file.readAsString();
+        final List<dynamic> data = jsonDecode(raw);
+        // Normalize timestamps to be compatible with existing UI logic
+        _cachedMessages = data.map<Map<String, dynamic>>((m) {
+          final map = Map<String, dynamic>.from(m as Map);
+          // Ensure createdAt is a String ISO timestamp (for local), UI will parse
+          final ca = map['createdAt'];
+          if (ca is DateTime) {
+            map['createdAt'] = ca.toIso8601String();
+          }
+          return map;
+        }).toList();
+      } catch (_) {
+        _cachedMessages = [];
+      }
+    }
+  }
+
+  Future<void> _saveCacheToDisk(List<Map<String, dynamic>> messages) async {
+    if (_cacheFilePath == null) return;
+    final file = File(_cacheFilePath!);
+    try {
+      // Serialize timestamps to ISO strings for portability
+      final serialized = messages.map((m) {
+        final map = Map<String, dynamic>.from(m);
+        final ts = map['createdAt'];
+        if (ts is Timestamp) {
+          map['createdAt'] = ts.toDate().toIso8601String();
+        } else if (ts is DateTime) {
+          map['createdAt'] = ts.toIso8601String();
+        }
+        final time = map['time'];
+        if (time is Timestamp) {
+          map['time'] = time.toDate().toIso8601String();
+        } else if (time is DateTime) {
+          map['time'] = time.toIso8601String();
+        }
+        return map;
+      }).toList();
+      await file.writeAsString(jsonEncode(serialized));
+    } catch (_) {}
+  }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream(String uid) {
     return _db
@@ -66,6 +149,17 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       _awaitingAI = true;
       _lastUserSendAt = DateTime.now();
     });
+    // Immediately add to local cache for offline-first experience
+    final localMsg = {
+      'role': 'user',
+      'type': 'text',
+      'content': text.trim(),
+      'createdAt': DateTime.now().toIso8601String(),
+    };
+    _cachedMessages = List<Map<String, dynamic>>.from(_cachedMessages)
+      ..add(Map<String, dynamic>.from(localMsg));
+    // Fire-and-forget cache write
+    Future(() => _saveCacheToDisk(_cachedMessages));
     try {
       await _db
           .collection('users')
@@ -143,9 +237,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               if (value == 'pdf') {
                 _exportSessionAsPdf();
               } else if (value == 'docx') {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('DOCX export coming soon')),
-                );
+                _exportSessionAsDocx();
               }
             },
             itemBuilder: (ctx) => const [
@@ -164,7 +256,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       body: user == null
           ? const Center(child: Text('Sign in to use AI Tutor'))
           : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _messagesStream(user.uid),
+              stream: _useCloudStream ? _messagesStream(user.uid) : null,
               builder: (ctx, snap) {
                 // Avoid full-screen blank during transient waits by rendering cached messages
                 final docs = snap.data?.docs ?? const [];
@@ -172,6 +264,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                 if (snap.hasData) {
                   messages = docs.map((d) => d.data()).toList();
                   _cachedMessages = messages;
+                  // Persist latest snapshot to local cache
+                  Future(() => _saveCacheToDisk(messages));
                 } else {
                   messages = _cachedMessages;
                 }
@@ -181,9 +275,18 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   final role =
                       (m['role'] as String?) ?? (m['sender'] as String?) ?? '';
                   if (role == 'assistant') {
-                    final ts =
-                        (m['createdAt'] as Timestamp?)?.toDate() ??
-                        (m['time'] as Timestamp?)?.toDate();
+                    DateTime? ts;
+                    final createdAt = m['createdAt'];
+                    final timeField = m['time'];
+                    if (createdAt is Timestamp) {
+                      ts = createdAt.toDate();
+                    } else if (createdAt is String && createdAt.isNotEmpty) {
+                      ts = DateTime.tryParse(createdAt);
+                    } else if (timeField is Timestamp) {
+                      ts = timeField.toDate();
+                    } else if (timeField is String && timeField.isNotEmpty) {
+                      ts = DateTime.tryParse(timeField);
+                    }
                     if (ts != null &&
                         (lastAssistantTs == null ||
                             ts.isAfter(lastAssistantTs))) {
@@ -201,6 +304,33 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   children: [
                     Column(
                       children: [
+                        // Welcome banner at the top
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceVariant
+                                  .withOpacity(0.4),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .secondary,
+                                width: 1,
+                              ),
+                            ),
+                            child: Text(
+                              'Welcome! I am your Tutor for ${widget.subject} at level ${widget.level}. Ask me any question on any topic in this subject.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium,
+                            ),
+                          ),
+                        ),
                         Expanded(
                           child: ListView.builder(
                             padding: const EdgeInsets.all(16),
@@ -214,9 +344,20 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                   'assistant';
                               final isUser = role == 'user';
                               final isSystem = role == 'system';
-                              final ts =
-                                  (m['createdAt'] as Timestamp?)?.toDate() ??
-                                  (m['time'] as Timestamp?)?.toDate();
+                              DateTime? ts;
+                              final createdAt = m['createdAt'];
+                              final timeField = m['time'];
+                              if (createdAt is Timestamp) {
+                                ts = createdAt.toDate();
+                              } else if (createdAt is String &&
+                                  createdAt.isNotEmpty) {
+                                ts = DateTime.tryParse(createdAt);
+                              } else if (timeField is Timestamp) {
+                                ts = timeField.toDate();
+                              } else if (timeField is String &&
+                                  timeField.isNotEmpty) {
+                                ts = DateTime.tryParse(timeField);
+                              }
                               final timeText = ts != null
                                   ? '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}'
                                   : '';
@@ -278,11 +419,27 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                               false) ||
                                           ((m['message'] as String?)
                                                   ?.isNotEmpty ??
-                                              false))
-                                        Text(
-                                          (m['content'] as String?) ??
-                                              (m['message'] as String? ?? ''),
-                                        ),
+                                              false)) ...[
+                                        if (!isUser && !isSystem)
+                                          MarkdownBody(
+                                            data: (m['content'] as String?) ??
+                                                (m['message'] as String? ?? ''),
+                                            styleSheet:
+                                                MarkdownStyleSheet.fromTheme(theme).copyWith(
+                                              h1: theme.textTheme.titleLarge,
+                                              h2: theme.textTheme.titleMedium,
+                                              h3: theme.textTheme.titleSmall,
+                                              p: theme.textTheme.bodyMedium,
+                                              listBullet: theme.textTheme.bodyMedium,
+                                              strong: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+                                            ),
+                                          )
+                                        else
+                                          Text(
+                                            (m['content'] as String?) ??
+                                                (m['message'] as String? ?? ''),
+                                          ),
+                                      ],
                                       if ((m['transcript'] as String?)
                                               ?.isNotEmpty ??
                                           false) ...[
@@ -729,6 +886,19 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           .get();
       final msgs = qs.docs.map((d) => d.data()).toList();
 
+      // Sanitize helper removes unsupported unicode and markdown artifacts
+      String _sanitize(String s) {
+        return s
+            .replaceAll('\u2022', '-')
+            .replaceAll('•', '-')
+            .replaceAll('’', "'")
+            .replaceAll('“', '"')
+            .replaceAll('”', '"')
+            .replaceAll('**', '')
+            .replaceAll(RegExp(r'^(#{1,6})\\s*'), '')
+            .replaceAll('\r', '');
+      }
+
       final doc = pw.Document();
       doc.addPage(
         pw.MultiPage(
@@ -761,6 +931,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   : '';
               final content =
                   (m['content'] as String?) ?? (m['message'] as String? ?? '');
+              final text = _sanitize(content);
               return pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -775,7 +946,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   if (time.isNotEmpty)
                     pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
                   pw.SizedBox(height: 4),
-                  pw.Text(content),
+                  pw.Text(text),
                   pw.SizedBox(height: 10),
                 ],
               );
@@ -789,22 +960,31 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       final filename =
           'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
       String? savedPath;
-      try {
-        savedPath = await FileSaver.instance.saveFile(
-          name: filename,
-          bytes: bytes,
-          ext: 'pdf',
-          mimeType: MimeType.pdf,
-        );
-      } catch (e) {
-        // Fall back: save to app documents directory if FileSaver fails
+      if (kIsWeb) {
         try {
-          final dir = await getApplicationDocumentsDirectory();
+          savedPath = await FileSaver.instance.saveFile(
+            name: filename,
+            bytes: bytes,
+            ext: 'pdf',
+            mimeType: MimeType.pdf,
+          );
+        } catch (_) {}
+      } else {
+        try {
+          final dir = await _getPreferredDownloadDir();
           final filePath = p.join(dir.path, filename);
           final outFile = File(filePath);
           await outFile.writeAsBytes(bytes, flush: true);
           savedPath = filePath;
-        } catch (_) {}
+        } catch (_) {
+          try {
+            final dir = await getApplicationDocumentsDirectory();
+            final filePath = p.join(dir.path, filename);
+            final outFile = File(filePath);
+            await outFile.writeAsBytes(bytes, flush: true);
+            savedPath = filePath;
+          } catch (_) {}
+        }
       }
 
       if (!mounted) return;
@@ -827,6 +1007,192 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           ),
         ),
       );
+    }
+  }
+
+  Future<void> _exportSessionAsDocx() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final qs = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .orderBy('createdAt')
+          .get();
+      final msgs = qs.docs.map((d) => d.data()).toList();
+
+      String sanitize(String s) {
+        return s
+            .replaceAll('•', '-')
+            .replaceAll('\u2022', '-')
+            .replaceAll('’', "'")
+            .replaceAll('“', '"')
+            .replaceAll('”', '"')
+            .replaceAll('**', '')
+            .replaceAll(RegExp(r'^(#{1,6})\\s*'), '')
+            .replaceAll('\r', '');
+      }
+
+      final buffer = StringBuffer();
+      buffer.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+      buffer.writeln('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">');
+      buffer.writeln('<w:body>');
+
+      // Header
+      buffer.writeln('<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Study Session</w:t></w:r></w:p>');
+      buffer.writeln('<w:p><w:r><w:t>${widget.subject} - ${widget.level}</w:t></w:r></w:p>');
+
+      for (final m in msgs) {
+        final role = (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
+        final content = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+        final text = sanitize(content);
+        final who = role == 'user' ? 'You' : (role == 'system' ? 'System' : 'AI Tutor');
+        buffer.writeln('<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>${who}</w:t></w:r></w:p>');
+        for (final line in text.split('\n')) {
+          final l = line.trim();
+          if (l.isEmpty) {
+            buffer.writeln('<w:p/>');
+            continue;
+          }
+          if (RegExp(r'^(?:-|\*)\s+').hasMatch(l)) {
+            final plain = l.replaceFirst(RegExp(r'^(?:-|\*)\s+'), '');
+            buffer.writeln('<w:p><w:r><w:t>- ${_escapeXml(plain)}</w:t></w:r></w:p>');
+          } else {
+            buffer.writeln('<w:p><w:r><w:t>${_escapeXml(l)}</w:t></w:r></w:p>');
+          }
+        }
+      }
+
+      buffer.writeln('</w:body></w:document>');
+
+      // Build minimal DOCX package
+      final zip = arch.Archive();
+      zip.addFile(arch.ArchiveFile('_rels/.rels', _relsXml.length, _relsXml.codeUnits));
+      zip.addFile(arch.ArchiveFile('[Content_Types].xml', _contentTypesXml.length, _contentTypesXml.codeUnits));
+      zip.addFile(arch.ArchiveFile('word/document.xml', buffer.length, buffer.toString().codeUnits));
+      zip.addFile(arch.ArchiveFile('word/_rels/document.xml.rels', _docRelsXml.length, _docRelsXml.codeUnits));
+      zip.addFile(arch.ArchiveFile('docProps/core.xml', _coreXml.length, _coreXml.codeUnits));
+      zip.addFile(arch.ArchiveFile('docProps/app.xml', _appXml.length, _appXml.codeUnits));
+
+      final encoded = arch.ZipEncoder().encode(zip);
+      final bytes = encoded != null ? Uint8List.fromList(encoded) : Uint8List(0);
+      final filename = 'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.docx';
+      String? savedPath;
+      if (kIsWeb) {
+        try {
+          savedPath = await FileSaver.instance.saveFile(
+            name: filename,
+            bytes: bytes,
+            ext: 'docx',
+            mimeType: MimeType.other,
+          );
+        } catch (_) {}
+      } else {
+        try {
+          final dir = await _getPreferredDownloadDir();
+          final filePath = p.join(dir.path, filename);
+          final outFile = File(filePath);
+          await outFile.writeAsBytes(bytes, flush: true);
+          savedPath = filePath;
+        } catch (_) {
+          try {
+            final dir = await getApplicationDocumentsDirectory();
+            final filePath = p.join(dir.path, filename);
+            final outFile = File(filePath);
+            await outFile.writeAsBytes(bytes, flush: true);
+            savedPath = filePath;
+          } catch (_) {}
+        }
+      }
+
+      if (!mounted) return;
+      if (savedPath != null && savedPath.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved: $filename')));
+        await OpenFilex.open(savedPath);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed: unable to save DOCX')));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('DOCX export failed: $e')));
+    }
+  }
+
+  // --- Minimal DOCX XML parts ---
+  String get _relsXml =>
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>'
+      '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>'
+      '</Relationships>';
+
+  String get _contentTypesXml =>
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      '<Default Extension="xml" ContentType="application/xml"/>'
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+      '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
+      '</Types>';
+
+  String get _docRelsXml => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>';
+
+  String get _coreXml {
+    final now = DateTime.now().toIso8601String();
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"'
+        ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+        '<dc:title>Akeko Tutor Session</dc:title>'
+        '<dc:creator>Akeko</dc:creator>'
+        '<cp:lastModifiedBy>Akeko</cp:lastModifiedBy>'
+        '<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created>'
+        '<dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>'
+        '</cp:coreProperties>';
+  }
+
+  String get _appXml =>
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+      '<Application>Akeko</Application>'
+      '</Properties>';
+
+  String _escapeXml(String s) {
+    return s
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&apos;');
+  }
+
+  // Preferred target folder for saving exports (Downloads/Documents by platform)
+  Future<Directory> _getPreferredDownloadDir() async {
+    try {
+      if (kIsWeb) {
+        throw UnsupportedError('Web uses FileSaver');
+      }
+      if (Platform.isAndroid) {
+        final dirs = await getExternalStorageDirectories(type: StorageDirectory.downloads);
+        if (dirs != null && dirs.isNotEmpty) {
+          return dirs.first;
+        }
+        final d = await getExternalStorageDirectory();
+        if (d != null) return d;
+        return await getApplicationDocumentsDirectory();
+      }
+      if (Platform.isIOS) {
+        // iOS does not expose Downloads; use app documents
+        return await getApplicationDocumentsDirectory();
+      }
+      // Windows/Mac/Linux
+      final d = await getDownloadsDirectory();
+      if (d != null) return d;
+      return await getApplicationDocumentsDirectory();
+    } catch (_) {
+      return await getApplicationDocumentsDirectory();
     }
   }
 
