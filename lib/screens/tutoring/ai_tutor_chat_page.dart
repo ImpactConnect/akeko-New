@@ -27,11 +27,13 @@ class AITutorChatPage extends StatefulWidget {
   final String sessionId;
   final String subject;
   final String level;
+  final String topic;
   const AITutorChatPage({
     super.key,
     required this.sessionId,
     required this.subject,
     required this.level,
+    required this.topic,
   });
 
   @override
@@ -52,7 +54,11 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   // Persistent cache
   String? _cacheFilePath;
   bool _cacheLoaded = false;
-  bool _useCloudStream = true; // Only subscribe to cloud when local cache is empty
+  bool _useCloudStream =
+      true; // Only subscribe to cloud when local cache is empty
+  String? _currentArea;
+  String? _mode; // 'area_selection' | 'study' | null
+  bool _initialKickoffDone = false;
 
   @override
   void initState() {
@@ -68,18 +74,88 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         await cacheDir.create(recursive: true);
       }
       final uid = FirebaseAuth.instance.currentUser?.uid ?? 'anon';
-      _cacheFilePath = p.join(cacheDir.path, '${uid}__${widget.sessionId}.json');
+      _cacheFilePath = p.join(
+        cacheDir.path,
+        '${uid}__${widget.sessionId}.json',
+      );
       await _loadCacheFromDisk();
       setState(() {
         _cacheLoaded = true;
-        _useCloudStream = _cachedMessages.isEmpty; // fetch from cloud only if no local data
+        _useCloudStream =
+            _cachedMessages.isEmpty; // fetch from cloud only if no local data
       });
+      await _loadSessionMeta();
+      await _maybeKickoffAreaList();
     } catch (_) {
       setState(() {
         _cacheLoaded = true;
         _useCloudStream = true;
       });
     }
+  }
+
+  Future<void> _loadSessionMeta() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final snap = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .get();
+      final data = snap.data();
+      if (data != null) {
+        _mode = (data['mode'] as String?) ?? _mode;
+        _currentArea = (data['current_area'] as String?) ?? _currentArea;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _maybeKickoffAreaList() async {
+    if (_initialKickoffDone) return;
+    if (widget.topic.isEmpty) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final qs = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .limit(1)
+          .get();
+      if (qs.docs.isEmpty) {
+        setState(() => _awaitingAI = true);
+        _initialKickoffDone = true;
+        // Fire-and-forget init call to list areas of study
+        final payload = {
+          'uid': user.uid,
+          'sessionId': widget.sessionId,
+          'subject': widget.subject,
+          'level': widget.level,
+          'topic': widget.topic,
+          'stage': 'init',
+          'input_type': 'init',
+          'text': '',
+        };
+        Future(() async {
+          try {
+            await http
+                .post(
+                  Uri.parse(
+                    '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                  ),
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode(payload),
+                )
+                .timeout(const Duration(seconds: 10));
+          } catch (_) {}
+          if (mounted) setState(() => _awaitingAI = false);
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadCacheFromDisk() async {
@@ -149,6 +225,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       _awaitingAI = true;
       _lastUserSendAt = DateTime.now();
     });
+    // Hide keyboard immediately after send
+    FocusManager.instance.primaryFocus?.unfocus();
     // Immediately add to local cache for offline-first experience
     final localMsg = {
       'role': 'user',
@@ -190,13 +268,38 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       );
     }
     // Fire-and-forget Cloud Function call; do not block UI clear/enable
+    // Determine stage based on session mode/area selection
+    String stage = 'qa';
+    Map<String, dynamic> extra = {};
+    if ((_mode == 'area_selection') &&
+        ((_currentArea == null) || _currentArea!.isEmpty)) {
+      stage = 'area_content';
+      extra['selected_area'] = text.trim();
+      // Persist area selection on session
+      try {
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .set({
+              'current_area': text.trim(),
+              'mode': 'study',
+            }, SetOptions(merge: true));
+        _currentArea = text.trim();
+        _mode = 'study';
+      } catch (_) {}
+    }
     final payload = {
       'uid': user.uid,
       'sessionId': widget.sessionId,
       'subject': widget.subject,
       'level': widget.level,
+      'topic': widget.topic,
       'text': text.trim(),
       'input_type': 'text',
+      'stage': stage,
+      ...extra,
     };
     // Run without awaiting and with timeout
     Future(() async {
@@ -223,7 +326,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       appBar: AppBar(
         toolbarHeight: 52,
         title: Text(
-          '${widget.subject} • ${widget.level}',
+          '${widget.subject} • ${widget.level}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}',
           softWrap: false,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -300,6 +403,15 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                         (_lastUserSendAt == null ||
                             lastAssistantTs!.isAfter(_lastUserSendAt!)));
 
+                // If assistant has responded, clear waiting flag to re-enable UI
+                if (_awaitingAI && !showThinking) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    setState(() {
+                      _awaitingAI = false;
+                    });
+                  });
+                }
                 return Stack(
                   children: [
                     Column(
@@ -311,23 +423,18 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .surfaceVariant
-                                  .withOpacity(0.4),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.surfaceVariant.withOpacity(0.4),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .secondary,
+                                color: Theme.of(context).colorScheme.secondary,
                                 width: 1,
                               ),
                             ),
                             child: Text(
-                              'Welcome! I am your Tutor for ${widget.subject} at level ${widget.level}. Ask me any question on any topic in this subject.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium,
+                              'Welcome! I am your Tutor for ${widget.subject}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.',
+                              style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           ),
                         ),
@@ -422,17 +529,34 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                               false)) ...[
                                         if (!isUser && !isSystem)
                                           MarkdownBody(
-                                            data: (m['content'] as String?) ??
+                                            data:
+                                                (m['content'] as String?) ??
                                                 (m['message'] as String? ?? ''),
                                             styleSheet:
-                                                MarkdownStyleSheet.fromTheme(theme).copyWith(
-                                              h1: theme.textTheme.titleLarge,
-                                              h2: theme.textTheme.titleMedium,
-                                              h3: theme.textTheme.titleSmall,
-                                              p: theme.textTheme.bodyMedium,
-                                              listBullet: theme.textTheme.bodyMedium,
-                                              strong: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
-                                            ),
+                                                MarkdownStyleSheet.fromTheme(
+                                                  theme,
+                                                ).copyWith(
+                                                  h1: theme
+                                                      .textTheme
+                                                      .titleLarge,
+                                                  h2: theme
+                                                      .textTheme
+                                                      .titleMedium,
+                                                  h3: theme
+                                                      .textTheme
+                                                      .titleSmall,
+                                                  p: theme.textTheme.bodyMedium,
+                                                  listBullet: theme
+                                                      .textTheme
+                                                      .bodyMedium,
+                                                  strong: theme
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                ),
                                           )
                                         else
                                           Text(
@@ -483,6 +607,50 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                           ],
                                         ),
                                       ],
+                                      // Assistant action buttons: EL10 always, Retry when error flagged
+                                      if (!isUser && !isSystem) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          mainAxisSize: MainAxisSize.max,
+                                          children: [
+                                            TextButton.icon(
+                                              style: TextButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 6,
+                                                    ),
+                                              ),
+                                              icon: const Icon(
+                                                Icons.child_care,
+                                              ),
+                                              label: const Text('EL10'),
+                                              onPressed: () =>
+                                                  _explainLikeTen(m),
+                                            ),
+                                            if ((m['error'] as bool?) == true)
+                                              TextButton.icon(
+                                                style: TextButton.styleFrom(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 6,
+                                                      ),
+                                                ),
+                                                icon: const Icon(Icons.refresh),
+                                                label: const Text('Retry'),
+                                                onPressed: () =>
+                                                    _retryAssistant(
+                                                      m,
+                                                      i,
+                                                      messages,
+                                                    ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
                                       if (timeText.isNotEmpty) ...[
                                         const SizedBox(height: 6),
                                         Align(
@@ -517,10 +685,13 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                       final text = value.trim();
                                       if (text.isEmpty) return;
                                       _controller.clear();
+                                      // Hide keyboard when user submits
+                                      FocusManager.instance.primaryFocus?.unfocus();
                                       _sendMessage(text);
                                     },
                                     minLines: 1,
                                     maxLines: 4,
+                                    enabled: !_isSending && !showThinking,
                                     decoration: const InputDecoration(
                                       hintText:
                                           'Ask a question or type a topic…',
@@ -531,19 +702,21 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                 const SizedBox(width: 8),
                                 IconButton(
                                   icon: const Icon(Icons.add),
-                                  onPressed: _showInputOptions,
+                                  onPressed: (showThinking || _isSending)
+                                      ? null
+                                      : _showInputOptions,
                                 ),
                                 const SizedBox(width: 8),
                                 ElevatedButton(
-                                  onPressed: _isSending
+                                  onPressed: (_isSending || showThinking)
                                       ? null
                                       : () {
                                           final text = _controller.text.trim();
                                           if (text.isEmpty) return;
                                           // Clear immediately so the button re-enables
                                           _controller.clear();
-                                          // Keep focus so user can type the next message seamlessly
-                                          _textFocus.requestFocus();
+                                          // Hide keyboard on send
+                                          FocusManager.instance.primaryFocus?.unfocus();
                                           // Fire-and-forget send; don't await to avoid UI lock
                                           _sendMessage(text);
                                         },
@@ -589,7 +762,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                   ),
                                 ),
                                 SizedBox(width: 8),
-                                Text('Analyzing your question…'),
+                                Text('Analysing…'),
                               ],
                             ),
                           ),
@@ -600,6 +773,109 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               },
             ),
     );
+  }
+
+  // Retry generation for the given assistant message
+  Future<void> _retryAssistant(
+    Map<String, dynamic> m,
+    int index,
+    List<Map<String, dynamic>> messages,
+  ) async {
+    // If already waiting for AI or sending, ignore retries
+    if (_awaitingAI || _isSending) return;
+    // Enter waiting state and hide keyboard
+    setState(() {
+      _awaitingAI = true;
+      _lastUserSendAt = DateTime.now();
+    });
+    FocusManager.instance.primaryFocus?.unfocus();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final String stage = (m['stage'] as String?) ?? 'qa';
+    final Map<String, dynamic> payload = {
+      'uid': user.uid,
+      'sessionId': widget.sessionId,
+      'subject': widget.subject,
+      'level': widget.level,
+      'topic': widget.topic,
+      'stage': stage,
+      'input_type': 'retry',
+    };
+    if (stage == 'qa') {
+      // find previous user message text
+      String prevText = '';
+      for (int j = index - 1; j >= 0; j--) {
+        final mj = messages[j];
+        final roleJ =
+            (mj['role'] as String?) ?? (mj['sender'] as String?) ?? '';
+        if (roleJ == 'user') {
+          prevText =
+              (mj['content'] as String?) ?? (mj['message'] as String? ?? '');
+          break;
+        }
+      }
+      if (prevText.isEmpty) return;
+      payload['text'] = prevText.trim();
+    } else if (stage == 'area_content') {
+      final area = _currentArea ?? '';
+      if (area.isEmpty) return;
+      payload['selected_area'] = area;
+      payload['text'] = area;
+    } else if (stage == 'init') {
+      payload['text'] = '';
+      payload['input_type'] = 'init';
+    }
+    try {
+      await http
+          .post(
+            Uri.parse(
+              '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+            ),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // swallow; user can retry again
+    }
+  }
+
+  // Request EL10 rewrite for the given assistant message
+  Future<void> _explainLikeTen(Map<String, dynamic> m) async {
+    // If already waiting for AI or sending, ignore EL10
+    if (_awaitingAI || _isSending) return;
+    // Enter waiting state and hide keyboard
+    setState(() {
+      _awaitingAI = true;
+      _lastUserSendAt = DateTime.now();
+    });
+    FocusManager.instance.primaryFocus?.unfocus();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final content =
+        (m['content'] as String?) ?? (m['message'] as String? ?? '');
+    if (content.isEmpty) return;
+    final payload = {
+      'uid': user.uid,
+      'sessionId': widget.sessionId,
+      'subject': widget.subject,
+      'level': widget.level,
+      'topic': widget.topic,
+      'stage': 'el10',
+      'input_type': 'el10',
+      'text': content,
+    };
+    try {
+      await http
+          .post(
+            Uri.parse(
+              '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+            ),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
   }
 
   void _showInputOptions() {
@@ -916,7 +1192,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   ),
                 ),
                 pw.SizedBox(height: 6),
-                pw.Text('${widget.subject} • ${widget.level}'),
+                pw.Text(
+                  '${widget.subject} • ${widget.level}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}',
+                ),
                 pw.SizedBox(height: 12),
                 pw.Divider(),
               ],
@@ -960,16 +1238,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       final filename =
           'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
       String? savedPath;
-      if (kIsWeb) {
-        try {
-          savedPath = await FileSaver.instance.saveFile(
-            name: filename,
-            bytes: bytes,
-            ext: 'pdf',
-            mimeType: MimeType.pdf,
-          );
-        } catch (_) {}
-      } else {
+      // Try cross-platform FileSaver first (supports Android/iOS/Web/macOS/Windows)
+      try {
+        savedPath = await FileSaver.instance.saveFile(
+          name: filename,
+          bytes: bytes,
+          ext: 'pdf',
+          mimeType: MimeType.pdf,
+        );
+      } catch (_) {
+        // Fallback to writing into a preferred local directory
         try {
           final dir = await _getPreferredDownloadDir();
           final filePath = p.join(dir.path, filename);
@@ -1038,19 +1316,31 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
 
       final buffer = StringBuffer();
       buffer.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-      buffer.writeln('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">');
+      buffer.writeln(
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
+      );
       buffer.writeln('<w:body>');
 
       // Header
-      buffer.writeln('<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Study Session</w:t></w:r></w:p>');
-      buffer.writeln('<w:p><w:r><w:t>${widget.subject} - ${widget.level}</w:t></w:r></w:p>');
+      buffer.writeln(
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Study Session</w:t></w:r></w:p>',
+      );
+      buffer.writeln(
+        '<w:p><w:r><w:t>${widget.subject} - ${widget.level}</w:t></w:r></w:p>',
+      );
 
       for (final m in msgs) {
-        final role = (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
-        final content = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+        final role =
+            (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
+        final content =
+            (m['content'] as String?) ?? (m['message'] as String? ?? '');
         final text = sanitize(content);
-        final who = role == 'user' ? 'You' : (role == 'system' ? 'System' : 'AI Tutor');
-        buffer.writeln('<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>${who}</w:t></w:r></w:p>');
+        final who = role == 'user'
+            ? 'You'
+            : (role == 'system' ? 'System' : 'AI Tutor');
+        buffer.writeln(
+          '<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>${who}</w:t></w:r></w:p>',
+        );
         for (final line in text.split('\n')) {
           final l = line.trim();
           if (l.isEmpty) {
@@ -1059,7 +1349,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           }
           if (RegExp(r'^(?:-|\*)\s+').hasMatch(l)) {
             final plain = l.replaceFirst(RegExp(r'^(?:-|\*)\s+'), '');
-            buffer.writeln('<w:p><w:r><w:t>- ${_escapeXml(plain)}</w:t></w:r></w:p>');
+            buffer.writeln(
+              '<w:p><w:r><w:t>- ${_escapeXml(plain)}</w:t></w:r></w:p>',
+            );
           } else {
             buffer.writeln('<w:p><w:r><w:t>${_escapeXml(l)}</w:t></w:r></w:p>');
           }
@@ -1070,16 +1362,47 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
 
       // Build minimal DOCX package
       final zip = arch.Archive();
-      zip.addFile(arch.ArchiveFile('_rels/.rels', _relsXml.length, _relsXml.codeUnits));
-      zip.addFile(arch.ArchiveFile('[Content_Types].xml', _contentTypesXml.length, _contentTypesXml.codeUnits));
-      zip.addFile(arch.ArchiveFile('word/document.xml', buffer.length, buffer.toString().codeUnits));
-      zip.addFile(arch.ArchiveFile('word/_rels/document.xml.rels', _docRelsXml.length, _docRelsXml.codeUnits));
-      zip.addFile(arch.ArchiveFile('docProps/core.xml', _coreXml.length, _coreXml.codeUnits));
-      zip.addFile(arch.ArchiveFile('docProps/app.xml', _appXml.length, _appXml.codeUnits));
+      zip.addFile(
+        arch.ArchiveFile('_rels/.rels', _relsXml.length, _relsXml.codeUnits),
+      );
+      zip.addFile(
+        arch.ArchiveFile(
+          '[Content_Types].xml',
+          _contentTypesXml.length,
+          _contentTypesXml.codeUnits,
+        ),
+      );
+      zip.addFile(
+        arch.ArchiveFile(
+          'word/document.xml',
+          buffer.length,
+          buffer.toString().codeUnits,
+        ),
+      );
+      zip.addFile(
+        arch.ArchiveFile(
+          'word/_rels/document.xml.rels',
+          _docRelsXml.length,
+          _docRelsXml.codeUnits,
+        ),
+      );
+      zip.addFile(
+        arch.ArchiveFile(
+          'docProps/core.xml',
+          _coreXml.length,
+          _coreXml.codeUnits,
+        ),
+      );
+      zip.addFile(
+        arch.ArchiveFile('docProps/app.xml', _appXml.length, _appXml.codeUnits),
+      );
 
       final encoded = arch.ZipEncoder().encode(zip);
-      final bytes = encoded != null ? Uint8List.fromList(encoded) : Uint8List(0);
-      final filename = 'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.docx';
+      final bytes = encoded != null
+          ? Uint8List.fromList(encoded)
+          : Uint8List(0);
+      final filename =
+          'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.docx';
       String? savedPath;
       if (kIsWeb) {
         try {
@@ -1110,14 +1433,20 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
 
       if (!mounted) return;
       if (savedPath != null && savedPath.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved: $filename')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Saved: $filename')));
         await OpenFilex.open(savedPath);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed: unable to save DOCX')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Export failed: unable to save DOCX')),
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('DOCX export failed: $e')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('DOCX export failed: $e')));
     }
   }
 
@@ -1138,7 +1467,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
       '</Types>';
 
-  String get _docRelsXml => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>';
+  String get _docRelsXml =>
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>';
 
   String get _coreXml {
     final now = DateTime.now().toIso8601String();
@@ -1175,7 +1505,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         throw UnsupportedError('Web uses FileSaver');
       }
       if (Platform.isAndroid) {
-        final dirs = await getExternalStorageDirectories(type: StorageDirectory.downloads);
+        final dirs = await getExternalStorageDirectories(
+          type: StorageDirectory.downloads,
+        );
         if (dirs != null && dirs.isNotEmpty) {
           return dirs.first;
         }
@@ -1187,7 +1519,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         // iOS does not expose Downloads; use app documents
         return await getApplicationDocumentsDirectory();
       }
-      // Windows/Mac/Linux
+      // Windows/Mac/Linux: prefer Documents to meet user expectation
+      final docs = await getApplicationDocumentsDirectory();
+      if (docs != null) return docs;
       final d = await getDownloadsDirectory();
       if (d != null) return d;
       return await getApplicationDocumentsDirectory();

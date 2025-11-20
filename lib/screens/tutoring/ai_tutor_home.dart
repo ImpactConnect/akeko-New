@@ -264,12 +264,20 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   ];
   String? _subject;
   String? _level;
+  final _topicController = TextEditingController();
   final _otherSubjectController = TextEditingController();
   final _otherLevelController = TextEditingController();
 
   Future<void> _createSession() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || _subject == null || _level == null) return;
+    final topic = _topicController.text.trim();
+    if (topic.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a topic')),
+      );
+      return;
+    }
     final subjectFinal =
         _subject == 'Other' && _otherSubjectController.text.trim().isNotEmpty
         ? _otherSubjectController.text.trim()
@@ -287,6 +295,8 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       await doc.set({
         'subject': subjectFinal,
         'level': levelFinal,
+        'topic': topic,
+        'mode': 'area_selection',
         'created_at': FieldValue.serverTimestamp(),
         'last_updated': FieldValue.serverTimestamp(),
         'messages': [],
@@ -309,6 +319,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         'sessionId': doc.id,
         'subject': subjectFinal,
         'level': levelFinal,
+        'topic': topic,
       },
     );
   }
@@ -399,6 +410,27 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                   ),
                 ),
               ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _topicController,
+              decoration: InputDecoration(
+                labelText: 'Topic',
+                hintText: 'e.g., Cost-Benefit Analysis',
+                prefixIcon: const Icon(Icons.topic_outlined),
+                filled: true,
+                fillColor: isDark
+                    ? const Color(0xFF1F1F1F)
+                    : const Color(0xFFF7F7F7),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+              ),
+            ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: _level,

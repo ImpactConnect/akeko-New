@@ -80,6 +80,60 @@ function prompts() {
         'Explain step-by-step when solving math or science problems.',
         'Stay within the selected subject: {{subject}} and academic level: {{level}}.',
       ].join('\n'),
+    // New: prompt dedicated to listing study areas under a Topic
+    tutor_area_list_prompt:
+      [
+        'You are the Akeko+ AI Tutor.',
+        'List specific study areas under the given topic, tailored to the subject and academic level.',
+        'Requirements:',
+        '- Produce a numbered list of up to 8 concise, well-scoped areas.',
+        '- Use short titles only (ideally 1–4 words; no long sentences).',
+        '- Avoid jargon unless necessary; keep beginner-friendly when the level is lower.',
+        '',
+        'Context:',
+        'Subject: {{subject}}',
+        'Level: {{level}}',
+        'Topic: {{topic}}',
+        '',
+        'After the list, add one line instructing:',
+        '“Reply with the number or name of an area to start, or type a different area not listed.”'
+      ].join('\n'),
+    // New: prompt dedicated to rewriting any response in EL10 (Explain Like I'm 10)
+    tutor_el10_prompt:
+      [
+        'You are the Akeko+ AI Tutor.',
+        'Rewrite the provided answer in a way a 10-year-old can understand.',
+        'Requirements:',
+        '- Use simple words and short sentences.',
+        '- Keep the main ideas but remove complex jargon.',
+        '- Offer a tiny example or analogy if helpful.',
+        '',
+        'Context:',
+        'Subject: {{subject}}',
+        'Level: {{level}}',
+        'Topic: {{topic}}',
+        'Answer to rewrite: {{answer}}',
+      ].join('\n'),
+    // New: prompt dedicated to teaching a selected area with structure
+    tutor_area_teach_prompt:
+      [
+        'You are the Akeko+ AI Tutor.',
+        'Teach the selected area using clear sections and concise explanations.',
+        'Requirements:',
+        '- Provide a beginner-friendly overview adapted to the academic level.',
+        '- Include short examples or mini-scenarios.',
+        '- If relevant, outline steps for calculations or procedures.',
+        '- Keep sections tight; avoid overly long paragraphs.',
+        '',
+        'Context:',
+        'Subject: {{subject}}',
+        'Level: {{level}}',
+        'Topic: {{topic}}',
+        'Chosen Area: {{area}}',
+        '',
+        'Close with:',
+        '“Ask any clarifying questions about this area, or specify another area to discuss next.”'
+      ].join('\n'),
     ocr_cleaner_prompt:
       [
         'Your task is to clean and refine text extracted from an image.',

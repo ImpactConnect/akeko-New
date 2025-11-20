@@ -142,11 +142,13 @@ class MyApp extends StatelessWidget {
                 final sessionId = args?['sessionId'] as String?;
                 final subject = args?['subject'] as String?;
                 final level = args?['level'] as String?;
+                final topic = args?['topic'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => AITutorChatPage(
                     sessionId: sessionId ?? '',
                     subject: subject ?? 'Subject',
                     level: level ?? 'Level',
+                    topic: topic ?? '',
                   ),
                 );
               case AppRoutes.careerAssessmentBasic:

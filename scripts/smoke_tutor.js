@@ -47,22 +47,43 @@ initAdmin();
 
 const db = admin.firestore();
 
-async function ensureTutorProviderGemini() {
-  const providerId = 'gemini';
-  const apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
-  const activeRef = db.doc('tutor_ai/model_config/items/active_provider');
-  try {
-    await activeRef.set({ provider: providerId }, { merge: true });
-  } catch (e) {
-    console.warn('Failed to write active_provider (Firestore). Continuing:', e.message);
+async function ensureTutorProvider(providerId) {
+  const pid = (providerId || 'openai').toLowerCase();
+  // Do not force active provider unless explicitly requested
+  const shouldSetActive = process.env.SMOKE_SET_ACTIVE === '1';
+  if (shouldSetActive) {
+    const activeRef = db.doc('tutor_ai/model_config/items/active_provider');
+    try {
+      await activeRef.set({ provider: pid }, { merge: true });
+      console.log('Active provider set to', pid);
+    } catch (e) {
+      console.warn('Failed to write active_provider (Firestore). Continuing:', e.message);
+    }
   }
 
-  const provRef = db.doc(`tutor_ai/ai_providers/items/${providerId}`);
+  // Choose API key source based on provider
+  let apiKey = '';
+  let model = 'gpt-4o-mini';
+  if (pid === 'openai') {
+    apiKey = process.env.OPENAI_API_KEY || '';
+    model = 'gpt-4o-mini';
+  } else if (pid === 'openrouter') {
+    apiKey = process.env.OPENROUTER_API_KEY || '';
+    model = process.env.OPENROUTER_MODEL || 'gpt-4o-mini';
+  } else if (pid === 'gemini' || pid === 'google') {
+    apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+    model = 'gemini-1.5-flash';
+  } else if (pid === 'deepseek') {
+    apiKey = process.env.DEEPSEEK_API_KEY || '';
+    model = 'deepseek-chat';
+  }
+
+  const provRef = db.doc(`tutor_ai/ai_providers/items/${pid}`);
   const provDoc = {
-    id: providerId,
-    provider: providerId,
+    id: pid,
+    provider: pid,
     apiKey, // If empty, Cloud Functions will try env; otherwise uses this value
-    model: 'gemini-1.5-flash',
+    model,
     temperature: 0.7,
     max_tokens: 1200,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -72,7 +93,7 @@ async function ensureTutorProviderGemini() {
   } catch (e) {
     console.warn('Failed to write provider config (Firestore). Continuing:', e.message);
   }
-  console.log('Tutor provider set:', providerId, 'API key present:', !!apiKey);
+  console.log('Tutor provider seeded:', pid, 'API key present:', !!apiKey);
 }
 
 async function createTestSession(uid, sessionId) {
@@ -108,10 +129,23 @@ async function callGenerateTutorResponse(uid, sessionId, text) {
 async function main() {
   const uid = process.env.SMOKE_UID || 'smoke_user';
   const sessionId = process.env.SMOKE_SESSION_ID || 'smoke_session';
+  const provider = process.env.SMOKE_PROVIDER || 'openai';
 
-  await ensureTutorProviderGemini();
+  await ensureTutorProvider(provider);
   await createTestSession(uid, sessionId);
   await callGenerateTutorResponse(uid, sessionId, 'Explain Newton\'s second law');
+  try {
+    const logsSnap = await db.collection('ai_logs').orderBy('timestamp', 'desc').limit(5).get();
+    console.log('Recent ai_logs:');
+    logsSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (data.function === 'generateTutorResponse') {
+        console.log({ step: data.step, provider: data.provider, model: data.model, has_key: data.has_key, error: data.error });
+      }
+    });
+  } catch (e) {
+    console.warn('Failed to fetch ai_logs:', e.message);
+  }
   console.log('Smoke tutor test complete');
 }
 
