@@ -2,12 +2,16 @@ const admin = require('firebase-admin');
 admin.initializeApp();
 
 const EXAM_ONLY = process.env.DEPLOY_EXAM_ONLY === '1';
+const TUTOR_TRANSLATE_ONLY = process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
 
 if (EXAM_ONLY) {
   // Export ONLY the two exam endpoints to avoid secret manager requirements during targeted deploys
   exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
   exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
   exports.examSummarizeNotes = require('./examSummarizeNotes').examSummarizeNotes;
+} else if (TUTOR_TRANSLATE_ONLY) {
+  // Export ONLY translateText to avoid prompts for other secrets during targeted deploy
+  exports.translateText = require('./translateText').translateText;
 } else {
   exports.generateShortlist = require('./generateShortlist').generateShortlist;
   exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
@@ -18,6 +22,7 @@ if (EXAM_ONLY) {
   exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
   exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
   exports.generateTTS = require('./generateTTS').generateTTS;
+  exports.translateText = require('./translateText').translateText;
   // Exam Prep AI functions
   exports.examAnswerEvaluate = require('./generateExamAnswerEvaluation').examAnswerEvaluate;
   exports.examExplainLike10 = require('./generateExamExplainLike10').examExplainLike10;

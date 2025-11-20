@@ -16,6 +16,7 @@ class Constants {
   static const String processImageForOcrEndpoint = '/processImageForOCR';
   static const String processAudioForSttEndpoint = '/processAudioForSTT';
   static const String generateTutorTtsEndpoint = '/generateTTS';
+  static const String translateTextEndpoint = '/translateText';
 
   // Exam Prep AI endpoints (HTTP onRequest)
   static const String examAnswerEvaluateEndpoint = '/examAnswerEvaluate';
