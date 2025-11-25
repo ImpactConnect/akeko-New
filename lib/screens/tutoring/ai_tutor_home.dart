@@ -29,7 +29,89 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
   Future<void> _startNewSession() async {
     await showDialog(
       context: context,
-      builder: (ctx) => const _NewSessionDialog(),
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        return AlertDialog(
+          backgroundColor: theme.colorScheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF2A2A2A)
+                      : const Color(0xFFF1F5FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.play_circle_outline),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Start a new session',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Choose how you want to start: study by subject/topic or study from your note.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  showDialog(
+                    context: context,
+                    builder: (_) => const _NewSessionDialog(),
+                  );
+                },
+                icon: const Icon(Icons.school_outlined),
+                label: const Text('By subject/topic'),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(100, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.pushNamed(context, AppRoutes.aiTutorNoteIntro);
+                },
+                icon: const Icon(Icons.upload_file_outlined),
+                label: const Text('Study from your note'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(100, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -158,7 +240,10 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                         alignment: Alignment.centerRight,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         color: Colors.redAccent,
-                        child: const Icon(Icons.delete_outline, color: Colors.white),
+                        child: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.white,
+                        ),
                       ),
                       confirmDismiss: (_) async {
                         return await showDialog<bool>(
@@ -166,7 +251,8 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               builder: (ctx) => AlertDialog(
                                 title: const Text('Delete session?'),
                                 content: const Text(
-                                    'This will remove the session and its messages.'),
+                                  'This will remove the session and its messages.',
+                                ),
                                 actions: [
                                   TextButton(
                                     onPressed: () => Navigator.pop(ctx, false),
@@ -183,7 +269,10 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                       },
                       onDismissed: (_) async {
                         final uid = user.uid;
-                        await _deleteSessionWithMessages(uid: uid, sessionId: d.id);
+                        await _deleteSessionWithMessages(
+                          uid: uid,
+                          sessionId: d.id,
+                        );
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Session deleted')),
                         );
@@ -273,9 +362,9 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
     if (user == null || _subject == null || _level == null) return;
     final topic = _topicController.text.trim();
     if (topic.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a topic')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please enter a topic')));
       return;
     }
     final subjectFinal =
@@ -573,33 +662,37 @@ class _TutorFeatureCard extends StatelessWidget {
     );
   }
 }
-  Future<void> _deleteSessionWithMessages({required String uid, required String sessionId}) async {
-    // Delete messages in batches to avoid orphaned docs
-    final db = FirebaseFirestore.instance;
-    final msgsCol = db
-        .collection('users')
-        .doc(uid)
-        .collection('tutor_sessions')
-        .doc(sessionId)
-        .collection('messages');
-    try {
-      QuerySnapshot<Map<String, dynamic>> snap;
-      do {
-        snap = await msgsCol.limit(500).get();
-        if (snap.docs.isNotEmpty) {
-          final batch = db.batch();
-          for (final d in snap.docs) {
-            batch.delete(d.reference);
-          }
-          await batch.commit();
+
+Future<void> _deleteSessionWithMessages({
+  required String uid,
+  required String sessionId,
+}) async {
+  // Delete messages in batches to avoid orphaned docs
+  final db = FirebaseFirestore.instance;
+  final msgsCol = db
+      .collection('users')
+      .doc(uid)
+      .collection('tutor_sessions')
+      .doc(sessionId)
+      .collection('messages');
+  try {
+    QuerySnapshot<Map<String, dynamic>> snap;
+    do {
+      snap = await msgsCol.limit(500).get();
+      if (snap.docs.isNotEmpty) {
+        final batch = db.batch();
+        for (final d in snap.docs) {
+          batch.delete(d.reference);
         }
-      } while (snap.docs.isNotEmpty);
-    } catch (_) {}
-    // Delete the session document
-    await db
-        .collection('users')
-        .doc(uid)
-        .collection('tutor_sessions')
-        .doc(sessionId)
-        .delete();
-  }
+        await batch.commit();
+      }
+    } while (snap.docs.isNotEmpty);
+  } catch (_) {}
+  // Delete the session document
+  await db
+      .collection('users')
+      .doc(uid)
+      .collection('tutor_sessions')
+      .doc(sessionId)
+      .delete();
+}

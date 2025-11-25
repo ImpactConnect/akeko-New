@@ -15,7 +15,8 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
     final focusAreas = List<String>.from(args?['focus_areas'] ?? const []);
     final source = args?['source']?.toString() ?? '';
     final questions = List<Map<String, dynamic>>.from(
-        (args?['questions'] ?? const <Map<String, dynamic>>[]));
+      (args?['questions'] ?? const <Map<String, dynamic>>[]),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Note Summary')),
@@ -91,49 +92,75 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                         showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
-                          backgroundColor: Theme.of(context).colorScheme.surface,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.surface,
                           shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(16),
+                            ),
                           ),
                           builder: (ctx) {
                             return StatefulBuilder(
                               builder: (ctx, setSheet) {
                                 return SafeArea(
                                   child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      12,
+                                      16,
+                                      16,
+                                    ),
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           'Question type',
-                                          style: Theme.of(context).textTheme.titleMedium,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
                                         ),
                                         const SizedBox(height: 6),
                                         RadioListTile<String>(
-                                          title: const Text('Multiple Choice (MCQ)'),
+                                          title: const Text(
+                                            'Multiple Choice (MCQ)',
+                                          ),
                                           value: 'MCQ',
                                           groupValue: qType,
-                                          onChanged: (v) => setSheet(() => qType = v ?? 'MCQ'),
+                                          onChanged: (v) => setSheet(
+                                            () => qType = v ?? 'MCQ',
+                                          ),
                                         ),
                                         RadioListTile<String>(
-                                          title: const Text('Theory / Open Answer'),
+                                          title: const Text(
+                                            'Theory / Open Answer',
+                                          ),
                                           value: 'Theory',
                                           groupValue: qType,
-                                          onChanged: (v) => setSheet(() => qType = v ?? 'Theory'),
+                                          onChanged: (v) => setSheet(
+                                            () => qType = v ?? 'Theory',
+                                          ),
                                         ),
                                         const SizedBox(height: 12),
                                         Text(
                                           'Number of questions',
-                                          style: Theme.of(context).textTheme.titleMedium,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
                                         ),
                                         Slider(
                                           value: sliderVal,
                                           min: 1,
-                                          max: (maxCount >= 20 ? 20 : maxCount).toDouble(),
-                                          divisions: (maxCount >= 20 ? 19 : (maxCount - 1).clamp(0, 19)),
+                                          max: (maxCount >= 20 ? 20 : maxCount)
+                                              .toDouble(),
+                                          divisions: (maxCount >= 20
+                                              ? 19
+                                              : (maxCount - 1).clamp(0, 19)),
                                           label: sliderVal.round().toString(),
-                                          onChanged: (v) => setSheet(() => sliderVal = v),
+                                          onChanged: (v) =>
+                                              setSheet(() => sliderVal = v),
                                         ),
                                         const SizedBox(height: 8),
                                         SizedBox(
@@ -141,44 +168,72 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                                           child: ElevatedButton(
                                             onPressed: () async {
                                               // Prepare questions based on preferences
-                                              List<Map<String, dynamic>> sourceQs = List<Map<String, dynamic>>.from(questions);
-                                              List<Map<String, dynamic>> filtered;
+                                              List<Map<String, dynamic>>
+                                              sourceQs =
+                                                  List<
+                                                    Map<String, dynamic>
+                                                  >.from(questions);
+                                              List<Map<String, dynamic>>
+                                              filtered;
                                               if (qType == 'MCQ') {
                                                 filtered = sourceQs
-                                                    .where((q) => ((q['options'] as List?)?.isNotEmpty ?? false))
+                                                    .where(
+                                                      (q) =>
+                                                          ((q['options']
+                                                                  as List?)
+                                                              ?.isNotEmpty ??
+                                                          false),
+                                                    )
                                                     .toList();
-                                                if (filtered.isEmpty) filtered = sourceQs; // fallback
+                                                if (filtered.isEmpty)
+                                                  filtered =
+                                                      sourceQs; // fallback
                                               } else {
                                                 filtered = sourceQs.map((q) {
-                                                  final m = Map<String, dynamic>.from(q);
+                                                  final m =
+                                                      Map<String, dynamic>.from(
+                                                        q,
+                                                      );
                                                   m['options'] = const [];
                                                   return m;
                                                 }).toList();
                                               }
-                                              final count = sliderVal.round().clamp(1, filtered.length);
-                                              final trimmed = filtered.take(count).toList();
+                                              final count = sliderVal
+                                                  .round()
+                                                  .clamp(1, filtered.length);
+                                              final trimmed = filtered
+                                                  .take(count)
+                                                  .toList();
                                               Navigator.pop(ctx);
                                               // Start a session for Notes Practice so summary and history work
-                                              final uid = FirebaseAuth.instance.currentUser?.uid;
+                                              final uid = FirebaseAuth
+                                                  .instance
+                                                  .currentUser
+                                                  ?.uid;
                                               // Subject should be a clean label, not the source type
                                               final subjectFinal = 'Notes';
                                               final service = ExamPrepService();
                                               String? newSessionId;
                                               if (uid != null) {
                                                 try {
-                                                  newSessionId = await service.startSession(
-                                                    uid: uid,
-                                                    exam: 'Notes Practice',
-                                                    subject: subjectFinal,
-                                                    questionCount: trimmed.length,
-                                                  );
+                                                  newSessionId = await service
+                                                      .startSession(
+                                                        uid: uid,
+                                                        exam: 'Notes Practice',
+                                                        subject: subjectFinal,
+                                                        questionCount:
+                                                            trimmed.length,
+                                                      );
                                                   await service.saveSessionData(
                                                     sessionId: newSessionId!,
                                                     uid: uid,
                                                     questions: trimmed,
                                                     extra: {
                                                       'question_type': qType,
-                                                      'source_type': source.isNotEmpty ? source : 'typed',
+                                                      'source_type':
+                                                          source.isNotEmpty
+                                                          ? source
+                                                          : 'typed',
                                                     },
                                                   );
                                                 } catch (_) {}

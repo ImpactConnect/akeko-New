@@ -59,7 +59,9 @@ class ExamPrepService {
   // --- Offline cache helpers ---
   Future<Directory> _cacheDir() async {
     final base = await getApplicationDocumentsDirectory();
-    final dir = Directory('${base.path}${Platform.pathSeparator}exam_prep_cache');
+    final dir = Directory(
+      '${base.path}${Platform.pathSeparator}exam_prep_cache',
+    );
     if (!(await dir.exists())) {
       await dir.create(recursive: true);
     }
@@ -118,10 +120,7 @@ class ExamPrepService {
     };
     await doc.set(payload);
     // Save initial cache copy (with sessionId for convenience)
-    await _saveCache(doc.id, {
-      ...payload,
-      'sessionId': doc.id,
-    });
+    await _saveCache(doc.id, {...payload, 'sessionId': doc.id});
     return doc.id;
   }
 

@@ -217,39 +217,73 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                       trailing: IconButton(
                                         icon: const Icon(Icons.delete_outline),
                                         onPressed: () async {
-                                          final confirmed = await showDialog<bool>(
+                                          final confirmed =
+                                              await showDialog<bool>(
                                                 context: context,
                                                 builder: (ctx) => AlertDialog(
-                                                  title: const Text('Delete session?'),
+                                                  title: const Text(
+                                                    'Delete session?',
+                                                  ),
                                                   content: const Text(
                                                     'This will remove the session from your history.',
                                                   ),
                                                   actions: [
                                                     TextButton(
-                                                      onPressed: () => Navigator.pop(ctx, false),
-                                                      child: const Text('Cancel'),
+                                                      onPressed: () =>
+                                                          Navigator.pop(
+                                                            ctx,
+                                                            false,
+                                                          ),
+                                                      child: const Text(
+                                                        'Cancel',
+                                                      ),
                                                     ),
                                                     TextButton(
-                                                      onPressed: () => Navigator.pop(ctx, true),
-                                                      child: const Text('Delete'),
+                                                      onPressed: () =>
+                                                          Navigator.pop(
+                                                            ctx,
+                                                            true,
+                                                          ),
+                                                      child: const Text(
+                                                        'Delete',
+                                                      ),
                                                     ),
                                                   ],
                                                 ),
                                               ) ??
                                               false;
                                           if (!confirmed) return;
-                                          final sessionId = s['sessionId']?.toString();
-                                          if (sessionId != null && sessionId.isNotEmpty) {
+                                          final sessionId = s['sessionId']
+                                              ?.toString();
+                                          if (sessionId != null &&
+                                              sessionId.isNotEmpty) {
                                             try {
                                               final service = ExamPrepService();
-                                              await service.deleteSession(sessionId: sessionId);
-                                              setState(() => recentSessions.removeAt(i));
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                const SnackBar(content: Text('Session deleted')),
+                                              await service.deleteSession(
+                                                sessionId: sessionId,
+                                              );
+                                              setState(
+                                                () =>
+                                                    recentSessions.removeAt(i),
+                                              );
+                                              ScaffoldMessenger.of(
+                                                context,
+                                              ).showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Session deleted',
+                                                  ),
+                                                ),
                                               );
                                             } catch (_) {
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                const SnackBar(content: Text('Failed to delete session')),
+                                              ScaffoldMessenger.of(
+                                                context,
+                                              ).showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Failed to delete session',
+                                                  ),
+                                                ),
                                               );
                                             }
                                           }

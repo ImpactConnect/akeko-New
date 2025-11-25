@@ -39,6 +39,7 @@ import 'screens/settings/app_settings_screen.dart';
 // AI Tutor
 import 'screens/tutoring/ai_tutor_home.dart';
 import 'screens/tutoring/ai_tutor_chat_page.dart';
+import 'screens/tutoring/ai_tutor_note_intro.dart';
 // Exam Prep AI
 import 'screens/exam_prep/exam_intro_page.dart';
 import 'screens/exam_prep/exam_mode_selection_page.dart';
@@ -55,6 +56,12 @@ import 'screens/exam_prep/note_question_page.dart';
 import 'screens/exam_prep/custom_course_topic_page.dart';
 import 'screens/exam_prep/custom_focus_practice_page.dart';
 import 'widgets/common/toolkits_sheet.dart';
+// Resume Builder
+import 'screens/resume/resume_home_page.dart';
+import 'screens/resume/resume_guided_form_page.dart';
+import 'screens/resume/resume_review_page.dart';
+import 'screens/resume/resume_start_page.dart';
+import 'screens/resume/resume_existing_optimize_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -113,6 +120,7 @@ class MyApp extends StatelessWidget {
             AppRoutes.settings: (_) => const AppSettingsScreen(),
             // AI Tutor
             AppRoutes.aiTutorHome: (_) => const AITutorHomePage(),
+            AppRoutes.aiTutorNoteIntro: (_) => const AITutorNoteIntroPage(),
             // Entry route without args
             AppRoutes.careerAssessmentIntro: (_) => const AssessmentIntroPage(),
             // Exam Prep AI static routes
@@ -134,10 +142,20 @@ class MyApp extends StatelessWidget {
             AppRoutes.examPrepNoteQuestions: (_) =>
                 const ExamPrepNoteQuestionPage(),
             // Static mapping for shortlist/detail when no args are needed
+            // Resume Builder
+            AppRoutes.resumeBuilder: (_) => const ResumeHomePage(),
+            AppRoutes.resumeStart: (_) => const ResumeStartPage(),
+            AppRoutes.resumeGuided: (_) => const ResumeGuidedFormPage(),
+            AppRoutes.resumeExistingOptimize: (_) => const ResumeExistingOptimizePage(),
           },
           onGenerateRoute: (settings) {
             final args = settings.arguments as Map<String, dynamic>?;
             switch (settings.name) {
+              case AppRoutes.portfolio:
+                final resumeId = args?['resumeId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => ResumeReviewPage(resumeId: resumeId ?? ''),
+                );
               case AppRoutes.aiTutorChat:
                 final sessionId = args?['sessionId'] as String?;
                 final subject = args?['subject'] as String?;

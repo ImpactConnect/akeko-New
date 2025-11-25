@@ -160,6 +160,25 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Resume Builder — top-level resumes owned by the user
+    match /resumes/{resumeId} {
+      // Owner can read their own resume
+      allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
+
+      // Owner can create for themself; enforce userId match
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+
+      // Owner can update/delete their resume
+      allow update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
+
+      // Generated subcollection under a resume (owner-only)
+      match /generated/{docId} {
+        allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
+        // Writes typically performed by Cloud Functions; block client writes for safety
+        allow create, update, delete: if false;
+      }
+    }
+
     // Exam Prep — sessions stored under exam_prep/sessions/items/{sessionId}
     // Allow only the owner to read/write their session docs
     match /exam_prep/sessions/items/{sessionId} {

@@ -442,6 +442,30 @@ module.exports = {
   fillTemplate,
   callLLM,
   callLLMCareer,
+  // resume builder exports (reuse generic caller)
+  getResumeProviderConfig: async function(providerId) {
+    const pid = (providerId || 'openai').toLowerCase();
+    const doc = await admin.firestore().doc(`resume_ai/ai_providers/items/${pid}`).get();
+    if (!doc.exists) throw new Error(`Resume provider config missing: ${pid}`);
+    const d = doc.data() || {};
+    const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
+    const defaultModel = (pid === 'google' || pid === 'gemini') ? 'gemini-1.5-flash' : 'gpt-4o-mini';
+    return {
+      provider: pid,
+      apiKey: resolvedKey,
+      apiBase: d.apiBase || d.base_url || undefined,
+      model: d.model || defaultModel,
+      temperature: d.temperature ?? 0.7,
+      maxTokens: d.maxTokens ?? d.max_tokens ?? 2048,
+      extraHeaders: d.extra_headers || undefined,
+    };
+  },
+  getResumePrompt: async function(promptId) {
+    const doc = await admin.firestore().doc(`resume_ai/ai_prompts/items/${promptId}`).get();
+    if (!doc.exists) throw new Error(`Resume prompt not found: ${promptId}`);
+    const d = doc.data() || {};
+    return { id: d.id || promptId, content: d.template || d.content || '' };
+  },
   // exam prep exports
   loadExamActiveProvider,
   loadExamProviderConfig,

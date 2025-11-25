@@ -17,10 +17,18 @@ if (EXAM_ONLY) {
   exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
   exports.chatCareerFollowup = require('./chatCareerFollowup').chatCareerFollowup;
   exports.exportCareerReportPdf = require('./exportCareerReportPdf').exportCareerReportPdf;
+  // Resume Builder functions
+  exports.generateResume = require('./generateResume').generateResume;
+  exports.calculateAtsScore = require('./calculateAtsScore').calculateAtsScore;
+  exports.exportResume = require('./exportResume').exportResume;
+  exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
+  exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
+  exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume;
   // AI Tutor functions
   exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
   exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
   exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
+  exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
   exports.generateTTS = require('./generateTTS').generateTTS;
   exports.translateText = require('./translateText').translateText;
   // Exam Prep AI functions

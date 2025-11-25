@@ -15,6 +15,8 @@ class Constants {
   static const String generateTutorResponseEndpoint = '/generateTutorResponse';
   static const String processImageForOcrEndpoint = '/processImageForOCR';
   static const String processAudioForSttEndpoint = '/processAudioForSTT';
+  static const String processDocumentForStudyEndpoint =
+      '/processDocumentForStudy';
   static const String generateTutorTtsEndpoint = '/generateTTS';
   static const String translateTextEndpoint = '/translateText';
 
@@ -30,4 +32,12 @@ class Constants {
   static const String examGenerateFocusAreasEndpoint =
       '/examGenerateFocusAreas';
   static const String examSummarizeNotesEndpoint = '/examSummarizeNotes';
+
+  // Resume Builder endpoints
+  static const String generateResumeEndpoint = '/generateResume';
+  static const String calculateAtsScoreEndpoint = '/calculateAtsScore';
+  static const String exportResumeEndpoint = '/exportResume';
+  static const String rewriteResumeTextEndpoint = '/rewriteResumeText';
+  static const String optimizeExistingResumeEndpoint =
+      '/optimizeExistingResume';
 }

@@ -28,6 +28,9 @@ class AppRoutes {
   static const String scholarshipDetail = '/scholarship/detail';
   static const String inAppBrowser = '/browser/inapp';
   static const String resumeBuilder = '/resume/builder';
+  static const String resumeStart = '/resume/start';
+  static const String resumeGuided = '/resume/guided_form';
+  static const String resumeExistingOptimize = '/resume/existing_optimize';
   static const String portfolio = '/resume/portfolio';
   static const String quizList = '/quiz/list';
   static const String quizPlay = '/quiz/play';
@@ -51,6 +54,7 @@ class AppRoutes {
   // AI Tutor
   static const String aiTutorHome = '/tutor/home';
   static const String aiTutorChat = '/tutor/chat';
+  static const String aiTutorNoteIntro = '/tutor/note_intro';
   // Exam Prep AI
   static const String examPrepIntro = '/exam_prep/intro';
   static const String examPrepModeSelect = '/exam_prep/mode_select';

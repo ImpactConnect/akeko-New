@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../utils/constants.dart';
 import 'package:http/http.dart' as http;
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
@@ -24,6 +25,7 @@ import 'package:pdf/pdf.dart';
 import 'package:archive/archive.dart' as arch;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -49,10 +51,12 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   final _storage = FirebaseStorage.instance;
   final _imagePicker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _listController = ScrollController();
+  bool _showScrollToBottom = false;
   bool _isSending = false;
   bool _awaitingAI = false;
   DateTime? _lastUserSendAt;
+  Timer? _aiTimeoutTimer;
   List<Map<String, dynamic>> _cachedMessages = [];
   // Persistent cache
   String? _cacheFilePath;
@@ -61,6 +65,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       true; // Only subscribe to cloud when local cache is empty
   String? _currentArea;
   String? _mode; // 'area_selection' | 'study' | null
+  String? _sessionTopic; // Topic loaded from Firestore session document
   bool _initialKickoffDone = false;
   // Preferences: TTS and Translation languages
   String _ttsLang = 'en-US'; // en-US | yo-NG | ha-NG | ig-NG
@@ -71,6 +76,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     super.initState();
     _prepareCache();
     _loadPreferences();
+    _listController.addListener(() {
+      try {
+        final pos = _listController.position;
+        final atBottom = pos.pixels >= (pos.maxScrollExtent - 24);
+        final shouldShow = !atBottom;
+        if (shouldShow != _showScrollToBottom && mounted) {
+          setState(() => _showScrollToBottom = shouldShow);
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> _loadPreferences() async {
@@ -125,13 +140,15 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       if (data != null) {
         _mode = (data['mode'] as String?) ?? _mode;
         _currentArea = (data['current_area'] as String?) ?? _currentArea;
+        _sessionTopic = (data['topic'] as String?) ?? _sessionTopic;
       }
     } catch (_) {}
   }
 
   Future<void> _maybeKickoffAreaList() async {
     if (_initialKickoffDone) return;
-    if (widget.topic.isEmpty) return;
+    final effectiveTopic = (_sessionTopic ?? widget.topic).trim();
+    if (effectiveTopic.isEmpty) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     try {
@@ -152,22 +169,54 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           'sessionId': widget.sessionId,
           'subject': widget.subject,
           'level': widget.level,
-          'topic': widget.topic,
+          'topic': effectiveTopic,
           'stage': 'init',
           'input_type': 'init',
           'text': '',
         };
+        // Attach App Check token for environments with enforcement
+        String? appCheckToken;
+        try {
+          appCheckToken = await FirebaseAppCheck.instance.getToken();
+          debugPrint(
+            '[TutorInit] AppCheck token obtained for init: hasToken=' +
+                ((appCheckToken != null && appCheckToken.isNotEmpty)
+                    .toString()),
+          );
+        } catch (_) {
+          appCheckToken = null;
+          debugPrint('[TutorInit] Failed to get AppCheck token for init');
+        }
+        final headers = {
+          'Content-Type': 'application/json',
+          if (appCheckToken != null && appCheckToken.isNotEmpty)
+            'X-Firebase-AppCheck': appCheckToken,
+        };
+        debugPrint(
+          '[TutorInit] Triggering init call :: ' +
+              jsonEncode({
+                'endpoint':
+                    '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                'payload': payload,
+              }),
+        );
         Future(() async {
           try {
-            await http
+            final resp = await http
                 .post(
                   Uri.parse(
                     '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
                   ),
-                  headers: {'Content-Type': 'application/json'},
+                  headers: headers,
                   body: jsonEncode(payload),
                 )
                 .timeout(const Duration(seconds: 10));
+            debugPrint(
+              '[TutorInit] Init response status=${resp.statusCode} body=' +
+                  (resp.body.length > 300
+                      ? resp.body.substring(0, 300)
+                      : resp.body),
+            );
           } catch (_) {}
           if (mounted) setState(() => _awaitingAI = false);
         });
@@ -312,7 +361,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       'sessionId': widget.sessionId,
       'subject': widget.subject,
       'level': widget.level,
-      'topic': widget.topic,
+      'topic': (_sessionTopic ?? widget.topic),
       'text': text.trim(),
       'input_type': 'text',
       'stage': stage,
@@ -332,6 +381,39 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .timeout(const Duration(seconds: 10));
       } catch (_) {}
     });
+
+    // Guard against endless waiting: after a timeout, emit a fallback message
+    _aiTimeoutTimer?.cancel();
+    _aiTimeoutTimer = Timer(const Duration(seconds: 25), () async {
+      if (!mounted) return;
+      if (_awaitingAI) {
+        try {
+          await _db
+              .collection('users')
+              .doc(user.uid)
+              .collection('tutor_sessions')
+              .doc(widget.sessionId)
+              .collection('messages')
+              .add({
+                'role': 'assistant',
+                'type': 'text',
+                'content':
+                    'I couldn\'t fetch a response right now. Tap Retry to try again.',
+                'error': true,
+                'createdAt': FieldValue.serverTimestamp(),
+              });
+          await _db
+              .collection('users')
+              .doc(user.uid)
+              .collection('tutor_sessions')
+              .doc(widget.sessionId)
+              .update({'last_updated': FieldValue.serverTimestamp()});
+        } catch (_) {}
+        setState(() {
+          _awaitingAI = false;
+        });
+      }
+    });
     setState(() => _isSending = false);
     return true;
   }
@@ -343,7 +425,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       appBar: AppBar(
         toolbarHeight: 52,
         title: Text(
-          '${widget.subject} • ${widget.level}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}',
+          '${widget.subject} • ${widget.level}${((_sessionTopic ?? widget.topic).isNotEmpty) ? ' • ${_sessionTopic ?? widget.topic}' : ''}',
           softWrap: false,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -471,6 +553,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     setState(() {
                       _awaitingAI = false;
                     });
+                    // Cancel any pending timeout guard once we have a response
+                    _aiTimeoutTimer?.cancel();
                   });
                 }
                 return Stack(
@@ -494,7 +578,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                               ),
                             ),
                             child: Text(
-                              'Welcome! I am your Tutor for ${widget.subject}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.',
+                              'Welcome! I am your Tutor for ${widget.subject}${((_sessionTopic ?? widget.topic).isNotEmpty) ? ' • ${_sessionTopic ?? widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.',
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           ),
@@ -503,7 +587,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                           child: ListView.builder(
                             padding: const EdgeInsets.all(16),
                             physics: const ClampingScrollPhysics(),
-                            controller: _scrollController,
+                            controller: _listController,
                             itemCount: messages.length,
                             itemBuilder: (ctx, i) {
                               final m = messages[i];
@@ -669,101 +753,188 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                           ],
                                         ),
                                       ],
-                                      // Assistant action buttons: EL10 + Audio TTS + Copy + Translate
+                                      // Assistant action buttons: show Retry only when error; otherwise show full set
                                       if (!isUser && !isSystem) ...[
                                         const SizedBox(height: 8),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.end,
-                                          mainAxisSize: MainAxisSize.max,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 6,
-                                              ),
+                                        Builder(
+                                          builder: (context) {
+                                            final actionsColor =
+                                                theme.colorScheme.secondary;
+                                            final actionsBg = theme
+                                                .colorScheme
+                                                .surfaceVariant
+                                                .withOpacity(0.5);
+                                            return Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 6,
+                                                  ),
                                               decoration: BoxDecoration(
-                                                color: theme.colorScheme.surfaceVariant
-                                                    .withOpacity(0.6),
-                                                borderRadius: BorderRadius.circular(12),
-                                                border: Border.all(
-                                                  color: theme.colorScheme.secondary.withOpacity(0.3),
-                                                ),
+                                                color: actionsBg,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
                                               ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
+                                              child: Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
                                                 children: [
-                                                  Text(
-                                                    'Actions',
-                                                    style: theme.textTheme.bodySmall?.copyWith(
-                                                      color: theme.colorScheme.secondary,
-                                                      fontWeight: FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  IconButton(
-                                                    tooltip: 'Play audio (TTS)',
-                                                    icon: const Icon(Icons.volume_up),
-                                                    iconSize: 18,
-                                                    color: theme.colorScheme.secondary,
-                                                    onPressed: (_awaitingAI || _isSending)
-                                                        ? null
-                                                        : () => _playTTSForMessage(m),
-                                                  ),
-                                                  IconButton(
-                                                    tooltip: 'Copy',
-                                                    icon: const Icon(Icons.copy),
-                                                    iconSize: 18,
-                                                    color: theme.colorScheme.secondary,
-                                                    onPressed: (_awaitingAI || _isSending)
-                                                        ? null
-                                                        : () => _copyMessage(m),
-                                                  ),
-                                                  IconButton(
-                                                    tooltip: 'Translate',
-                                                    icon: const Icon(Icons.translate),
-                                                    iconSize: 18,
-                                                    color: theme.colorScheme.secondary,
-                                                    onPressed: (_awaitingAI || _isSending)
-                                                        ? null
-                                                        : () => _translateAssistantMessage(m),
-                                                  ),
-                                                  TextButton.icon(
-                                                    style: TextButton.styleFrom(
-                                                      padding: const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 6,
-                                                      ),
-                                                      foregroundColor: theme.colorScheme.secondary,
-                                                    ),
-                                                    icon: const Icon(
-                                                      Icons.child_care,
-                                                      size: 18,
-                                                    ),
-                                                    label: const Text('EL10'),
-                                                    onPressed: () => _explainLikeTen(m),
-                                                  ),
-                                                  if ((m['error'] as bool?) == true)
+                                                  if ((m['error'] as bool?) ==
+                                                      true) ...[
                                                     TextButton.icon(
                                                       style: TextButton.styleFrom(
-                                                        padding: const EdgeInsets.symmetric(
-                                                          horizontal: 8,
-                                                          vertical: 6,
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 4,
+                                                            ),
+                                                        minimumSize: const Size(
+                                                          0,
+                                                          0,
                                                         ),
-                                                        foregroundColor: theme.colorScheme.secondary,
+                                                        tapTargetSize:
+                                                            MaterialTapTargetSize
+                                                                .shrinkWrap,
+                                                        foregroundColor:
+                                                            actionsColor,
                                                       ),
-                                                      icon: const Icon(Icons.refresh, size: 18),
-                                                      label: const Text('Retry'),
-                                                      onPressed: () => _retryAssistant(
-                                                        m,
-                                                        i,
-                                                        messages,
+                                                      icon: Icon(
+                                                        Icons.refresh,
+                                                        size: 16,
+                                                        color: actionsColor,
                                                       ),
+                                                      label: const Text(
+                                                        'Retry',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                      onPressed: () =>
+                                                          _retryAssistant(
+                                                            m,
+                                                            i,
+                                                            messages,
+                                                          ),
                                                     ),
+                                                  ] else ...[
+                                                    IconButton(
+                                                      tooltip:
+                                                          'Play audio (TTS)',
+                                                      icon: Icon(
+                                                        Icons.volume_up,
+                                                        size: 18,
+                                                        color: actionsColor,
+                                                      ),
+                                                      onPressed:
+                                                          (_awaitingAI ||
+                                                              _isSending)
+                                                          ? null
+                                                          : () =>
+                                                                _playTTSForMessage(
+                                                                  m,
+                                                                ),
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            4,
+                                                          ),
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 32,
+                                                            minHeight: 32,
+                                                          ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip: 'Copy',
+                                                      icon: Icon(
+                                                        Icons.copy,
+                                                        size: 18,
+                                                        color: actionsColor,
+                                                      ),
+                                                      onPressed:
+                                                          (_awaitingAI ||
+                                                              _isSending)
+                                                          ? null
+                                                          : () =>
+                                                                _copyMessage(m),
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            4,
+                                                          ),
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 32,
+                                                            minHeight: 32,
+                                                          ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip: 'Translate',
+                                                      icon: Icon(
+                                                        Icons.translate,
+                                                        size: 18,
+                                                        color: actionsColor,
+                                                      ),
+                                                      onPressed:
+                                                          (_awaitingAI ||
+                                                              _isSending)
+                                                          ? null
+                                                          : () =>
+                                                                _translateAssistantMessage(
+                                                                  m,
+                                                                ),
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            4,
+                                                          ),
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 32,
+                                                            minHeight: 32,
+                                                          ),
+                                                    ),
+                                                    TextButton.icon(
+                                                      style: TextButton.styleFrom(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 4,
+                                                            ),
+                                                        minimumSize: const Size(
+                                                          0,
+                                                          0,
+                                                        ),
+                                                        tapTargetSize:
+                                                            MaterialTapTargetSize
+                                                                .shrinkWrap,
+                                                        foregroundColor:
+                                                            actionsColor,
+                                                      ),
+                                                      icon: Icon(
+                                                        Icons.child_care,
+                                                        size: 16,
+                                                        color: actionsColor,
+                                                      ),
+                                                      label: const Text(
+                                                        'EL10',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                      onPressed: () =>
+                                                          _explainLikeTen(m),
+                                                    ),
+                                                  ],
                                                 ],
                                               ),
-                                            ),
-                                          ],
+                                            );
+                                          },
                                         ),
                                       ],
                                       if (timeText.isNotEmpty) ...[
@@ -801,7 +972,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                       if (text.isEmpty) return;
                                       _controller.clear();
                                       // Hide keyboard when user submits
-                                      FocusManager.instance.primaryFocus?.unfocus();
+                                      FocusManager.instance.primaryFocus
+                                          ?.unfocus();
                                       _sendMessage(text);
                                     },
                                     minLines: 1,
@@ -831,7 +1003,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                           // Clear immediately so the button re-enables
                                           _controller.clear();
                                           // Hide keyboard on send
-                                          FocusManager.instance.primaryFocus?.unfocus();
+                                          FocusManager.instance.primaryFocus
+                                              ?.unfocus();
                                           // Fire-and-forget send; don't await to avoid UI lock
                                           _sendMessage(text);
                                         },
@@ -883,16 +1056,20 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                           ),
                         ),
                       ),
-                    Positioned(
-                      right: 12,
-                      bottom: showThinking ? 120 : 80,
-                      child: FloatingActionButton.small(
-                        heroTag: 'scrollToBottom',
-                        onPressed: _scrollToBottom,
-                        backgroundColor: Theme.of(context).colorScheme.secondary,
-                        child: const Icon(Icons.arrow_downward, color: Colors.white),
+                    if (_showScrollToBottom)
+                      Positioned(
+                        // Place above the input bar to avoid overlapping the send button
+                        bottom: 96,
+                        right: 16,
+                        child: FloatingActionButton.small(
+                          heroTag: 'scroll-to-bottom',
+                          onPressed: _scrollToBottom,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.secondary,
+                          child: const Icon(Icons.arrow_downward),
+                        ),
                       ),
-                    ),
                   ],
                 );
               },
@@ -922,7 +1099,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       'sessionId': widget.sessionId,
       'subject': widget.subject,
       'level': widget.level,
-      'topic': widget.topic,
+      'topic': (_sessionTopic ?? widget.topic),
       'stage': stage,
       'input_type': 'retry',
     };
@@ -985,7 +1162,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       'sessionId': widget.sessionId,
       'subject': widget.subject,
       'level': widget.level,
-      'topic': widget.topic,
+      'topic': (_sessionTopic ?? widget.topic),
       'stage': 'el10',
       'input_type': 'el10',
       'text': content,
@@ -1030,7 +1207,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           )
           .timeout(const Duration(seconds: 20));
       if (resp.statusCode != 200) {
-        throw Exception('TTS HTTP ${resp.statusCode}: ${resp.body.substring(0, 120)}');
+        throw Exception(
+          'TTS HTTP ${resp.statusCode}: ${resp.body.substring(0, 120)}',
+        );
       }
       Map<String, dynamic> body;
       try {
@@ -1047,12 +1226,12 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .doc(widget.sessionId)
             .collection('messages')
             .add({
-          'role': 'assistant',
-          'type': 'audio',
-          'voice_url': url,
-          'createdAt': FieldValue.serverTimestamp(),
-          'meta': {'source': 'tts', 'lang': _ttsLang},
-        });
+              'role': 'assistant',
+              'type': 'audio',
+              'voice_url': url,
+              'createdAt': FieldValue.serverTimestamp(),
+              'meta': {'source': 'tts', 'lang': _ttsLang},
+            });
         await _db
             .collection('users')
             .doc(user.uid)
@@ -1061,9 +1240,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .update({'last_updated': FieldValue.serverTimestamp()});
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('TTS failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('TTS failed: $e')));
     } finally {
       if (mounted) {
         setState(() => _awaitingAI = false);
@@ -1098,7 +1277,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           )
           .timeout(const Duration(seconds: 20));
       if (resp.statusCode != 200) {
-        throw Exception('Translate HTTP ${resp.statusCode}: ${resp.body.substring(0, 120)}');
+        throw Exception(
+          'Translate HTTP ${resp.statusCode}: ${resp.body.substring(0, 120)}',
+        );
       }
       Map<String, dynamic> body;
       try {
@@ -1115,12 +1296,12 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .doc(widget.sessionId)
             .collection('messages')
             .add({
-          'role': 'assistant',
-          'type': 'translation',
-          'content': translated,
-          'lang': _translateLang,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+              'role': 'assistant',
+              'type': 'translation',
+              'content': translated,
+              'lang': _translateLang,
+              'createdAt': FieldValue.serverTimestamp(),
+            });
         await _db
             .collection('users')
             .doc(user.uid)
@@ -1129,9 +1310,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .update({'last_updated': FieldValue.serverTimestamp()});
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Translate failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Translate failed: $e')));
     } finally {
       if (mounted) setState(() => _awaitingAI = false);
     }
@@ -1142,9 +1323,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Copied to clipboard')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
   }
 
   Future<void> _setTtsLang(String code) async {
@@ -1314,13 +1495,25 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         // Fire-and-forget; do not await
         Future(() async {
           try {
+            // Obtain App Check token if enforcement is enabled on HTTP functions
+            String? appCheckToken;
+            try {
+              appCheckToken = await FirebaseAppCheck.instance.getToken();
+            } catch (_) {
+              appCheckToken = null;
+            }
+            final commonHeaders = {
+              'Content-Type': 'application/json',
+              if (appCheckToken != null && appCheckToken.isNotEmpty)
+                'X-Firebase-AppCheck': appCheckToken,
+            };
             if (type == 'image') {
               await http
                   .post(
                     Uri.parse(
                       '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}',
                     ),
-                    headers: {'Content-Type': 'application/json'},
+                    headers: commonHeaders,
                     body: jsonEncode({
                       'uid': user.uid,
                       'sessionId': widget.sessionId,
@@ -1334,7 +1527,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     Uri.parse(
                       '${Constants.functionsBaseUrl}${Constants.processAudioForSttEndpoint}',
                     ),
-                    headers: {'Content-Type': 'application/json'},
+                    headers: commonHeaders,
                     body: jsonEncode({
                       'uid': user.uid,
                       'sessionId': widget.sessionId,
@@ -1342,6 +1535,85 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     }),
                   )
                   .timeout(const Duration(seconds: 10));
+            } else if (type == 'file') {
+              debugPrint(
+                '[TutorDoc] Posting document for study :: ' +
+                    jsonEncode({
+                      'endpoint':
+                          '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
+                      'url': url,
+                      'ext': (extra != null ? (extra['extension'] ?? '') : ''),
+                    }),
+              );
+              try {
+                final respDoc = await http
+                    .post(
+                      Uri.parse(
+                        '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
+                      ),
+                      headers: commonHeaders,
+                      body: jsonEncode({
+                        'uid': user.uid,
+                        'sessionId': widget.sessionId,
+                        'file_url': url,
+                        'file_type': (extra != null
+                            ? (extra['extension'] ?? '')
+                            : ''),
+                      }),
+                    )
+                    .timeout(const Duration(seconds: 10));
+                debugPrint(
+                  '[TutorDoc] Document response status=${respDoc.statusCode} body=' +
+                      (respDoc.body.length > 300
+                          ? respDoc.body.substring(0, 300)
+                          : respDoc.body),
+                );
+              } catch (e) {
+                debugPrint(
+                  '[TutorDoc] Document request error: ${e.toString()}',
+                );
+              }
+              // After the document is processed, trigger area list suggestions (init)
+              final effectiveTopic = (_sessionTopic ?? widget.topic).trim();
+              if (effectiveTopic.isNotEmpty) {
+                Future(() async {
+                  try {
+                    await Future.delayed(const Duration(seconds: 2));
+                    debugPrint(
+                      '[TutorDoc] Triggering init after doc :: ' +
+                          jsonEncode({
+                            'topic': effectiveTopic,
+                            'endpoint':
+                                '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                          }),
+                    );
+                    final respInit = await http
+                        .post(
+                          Uri.parse(
+                            '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                          ),
+                          headers: commonHeaders,
+                          body: jsonEncode({
+                            'uid': user.uid,
+                            'sessionId': widget.sessionId,
+                            'subject': widget.subject,
+                            'level': widget.level,
+                            'topic': effectiveTopic,
+                            'stage': 'init',
+                            'input_type': 'init',
+                            'text': '',
+                          }),
+                        )
+                        .timeout(const Duration(seconds: 10));
+                    debugPrint(
+                      '[TutorDoc] Init-after-doc response status=${respInit.statusCode} body=' +
+                          (respInit.body.length > 300
+                              ? respInit.body.substring(0, 300)
+                              : respInit.body),
+                    );
+                  } catch (_) {}
+                });
+              }
             }
           } catch (_) {}
         });
@@ -1430,20 +1702,12 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   void dispose() {
     _textFocus.dispose();
     _controller.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _scrollToBottom() {
+    _listController.dispose();
+    _aiTimeoutTimer?.cancel();
     try {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOut,
-        );
-      }
+      _audioRecorder.dispose();
     } catch (_) {}
+    super.dispose();
   }
 
   Future<void> _exportSessionAsPdf() async {
@@ -1836,5 +2100,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         context,
       ).showSnackBar(const SnackBar(content: Text('Could not open URL')));
     }
+  }
+
+  void _scrollToBottom() {
+    try {
+      final pos = _listController.position;
+      _listController.animateTo(
+        pos.maxScrollExtent,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+      );
+    } catch (_) {}
   }
 }

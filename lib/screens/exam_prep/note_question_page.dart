@@ -35,7 +35,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
     final args =
         ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
     questions = List<Map<String, dynamic>>.from(
-        (args?['questions'] ?? const <Map<String, dynamic>>[]));
+      (args?['questions'] ?? const <Map<String, dynamic>>[]),
+    );
     subject = (args?['subject']?.toString().trim().isNotEmpty ?? false)
         ? args!['subject'].toString().trim()
         : 'Notes';
@@ -52,14 +53,14 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
               questionCount: questions.length,
             )
             .then((id) async {
-          _sessionId = id;
-          // Persist questions for history
-          await _service.saveSessionData(
-            sessionId: id,
-            uid: uid,
-            questions: questions,
-          );
-        });
+              _sessionId = id;
+              // Persist questions for history
+              await _service.saveSessionData(
+                sessionId: id,
+                uid: uid,
+                questions: questions,
+              );
+            });
       }
     }
     _initialized = true;
@@ -78,8 +79,9 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
 
     final totalCount = questions.length;
     final current = questions[index.clamp(0, totalCount - 1)];
-    final opts = List<String>.from((current['options'] ?? const [])
-        .map((e) => e.toString()));
+    final opts = List<String>.from(
+      (current['options'] ?? const []).map((e) => e.toString()),
+    );
     final isTheory = opts.isEmpty;
 
     return Scaffold(
@@ -117,18 +119,18 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                     onPressed: _busy
                         ? null
                         : () async {
-                      setState(() => _busy = true);
-                      final text = await _ai.explainQuestion(
-                        question: (current['question'] ?? '').toString(),
-                        subject: subject,
-                      );
-                      if (mounted) setState(() => _busy = false);
-                      _showMarkdownDialog(
-                        context: context,
-                        title: 'Hints',
-                        text: text,
-                      );
-                    },
+                            setState(() => _busy = true);
+                            final text = await _ai.explainQuestion(
+                              question: (current['question'] ?? '').toString(),
+                              subject: subject,
+                            );
+                            if (mounted) setState(() => _busy = false);
+                            _showMarkdownDialog(
+                              context: context,
+                              title: 'Hints',
+                              text: text,
+                            );
+                          },
                     icon: const Icon(Icons.tips_and_updates),
                     label: const Text('Hints'),
                   ),
@@ -150,7 +152,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               title: Text(o),
                               value: o,
                               groupValue: selectedOption,
-                              onChanged: (v) => setState(() => selectedOption = v),
+                              onChanged: (v) =>
+                                  setState(() => selectedOption = v),
                             ),
                           )
                         else
@@ -184,202 +187,229 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Builder(builder: (context) {
-          final totalCount = questions.length;
-          final current = questions[index.clamp(0, totalCount - 1)];
-          final opts = List<String>.from((current['options'] ?? const [])
-              .map((e) => e.toString()));
-          final isTheory = opts.isEmpty;
-          return Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _busy
-                      ? null
-                      : index > 0
-                      ? () {
-                          setState(() {
-                            index = (index - 1).clamp(0, totalCount - 1);
-                            selectedOption = null;
-                          });
-                          _theoryController.clear();
-                          _saveProgress(index);
-                        }
-                      : null,
-                  child: const Text('Back'),
+        child: Builder(
+          builder: (context) {
+            final totalCount = questions.length;
+            final current = questions[index.clamp(0, totalCount - 1)];
+            final opts = List<String>.from(
+              (current['options'] ?? const []).map((e) => e.toString()),
+            );
+            final isTheory = opts.isEmpty;
+            return Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : index > 0
+                        ? () {
+                            setState(() {
+                              index = (index - 1).clamp(0, totalCount - 1);
+                              selectedOption = null;
+                            });
+                            _theoryController.clear();
+                            _saveProgress(index);
+                          }
+                        : null,
+                    child: const Text('Back'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: _busy
-                      ? null
-                      : () async {
-                    final correctOption =
-                        (current['correct_option'] ?? current['answer'])
-                            as String?;
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final correctOption =
+                                (current['correct_option'] ?? current['answer'])
+                                    as String?;
 
-                    if (!isTheory && selectedOption != null) {
-                      setState(() => _busy = true);
-                      final feedback = await _ai.evaluateAnswer(
-                        uid: FirebaseAuth.instance.currentUser?.uid ?? '',
-                        sessionId: '',
-                        question: (current['question'] ?? '').toString(),
-                        options: opts,
-                        correctOption: correctOption,
-                        studentAnswer: selectedOption!,
-                        subject: subject,
-                        examType: 'Custom',
-                      );
-                      if (mounted) setState(() => _busy = false);
+                            if (!isTheory && selectedOption != null) {
+                              setState(() => _busy = true);
+                              final feedback = await _ai.evaluateAnswer(
+                                uid:
+                                    FirebaseAuth.instance.currentUser?.uid ??
+                                    '',
+                                sessionId: '',
+                                question: (current['question'] ?? '')
+                                    .toString(),
+                                options: opts,
+                                correctOption: correctOption,
+                                studentAnswer: selectedOption!,
+                                subject: subject,
+                                examType: 'Custom',
+                              );
+                              if (mounted) setState(() => _busy = false);
 
-                      final isCorrect = feedback['is_correct'] == true;
-                      final isLast = (index + 1 >= totalCount);
-                      final result = await showDialog<String>(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text(isCorrect ? 'Correct' : 'Incorrect'),
-                          content: SingleChildScrollView(
-                            child: Text([
-                              if (feedback['explanation'] != null)
-                                feedback['explanation'].toString(),
-                              if (!isCorrect && feedback['improvement'] != null)
-                                '\n\nHint: ${feedback['improvement']}',
-                            ].join('\n')),
-                          ),
-                          actions: [
-                            if (!isCorrect && isLast)
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, 'retry'),
-                                child: const Text('Try Again'),
-                              ),
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, 'continue'),
-                              child: const Text('Continue'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (result == 'retry') {
-                        // Do not advance; allow retry
-                        return;
-                      }
-                    }
+                              final isCorrect = feedback['is_correct'] == true;
+                              final isLast = (index + 1 >= totalCount);
+                              final result = await showDialog<String>(
+                                context: context,
+                                builder: (_) => AlertDialog(
+                                  title: Text(
+                                    isCorrect ? 'Correct' : 'Incorrect',
+                                  ),
+                                  content: SingleChildScrollView(
+                                    child: Text(
+                                      [
+                                        if (feedback['explanation'] != null)
+                                          feedback['explanation'].toString(),
+                                        if (!isCorrect &&
+                                            feedback['improvement'] != null)
+                                          '\n\nHint: ${feedback['improvement']}',
+                                      ].join('\n'),
+                                    ),
+                                  ),
+                                  actions: [
+                                    if (!isCorrect && isLast)
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(context, 'retry'),
+                                        child: const Text('Try Again'),
+                                      ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, 'continue'),
+                                      child: const Text('Continue'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (result == 'retry') {
+                                // Do not advance; allow retry
+                                return;
+                              }
+                            }
 
-                    if (isTheory && _theoryController.text.trim().isNotEmpty) {
-                      setState(() => _busy = true);
-                      Map<String, dynamic> feedback = await _ai.evaluateAnswer(
-                        uid: FirebaseAuth.instance.currentUser?.uid ?? '',
-                        sessionId: _sessionId ?? '',
-                        question: (current['question'] ?? '').toString(),
-                        options: const [],
-                        correctOption: null,
-                        studentAnswer: _theoryController.text.trim(),
-                        subject: subject,
-                        examType: 'Custom',
-                      );
-                      if (mounted) setState(() => _busy = false);
+                            if (isTheory &&
+                                _theoryController.text.trim().isNotEmpty) {
+                              setState(() => _busy = true);
+                              Map<String, dynamic>
+                              feedback = await _ai.evaluateAnswer(
+                                uid:
+                                    FirebaseAuth.instance.currentUser?.uid ??
+                                    '',
+                                sessionId: _sessionId ?? '',
+                                question: (current['question'] ?? '')
+                                    .toString(),
+                                options: const [],
+                                correctOption: null,
+                                studentAnswer: _theoryController.text.trim(),
+                                subject: subject,
+                                examType: 'Custom',
+                              );
+                              if (mounted) setState(() => _busy = false);
 
-                      final isCorrectTheory = feedback['is_correct'] == true;
-                      final isLast = (index + 1 >= totalCount);
-                      final result = await showDialog<String>(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text(isCorrectTheory ? 'Correct' : 'Incorrect'),
-                          content: SingleChildScrollView(
-                            child: Text([
-                              if (feedback['explanation'] != null)
-                                feedback['explanation'].toString(),
-                              if (!isCorrectTheory && feedback['improvement'] != null)
-                                '\n\nHint: ${feedback['improvement']}',
-                            ].join('\n')),
-                          ),
-                          actions: [
-                            if (!isCorrectTheory && isLast)
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, 'retry'),
-                                child: const Text('Try Again'),
-                              ),
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, 'continue'),
-                              child: const Text('Continue'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (result == 'retry') {
-                        // Do not advance; allow retry on the last question
-                        return;
-                      }
-                      if (isCorrectTheory) correctCount += 1;
-                      // Attach feedback into answers entry below
-                      if (_answers.length > index) {
-                        (_answers[index])['ai_feedback'] = feedback;
-                      }
-                    }
+                              final isCorrectTheory =
+                                  feedback['is_correct'] == true;
+                              final isLast = (index + 1 >= totalCount);
+                              final result = await showDialog<String>(
+                                context: context,
+                                builder: (_) => AlertDialog(
+                                  title: Text(
+                                    isCorrectTheory ? 'Correct' : 'Incorrect',
+                                  ),
+                                  content: SingleChildScrollView(
+                                    child: Text(
+                                      [
+                                        if (feedback['explanation'] != null)
+                                          feedback['explanation'].toString(),
+                                        if (!isCorrectTheory &&
+                                            feedback['improvement'] != null)
+                                          '\n\nHint: ${feedback['improvement']}',
+                                      ].join('\n'),
+                                    ),
+                                  ),
+                                  actions: [
+                                    if (!isCorrectTheory && isLast)
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(context, 'retry'),
+                                        child: const Text('Try Again'),
+                                      ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, 'continue'),
+                                      child: const Text('Continue'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (result == 'retry') {
+                                // Do not advance; allow retry on the last question
+                                return;
+                              }
+                              if (isCorrectTheory) correctCount += 1;
+                              // Attach feedback into answers entry below
+                              if (_answers.length > index) {
+                                (_answers[index])['ai_feedback'] = feedback;
+                              }
+                            }
 
-                    final entry = {
-                      'question': (current['question'] ?? '').toString(),
-                      'options': opts,
-                      'correct_option': correctOption,
-                      'student_answer': isTheory
-                          ? _theoryController.text.trim()
-                          : selectedOption,
-                    };
-                    if (_answers.length > index) {
-                      _answers[index] = entry;
-                    } else {
-                      _answers.add(entry);
-                    }
-                    if (!isTheory &&
-                        selectedOption != null &&
-                        correctOption != null &&
-                        selectedOption == correctOption) {
-                      correctCount += 1;
-                    }
+                            final entry = {
+                              'question': (current['question'] ?? '')
+                                  .toString(),
+                              'options': opts,
+                              'correct_option': correctOption,
+                              'student_answer': isTheory
+                                  ? _theoryController.text.trim()
+                                  : selectedOption,
+                            };
+                            if (_answers.length > index) {
+                              _answers[index] = entry;
+                            } else {
+                              _answers.add(entry);
+                            }
+                            if (!isTheory &&
+                                selectedOption != null &&
+                                correctOption != null &&
+                                selectedOption == correctOption) {
+                              correctCount += 1;
+                            }
 
-                    if (index + 1 >= totalCount) {
-                      if (!mounted) return;
-                      final uid = FirebaseAuth.instance.currentUser?.uid;
-                      if (uid != null && _sessionId != null) {
-                        await _service.completeSession(
-                          sessionId: _sessionId!,
-                          uid: uid,
-                          correct: correctCount,
-                          total: totalCount,
-                        );
-                        await _service.saveSessionData(
-                          sessionId: _sessionId!,
-                          uid: uid,
-                          answers: _answers,
-                        );
-                      }
-                      Navigator.pushNamed(
-                        context,
-                        AppRoutes.examPrepSummary,
-                        arguments: {
-                          'mode': 'practice',
-                          'answers': _answers,
-                          'subject': subject,
-                          'sessionId': _sessionId,
-                        },
-                      );
-                    } else {
-                      setState(() {
-                        index = (index + 1).clamp(0, totalCount);
-                        selectedOption = null;
-                      });
-                      _theoryController.clear();
-                      _saveProgress(index);
-                    }
-                  },
-                  child:
-                      Text(index + 1 >= totalCount ? 'Finish' : 'Next'),
+                            if (index + 1 >= totalCount) {
+                              if (!mounted) return;
+                              final uid =
+                                  FirebaseAuth.instance.currentUser?.uid;
+                              if (uid != null && _sessionId != null) {
+                                await _service.completeSession(
+                                  sessionId: _sessionId!,
+                                  uid: uid,
+                                  correct: correctCount,
+                                  total: totalCount,
+                                );
+                                await _service.saveSessionData(
+                                  sessionId: _sessionId!,
+                                  uid: uid,
+                                  answers: _answers,
+                                );
+                              }
+                              Navigator.pushNamed(
+                                context,
+                                AppRoutes.examPrepSummary,
+                                arguments: {
+                                  'mode': 'practice',
+                                  'answers': _answers,
+                                  'subject': subject,
+                                  'sessionId': _sessionId,
+                                },
+                              );
+                            } else {
+                              setState(() {
+                                index = (index + 1).clamp(0, totalCount);
+                                selectedOption = null;
+                              });
+                              _theoryController.clear();
+                              _saveProgress(index);
+                            }
+                          },
+                    child: Text(index + 1 >= totalCount ? 'Finish' : 'Next'),
+                  ),
                 ),
-              ),
-            ],
-          );
-        }),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -453,22 +483,19 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       TextStyle style = Theme.of(context).textTheme.bodyMedium!;
       String content = line;
       if (line.startsWith('### ')) {
-        style = Theme.of(context)
-            .textTheme
-            .titleSmall!
-            .copyWith(fontWeight: FontWeight.w600);
+        style = Theme.of(
+          context,
+        ).textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600);
         content = line.substring(4);
       } else if (line.startsWith('## ')) {
-        style = Theme.of(context)
-            .textTheme
-            .titleMedium!
-            .copyWith(fontWeight: FontWeight.w700);
+        style = Theme.of(
+          context,
+        ).textTheme.titleMedium!.copyWith(fontWeight: FontWeight.w700);
         content = line.substring(3);
       } else if (line.startsWith('# ')) {
-        style = Theme.of(context)
-            .textTheme
-            .titleLarge!
-            .copyWith(fontWeight: FontWeight.w700);
+        style = Theme.of(
+          context,
+        ).textTheme.titleLarge!.copyWith(fontWeight: FontWeight.w700);
         content = line.substring(2);
       } else if (line.startsWith('- ')) {
         content = '• ${line.substring(2)}';
@@ -499,8 +526,12 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
         break;
       }
       final boldText = text.substring(start + 2, end);
-      spans.add(TextSpan(
-          text: boldText, style: base.copyWith(fontWeight: FontWeight.bold)));
+      spans.add(
+        TextSpan(
+          text: boldText,
+          style: base.copyWith(fontWeight: FontWeight.bold),
+        ),
+      );
       i = end + 2;
     }
     return TextSpan(children: spans);
