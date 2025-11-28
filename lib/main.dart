@@ -146,7 +146,8 @@ class MyApp extends StatelessWidget {
             AppRoutes.resumeBuilder: (_) => const ResumeHomePage(),
             AppRoutes.resumeStart: (_) => const ResumeStartPage(),
             AppRoutes.resumeGuided: (_) => const ResumeGuidedFormPage(),
-            AppRoutes.resumeExistingOptimize: (_) => const ResumeExistingOptimizePage(),
+            AppRoutes.resumeExistingOptimize: (_) =>
+                const ResumeExistingOptimizePage(),
           },
           onGenerateRoute: (settings) {
             final args = settings.arguments as Map<String, dynamic>?;

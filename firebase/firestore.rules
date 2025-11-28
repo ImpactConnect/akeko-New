@@ -114,8 +114,21 @@ service cloud.firestore {
           // Owner can read and create messages in their session
           allow read, create: if isSignedIn() && request.auth.uid == uid;
 
-          // Disallow arbitrary client-side edits or deletes of existing messages
-          allow update, delete: if false;
+          // Allow only limited client-side updates for generated metadata
+          // Specifically permit setting 'voice_url' and 'meta' via merge updates
+          // Permit upsert-style writes when client uses set(..., merge: true) on a new doc
+          // (resource == null). For existing docs, restrict updates to 'voice_url' and 'meta'.
+          allow update: if isSignedIn() && request.auth.uid == uid && (
+            resource == null ||
+            request.resource.data.diff(resource.data).changedKeys().hasOnly(['voice_url', 'meta'])
+          );
+
+          // Allow client to delete timeout fallback bubbles only
+          allow delete: if isSignedIn() && request.auth.uid == uid &&
+            resource.data.meta != null && (
+              resource.data.meta.source == 'init_timeout' ||
+              resource.data.meta.source == 'send_timeout'
+            );
         }
       }
     }

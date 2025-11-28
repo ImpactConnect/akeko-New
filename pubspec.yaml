@@ -69,6 +69,7 @@ dependencies:
   file_saver: ^0.2.11
   archive: ^3.4.10
   flutter_markdown: ^0.7.3+2
+  just_audio: ^0.9.36
 
 dev_dependencies:
   flutter_test:

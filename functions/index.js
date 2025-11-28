@@ -31,6 +31,10 @@ if (EXAM_ONLY) {
   exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
   exports.generateTTS = require('./generateTTS').generateTTS;
   exports.translateText = require('./translateText').translateText;
+  // Tutor speech prompt/settings seeders
+  exports.seedTutorSpeechPrompt = require('./seedTutorSpeechPrompt').seedTutorSpeechPrompt;
+  exports.seedTutorSpeechSettings = require('./seedTutorSpeechSettings').seedTutorSpeechSettings;
+  exports.seedTutorTTSProviders = require('./seedTutorTTSProviders').seedTutorTTSProviders;
   // Exam Prep AI functions
   exports.examAnswerEvaluate = require('./generateExamAnswerEvaluation').examAnswerEvaluate;
   exports.examExplainLike10 = require('./generateExamExplainLike10').examExplainLike10;

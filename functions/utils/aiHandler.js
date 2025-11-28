@@ -72,12 +72,13 @@ function fillTemplate(template, variables) {
 }
 
 async function callLLM(providerConfig, prompt) {
+  // NOTE: Do not inject hardcoded system instructions here. The caller must provide any
+  // required system-level guidance using the prompt/template stored in Firestore.
   const body = {
     model: providerConfig.model,
     temperature: providerConfig.temperature,
     max_tokens: providerConfig.maxTokens,
     messages: [
-      { role: 'system', content: 'You are Akeko+, an AI career advisor.' },
       { role: 'user', content: prompt }
     ]
   };
@@ -104,10 +105,8 @@ async function callLLM(providerConfig, prompt) {
 async function callLLMCareer(config, promptOrMessages) {
   let messages;
   if (typeof promptOrMessages === 'string') {
-    messages = [
-      { role: 'system', content: 'You are Akeko+, an AI career advisor.' },
-      { role: 'user', content: promptOrMessages },
-    ];
+    // Do not add hard-coded system text; use the prompt's content from Firestore instead.
+    messages = [ { role: 'user', content: promptOrMessages } ];
   } else {
     messages = promptOrMessages;
   }
@@ -191,7 +190,9 @@ async function loadTutorProviderConfig(providerId) {
 
 // Tutor prompts from tutor_ai/ai_prompts/items/{promptId}
 async function getTutorAIPrompt(promptId) {
-  const doc = await admin.firestore().doc(`tutor_ai/ai_prompts/items/${promptId}`).get();
+  const path = `tutor_ai/ai_prompts/items/${promptId}`;
+  const doc = await admin.firestore().doc(path).get();
+  console.log(`[TutorPrompts] fetched=${path} exists=${doc.exists}`);
   if (!doc.exists) throw new Error(`Tutor AI prompt not found: ${promptId}`);
   const d = doc.data() || {};
   return { id: d.id || promptId, content: d.content || d.template || '' };
@@ -225,6 +226,7 @@ function fillTemplateLoose(template, variables) {
 
 // Provider-agnostic chat completion across OpenAI/OpenRouter/DeepSeek (OpenAI-compatible)
 async function callLLMGeneric(providerCfg, messages, overrides = {}) {
+  console.log(`[LLMGeneric] provider=${providerCfg.providerId} model=${overrides.model || providerCfg.model}`);
   const model = overrides.model || providerCfg.model;
   const temperature = overrides.temperature ?? providerCfg.temperature ?? 0.7;
   const max_tokens = overrides.maxTokens ?? providerCfg.maxTokens ?? 1200;
@@ -320,10 +322,9 @@ async function callLLMProvider(config, messagesOrPrompt) {
   // Accept either a string prompt or messages array; convert to OpenAI messages
   let messages;
   if (typeof messagesOrPrompt === 'string') {
-    messages = [
-      { role: 'system', content: 'You are Akeko+, an AI tutor.' },
-      { role: 'user', content: messagesOrPrompt },
-    ];
+    // Avoid injecting hardcoded system message here. Firestore prompt templates should
+    // include any system-level guidance needed.
+    messages = [ { role: 'user', content: messagesOrPrompt } ];
   } else {
     messages = messagesOrPrompt;
   }
@@ -476,6 +477,27 @@ module.exports = {
   loadTutorProviderConfig,
   getTutorAIPrompt,
   getTutorSettings,
+  // New: separate TTS settings under tutor_ai/tts_settings
+  getTutorTTSSettings: async function() {
+    // Preferred new path
+    const doc = await admin.firestore().doc('tutor_ai/tts_settings').get();
+    if (doc.exists) return doc.data() || {};
+    // Backward-compatibility: fall back to model_config/items/settings.tts
+    const legacyDoc = await admin.firestore().doc('tutor_ai/model_config/items/settings').get();
+    if (legacyDoc.exists) {
+      const d = legacyDoc.data() || {};
+      // If nested tts exists, return it; otherwise map minimal fields
+      if (d.tts) return d.tts;
+      return {
+        enabled: d.enable_tts ?? true,
+        response_format: d.response_format || 'mp3',
+        default_voice_map: d.default_voice_map || {
+          english: 'Idera', yoruba: 'Wura', igbo: 'Chinenye', hausa: 'Umar',
+        },
+      };
+    }
+    return { enabled: true, response_format: 'mp3', default_voice_map: { english: 'Idera', yoruba: 'Wura', igbo: 'Chinenye', hausa: 'Umar' } };
+  },
   getTutorPrompt,
   fillTemplateLoose,
   callLLMGeneric,
@@ -483,4 +505,93 @@ module.exports = {
   visionExtractText,
   speechToTextFromUrl,
   synthesizeTTSAndUpload,
+  // New: load active TTS provider for tutor_ai
+  loadTutorTTSActiveProvider: async function() {
+    const doc = await admin.firestore().doc('tutor_ai/tts_model_config/items/active_provider').get();
+    if (doc.exists) {
+      const d = doc.data() || {};
+      const provider = d.provider || d.id || 'yarngpt';
+      return { provider };
+    }
+    // Fallback default to yarngpt for local languages; override via Firestore
+    return { provider: 'yarngpt' };
+  },
+  // New: load TTS provider config from tutor_ai/tts_providers/items/{provider}
+  loadTutorTTSProviderConfig: async function(providerId) {
+    const active = await module.exports.loadTutorTTSActiveProvider();
+    const pid = (providerId || active.provider || 'yarngpt').toLowerCase();
+    const doc = await admin.firestore().doc(`tutor_ai/tts_providers/items/${pid}`).get();
+    const d = doc.exists ? (doc.data() || {}) : {};
+    // Resolve API key based on provider
+    let apiKey = d.apiKey || d.api_key || '';
+    if (!apiKey || apiKey === 'ENV' || apiKey === 'ENV_VAR_REFERENCE') {
+      if (pid === 'yarngpt') {
+        apiKey = process.env.YARNGPT_API_KEY || functionsConfig?.yarngpt?.api_key || '';
+      } else if (pid === 'google' || pid === 'gemini') {
+        apiKey = process.env.GOOGLE_TTS_API_KEY || process.env.GOOGLE_API_KEY || functionsConfig?.google?.tts_api_key || '';
+      } else if (pid === 'openai') {
+        apiKey = process.env.OPENAI_API_KEY || functionsConfig?.openai?.api_key || '';
+      }
+    }
+    const model = d.model || (pid === 'openai' ? (d.model || 'gpt-4o-mini-tts') : undefined);
+    const responseFormat = (d.response_format || 'mp3').toLowerCase();
+    return { provider: pid, apiKey, model, responseFormat };
+  },
+  // YarnGPT TTS uploader
+  synthesizeYarnGPTTTSAndUpload: async function(text, yarnApiKey, { voice = 'Idera', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
+    if (!yarnApiKey) throw new Error('YarnGPT API key missing');
+    const resp = await fetch('https://yarngpt.ai/api/v1/tts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${yarnApiKey}`,
+      },
+      body: JSON.stringify({ text, voice, response_format: responseFormat }),
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      throw new Error(`YarnGPT TTS HTTP ${resp.status}: ${t}`);
+    }
+    const buffer = await resp.buffer();
+
+    const bucket = admin.storage().bucket();
+    const ext = responseFormat === 'wav' ? 'wav' : responseFormat === 'flac' ? 'flac' : responseFormat === 'opus' ? 'opus' : 'mp3';
+    const contentType = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : ext === 'opus' ? 'audio/opus' : 'audio/mpeg';
+    const filePath = `users/${uid}/tutor_sessions/${sessionId}/tts/tts_${Date.now()}.${ext}`;
+    const file = bucket.file(filePath);
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    await file.save(buffer, {
+      contentType,
+      metadata: { metadata: { firebaseStorageDownloadTokens: token } },
+      resumable: false,
+    });
+    const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(filePath)}?alt=media&token=${token}`;
+    return publicUrl;
+  },
+  // OpenAI TTS uploader
+  synthesizeOpenAITTSAndUpload: async function(text, openaiApiKey, { voice = 'alloy', model = 'gpt-4o-mini-tts', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
+    if (!openaiApiKey) throw new Error('OpenAI API key missing');
+    const apiBase = 'https://api.openai.com/v1';
+    const fmt = ['mp3','wav','flac','opus'].includes((responseFormat||'mp3')) ? responseFormat : 'mp3';
+    const body = { model: model || 'gpt-4o-mini-tts', input: text, voice, format: fmt };
+    const resp = await fetch(`${apiBase}/audio/speech`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${openaiApiKey}` },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      throw new Error(`OpenAI TTS HTTP ${resp.status}: ${t}`);
+    }
+    const buffer = await resp.buffer();
+    const bucket = admin.storage().bucket();
+    const ext = fmt;
+    const contentType = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : ext === 'opus' ? 'audio/opus' : 'audio/mpeg';
+    const filePath = `users/${uid}/tutor_sessions/${sessionId}/tts/tts_${Date.now()}.${ext}`;
+    const file = bucket.file(filePath);
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    await file.save(buffer, { contentType, metadata: { metadata: { firebaseStorageDownloadTokens: token } }, resumable: false });
+    const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(filePath)}?alt=media&token=${token}`;
+    return publicUrl;
+  },
 };

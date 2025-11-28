@@ -24,8 +24,10 @@ class ResumeStartPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
-                leading:
-                    Icon(Icons.upload_file_outlined, color: colors.primary),
+                leading: Icon(
+                  Icons.upload_file_outlined,
+                  color: colors.primary,
+                ),
                 title: const Text('Upload Existing Resume'),
                 subtitle: const Text(
                   'Paste or upload your resume and tailor it for a target role.',
@@ -47,10 +49,8 @@ class ResumeStartPage extends StatelessWidget {
                 subtitle: const Text(
                   'Start with a guided form. Import details from your profile or fill fresh.',
                 ),
-                onTap: () => Navigator.pushNamed(
-                  context,
-                  AppRoutes.resumeGuided,
-                ),
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.resumeGuided),
               ),
             ),
           ],

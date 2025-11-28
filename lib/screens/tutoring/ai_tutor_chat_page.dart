@@ -26,6 +26,7 @@ import 'package:archive/archive.dart' as arch;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
+import 'package:just_audio/just_audio.dart';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -55,14 +56,17 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   bool _showScrollToBottom = false;
   bool _isSending = false;
   bool _awaitingAI = false;
+  bool _retrying = false;
   DateTime? _lastUserSendAt;
   Timer? _aiTimeoutTimer;
+  Timer? _initTimeoutTimer;
+  Set<String> _generatingTTSFor = {}; // Track which messages are generating TTS
   List<Map<String, dynamic>> _cachedMessages = [];
   // Persistent cache
   String? _cacheFilePath;
   bool _cacheLoaded = false;
   bool _useCloudStream =
-      true; // Only subscribe to cloud when local cache is empty
+      true; // Always subscribe to cloud; use cache only as initial render
   String? _currentArea;
   String? _mode; // 'area_selection' | 'study' | null
   String? _sessionTopic; // Topic loaded from Firestore session document
@@ -113,8 +117,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       await _loadCacheFromDisk();
       setState(() {
         _cacheLoaded = true;
-        _useCloudStream =
-            _cachedMessages.isEmpty; // fetch from cloud only if no local data
+        // Always keep cloud stream subscribed; cache is used as initial fallback
+        _useCloudStream = true;
       });
       await _loadSessionMeta();
       await _maybeKickoffAreaList();
@@ -123,6 +127,49 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         _cacheLoaded = true;
         _useCloudStream = true;
       });
+    }
+  }
+
+  // Echo assistant reply locally on HTTP success to avoid relying solely on stream
+  Future<void> _echoAssistantReply(
+    String reply, {
+    String? voiceUrl,
+    String stage = 'qa',
+    bool error = false,
+    String source = 'http_echo',
+  }) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .add({
+        'role': 'assistant',
+        'type': 'text',
+        'content': reply,
+        if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
+        'stage': stage,
+        'error': error,
+        'createdAt': FieldValue.serverTimestamp(),
+        'meta': {'source': source},
+      });
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .update({'last_updated': FieldValue.serverTimestamp()});
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _awaitingAI = false;
+      });
+      _aiTimeoutTimer?.cancel();
+      _initTimeoutTimer?.cancel();
     }
   }
 
@@ -161,7 +208,10 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           .limit(1)
           .get();
       if (qs.docs.isEmpty) {
-        setState(() => _awaitingAI = true);
+        setState(() {
+          _awaitingAI = true;
+          _lastUserSendAt = DateTime.now();
+        });
         _initialKickoffDone = true;
         // Fire-and-forget init call to list areas of study
         final payload = {
@@ -210,15 +260,69 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   headers: headers,
                   body: jsonEncode(payload),
                 )
-                .timeout(const Duration(seconds: 10));
+                .timeout(const Duration(seconds: 60));
             debugPrint(
               '[TutorInit] Init response status=${resp.statusCode} body=' +
                   (resp.body.length > 300
                       ? resp.body.substring(0, 300)
                       : resp.body),
             );
-          } catch (_) {}
-          if (mounted) setState(() => _awaitingAI = false);
+            // If HTTP succeeded and we are still waiting, echo assistant reply locally
+            if (resp.statusCode == 200 && _awaitingAI) {
+              try {
+                final body = jsonDecode(resp.body) as Map<String, dynamic>;
+                final reply = (body['reply'] as String?) ?? '';
+                final voiceUrl = (body['voice_url'] as String?) ?? '';
+                if (reply.trim().isNotEmpty) {
+                  await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: 'init', source: 'http_echo_init');
+                }
+              } catch (_) {}
+            } else if (resp.statusCode != 200 && _awaitingAI) {
+               // Handle non-200 errors explicitly
+               if (mounted) {
+                 // Trigger fallback instead of just snackbar
+                 _triggerFallbackMessage('init_error');
+               }
+            }
+          } catch (e) {
+             debugPrint('[TutorInit] Error: $e');
+             if (mounted && _awaitingAI) {
+                // Don't kill state immediately, let timeout handle it or user retry
+             }
+          }
+        });
+        // Show a fallback bubble if init response takes too long
+        _initTimeoutTimer?.cancel();
+        _initTimeoutTimer = Timer(const Duration(seconds: 65), () async {
+          if (!mounted) return;
+          if (_awaitingAI) {
+            try {
+              await _db
+                  .collection('users')
+                  .doc(user.uid)
+                  .collection('tutor_sessions')
+                  .doc(widget.sessionId)
+                  .collection('messages')
+                  .add({
+                    'role': 'assistant',
+                    'type': 'text',
+                    'content':
+                        'I couldn\'t fetch a response right now. Tap Retry to try again.',
+                    'error': true,
+                    'createdAt': FieldValue.serverTimestamp(),
+                    'meta': {'source': 'init_timeout'},
+                  });
+              await _db
+                  .collection('users')
+                  .doc(user.uid)
+                  .collection('tutor_sessions')
+                  .doc(widget.sessionId)
+                  .update({'last_updated': FieldValue.serverTimestamp()});
+            } catch (_) {}
+            setState(() {
+              _awaitingAI = false;
+            });
+          }
         });
       }
     } catch (_) {}
@@ -370,21 +474,60 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     // Run without awaiting and with timeout
     Future(() async {
       try {
-        await http
+        // Attach App Check token when available
+        String? appCheckToken;
+        try {
+          appCheckToken = await FirebaseAppCheck.instance.getToken();
+        } catch (_) {
+          appCheckToken = null;
+        }
+        final headers = {
+          'Content-Type': 'application/json',
+          if (appCheckToken != null && appCheckToken.isNotEmpty)
+            'X-Firebase-AppCheck': appCheckToken,
+        };
+        final resp = await http
             .post(
               Uri.parse(
                 '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
               ),
-              headers: {'Content-Type': 'application/json'},
+              headers: headers,
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 10));
-      } catch (_) {}
+            .timeout(const Duration(seconds: 60));
+        if (resp.statusCode == 200 && _awaitingAI) {
+          try {
+            final body = jsonDecode(resp.body) as Map<String, dynamic>;
+            final reply = (body['reply'] as String?) ?? '';
+            final voiceUrl = (body['voice_url'] as String?) ?? '';
+            if (reply.trim().isNotEmpty) {
+              await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: stage, source: 'http_echo_send');
+            } else {
+              // Empty reply from server, trigger fallback
+              _triggerFallbackMessage('empty_reply');
+            }
+          } catch (e) {
+            // JSON parsing failed - log but don't trigger fallback
+            // Let timeout handle it if response never arrives
+            debugPrint('[TutorSend] Parse error: $e');
+          }
+        } else if (resp.statusCode != 200 && _awaitingAI) {
+             // Handle explicit server errors
+             if (mounted) {
+               // Trigger fallback for actual server errors
+               _triggerFallbackMessage('server_error_${resp.statusCode}');
+             }
+        }
+      } catch (e) {
+        debugPrint('[TutorSend] Network error: $e');
+        // Network errors: let timeout handle it, don't immediately trigger fallback
+        // This prevents premature fallback messages
+      }
     });
 
     // Guard against endless waiting: after a timeout, emit a fallback message
     _aiTimeoutTimer?.cancel();
-    _aiTimeoutTimer = Timer(const Duration(seconds: 25), () async {
+    _aiTimeoutTimer = Timer(const Duration(seconds: 65), () async {
       if (!mounted) return;
       if (_awaitingAI) {
         try {
@@ -401,6 +544,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     'I couldn\'t fetch a response right now. Tap Retry to try again.',
                 'error': true,
                 'createdAt': FieldValue.serverTimestamp(),
+                'meta': {'source': 'send_timeout'},
               });
           await _db
               .collection('users')
@@ -435,6 +579,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         ),
         actions: [
           PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert),
+            tooltip: 'Settings & Export',
             onSelected: (value) {
               if (value == 'pdf') {
                 _exportSessionAsPdf();
@@ -449,51 +595,169 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               }
             },
             itemBuilder: (ctx) => [
-              const PopupMenuItem<String>(
+              // Export section
+              PopupMenuItem<String>(
                 value: 'pdf',
-                child: Text('Export session as PDF'),
+                child: Row(
+                  children: const [
+                    Icon(Icons.picture_as_pdf, size: 20),
+                    SizedBox(width: 12),
+                    Text('Export as PDF'),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'docx',
-                child: Text('Export session as DOCX'),
+                child: Row(
+                  children: const [
+                    Icon(Icons.description, size: 20),
+                    SizedBox(width: 12),
+                    Text('Export as DOCX'),
+                  ],
+                ),
               ),
               const PopupMenuDivider(),
+              // TTS Language section header
               PopupMenuItem<String>(
                 enabled: false,
-                child: Text('TTS Language (current: $_ttsLang)'),
+                child: Row(
+                  children: const [
+                    Icon(Icons.record_voice_over, size: 18, color: Colors.grey),
+                    SizedBox(width: 8),
+                    Text(
+                      'TTS Voice Language',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: Colors.grey,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'tts_en-US',
-                child: Text('English (en-US)'),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _ttsLang == 'en-US'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇺🇸 English'),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
-                value: 'tts_yo-NG',
-                child: Text('Yorùbá (yo-NG)'),
+              PopupMenuItem<String>(
+                value: 'tts_yo',
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _ttsLang == 'yo' || _ttsLang == 'yo-NG'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇳🇬 Yorùbá'),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
-                value: 'tts_ha-NG',
-                child: Text('Hausa (ha-NG)'),
+              PopupMenuItem<String>(
+                value: 'tts_ig',
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _ttsLang == 'ig' || _ttsLang == 'ig-NG'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇳🇬 Igbo'),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
-                value: 'tts_ig-NG',
-                child: Text('Igbo (ig-NG)'),
+              PopupMenuItem<String>(
+                value: 'tts_ha',
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _ttsLang == 'ha' || _ttsLang == 'ha-NG'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇳🇬 Hausa'),
+                  ],
+                ),
               ),
               const PopupMenuDivider(),
+              // Translation section header
               PopupMenuItem<String>(
                 enabled: false,
-                child: Text('Translate To (current: $_translateLang)'),
+                child: Row(
+                  children: const [
+                    Icon(Icons.translate, size: 18, color: Colors.grey),
+                    SizedBox(width: 8),
+                    Text(
+                      'Translation Language',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: Colors.grey,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'tr_yo',
-                child: Text('Yorùbá (yo)'),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _translateLang == 'yo'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇳🇬 Yorùbá'),
+                  ],
+                ),
               ),
-              const PopupMenuItem<String>(
-                value: 'tr_ha',
-                child: Text('Hausa (ha)'),
-              ),
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'tr_ig',
-                child: Text('Igbo (ig)'),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _translateLang == 'ig'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇳🇬 Igbo'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'tr_ha',
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: _translateLang == 'ha'
+                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('🇳🇬 Hausa'),
+                  ],
+                ),
               ),
             ],
           ),
@@ -502,13 +766,17 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       body: user == null
           ? const Center(child: Text('Sign in to use AI Tutor'))
           : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _useCloudStream ? _messagesStream(user.uid) : null,
+              stream: _messagesStream(user.uid),
               builder: (ctx, snap) {
                 // Avoid full-screen blank during transient waits by rendering cached messages
                 final docs = snap.data?.docs ?? const [];
                 List<Map<String, dynamic>> messages;
                 if (snap.hasData) {
-                  messages = docs.map((d) => d.data()).toList();
+                  messages = docs.map((d) {
+                    final data = Map<String, dynamic>.from(d.data());
+                    data['id'] = d.id; // attach doc id for updates
+                    return data;
+                  }).toList();
                   _cachedMessages = messages;
                   // Persist latest snapshot to local cache
                   Future(() => _saveCacheToDisk(messages));
@@ -555,6 +823,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     });
                     // Cancel any pending timeout guard once we have a response
                     _aiTimeoutTimer?.cancel();
+                    _initTimeoutTimer?.cancel();
+                    // Clean up any timeout fallback bubbles, now that we have a real response
+                    _cleanupTimeoutFallbacks();
                   });
                 }
                 return Stack(
@@ -723,6 +994,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                               ),
                                         ),
                                       ],
+                                      // Remove duplicate inline play section; use unified audio icon in actions below
                                       if (!isUser &&
                                           ((((m['voiceUrl'] as String?)
                                                       ?.isNotEmpty ??
@@ -730,28 +1002,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                               ((m['voice_url'] as String?)
                                                       ?.isNotEmpty ??
                                                   false)))) ...[
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            IconButton(
-                                              tooltip: 'Play answer',
-                                              icon: const Icon(
-                                                Icons.play_arrow,
-                                              ),
-                                              onPressed: () {
-                                                final url =
-                                                    (m['voiceUrl']
-                                                        as String?) ??
-                                                    (m['voice_url']
-                                                            as String? ??
-                                                        '');
-                                                _openUrl(url);
-                                              },
-                                            ),
-                                            const Text('Play audio'),
-                                          ],
-                                        ),
+                                        const SizedBox(height: 4),
                                       ],
                                       // Assistant action buttons: show Retry only when error; otherwise show full set
                                       if (!isUser && !isSystem) ...[
@@ -811,17 +1062,21 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                                           fontSize: 12,
                                                         ),
                                                       ),
-                                                      onPressed: () =>
-                                                          _retryAssistant(
-                                                            m,
-                                                            i,
-                                                            messages,
-                                                          ),
+                                                      onPressed:
+                                                          (_awaitingAI ||
+                                                              _isSending ||
+                                                              _retrying)
+                                                          ? null
+                                                          : () =>
+                                                                _retryAssistant(
+                                                                  m,
+                                                                  i,
+                                                                  messages,
+                                                                ),
                                                     ),
                                                   ] else ...[
                                                     IconButton(
-                                                      tooltip:
-                                                          'Play audio (TTS)',
+                                                      tooltip: 'Play audio',
                                                       icon: Icon(
                                                         Icons.volume_up,
                                                         size: 18,
@@ -987,6 +1242,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
+                                const SizedBox(width: 8),
                                 IconButton(
                                   icon: const Icon(Icons.add),
                                   onPressed: (showThinking || _isSending)
@@ -1050,7 +1306,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                   ),
                                 ),
                                 SizedBox(width: 8),
-                                Text('Analysis…'),
+                                Text('Processing..…'),
                               ],
                             ),
                           ),
@@ -1084,15 +1340,44 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     List<Map<String, dynamic>> messages,
   ) async {
     // If already waiting for AI or sending, ignore retries
-    if (_awaitingAI || _isSending) return;
+    if (_awaitingAI || _isSending || _retrying) return;
     // Enter waiting state and hide keyboard
     setState(() {
       _awaitingAI = true;
+      _retrying = true;
       _lastUserSendAt = DateTime.now();
     });
     FocusManager.instance.primaryFocus?.unfocus();
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+    // If this retry was triggered from a timeout fallback bubble, delete it first
+    try {
+      final isError = (m['error'] as bool?) == true;
+      final meta = (m['meta'] as Map<String, dynamic>?) ?? {};
+      final source = (meta['source'] as String?) ?? '';
+      final docId = (m['id'] as String?) ?? '';
+      if (isError &&
+          docId.isNotEmpty &&
+          (source == 'init_timeout' || source == 'send_timeout')) {
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .collection('messages')
+            .doc(docId)
+            .delete();
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .update({'last_updated': FieldValue.serverTimestamp()});
+      }
+    } catch (_) {}
+    // Also cancel any pending timers before we re-trigger
+    _aiTimeoutTimer?.cancel();
+    _initTimeoutTimer?.cancel();
     final String stage = (m['stage'] as String?) ?? 'qa';
     final Map<String, dynamic> payload = {
       'uid': user.uid,
@@ -1128,19 +1413,102 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       payload['input_type'] = 'init';
     }
     try {
-      await http
+      // Attach App Check token when available
+      String? appCheckToken;
+      try {
+        appCheckToken = await FirebaseAppCheck.instance.getToken();
+      } catch (_) {
+        appCheckToken = null;
+      }
+      final headers = {
+        'Content-Type': 'application/json',
+        if (appCheckToken != null && appCheckToken.isNotEmpty)
+          'X-Firebase-AppCheck': appCheckToken,
+      };
+      final resp = await http
           .post(
             Uri.parse(
               '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
             ),
-            headers: {'Content-Type': 'application/json'},
+            headers: headers,
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      // swallow; user can retry again
+          .timeout(const Duration(seconds: 60));
+      if (resp.statusCode == 200 && _awaitingAI) {
+        try {
+          final body = jsonDecode(resp.body) as Map<String, dynamic>;
+          final reply = (body['reply'] as String?) ?? '';
+          final voiceUrl = (body['voice_url'] as String?) ?? '';
+          if (reply.trim().isNotEmpty) {
+            await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: stage, source: 'http_echo_retry');
+          } else {
+             // Empty reply? Trigger fallback
+             throw Exception('Empty reply from AI');
+          }
+        } catch (_) {
+           // If parsing fails or empty reply, we want to trigger fallback
+           rethrow;
+        }
+      } else if (resp.statusCode != 200 && _awaitingAI) {
+         throw Exception('Server error: ${resp.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('[TutorRetry] Error: $e');
+      // Force fallback message immediately if we know it failed
+      if (mounted && _awaitingAI) {
+         _triggerFallbackMessage('retry_error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _retrying = false;
+        });
+      }
+    }
+    // Fresh send-timeout guard for the retry request (65s)
+    _aiTimeoutTimer?.cancel();
+    _aiTimeoutTimer = Timer(const Duration(seconds: 65), () async {
+      if (!mounted) return;
+      if (_awaitingAI) {
+        // Use the shared fallback trigger
+        await _triggerFallbackMessage('send_timeout');
+      }
+    });
+  }
+
+  Future<void> _triggerFallbackMessage(String source) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .add({
+            'role': 'assistant',
+            'type': 'text',
+            'content':
+                'I couldn\'t fetch a response right now. Tap Retry to try again.',
+            'error': true,
+            'createdAt': FieldValue.serverTimestamp(),
+            'meta': {'source': source},
+          });
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .update({'last_updated': FieldValue.serverTimestamp()});
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _awaitingAI = false;
+      });
     }
   }
+
 
   // Request EL10 rewrite for the given assistant message
   Future<void> _explainLikeTen(Map<String, dynamic> m) async {
@@ -1168,57 +1536,132 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       'text': content,
     };
     try {
-      await http
+      // Attach App Check token when available
+      String? appCheckToken;
+      try {
+        appCheckToken = await FirebaseAppCheck.instance.getToken();
+      } catch (_) {
+        appCheckToken = null;
+      }
+      final headers = {
+        'Content-Type': 'application/json',
+        if (appCheckToken != null && appCheckToken.isNotEmpty)
+          'X-Firebase-AppCheck': appCheckToken,
+      };
+      final resp = await http
           .post(
             Uri.parse(
               '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
             ),
-            headers: {'Content-Type': 'application/json'},
+            headers: headers,
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200 && _awaitingAI) {
+        try {
+          final body = jsonDecode(resp.body) as Map<String, dynamic>;
+          final reply = (body['reply'] as String?) ?? '';
+          final voiceUrl = (body['voice_url'] as String?) ?? '';
+          if (reply.trim().isNotEmpty) {
+            await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: 'el10', source: 'http_echo_el10');
+          }
+        } catch (_) {}
+      }
     } catch (_) {}
   }
 
   Future<void> _playTTSForMessage(Map<String, dynamic> m) async {
+    // If audio already exists, play from cache
+    final existingUrl =
+        (m['voice_url'] as String?) ?? (m['voiceUrl'] as String?);
+    if (existingUrl != null && existingUrl.isNotEmpty) {
+      await _showAudioPlayerDialog(existingUrl);
+      return;
+    }
+
     if (_awaitingAI || _isSending) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     final text = (m['content'] as String?) ?? (m['message'] as String? ?? '');
     if (text.isEmpty) return;
+    
+    // Track which message is generating TTS
+    final messageId = (m['id'] as String?) ?? '';
     setState(() {
-      _awaitingAI = true;
-      _lastUserSendAt = DateTime.now();
+      _generatingTTSFor.add(messageId);
     });
+    
     FocusManager.instance.primaryFocus?.unfocus();
     try {
-      final resp = await http
-          .post(
-            Uri.parse(
-              '${Constants.functionsBaseUrl}${Constants.generateTutorTtsEndpoint}',
-            ),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'uid': user.uid,
-              'sessionId': widget.sessionId,
-              'text': text,
-              'language': _ttsLang,
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
-      if (resp.statusCode != 200) {
-        throw Exception(
-          'TTS HTTP ${resp.statusCode}: ${resp.body.substring(0, 120)}',
-        );
+      // Helper with retry/backoff for flaky networks/DNS issues
+      Future<String> _tryFetchTtsUrl({required int attempts}) async {
+        int remaining = attempts;
+        Exception? lastErr;
+        while (remaining > 0) {
+          try {
+            final resp = await http
+                .post(
+                  Uri.parse(
+                    '${Constants.functionsBaseUrl}${Constants.generateTutorTtsEndpoint}',
+                  ),
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'uid': user.uid,
+                    'sessionId': widget.sessionId,
+                    'text': text,
+                    'language': _ttsLang,
+                  }),
+                )
+                .timeout(const Duration(seconds: 45));
+            if (resp.statusCode != 200) {
+              final preview = resp.body;
+              final end = preview.length < 160 ? preview.length : 160;
+              final snippet = preview.substring(0, end);
+              throw Exception('HTTP ${resp.statusCode}: $snippet');
+            }
+            final body = jsonDecode(resp.body) as Map<String, dynamic>;
+            final url = (body['voice_url'] as String?) ?? '';
+            if (url.isEmpty) throw Exception('No audio URL in response');
+            return url;
+          } catch (e) {
+            lastErr = e is Exception ? e : Exception('$e');
+            remaining -= 1;
+            if (remaining > 0) {
+              // Backoff: 0.8s, then 1.6s
+              await Future.delayed(
+                Duration(milliseconds: 800 * (2 - remaining + 1)),
+              );
+            }
+          }
+        }
+        throw lastErr ?? Exception('TTS request failed');
       }
-      Map<String, dynamic> body;
-      try {
-        body = jsonDecode(resp.body) as Map<String, dynamic>;
-      } catch (_) {
-        throw FormatException('TTS response not JSON');
+
+      final url = await _tryFetchTtsUrl(attempts: 2);
+      if (url.isEmpty) {
+        throw Exception('TTS produced no audio URL');
       }
-      final url = (body['voice_url'] as String?) ?? '';
-      if (url.isNotEmpty) {
+      final String? docId = m['id'] as String?;
+      if (docId != null && docId.isNotEmpty) {
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .collection('messages')
+            .doc(docId)
+            .set({
+              'voice_url': url,
+              'meta': {'source': 'tts', 'lang': _ttsLang},
+            }, SetOptions(merge: true));
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .update({'last_updated': FieldValue.serverTimestamp()});
+      } else {
+        // Fallback: add a new audio message
         await _db
             .collection('users')
             .doc(user.uid)
@@ -1239,15 +1682,207 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .doc(widget.sessionId)
             .update({'last_updated': FieldValue.serverTimestamp()});
       }
+      // Play immediately
+      await _showAudioPlayerDialog(url);
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('TTS failed: $e')));
+      final msg = e.toString();
+      final isDnsIssue =
+          msg.contains('Failed host lookup') || msg.contains('SocketException');
+      final help = isDnsIssue
+          ? 'Network/DNS error: unable to reach Google services. Check VPN/Firewall/DNS settings and try again.'
+          : 'TTS failed: $msg';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(help)));
     } finally {
       if (mounted) {
-        setState(() => _awaitingAI = false);
+        setState(() {
+          _generatingTTSFor.remove(messageId);
+        });
       }
     }
+  }
+
+  Future<void> _showAudioPlayerDialog(String url) async {
+    final player = AudioPlayer();
+    var started = false;
+    var muted = false;
+    try {
+      await showDialog(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) {
+          return StatefulBuilder(
+            builder: (ctx, setState) {
+              if (!started) {
+                started = true;
+                // Start loading/playing asynchronously so the dialog appears immediately
+                player
+                    .setUrl(url)
+                    .then((_) => player.play())
+                    .catchError((_) {});
+              }
+              // Render a centered, compact pill without extra dialog padding
+              return Center(
+                child: Material(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: BorderRadius.circular(28),
+                  child: Container(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 280,
+                      height: 44,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: StreamBuilder<Duration?>(
+                      stream: player.durationStream,
+                      builder: (context, snapDur) {
+                        final total = snapDur.data ?? Duration.zero;
+                        return StreamBuilder<Duration>(
+                          stream: player.positionStream,
+                          builder: (context, snapPos) {
+                            final pos = snapPos.data ?? Duration.zero;
+                            return Row(
+                              children: [
+                                IconButton(
+                                  tooltip: player.playing ? 'Pause' : 'Play',
+                                  icon: Icon(
+                                    player.playing
+                                        ? Icons.pause
+                                        : Icons.play_arrow,
+                                  ),
+                                  onPressed: () async {
+                                    if (player.playing) {
+                                      await player.pause();
+                                    } else {
+                                      await player.play();
+                                    }
+                                    setState(() {});
+                                  },
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${_formatDuration(pos)} / ${_formatDuration(total)}',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(
+                                      context,
+                                    ).copyWith(trackHeight: 2),
+                                    child: Slider(
+                                      value: pos.inMilliseconds
+                                          .toDouble()
+                                          .clamp(
+                                            0,
+                                            (total.inMilliseconds.toDouble() > 0
+                                                ? total.inMilliseconds
+                                                      .toDouble()
+                                                : 1),
+                                          ),
+                                      max: total.inMilliseconds.toDouble() > 0
+                                          ? total.inMilliseconds.toDouble()
+                                          : 1,
+                                      onChanged: (v) async {
+                                        final d = Duration(
+                                          milliseconds: v.round(),
+                                        );
+                                        await player.seek(d);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: muted ? 'Unmute' : 'Mute',
+                                  icon: Icon(
+                                    muted ? Icons.volume_off : Icons.volume_up,
+                                  ),
+                                  onPressed: () async {
+                                    muted = !muted;
+                                    await player.setVolume(muted ? 0.0 : 1.0);
+                                    setState(() {});
+                                  },
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Close',
+                                  icon: const Icon(Icons.more_vert),
+                                  onPressed: () async {
+                                    await player.stop();
+                                    if (context.mounted) Navigator.pop(ctx);
+                                  },
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    } catch (_) {
+      // Fallback to external open if player fails
+      await _openUrl(url);
+    } finally {
+      await player.dispose();
+    }
+  }
+
+  String _formatDuration(Duration d) {
+    final mm = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final ss = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$mm:$ss';
+  }
+
+  // Remove timeout fallback bubbles once a real response arrives
+  Future<void> _cleanupTimeoutFallbacks() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final qs = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .orderBy('createdAt')
+          .get();
+      for (final d in qs.docs) {
+        final data = d.data();
+        final isError = (data['error'] as bool?) == true;
+        final meta = (data['meta'] as Map<String, dynamic>?) ?? {};
+        final source = (meta['source'] as String?) ?? '';
+        if (isError && (source == 'init_timeout' || source == 'send_timeout')) {
+          await d.reference.delete();
+        }
+      }
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .update({'last_updated': FieldValue.serverTimestamp()});
+    } catch (_) {}
   }
 
   Future<void> _translateAssistantMessage(Map<String, dynamic> m) async {
@@ -1275,11 +1910,12 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               'target': _translateLang,
             }),
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 30));
       if (resp.statusCode != 200) {
-        throw Exception(
-          'Translate HTTP ${resp.statusCode}: ${resp.body.substring(0, 120)}',
-        );
+        final preview = resp.body;
+        final end = preview.length < 120 ? preview.length : 120;
+        final snippet = preview.substring(0, end);
+        throw Exception('Translate HTTP ${resp.statusCode}: $snippet');
       }
       Map<String, dynamic> body;
       try {
@@ -1704,6 +2340,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     _controller.dispose();
     _listController.dispose();
     _aiTimeoutTimer?.cancel();
+    _initTimeoutTimer?.cancel();
     try {
       _audioRecorder.dispose();
     } catch (_) {}

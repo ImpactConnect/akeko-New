@@ -20,7 +20,6 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
     _uid = FirebaseAuth.instance.currentUser?.uid;
   }
 
-
   @override
   Widget build(BuildContext context) {
     final uid = _uid;
@@ -83,8 +82,10 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
             ),
             const SizedBox(height: 20),
             // History section header
-            Text('Your Resumes',
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              'Your Resumes',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 8),
             // History list
             if (uid == null)
@@ -127,8 +128,10 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ListTile(
-                          leading: Icon(Icons.article_outlined,
-                              color: colors.primary),
+                          leading: Icon(
+                            Icons.article_outlined,
+                            color: colors.primary,
+                          ),
                           title: Text(title),
                           subtitle: Text('Status: $status'),
                           trailing: const Icon(Icons.chevron_right),

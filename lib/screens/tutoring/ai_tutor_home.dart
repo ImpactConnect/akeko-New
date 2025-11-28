@@ -341,7 +341,6 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
     'Economics',
     'Agriculture',
     'Literature',
-    'Other',
   ];
   final _levels = const [
     'Primary',
@@ -353,13 +352,15 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   ];
   String? _subject;
   String? _level;
+  final _subjectController = TextEditingController();
   final _topicController = TextEditingController();
-  final _otherSubjectController = TextEditingController();
   final _otherLevelController = TextEditingController();
+  bool _starting = false;
 
   Future<void> _createSession() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _subject == null || _level == null) return;
+    if (user == null || _level == null) return;
+    final subjectText = _subjectController.text.trim();
     final topic = _topicController.text.trim();
     if (topic.isEmpty) {
       ScaffoldMessenger.of(
@@ -367,10 +368,19 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       ).showSnackBar(const SnackBar(content: Text('Please enter a topic')));
       return;
     }
-    final subjectFinal =
-        _subject == 'Other' && _otherSubjectController.text.trim().isNotEmpty
-        ? _otherSubjectController.text.trim()
-        : _subject!;
+    if (subjectText.isEmpty && _subject == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a subject or select from list'),
+        ),
+      );
+      return;
+    }
+    if (_starting) return;
+    setState(() => _starting = true);
+    final subjectFinal = subjectText.isNotEmpty
+        ? subjectText
+        : (_subject ?? '');
     final levelFinal =
         _level == 'Other' && _otherLevelController.text.trim().isNotEmpty
         ? _otherLevelController.text.trim()
@@ -391,6 +401,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         'messages': [],
       });
     } catch (e) {
+      setState(() => _starting = false);
       final msg = e is FirebaseException
           ? (e.message ?? 'Permission denied or network error')
           : 'Could not start session';
@@ -451,54 +462,59 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButtonFormField<String>(
-              value: _subject,
-              items: _subjects
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                  .toList(),
-              onChanged: (v) => setState(() => _subject = v),
-              decoration: InputDecoration(
-                labelText: 'Select Subject',
-                prefixIcon: const Icon(Icons.menu_book_outlined),
-                filled: true,
-                fillColor: isDark
-                    ? const Color(0xFF1F1F1F)
-                    : const Color(0xFFF7F7F7),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: borderColor),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: borderColor),
-                ),
-              ),
-              isExpanded: true,
-              menuMaxHeight: 320,
-            ),
-            if (_subject == 'Other')
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: TextField(
-                  controller: _otherSubjectController,
-                  decoration: InputDecoration(
-                    labelText: 'Enter Subject',
-                    prefixIcon: const Icon(Icons.edit_outlined),
-                    filled: true,
-                    fillColor: isDark
-                        ? const Color(0xFF1F1F1F)
-                        : const Color(0xFFF7F7F7),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: borderColor),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: borderColor),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _subjectController,
+                    decoration: InputDecoration(
+                      labelText: 'Subject',
+                      hintText: 'e.g., Economics',
+                      prefixIcon: const Icon(Icons.menu_book_outlined),
+                      filled: true,
+                      fillColor: isDark
+                          ? const Color(0xFF1F1F1F)
+                          : const Color(0xFFF7F7F7),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: borderColor),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: borderColor),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF1F1F1F)
+                        : const Color(0xFFF7F7F7),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: DropdownButton<String>(
+                    value: _subject,
+                    underline: const SizedBox.shrink(),
+                    hint: const Text('Pick'),
+                    items: _subjects
+                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                        .toList(),
+                    onChanged: (v) {
+                      setState(() {
+                        _subject = v;
+                        if (v != null) {
+                          _subjectController.text = v;
+                        }
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _topicController,
@@ -574,13 +590,25 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _starting ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         ElevatedButton.icon(
-          onPressed: _subject != null && _level != null ? _createSession : null,
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('Start'),
+          onPressed:
+              (((_subjectController.text.trim().isNotEmpty) ||
+                      (_subject != null)) &&
+                  _level != null &&
+                  !_starting)
+              ? _createSession
+              : null,
+          icon: _starting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.play_arrow),
+          label: Text(_starting ? 'Starting…' : 'Start'),
           style: ElevatedButton.styleFrom(
             minimumSize: const Size(100, 40),
             shape: RoundedRectangleBorder(
