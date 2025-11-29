@@ -74,6 +74,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   // Preferences: TTS and Translation languages
   String _ttsLang = 'en-US'; // en-US | yo-NG | ha-NG | ig-NG
   String _translateLang = 'yo'; // yo | ha | ig
+  
+  // OPTIMIZATION: Scroll debounce
+  Timer? _scrollDebounce;
+  
+  // OPTIMIZATION: Lazy loading
+  int _messageLimit = 50;
+  bool _loadingMore = false;
+  
+  // OPTIMIZATION: HTTP connection pooling
+  static final http.Client _httpClient = http.Client();
 
   @override
   void initState() {
@@ -81,14 +91,18 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     _prepareCache();
     _loadPreferences();
     _listController.addListener(() {
-      try {
-        final pos = _listController.position;
-        final atBottom = pos.pixels >= (pos.maxScrollExtent - 24);
-        final shouldShow = !atBottom;
-        if (shouldShow != _showScrollToBottom && mounted) {
-          setState(() => _showScrollToBottom = shouldShow);
-        }
-      } catch (_) {}
+      // OPTIMIZATION: Debounce to reduce setState calls during scrolling
+      _scrollDebounce?.cancel();
+      _scrollDebounce = Timer(const Duration(milliseconds: 100), () {
+        try {
+          final pos = _listController.position;
+          final atBottom = pos.pixels >= (pos.maxScrollExtent - 24);
+          final shouldShow = !atBottom;
+          if (shouldShow != _showScrollToBottom && mounted) {
+            setState(() => _showScrollToBottom = shouldShow);
+          }
+        } catch (_) {}
+      });
     });
   }
 
@@ -252,7 +266,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         );
         Future(() async {
           try {
-            final resp = await http
+            final resp = await _httpClient // OPTIMIZATION: Connection pooling
                 .post(
                   Uri.parse(
                     '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
@@ -377,6 +391,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream(String uid) {
+    // OPTIMIZATION: Lazy loading - only fetch limited messages initially
     return _db
         .collection('users')
         .doc(uid)
@@ -384,7 +399,21 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         .doc(widget.sessionId)
         .collection('messages')
         .orderBy('createdAt')
+        .limit(_messageLimit) // OPTIMIZATION: Paginate messages
         .snapshots();
+  }
+  
+  // OPTIMIZATION: Load more messages when user scrolls to top
+  Future<void> _loadMoreMessages() async {
+    if (_loadingMore) return;
+    setState(() {
+      _loadingMore = true;
+      _messageLimit += 50;
+    });
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (mounted) {
+      setState(() => _loadingMore = false);
+    }
   }
 
   Future<bool> _sendMessage(String text) async {
@@ -486,7 +515,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           if (appCheckToken != null && appCheckToken.isNotEmpty)
             'X-Firebase-AppCheck': appCheckToken,
         };
-        final resp = await http
+        final resp = await _httpClient // OPTIMIZATION: Connection pooling
             .post(
               Uri.parse(
                 '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
@@ -856,12 +885,35 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                         ),
                         Expanded(
                           child: ListView.builder(
+                            cacheExtent: 500, // OPTIMIZATION: Pre-render off-screen items
                             padding: const EdgeInsets.all(16),
                             physics: const ClampingScrollPhysics(),
                             controller: _listController,
-                            itemCount: messages.length,
+                            itemCount: messages.length + (_loadingMore ? 2 : 1), // OPTIMIZATION: Add space for Load More button
                             itemBuilder: (ctx, i) {
-                              final m = messages[i];
+                              // OPTIMIZATION: Load More button at the top
+                              if (i == 0 && messages.length >= _messageLimit) {
+                                return Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8.0),
+                                    child: _loadingMore
+                                        ? const CircularProgressIndicator()
+                                        : TextButton.icon(
+                                            onPressed: _loadMoreMessages,
+                                            icon: const Icon(Icons.history),
+                                            label: const Text('Load Earlier Messages'),
+                                          ),
+                                  ),
+                                );
+                              }
+                              
+                              // Adjust index for actual messages
+                              final messageIndex = messages.length >= _messageLimit ? i - 1 : i;
+                              if (messageIndex < 0 || messageIndex >= messages.length) {
+                                return const SizedBox.shrink();
+                              }
+                              
+                              final m = messages[messageIndex];
                               final role =
                                   (m['role'] as String?) ??
                                   (m['sender'] as String?) ??
@@ -888,324 +940,369 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                               final theme = Theme.of(context);
                               final isDark =
                                   theme.brightness == Brightness.dark;
+                              // UI IMPROVEMENT: Better color scheme (Area 7)
                               final bubbleBg = isSystem
-                                  ? theme.colorScheme.surfaceVariant
-                                        .withOpacity(0.4)
-                                  : (isUser
-                                        ? (isDark
-                                              ? Colors.lightBlue.shade700
-                                              : Colors.lightBlue.shade100)
-                                        : theme.cardColor);
+                                  ? theme.colorScheme.surfaceVariant.withOpacity(0.4)
+                                  : null; // Use gradient for user, solid for AI
                               final contentColor = isSystem
-                                  ? theme.textTheme.bodyMedium?.color
+                                  ? theme.colorScheme.onSurfaceVariant
                                   : (isUser
-                                        ? (isDark
-                                              ? Colors.white
-                                              : Colors.black87)
-                                        : theme.textTheme.bodyMedium?.color);
-                              final maxWidth =
-                                  MediaQuery.of(context).size.width * 0.78;
-                              return Align(
-                                alignment: isUser
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: Container(
-                                  constraints: BoxConstraints(
-                                    maxWidth: maxWidth,
-                                  ),
-                                  margin: EdgeInsets.only(
-                                    top: 6,
-                                    bottom: 6,
-                                    left: isUser ? 64 : 8,
-                                    right: isUser ? 8 : 64,
-                                  ),
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: bubbleBg,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: isSystem
-                                        ? Border(
-                                            left: BorderSide(
-                                              color:
-                                                  theme.colorScheme.secondary,
-                                              width: 4,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (((m['content'] as String?)
-                                                  ?.isNotEmpty ??
-                                              false) ||
-                                          ((m['message'] as String?)
-                                                  ?.isNotEmpty ??
-                                              false)) ...[
-                                        if (!isUser && !isSystem)
-                                          MarkdownBody(
-                                            data:
-                                                (m['content'] as String?) ??
-                                                (m['message'] as String? ?? ''),
-                                            styleSheet:
-                                                MarkdownStyleSheet.fromTheme(
-                                                  theme,
-                                                ).copyWith(
-                                                  h1: theme
-                                                      .textTheme
-                                                      .titleLarge,
-                                                  h2: theme
-                                                      .textTheme
-                                                      .titleMedium,
-                                                  h3: theme
-                                                      .textTheme
-                                                      .titleSmall,
-                                                  p: theme.textTheme.bodyMedium,
-                                                  listBullet: theme
-                                                      .textTheme
-                                                      .bodyMedium,
-                                                  strong: theme
-                                                      .textTheme
-                                                      .bodyMedium
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                      ),
-                                                ),
-                                          )
-                                        else
-                                          Text(
-                                            (m['content'] as String?) ??
-                                                (m['message'] as String? ?? ''),
-                                          ),
-                                      ],
-                                      if ((m['transcript'] as String?)
-                                              ?.isNotEmpty ??
-                                          false) ...[
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          'Transcript: ${m['transcript']}',
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                                fontStyle: FontStyle.italic,
-                                                color: theme.hintColor,
+                                        ? Colors.white
+                                        : theme.colorScheme.onSurface);
+                              
+                              // UI IMPROVEMENT: Animation (Area 8)
+                              return TweenAnimationBuilder<double>(
+                                key: ValueKey(m['id'] ?? 'msg_$i'), // OPTIMIZATION: Stable widget identity
+                                tween: Tween(begin: 0.0, end: 1.0),
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOut,
+                                builder: (context, value, child) {
+                                  return Opacity(
+                                    opacity: value,
+                                    child: Transform.translate(
+                                      offset: Offset(0, 20 * (1 - value)),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: Align(
+                                  alignment: isUser
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: Card(
+                                    // UI IMPROVEMENT: Card elevation (Area 1)
+                                    elevation: 2,
+                                    shadowColor: Colors.black.withOpacity(0.1),
+                                    margin: const EdgeInsets.symmetric(
+                                      vertical: 8,  // UI IMPROVEMENT: Increased spacing (Area 1)
+                                      horizontal: 4,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),  // UI IMPROVEMENT: More rounded (Area 2)
+                                    ),
+                                    child: Container(
+                                      constraints: BoxConstraints(
+                                        maxWidth: MediaQuery.of(context).size.width * 0.85, // Slightly wider to accommodate actions
+                                      ),
+                                      padding: const EdgeInsets.all(16),  // UI IMPROVEMENT: Increased padding (Area 1)
+                                      decoration: BoxDecoration(
+                                        // UI IMPROVEMENT: Gradient background for user messages (Area 2 & 7)
+                                        gradient: isUser
+                                            ? LinearGradient(
+                                                colors: [
+                                                  const Color(0xFF2563EB),  // Modern blue
+                                                  const Color(0xFF1E40AF),  // Darker blue
+                                                ],
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                              )
+                                            : null,
+                                        color: isUser ? null : (isSystem ? bubbleBg : theme.cardColor),
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: !isUser && !isSystem
+                                            ? Border.all(
+                                                color: theme.dividerColor.withOpacity(0.1),
+                                                width: 1,
+                                              )
+                                            : null,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (timeText.isNotEmpty) ...[
+                                            Text(
+                                              timeText,
+                                              style: theme.textTheme.bodySmall?.copyWith(
+                                                color: contentColor.withOpacity(0.7),
+                                                fontSize: 11,  // UI IMPROVEMENT: Smaller timestamp (Area 3)
                                               ),
-                                        ),
-                                      ],
-                                      // Remove duplicate inline play section; use unified audio icon in actions below
-                                      if (!isUser &&
-                                          ((((m['voiceUrl'] as String?)
+                                            ),
+                                            const SizedBox(height: 4),
+                                          ],
+                                          if (((m['content'] as String?)
                                                       ?.isNotEmpty ??
                                                   false) ||
-                                              ((m['voice_url'] as String?)
+                                              ((m['message'] as String?)
                                                       ?.isNotEmpty ??
-                                                  false)))) ...[
-                                        const SizedBox(height: 4),
-                                      ],
-                                      // Assistant action buttons: show Retry only when error; otherwise show full set
-                                      if (!isUser && !isSystem) ...[
-                                        const SizedBox(height: 8),
-                                        Builder(
-                                          builder: (context) {
-                                            final actionsColor =
-                                                theme.colorScheme.secondary;
-                                            final actionsBg = theme
-                                                .colorScheme
-                                                .surfaceVariant
-                                                .withOpacity(0.5);
-                                            return Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 6,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: actionsBg,
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              child: Wrap(
-                                                spacing: 6,
-                                                runSpacing: 4,
-                                                crossAxisAlignment:
-                                                    WrapCrossAlignment.center,
-                                                children: [
-                                                  if ((m['error'] as bool?) ==
-                                                      true) ...[
-                                                    TextButton.icon(
-                                                      style: TextButton.styleFrom(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 4,
-                                                            ),
-                                                        minimumSize: const Size(
-                                                          0,
-                                                          0,
-                                                        ),
-                                                        tapTargetSize:
-                                                            MaterialTapTargetSize
-                                                                .shrinkWrap,
-                                                        foregroundColor:
-                                                            actionsColor,
-                                                      ),
-                                                      icon: Icon(
-                                                        Icons.refresh,
-                                                        size: 16,
-                                                        color: actionsColor,
-                                                      ),
-                                                      label: const Text(
-                                                        'Retry',
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                        ),
-                                                      ),
-                                                      onPressed:
-                                                          (_awaitingAI ||
-                                                              _isSending ||
-                                                              _retrying)
-                                                          ? null
-                                                          : () =>
-                                                                _retryAssistant(
-                                                                  m,
-                                                                  i,
-                                                                  messages,
-                                                                ),
-                                                    ),
-                                                  ] else ...[
-                                                    IconButton(
-                                                      tooltip: 'Play audio',
-                                                      icon: Icon(
-                                                        Icons.volume_up,
-                                                        size: 18,
-                                                        color: actionsColor,
-                                                      ),
-                                                      onPressed:
-                                                          (_awaitingAI ||
-                                                              _isSending)
-                                                          ? null
-                                                          : () =>
-                                                                _playTTSForMessage(
-                                                                  m,
-                                                                ),
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                            4,
-                                                          ),
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                            minWidth: 32,
-                                                            minHeight: 32,
+                                                  false)) ...[
+                                            if (!isUser && !isSystem)
+                                              MarkdownBody(
+                                                data:
+                                                    (m['content'] as String?) ??
+                                                    (m['message'] as String? ?? ''),
+                                                styleSheet:
+                                                    MarkdownStyleSheet.fromTheme(
+                                                      theme,
+                                                    ).copyWith(
+                                                      h1: theme
+                                                          .textTheme
+                                                          .titleLarge,
+                                                      h2: theme
+                                                          .textTheme
+                                                          .titleMedium,
+                                                      h3: theme
+                                                          .textTheme
+                                                          .titleSmall,
+                                                      p: theme.textTheme.bodyMedium,
+                                                      listBullet: theme
+                                                          .textTheme
+                                                          .bodyMedium,
+                                                      strong: theme
+                                                          .textTheme
+                                                          .bodyMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.bold,
                                                           ),
                                                     ),
-                                                    IconButton(
-                                                      tooltip: 'Copy',
-                                                      icon: Icon(
-                                                        Icons.copy,
-                                                        size: 18,
-                                                        color: actionsColor,
-                                                      ),
-                                                      onPressed:
-                                                          (_awaitingAI ||
-                                                              _isSending)
-                                                          ? null
-                                                          : () =>
-                                                                _copyMessage(m),
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                            4,
-                                                          ),
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                            minWidth: 32,
-                                                            minHeight: 32,
-                                                          ),
-                                                    ),
-                                                    IconButton(
-                                                      tooltip: 'Translate',
-                                                      icon: Icon(
-                                                        Icons.translate,
-                                                        size: 18,
-                                                        color: actionsColor,
-                                                      ),
-                                                      onPressed:
-                                                          (_awaitingAI ||
-                                                              _isSending)
-                                                          ? null
-                                                          : () =>
-                                                                _translateAssistantMessage(
-                                                                  m,
-                                                                ),
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                            4,
-                                                          ),
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                            minWidth: 32,
-                                                            minHeight: 32,
-                                                          ),
-                                                    ),
-                                                    TextButton.icon(
-                                                      style: TextButton.styleFrom(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 4,
-                                                            ),
-                                                        minimumSize: const Size(
-                                                          0,
-                                                          0,
-                                                        ),
-                                                        tapTargetSize:
-                                                            MaterialTapTargetSize
-                                                                .shrinkWrap,
-                                                        foregroundColor:
-                                                            actionsColor,
-                                                      ),
-                                                      icon: Icon(
-                                                        Icons.child_care,
-                                                        size: 16,
-                                                        color: actionsColor,
-                                                      ),
-                                                      label: const Text(
-                                                        'EL10',
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                        ),
-                                                      ),
-                                                      onPressed: () =>
-                                                          _explainLikeTen(m),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                      if (timeText.isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        Align(
-                                          alignment: Alignment.bottomRight,
-                                          child: Text(
-                                            timeText,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: theme.hintColor,
+                                              )
+                                            else
+                                              Text(
+                                                (m['content'] as String?) ??
+                                                    (m['message'] as String? ?? ''),
+                                                style: theme.textTheme.bodyMedium?.copyWith(
+                                                  color: contentColor,
                                                 ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+                                              ),
+                                          ],
+                                          if ((m['transcript'] as String?)
+                                                  ?.isNotEmpty ??
+                                              false) ...[
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              'Transcript: ${m['transcript']}',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    fontStyle: FontStyle.italic,
+                                                    color: theme.hintColor,
+                                                  ),
+                                            ),
+                                          ],
+                                          // Assistant action buttons: show Retry only when error; otherwise show full set
+                                          if (!isUser && !isSystem) ...[
+                                            const SizedBox(height: 8),
+                                            Builder(
+                                              builder: (context) {
+                                                final actionsColor =
+                                                    theme.colorScheme.secondary;
+                                                final actionsBg = theme
+                                                    .colorScheme
+                                                    .surfaceVariant
+                                                    .withOpacity(0.5);
+                                                return Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 6,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: actionsBg,
+                                                    borderRadius:
+                                                        BorderRadius.circular(10),
+                                                  ),
+                                                  child: Wrap(
+                                                    spacing: 6,
+                                                    runSpacing: 4,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment.center,
+                                                    children: [
+                                                      if ((m['error'] as bool?) ==
+                                                          true) ...[
+                                                        TextButton.icon(
+                                                          style: TextButton.styleFrom(
+                                                            padding:
+                                                                const EdgeInsets.symmetric(
+                                                                  horizontal: 6,
+                                                                  vertical: 4,
+                                                                ),
+                                                            minimumSize: const Size(
+                                                              0,
+                                                              0,
+                                                            ),
+                                                            tapTargetSize:
+                                                                MaterialTapTargetSize
+                                                                    .shrinkWrap,
+                                                            foregroundColor:
+                                                                actionsColor,
+                                                          ),
+                                                          icon: Icon(
+                                                            Icons.refresh,
+                                                            size: 16,
+                                                            color: actionsColor,
+                                                          ),
+                                                          label: const Text(
+                                                            'Retry',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                          onPressed:
+                                                              (_awaitingAI ||
+                                                                  _isSending ||
+                                                                  _retrying)
+                                                              ? null
+                                                              : () =>
+                                                                    _retryAssistant(
+                                                                      m,
+                                                                      i,
+                                                                      messages,
+                                                                    ),
+                                                        ),
+                                                      ] else ...[
+                                                        // UI IMPROVEMENT: Full-width action buttons with labels (Area 4)
+                                                        Container(
+                                                          width: double.infinity,
+                                                          margin: const EdgeInsets.only(top: 4),
+                                                          child: Row(
+                                                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                                            children: [
+                                                              // TTS/Audio button
+                                                              Builder(
+                                                                builder: (context) {
+                                                                  final messageId = (m['id'] as String?) ?? '';
+                                                                  final isGenerating = _generatingTTSFor.contains(messageId);
+                                                                  final hasVoiceUrl = ((m['voiceUrl'] as String?)?.isNotEmpty ?? false) ||
+                                                                      ((m['voice_url'] as String?)?.isNotEmpty ?? false);
+                                                                  
+                                                                  if (isGenerating) {
+                                                                    return Column(
+                                                                      mainAxisSize: MainAxisSize.min,
+                                                                      children: [
+                                                                        SizedBox(
+                                                                          width: 20,
+                                                                          height: 20,
+                                                                          child: CircularProgressIndicator(
+                                                                            strokeWidth: 2,
+                                                                            valueColor: AlwaysStoppedAnimation<Color>(
+                                                                              actionsColor.withOpacity(0.7),
+                                                                            ),
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(height: 4),
+                                                                        Text(
+                                                                          'Loading',
+                                                                          style: TextStyle(
+                                                                            fontSize: 10,
+                                                                            color: actionsColor.withOpacity(0.7),
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    );
+                                                                  }
+                                                                  
+                                                                  return InkWell(
+                                                                    onTap: (_awaitingAI || _isSending)
+                                                                        ? null
+                                                                        : () => _playTTSForMessage(m),
+                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    child: Padding(
+                                                                      padding: const EdgeInsets.all(4),
+                                                                      child: Column(
+                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        children: [
+                                                                          Icon(
+                                                                            hasVoiceUrl ? Icons.play_circle_outline : Icons.volume_up,
+                                                                            color: hasVoiceUrl ? Colors.green : actionsColor,
+                                                                            size: 20,
+                                                                          ),
+                                                                          const SizedBox(height: 4),
+                                                                          Text(
+                                                                            hasVoiceUrl ? 'Play' : 'Read',
+                                                                            style: TextStyle(
+                                                                              fontSize: 10,
+                                                                              color: actionsColor,
+                                                                            ),
+                                                                          ),
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                  );
+                                                                },
+                                                              ),
+                                                              // Copy button
+                                                              InkWell(
+                                                                onTap: () => _copyMessage(m),
+                                                                borderRadius: BorderRadius.circular(8),
+                                                                child: Padding(
+                                                                  padding: const EdgeInsets.all(4),
+                                                                  child: Column(
+                                                                    mainAxisSize: MainAxisSize.min,
+                                                                    children: [
+                                                                      Icon(Icons.copy, color: actionsColor, size: 20),
+                                                                      const SizedBox(height: 4),
+                                                                      Text(
+                                                                        'Copy',
+                                                                        style: TextStyle(
+                                                                          fontSize: 10,
+                                                                          color: actionsColor,
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              // Translate button
+                                                              InkWell(
+                                                                onTap: (_awaitingAI || _isSending)
+                                                                    ? null
+                                                                    : () => _translateAssistantMessage(m),
+                                                                borderRadius: BorderRadius.circular(8),
+                                                                child: Padding(
+                                                                  padding: const EdgeInsets.all(4),
+                                                                  child: Column(
+                                                                    mainAxisSize: MainAxisSize.min,
+                                                                    children: [
+                                                                      Icon(Icons.translate, color: actionsColor, size: 20),
+                                                                      const SizedBox(height: 4),
+                                                                      Text(
+                                                                        'Translate',
+                                                                        style: TextStyle(
+                                                                          fontSize: 10,
+                                                                          color: actionsColor,
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              // EL10 button
+                                                              InkWell(
+                                                                onTap: (_awaitingAI || _isSending)
+                                                                    ? null
+                                                                    : () => _explainLikeTen(m),
+                                                                borderRadius: BorderRadius.circular(8),
+                                                                child: Padding(
+                                                                  padding: const EdgeInsets.all(4),
+                                                                  child: Column(
+                                                                    mainAxisSize: MainAxisSize.min,
+                                                                    children: [
+                                                                      Icon(Icons.school, color: actionsColor, size: 20),
+                                                                      const SizedBox(height: 4),
+                                                                      Text(
+                                                                        'EL10',
+                                                                        style: TextStyle(
+                                                                          fontSize: 10,
+                                                                          color: actionsColor,
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               );
@@ -1216,9 +1313,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                             child: Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
+                        children: [
+                          Expanded(
+                            child: TextField(
                                     controller: _controller,
                                     focusNode: _textFocus,
                                     textInputAction: TextInputAction.send,

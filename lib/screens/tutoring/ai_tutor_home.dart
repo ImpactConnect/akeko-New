@@ -462,58 +462,79 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _subjectController,
-                    decoration: InputDecoration(
-                      labelText: 'Subject',
-                      hintText: 'e.g., Economics',
-                      prefixIcon: const Icon(Icons.menu_book_outlined),
-                      filled: true,
-                      fillColor: isDark
-                          ? const Color(0xFF1F1F1F)
-                          : const Color(0xFFF7F7F7),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: borderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: borderColor),
-                      ),
-                    ),
+            TextField(
+              controller: _subjectController,
+              readOnly: true,
+              onTap: () async {
+                // Show dropdown menu when field is tapped
+                final RenderBox renderBox = context.findRenderObject() as RenderBox;
+                final position = renderBox.localToGlobal(Offset.zero);
+                
+                final selected = await showMenu<String>(
+                  context: context,
+                  position: RelativeRect.fromLTRB(
+                    position.dx,
+                    position.dy + renderBox.size.height,
+                    position.dx + renderBox.size.width,
+                    position.dy,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1F1F1F)
-                        : const Color(0xFFF7F7F7),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: borderColor),
-                  ),
-                  child: DropdownButton<String>(
-                    value: _subject,
-                    underline: const SizedBox.shrink(),
-                    hint: const Text('Pick'),
-                    items: _subjects
-                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                        .toList(),
-                    onChanged: (v) {
+                  items: _subjects
+                      .map((s) => PopupMenuItem(value: s, child: Text(s)))
+                      .toList(),
+                );
+                
+                if (selected != null) {
+                  setState(() {
+                    _subject = selected;
+                    _subjectController.text = selected;
+                  });
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'Subject',
+                hintText: 'e.g., Mathematics',
+                prefixIcon: const Icon(Icons.menu_book_outlined),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.arrow_drop_down),
+                  onPressed: () async {
+                    // Show dropdown menu when icon is tapped
+                    final RenderBox renderBox = context.findRenderObject() as RenderBox;
+                    final position = renderBox.localToGlobal(Offset.zero);
+                    
+                    final selected = await showMenu<String>(
+                      context: context,
+                      position: RelativeRect.fromLTRB(
+                        position.dx,
+                        position.dy + renderBox.size.height,
+                        position.dx + renderBox.size.width,
+                        position.dy,
+                      ),
+                      items: _subjects
+                          .map((s) => PopupMenuItem(value: s, child: Text(s)))
+                          .toList(),
+                    );
+                    
+                    if (selected != null) {
                       setState(() {
-                        _subject = v;
-                        if (v != null) {
-                          _subjectController.text = v;
-                        }
+                        _subject = selected;
+                        _subjectController.text = selected;
                       });
-                    },
-                  ),
+                    }
+                  },
                 ),
-              ],
+                filled: true,
+                fillColor: isDark
+                    ? const Color(0xFF1F1F1F)
+                    : const Color(0xFFF7F7F7),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
