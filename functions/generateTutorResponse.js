@@ -151,10 +151,48 @@ exports.generateTutorResponse = functions
       try {
         // Always pass the exact Firestore template-derived prompt; no hardcoded system text
         console.log(`[TutorFn] provider=${modelCfg?.provider} model=${modelCfg?.model}`);
+
+        // OPTIMIZATION: Fetch recent history to include system messages (notes)
+        // Only needed for 'tutor_response_prompt' (chat mode)
+        let messagesForLLM = [{ role: 'user', content: finalPrompt }];
+
+        if (promptId === 'tutor_response_prompt') {
+          try {
+            const historySnap = await messagesCol
+              .orderBy('createdAt', 'desc')
+              .limit(20)
+              .get();
+
+            const history = [];
+            historySnap.forEach(doc => {
+              const d = doc.data();
+              const role = d.role || d.sender || 'user';
+              const content = d.content || '';
+              // Include system messages (notes/OCR) and user/assistant chat
+              if (content && (role === 'system' || role === 'user' || role === 'assistant')) {
+                history.unshift({ role, content });
+              }
+            });
+
+            const systemContext = history
+              .filter(m => m.role === 'system')
+              .map(m => `[Context/Note]: ${m.content}`)
+              .join('\n\n');
+
+            if (systemContext) {
+              // Inject notes into the prompt
+              const modifiedPrompt = `${finalPrompt}\n\n=== STUDY NOTES ===\n${systemContext}\n\n=== END NOTES ===\n(Answer based on the notes above)`;
+              messagesForLLM = [{ role: 'user', content: modifiedPrompt }];
+            }
+          } catch (e) {
+            console.error('Error fetching history:', e);
+          }
+        }
+
         const tLLMStart = Date.now();
         // Enforce strict timeout for LLM call to avoid UI spinner ending without a message
         llmText = await Promise.race([
-          callLLMProvider(modelCfg, finalPrompt),
+          callLLMProvider(modelCfg, messagesForLLM),
           new Promise((_, reject) => setTimeout(() => reject(new Error('LLM call timeout after 55000ms')), 55000)),
         ]);
         const tLLMDur = Date.now() - tLLMStart;

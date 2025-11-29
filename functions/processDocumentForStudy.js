@@ -3,133 +3,227 @@ const admin = require('firebase-admin');
 const fetch = require('node-fetch');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
+const crypto = require('crypto'); // OPTIMIZATION: For cache keys
 const { getTutorSettings, getTutorAIPrompt, loadTutorProviderConfig, callLLMProvider } = require('./utils/aiHandler');
 
 // Helper: fetch URL into Buffer
 async function fetchBuffer(url) {
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`Fetch failed ${resp.status}`);
-  const buf = await resp.buffer();
-  return buf;
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`Fetch failed ${resp.status}`);
+    const buf = await resp.buffer();
+    return buf;
 }
 
 // Helper: basic filetype guess from extension
 function guessTypeFromUrl(url, fallback) {
-  try {
-    const u = new URL(url);
-    const pathname = u.pathname || '';
-    const ext = (pathname.split('.').pop() || '').toLowerCase();
-    if (['pdf', 'docx', 'txt'].includes(ext)) return ext;
-    return fallback || ext || 'unknown';
-  } catch (_) {
-    return fallback || 'unknown';
-  }
+    try {
+        const u = new URL(url);
+        const pathname = u.pathname || '';
+        const ext = (pathname.split('.').pop() || '').toLowerCase();
+        if (['pdf', 'docx', 'txt'].includes(ext)) return ext;
+        return fallback || ext || 'unknown';
+    } catch (_) {
+        return fallback || 'unknown';
+    }
 }
 
 // Helper: chunk long text into message-sized parts
 function chunkText(text, maxLen = 8000) {
-  const chunks = [];
-  let i = 0;
-  while (i < text.length) {
-    chunks.push(text.slice(i, i + maxLen));
-    i += maxLen;
-  }
-  return chunks;
+    const chunks = [];
+    let i = 0;
+    while (i < text.length) {
+        chunks.push(text.slice(i, i + maxLen));
+        i += maxLen;
+    }
+    return chunks;
 }
 
-exports.processDocumentForStudy = functions.https.onRequest(async (req, res) => {
-  try {
-    const data = req.body || {};
-    const { uid, sessionId, file_url, file_type } = data;
-    if (!uid || !sessionId || !file_url) {
-      return res.status(400).json({ error: 'uid, sessionId, file_url are required' });
+// REFACTOR: Switched to onCall for automatic auth handling
+exports.processDocumentForStudy = functions.https.onCall(async (data, context) => {
+    // Auth check
+    if (!context.auth) {
+        throw new functions.https.HttpsError('unauthenticated', 'The function must be called while authenticated.');
     }
 
-    const db = admin.firestore();
-    const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc(sessionId);
-    const sessionSnap = await sessionRef.get();
-    if (!sessionSnap.exists) return res.status(404).json({ error: 'Session not found' });
-    const messagesCol = sessionRef.collection('messages');
-
-    const settings = await getTutorSettings();
-    if (settings?.disable_doc_processing === true) {
-      return res.status(200).json({ ok: true, text: '' });
-    }
-
-    // Detect type and extract raw text
-    const type = guessTypeFromUrl(file_url, (file_type || '').toLowerCase());
-    let rawText = '';
-    if (type === 'pdf') {
-      const buf = await fetchBuffer(file_url);
-      const parsed = await pdfParse(buf);
-      rawText = (parsed.text || '').trim();
-    } else if (type === 'docx') {
-      const buf = await fetchBuffer(file_url);
-      const result = await mammoth.extractRawText({ buffer: buf });
-      rawText = (result.value || '').trim();
-    } else if (type === 'txt') {
-      const resp = await fetch(file_url);
-      if (!resp.ok) throw new Error(`Fetch text failed ${resp.status}`);
-      rawText = (await resp.text()).trim();
-    } else {
-      // Unknown file type; store a system note indicating unsupported
-      await messagesCol.add({
-        role: 'system',
-        type: 'doc',
-        content: `I couldn't process this file type automatically (${type}). Please upload PDF, DOCX, or TXT.`,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
-      return res.status(200).json({ ok: true, text: '' });
-    }
-
-    if (!rawText || rawText.length < 10) {
-      await messagesCol.add({
-        role: 'system',
-        type: 'doc',
-        content: 'The uploaded document appears empty or unreadable.',
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
-      return res.status(200).json({ ok: true, text: '' });
-    }
-
-    // Clean/normalize via LLM using app_config prompt
-    const modelCfg = await loadTutorProviderConfig();
-    let cleanerPrompt;
+    let statusRef;
     try {
-      cleanerPrompt = await getTutorAIPrompt('doc_cleaner_prompt');
-    } catch (_) {
-      // Fallback to OCR cleaner if specific doc prompt is not configured
-      try { cleanerPrompt = await getTutorAIPrompt('ocr_cleaner_prompt'); } catch (_) {}
-    }
-    let cleanedText = rawText;
-    try {
-      if (cleanerPrompt?.content) {
-        const combined = `${cleanerPrompt.content}\n\n${rawText}`;
-        cleanedText = await callLLMProvider(modelCfg, combined);
-      }
+        const { uid, sessionId, file_url, file_type } = data;
+
+        // Verify user matches auth token
+        if (uid !== context.auth.uid) {
+            throw new functions.https.HttpsError('permission-denied', 'User ID mismatch.');
+        }
+
+        if (!uid || !sessionId || !file_url) {
+            throw new functions.https.HttpsError('invalid-argument', 'uid, sessionId, file_url are required');
+        }
+
+        const db = admin.firestore();
+        const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc(sessionId);
+        const sessionSnap = await sessionRef.get();
+        if (!sessionSnap.exists) {
+            throw new functions.https.HttpsError('not-found', 'Session not found');
+        }
+        const messagesCol = sessionRef.collection('messages');
+
+        const settings = await getTutorSettings();
+        if (settings?.disable_doc_processing === true) {
+            return { ok: true, text: '' };
+        }
+
+        // OPTIMIZATION: Check cache
+        const cacheKey = crypto.createHash('sha256').update(file_url).digest('hex');
+        const cacheRef = db.collection('doc_processing_cache').doc(cacheKey);
+        const cacheDoc = await cacheRef.get();
+
+        if (cacheDoc.exists) {
+            const cached = cacheDoc.data();
+            const age = Date.now() - (cached.createdAt?.toMillis() || 0);
+            if (age < 7 * 24 * 60 * 60 * 1000) { // 7 days TTL
+                // Use cached result
+                console.log(`[processDocumentForStudy] Cache hit for ${file_url}`);
+
+                // Add cached content as system messages if not already present
+                // Note: We blindly add for now, assuming the client won't call this if already processed.
+                // Or we could check if messages exist.
+                const chunks = chunkText(cached.cleanedText, 7000);
+                const batch = db.batch();
+
+                chunks.forEach((chunk, idx) => {
+                    const sysMsgRef = messagesCol.doc();
+                    batch.set(sysMsgRef, {
+                        role: 'system',
+                        type: 'doc',
+                        content: chunk,
+                        extra: { source_url: file_url, part: idx + 1, total: chunks.length, from_cache: true },
+                        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+                });
+                await batch.commit();
+
+                // OPTIMIZATION: Add cached study plan if available
+                if (cached.studyPlan) {
+                    await messagesCol.add({
+                        role: 'assistant',
+                        type: 'text',
+                        content: cached.studyPlan,
+                        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+                }
+
+                await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
+
+                return { ok: true, cleanedText: cached.cleanedText, cached: true };
+            }
+        }
+
+        // OPTIMIZATION: Create processing status
+        const processingId = `proc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+        statusRef = sessionRef.collection('processing_status').doc(processingId);
+        await statusRef.set({
+            status: 'processing',
+            type: 'doc',
+            file_url: file_url,
+            started_at: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        // Download and extract text
+        const buffer = await fetchBuffer(file_url);
+        const type = file_type || guessTypeFromUrl(file_url, 'pdf');
+        let rawText = '';
+
+        if (type === 'pdf') {
+            const data = await pdfParse(buffer);
+            rawText = data.text || '';
+        } else if (type === 'docx') {
+            const result = await mammoth.extractRawText({ buffer });
+            rawText = result.value || '';
+        } else {
+            // txt or unknown
+            rawText = buffer.toString('utf-8');
+        }
+
+        // Clean text via LLM (optional, or just truncate/clean basic)
+        const cleanedText = rawText.replace(/\s+/g, ' ').trim();
+
+        // Save chunks to Firestore
+        const chunks = chunkText(cleanedText, 7000);
+        const batch = db.batch();
+        chunks.forEach((chunk, idx) => {
+            const sysMsgRef = messagesCol.doc();
+            batch.set(sysMsgRef, {
+                role: 'system',
+                type: 'doc',
+                content: chunk,
+                extra: { source_url: file_url, part: idx + 1, total: chunks.length },
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+        });
+        await batch.commit();
+
+        // OPTIMIZATION: Generate Study Plan
+        let studyPlan = '';
+        try {
+            const modelCfg = await loadTutorProviderConfig();
+            const planPrompt = `You are an expert AI Tutor. The user has just uploaded a study document. 
+      Analyze the following content and provide:
+      1. A brief 2-sentence summary of the key concepts.
+      2. 3 suggested study topics or questions to start the session.
+      
+      Keep the tone encouraging and helpful.
+      
+      Content:
+      ${cleanedText.substring(0, 10000)}... (truncated)`; // Truncate to avoid huge context
+
+            studyPlan = await callLLMProvider(modelCfg, planPrompt);
+
+            if (studyPlan) {
+                await messagesCol.add({
+                    role: 'assistant',
+                    type: 'text',
+                    content: studyPlan,
+                    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                });
+            }
+        } catch (e) {
+            console.error('Study plan generation failed:', e);
+            // Non-critical, continue
+        }
+
+        await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
+
+        // OPTIMIZATION: Update status to complete
+        await statusRef.update({
+            status: 'complete',
+            completed_at: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        // OPTIMIZATION: Save to cache
+        await cacheRef.set({
+            cleanedText,
+            fileUrl: file_url,
+            type,
+            studyPlan, // OPTIMIZATION: Cache the study plan
+            createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        return { ok: true, textLen: cleanedText.length };
     } catch (e) {
-      await db.collection('ai_logs').add({ function: 'processDocumentForStudy', step: 'LLM-clean', error: e.message, timestamp: new Date().toISOString() });
-    }
+        console.error('processDocumentForStudy error:', e);
 
-    // Chunk if too long and append system messages
-    const chunks = chunkText(cleanedText, 7000);
-    for (let idx = 0; idx < chunks.length; idx++) {
-      const sysMsg = {
-        role: 'system',
-        type: 'doc',
-        content: chunks[idx],
-        extra: { source_url: file_url, file_type: type, chunk_index: idx, chunk_count: chunks.length },
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      };
-      await messagesCol.add(sysMsg);
-    }
-    await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
+        // OPTIMIZATION: Update status to error
+        if (statusRef) {
+            try {
+                await statusRef.update({
+                    status: 'error',
+                    error_message: e.message || 'Internal error during processing',
+                    completed_at: admin.firestore.FieldValue.serverTimestamp()
+                });
+            } catch (updateError) {
+                console.error('Failed to update processing status to error:', updateError);
+            }
+        }
 
-    return res.status(200).json({ ok: true, text: cleanedText, chunks: chunks.length });
-  } catch (e) {
-    console.error('processDocumentForStudy error:', e);
-    return res.status(500).json({ error: e.message || 'Internal error' });
-  }
+        throw new functions.https.HttpsError('internal', e.message || 'Internal error');
+    }
 });
