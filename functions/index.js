@@ -35,6 +35,7 @@ if (EXAM_ONLY) {
   exports.seedTutorSpeechPrompt = require('./seedTutorSpeechPrompt').seedTutorSpeechPrompt;
   exports.seedTutorSpeechSettings = require('./seedTutorSpeechSettings').seedTutorSpeechSettings;
   exports.seedTutorTTSProviders = require('./seedTutorTTSProviders').seedTutorTTSProviders;
+  exports.seedNoteStudyPrompt = require('./seedNoteStudyPrompt').seedNoteStudyPrompt;
   // Exam Prep AI functions
   exports.examAnswerEvaluate = require('./generateExamAnswerEvaluation').examAnswerEvaluate;
   exports.examExplainLike10 = require('./generateExamExplainLike10').examExplainLike10;

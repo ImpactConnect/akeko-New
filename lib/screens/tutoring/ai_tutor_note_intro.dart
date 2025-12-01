@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:cloud_functions/cloud_functions.dart'; // Add this import
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -29,11 +30,84 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
   bool _creatingSession = true;
   bool _processing = false;
   final List<_Attachment> _attachments = [];
+  
+  // OPTIMIZATION: HTTP connection pooling
+  static final http.Client _httpClient = http.Client();
+  
+  // OPTIMIZATION: Track upload progress
+  final Map<String, double> _uploadProgress = {};
+  
+  // HISTORY: Recent notes list
+  List<Map<String, dynamic>> _recentNotes = [];
+  bool _loadingHistory = true;
 
   @override
   void initState() {
     super.initState();
     _ensureSession();
+    _fetchRecentNotes();
+  }
+
+  Future<void> _fetchRecentNotes() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    
+    try {
+      // Fetch last 10 note sessions
+      final sessions = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .where('mode', isEqualTo: 'note')
+          .orderBy('last_updated', descending: true)
+          .limit(10)
+          .get();
+
+      final List<Map<String, dynamic>> notes = [];
+      
+      for (var doc in sessions.docs) {
+        final data = doc.data();
+        // Check if metadata exists on session (future optimization)
+        if (data.containsKey('file_name') && data.containsKey('file_url')) {
+           notes.add({
+             'sessionId': doc.id,
+             'fileName': data['file_name'],
+             'fileUrl': data['file_url'],
+             'type': data['file_type'] ?? 'file',
+             'date': (data['last_updated'] as Timestamp?)?.toDate(),
+           });
+           continue;
+        }
+        
+        // Fallback: Check messages for this session
+        final msgs = await doc.reference
+            .collection('messages')
+            .where('type', whereIn: ['file', 'image'])
+            .limit(1)
+            .get();
+            
+        if (msgs.docs.isNotEmpty) {
+          final m = msgs.docs.first.data();
+          notes.add({
+            'sessionId': doc.id,
+            'fileName': m['content'] ?? 'Untitled Note',
+            'fileUrl': m['url'],
+            'type': m['type'],
+            'date': (data['last_updated'] as Timestamp?)?.toDate(),
+          });
+        }
+      }
+      
+      if (mounted) {
+        setState(() {
+          _recentNotes = notes;
+          _loadingHistory = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching history: $e');
+      if (mounted) setState(() => _loadingHistory = false);
+    }
   }
 
   Future<void> _ensureSession() async {
@@ -69,72 +143,168 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     }
   }
 
+  // OPTIMIZATION: Parallel file upload with optimistic UI and progress tracking
   Future<void> _pickAndUploadFile() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || _sessionId == null) return;
     try {
       final result = await FilePicker.platform.pickFiles(allowMultiple: true);
       if (result == null || result.files.isEmpty) return;
-      for (final file in result.files) {
-        final path = file.path;
-        if (path == null) continue;
-        final size = file.size;
-        if (size > 10 * 1024 * 1024) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${file.name}: exceeds 10MB limit')),
-          );
-          continue;
-        }
-        final ext = (file.extension ?? '').toLowerCase();
-        final name = '${DateTime.now().millisecondsSinceEpoch}_${file.name}';
-        final uploadRef = _storage.ref().child(
-          'users/${user.uid}/tutor_sessions/${_sessionId}/attachments/$name',
+      
+      // OPTIMIZATION: Process all files in parallel
+      final uploadFutures = result.files.map((file) => _uploadSingleFile(user.uid, file));
+      await Future.wait(uploadFutures);
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to attach file(s): $e')),
+      );
+    }
+  }
+  
+  // OPTIMIZATION: Extract single file upload logic for parallel processing
+  Future<void> _uploadSingleFile(String uid, PlatformFile file) async {
+    final path = file.path;
+    if (path == null) return;
+    
+    final size = file.size;
+    if (size > 10 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${file.name}: exceeds 10MB limit')),
         );
-        await uploadRef.putFile(File(path));
-        final url = await uploadRef.getDownloadURL();
+      }
+      return;
+    }
+    
+    final ext = (file.extension ?? '').toLowerCase();
+    final name = '${DateTime.now().millisecondsSinceEpoch}_${file.name}';
+    
+    // OPTIMIZATION: Add attachment immediately with 'uploading' status (optimistic UI)
+    final attachmentId = DateTime.now().millisecondsSinceEpoch.toString();
+    if (mounted) {
+      setState(() {
+        _attachments.add(_Attachment(
+          type: 'file',
+          label: file.name,
+          url: attachmentId, // Temporary ID
+          ext: ext,
+          status: 'uploading',
+          progress: 0.0,
+        ));
+      });
+    }
+    
+    try {
+      final uploadRef = _storage.ref().child(
+        'users/$uid/tutor_sessions/$_sessionId/attachments/$name',
+      );
+      
+      // OPTIMIZATION: Track upload progress
+      final uploadTask = uploadRef.putFile(File(path));
+      uploadTask.snapshotEvents.listen((snapshot) {
+        final progress = snapshot.bytesTransferred / snapshot.totalBytes;
+        if (mounted) {
+          setState(() {
+            final index = _attachments.indexWhere((a) => a.url == attachmentId);
+            if (index >= 0) {
+              _attachments[index] = _attachments[index].copyWith(progress: progress);
+            }
+          });
+        }
+      });
+      
+      await uploadTask;
+      final url = await uploadRef.getDownloadURL();
+      
+      // Update attachment with final URL and 'processing' status
+      if (mounted) {
         setState(() {
-          _attachments.add(
-            _Attachment(type: 'file', label: file.name, url: url, ext: ext),
-          );
+          final index = _attachments.indexWhere((a) => a.url == attachmentId);
+          if (index >= 0) {
+            _attachments[index] = _attachments[index].copyWith(
+              url: url,
+              status: 'processing',
+              progress: 1.0,
+            );
+          }
         });
-        await _db
-            .collection('users')
-            .doc(user.uid)
-            .collection('tutor_sessions')
-            .doc(_sessionId)
-            .collection('messages')
-            .add({
-              'role': 'user',
-              'type': 'file',
-              'content': file.name,
-              'url': url,
-              'extra': {'size': size, 'extension': ext},
-              'createdAt': FieldValue.serverTimestamp(),
-            });
-        await _db
-            .collection('users')
-            .doc(user.uid)
-            .collection('tutor_sessions')
-            .doc(_sessionId)
-            .update({'last_updated': FieldValue.serverTimestamp()});
-        // Notify backend for document processing (pdf/docx/txt supported)
-        if (['pdf', 'docx', 'txt'].contains(ext)) {
-          unawaited(_notifyDocumentProcessor(user.uid, url, ext));
-        } else if (['ppt', 'pptx'].contains(ext)) {
-          // Preview support only; will be ignored by processor
+      }
+      
+      // Save to Firestore - ONLY update session metadata, do NOT add a user message
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('tutor_sessions')
+          .doc(_sessionId)
+          .update({
+            'last_updated': FieldValue.serverTimestamp(),
+            'file_name': file.name, // Save metadata for history
+            'file_url': url,
+            'file_type': 'file',
+          });
+      
+      //Update status to complete temporarily (processing status will be updated by backend)
+      if (mounted) {
+        setState(() {
+          final index = _attachments.indexWhere((a) => a.url == url);
+          if (index >= 0) {
+            _attachments[index] = _attachments[index].copyWith(status: 'complete');
+          }
+        });
+      }
+      
+      // Notify backend for document processing
+      if (['pdf', 'docx', 'txt'].contains(ext)) {
+        final success = await _notifyDocumentProcessor(uid, url, ext);
+        if (!success && mounted) {
+           setState(() {
+            final index = _attachments.indexWhere((a) => a.url == url);
+            if (index >= 0) {
+              _attachments[index] = _attachments[index].copyWith(
+                status: 'error',
+                errorMessage: 'Processing failed. Check internet.',
+              );
+            }
+          });
+        } else if (success && mounted) {
+           // Navigate to chat on success
+           Navigator.pushNamed(
+             context,
+             AppRoutes.aiTutorChat,
+             arguments: {
+               'sessionId': _sessionId,
+               'subject': 'Note Study',
+               'level': 'General',
+               'topic': '',
+               'fileName': file.name, // Pass filename for welcome message
+             },
+           );
+        }
+      } else if (['ppt', 'pptx'].contains(ext)) {
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text(
-                'PPT support is coming soon; uploaded for reference',
-              ),
+              content: Text('PPT support is coming soon; uploaded for reference'),
             ),
           );
         }
       }
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to attach file(s): $e')));
+      // Update attachment with error status
+      if (mounted) {
+        setState(() {
+          final index = _attachments.indexWhere((a) => a.url == attachmentId || a.label == file.name);
+          if (index >= 0) {
+            _attachments[index] = _attachments[index].copyWith(
+              status: 'error',
+              errorMessage: e.toString(),
+            );
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to upload ${file.name}: $e')),
+        );
+      }
     }
   }
 
@@ -177,7 +347,19 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
           .collection('tutor_sessions')
           .doc(_sessionId)
           .update({'last_updated': FieldValue.serverTimestamp()});
-      unawaited(_notifyImageOcr(user.uid, url));
+      
+      final success = await _notifyImageOcr(user.uid, url);
+      if (!success && mounted) {
+         setState(() {
+            final index = _attachments.indexWhere((a) => a.url == url);
+            if (index >= 0) {
+              _attachments[index] = _attachments[index].copyWith(
+                status: 'error',
+                errorMessage: 'Processing failed. Check internet.',
+              );
+            }
+          });
+      }
     } catch (e) {
       ScaffoldMessenger.of(
         context,
@@ -223,8 +405,25 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
           .doc(user.uid)
           .collection('tutor_sessions')
           .doc(_sessionId)
-          .update({'last_updated': FieldValue.serverTimestamp()});
-      unawaited(_notifyImageOcr(user.uid, url));
+          .update({
+            'last_updated': FieldValue.serverTimestamp(),
+            'file_name': 'Captured Image', // Save metadata for history
+            'file_url': url,
+            'file_type': 'image',
+          });
+      
+      final success = await _notifyImageOcr(user.uid, url);
+      if (!success && mounted) {
+         setState(() {
+            final index = _attachments.indexWhere((a) => a.url == url);
+            if (index >= 0) {
+              _attachments[index] = _attachments[index].copyWith(
+                status: 'error',
+                errorMessage: 'Processing failed. Check internet.',
+              );
+            }
+          });
+      }
     } catch (e) {
       ScaffoldMessenger.of(
         context,
@@ -232,109 +431,157 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     }
   }
 
-  Future<void> _notifyDocumentProcessor(
+  Future<bool> _notifyDocumentProcessor(
     String uid,
     String url,
     String ext,
   ) async {
     try {
-      final appCheck = FirebaseAppCheck.instance;
-      final token = await appCheck.getToken();
-      final appCheckToken = token ?? '';
+      // Check connectivity first
+      try {
+        final result = await InternetAddress.lookup('google.com');
+        if (result.isEmpty || result[0].rawAddress.isEmpty) {
+          throw SocketException('No internet');
+        }
+      } catch (_) {
+        debugPrint('[TutorNoteIntro] No internet connection');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No internet connection. Please check your network.')),
+          );
+        }
+        return false;
+      }
 
-      final endpoint =
-          '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}';
-      final payload = jsonEncode({
-        'uid': uid,
-        'sessionId': _sessionId,
-        'file_url': url,
-        'file_type': ext,
-      });
-      final Map<String, String> headers = {
-        'Content-Type': 'application/json',
-        'X-Firebase-AppCheck': appCheckToken,
-      };
-
-      debugPrint(
-        '[TutorNoteIntro][Doc] POST init: ' +
-            jsonEncode({
-              'endpoint': endpoint,
-              'sessionId': _sessionId,
-              'file_url': url,
-              'file_type': ext,
-              'appCheckTokenLen': appCheckToken.length,
-            }),
+      debugPrint('[TutorNoteIntro][Doc] Calling processDocumentForStudy (HTTP)...');
+      
+      final endpointUrl = Uri.parse('${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}');
+      final response = await http.post(
+        endpointUrl,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'uid': uid,
+          'sessionId': _sessionId,
+          'file_url': url,
+          'file_type': ext,
+        }),
       );
 
-      final resp = await http
-          .post(Uri.parse(endpoint), headers: headers, body: payload)
-          .timeout(const Duration(seconds: 15));
-
-      debugPrint(
-        '[TutorNoteIntro][Doc] Response: ' +
-            jsonEncode({
-              'status': resp.statusCode,
-              'ok': resp.statusCode >= 200 && resp.statusCode < 300,
-              'bodyPreview': resp.body.substring(
-                0,
-                resp.body.length > 300 ? 300 : resp.body.length,
-              ),
-            }),
-      );
+      if (response.statusCode == 200) {
+        debugPrint('[TutorNoteIntro][Doc] Success: ${response.body}');
+        return true;
+      } else {
+        debugPrint('[TutorNoteIntro][Doc] HTTP Error: ${response.statusCode} - ${response.body}');
+        if (mounted) {
+           ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Processing failed: ${response.statusCode}')),
+          );
+        }
+        return false;
+      }
     } catch (e) {
-      debugPrint(
-        '[TutorNoteIntro][Doc] Error: ' + jsonEncode({'err': e.toString()}),
-      );
+      debugPrint('[TutorNoteIntro][Doc] Error: $e');
+      return false;
     }
   }
 
-  Future<void> _notifyImageOcr(String uid, String url) async {
+  Future<bool> _notifyImageOcr(String uid, String url) async {
     try {
-      final appCheck = FirebaseAppCheck.instance;
-      final token = await appCheck.getToken();
-      final appCheckToken = token ?? '';
-
-      final endpoint =
-          '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}';
-      final payload = jsonEncode({
+      debugPrint('[TutorNoteIntro][OCR] Calling processImageForOCR (Callable)...');
+      
+      // Force token refresh to avoid UNAUTHENTICATED errors
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+      
+      final callable = FirebaseFunctions.instance.httpsCallable('processImageForOCR');
+      final result = await callable.call({
         'uid': uid,
         'sessionId': _sessionId,
         'image_url': url,
       });
-      final Map<String, String> headers = {
-        'Content-Type': 'application/json',
-        'X-Firebase-AppCheck': appCheckToken,
-      };
 
-      debugPrint(
-        '[TutorNoteIntro][OCR] POST init: ' +
-            jsonEncode({
-              'endpoint': endpoint,
-              'sessionId': _sessionId,
-              'image_url': url,
-              'appCheckTokenLen': appCheckToken.length,
-            }),
-      );
-
-      final resp = await http
-          .post(Uri.parse(endpoint), headers: headers, body: payload)
-          .timeout(const Duration(seconds: 15));
-
-      debugPrint(
-        '[TutorNoteIntro][OCR] Response: ' +
-            jsonEncode({
-              'status': resp.statusCode,
-              'ok': resp.statusCode >= 200 && resp.statusCode < 300,
-              'bodyPreview': resp.body.substring(
-                0,
-                resp.body.length > 300 ? 300 : resp.body.length,
-              ),
-            }),
-      );
+      debugPrint('[TutorNoteIntro][OCR] Result: ${result.data}');
+      return true;
     } catch (e) {
-      debugPrint(
-        '[TutorNoteIntro][OCR] Error: ' + jsonEncode({'err': e.toString()}),
+      debugPrint('[TutorNoteIntro][OCR] Error: $e');
+      return false;
+    }
+  }
+
+  Future<void> _reuseNote(Map<String, dynamic> note) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    
+    setState(() => _processing = true);
+    
+    try {
+      // Create NEW session
+      final doc = _db.collection('users').doc(user.uid).collection('tutor_sessions').doc();
+      final newSessionId = doc.id;
+      
+      await doc.set({
+        'subject': 'Note Study',
+        'level': 'General',
+        'topic': note['fileName'],
+        'mode': 'note',
+        'file_name': note['fileName'],
+        'file_url': note['fileUrl'],
+        'file_type': note['type'],
+        'created_at': FieldValue.serverTimestamp(),
+        'last_updated': FieldValue.serverTimestamp(),
+      });
+      
+      // Add file message
+      await doc.collection('messages').add({
+        'role': 'user',
+        'type': note['type'],
+        'content': note['fileName'],
+        'url': note['fileUrl'],
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      
+      setState(() {
+        _sessionId = newSessionId;
+      });
+      
+      // Trigger processing with the NEW session ID
+      bool success = true;
+      if (note['type'] == 'image') {
+        success = await _notifyImageOcr(user.uid, note['fileUrl']);
+      } else {
+        String ext = 'pdf'; // Default fallback
+        if (note['fileName'].toString().toLowerCase().endsWith('.docx')) ext = 'docx';
+        if (note['fileName'].toString().toLowerCase().endsWith('.txt')) ext = 'txt';
+        success = await _notifyDocumentProcessor(user.uid, note['fileUrl'], ext);
+      }
+
+      if (!success) {
+        if (mounted) {
+           ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to process note. Check internet connection.')),
+          );
+        }
+        return; // Do not navigate
+      }
+
+      // Navigate
+      if (mounted) {
+        Navigator.pushNamed(
+          context,
+          AppRoutes.aiTutorChat,
+          arguments: {
+            'sessionId': newSessionId,
+            'subject': 'Note Study',
+            'level': 'General',
+            'topic': note['fileName'],
+          },
+        );
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to reuse note: $e')),
       );
+    } finally {
+      if (mounted) setState(() => _processing = false);
     }
   }
 
@@ -464,6 +711,53 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                     const SizedBox(height: 8),
                                 itemBuilder: (_, i) {
                                   final a = _attachments[i];
+                                  IconData iconData;
+                                  Color? iconColor;
+                                  Widget? trailing;
+                                  
+                                  // OPTIMIZATION: Status-based UI
+                                  switch (a.status) {
+                                    case 'uploading':
+                                      iconData = Icons.cloud_upload;
+                                      iconColor = Colors.blue;
+                                      trailing = SizedBox(
+                                        width: 60,
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            LinearProgressIndicator(
+                                              value: a.progress ?? 0.0,
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${((a.progress ?? 0.0) * 100).toInt()}%',
+                                              style: const TextStyle(fontSize: 10),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      break;
+                                    case 'processing':
+                                      iconData = Icons.hourglass_empty;
+                                      iconColor = Colors.orange;
+                                      trailing = const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      );
+                                      break;
+                                    case 'error':
+                                      iconData = Icons.error_outline;
+                                      iconColor = Colors.red;
+                                      trailing = const Icon(Icons.error, color: Colors.red);
+                                      break;
+                                    default: // 'complete'
+                                      iconData = a.type == 'image'
+                                          ? Icons.image_outlined
+                                          : Icons.insert_drive_file_outlined;
+                                      trailing = const Icon(Icons.check_circle, color: Colors.green);
+                                  }
+                                  
                                   return Card(
                                     elevation: 0,
                                     shape: RoundedRectangleBorder(
@@ -474,29 +768,27 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                     ),
                                     child: ListTile(
                                       leading: CircleAvatar(
-                                        backgroundColor:
-                                            theme.colorScheme.primaryContainer,
-                                        child: Icon(
-                                          a.type == 'image'
-                                              ? Icons.image_outlined
-                                              : Icons
-                                                    .insert_drive_file_outlined,
-                                        ),
+                                        backgroundColor: theme.colorScheme.primaryContainer,
+                                        child: Icon(iconData, color: iconColor),
                                       ),
                                       title: Text(
                                         a.label,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      subtitle: Text(
-                                        a.type == 'image'
-                                            ? 'Image'
-                                            : (a.ext?.toUpperCase() ?? 'File'),
-                                      ),
-                                      trailing: const Icon(
-                                        Icons.check_circle,
-                                        color: Colors.green,
-                                      ),
+                                      subtitle: a.status == 'error'
+                                          ? Text(
+                                              'Error: ${a.errorMessage ?? "Unknown error"}',
+                                              style: const TextStyle(color: Colors.red, fontSize: 12),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            )
+                                          : Text(
+                                              a.type == 'image'
+                                                  ? 'Image'
+                                                  : (a.ext?.toUpperCase() ?? 'File'),
+                                            ),
+                                      trailing: trailing,
                                     ),
                                   );
                                 },
@@ -525,10 +817,38 @@ class _Attachment {
   final String label;
   final String url;
   final String? ext;
+  final String status; // OPTIMIZATION: 'uploading', 'processing', 'complete', 'error'
+  final String? errorMessage; // OPTIMIZATION: Error details
+  final double? progress; // OPTIMIZATION: Upload progress 0.0-1.0
+  
   _Attachment({
     required this.type,
     required this.label,
     required this.url,
     this.ext,
+    this.status = 'complete', // Default for backward compatibility
+    this.errorMessage,
+    this.progress,
   });
+  
+  // OPTIMIZATION: copyWith for immutable updates
+  _Attachment copyWith({
+    String? type,
+    String? label,
+    String? url,
+    String? ext,
+    String? status,
+    String? errorMessage,
+    double? progress,
+  }) {
+    return _Attachment(
+      type: type ?? this.type,
+      label: label ?? this.label,
+      url: url ?? this.url,
+      ext: ext ?? this.ext,
+      status: status ?? this.status,
+      errorMessage: errorMessage ?? this.errorMessage,
+      progress: progress ?? this.progress,
+    );
+  }
 }

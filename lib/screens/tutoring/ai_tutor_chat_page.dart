@@ -33,12 +33,14 @@ class AITutorChatPage extends StatefulWidget {
   final String subject;
   final String level;
   final String topic;
+  final String? fileName; // Added fileName
   const AITutorChatPage({
     super.key,
     required this.sessionId,
     required this.subject,
     required this.level,
     required this.topic,
+    this.fileName,
   });
 
   @override
@@ -81,6 +83,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   // OPTIMIZATION: Lazy loading
   int _messageLimit = 50;
   bool _loadingMore = false;
+  
+  // Note Study: Block input until first AI response
+  bool _isInitializingStudy = false;
   
   // OPTIMIZATION: HTTP connection pooling
   static final http.Client _httpClient = http.Client();
@@ -202,6 +207,43 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         _mode = (data['mode'] as String?) ?? _mode;
         _currentArea = (data['current_area'] as String?) ?? _currentArea;
         _sessionTopic = (data['topic'] as String?) ?? _sessionTopic;
+        
+        // OPTIMIZATION: Check if this is a Note Study session
+        final mode = data['mode'] as String?;
+        if (mode == 'note' && widget.subject == 'Note Study') {
+          // Check if we already have an assistant message
+          final msgsSnap = await _db
+              .collection('users')
+              .doc(user.uid)
+              .collection('tutor_sessions')
+              .doc(widget.sessionId)
+              .collection('messages')
+              .where('role', isEqualTo: 'assistant')
+              .limit(1)
+              .get();
+          
+          if (msgsSnap.docs.isEmpty) {
+            // No assistant message yet - enter initialization state
+            setState(() {
+              _isInitializingStudy = true;
+              _awaitingAI = true;
+            });
+            
+            // Safety net: If backend fails to generate plan, timeout after 30s
+            _initTimeoutTimer?.cancel();
+            _initTimeoutTimer = Timer(const Duration(seconds: 30), () {
+              if (mounted && _isInitializingStudy) {
+                setState(() {
+                  _isInitializingStudy = false;
+                  _awaitingAI = false;
+                });
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Analysis timed out. Please check your connection.')),
+                );
+              }
+            });
+          }
+        }
       }
     } catch (_) {}
   }
@@ -805,7 +847,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     final data = Map<String, dynamic>.from(d.data());
                     data['id'] = d.id; // attach doc id for updates
                     return data;
-                  }).toList();
+                  }).where((m) => m['role'] != 'system').toList(); // FILTER SYSTEM MESSAGES
                   _cachedMessages = messages;
                   // Persist latest snapshot to local cache
                   Future(() => _saveCacheToDisk(messages));
@@ -849,6 +891,10 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     if (!mounted) return;
                     setState(() {
                       _awaitingAI = false;
+                      // OPTIMIZATION: Unlock Note Study input once study plan arrives
+                      if (_isInitializingStudy) {
+                        _isInitializingStudy = false;
+                      }
                     });
                     // Cancel any pending timeout guard once we have a response
                     _aiTimeoutTimer?.cancel();
@@ -878,7 +924,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                               ),
                             ),
                             child: Text(
-                              'Welcome! I am your Tutor for ${widget.subject}${((_sessionTopic ?? widget.topic).isNotEmpty) ? ' • ${_sessionTopic ?? widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.',
+                              widget.fileName != null
+                                  ? 'Welcome! I am your Tutor for ${widget.fileName!.length > 20 ? "${widget.fileName!.substring(0, 20)}..." : widget.fileName}. I will suggest areas of study under this topic and you can pick one or type another.'
+                                  : 'Welcome! I am your Tutor for ${widget.subject}${((_sessionTopic ?? widget.topic).isNotEmpty) ? ' • ${_sessionTopic ?? widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.',
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           ),
@@ -1025,12 +1073,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                                   false) ||
                                               ((m['message'] as String?)
                                                       ?.isNotEmpty ??
+                                                  false) ||
+                                              ((m['text'] as String?)
+                                                      ?.isNotEmpty ??
                                                   false)) ...[
                                             if (!isUser && !isSystem)
                                               MarkdownBody(
                                                 data:
                                                     (m['content'] as String?) ??
-                                                    (m['message'] as String? ?? ''),
+                                                    (m['message'] as String?) ??
+                                                    (m['text'] as String? ?? ''),
                                                 styleSheet:
                                                     MarkdownStyleSheet.fromTheme(
                                                       theme,
@@ -1060,7 +1112,8 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                             else
                                               Text(
                                                 (m['content'] as String?) ??
-                                                    (m['message'] as String? ?? ''),
+                                                    (m['message'] as String?) ??
+                                                    (m['text'] as String? ?? ''),
                                                 style: theme.textTheme.bodyMedium?.copyWith(
                                                   color: contentColor,
                                                 ),
@@ -1348,7 +1401,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                                 ),
                                 const SizedBox(width: 8),
                                 ElevatedButton(
-                                  onPressed: (_isSending || showThinking)
+                                  onPressed: (_isSending || showThinking || _isInitializingStudy)
                                       ? null
                                       : () {
                                           final text = _controller.text.trim();
@@ -1369,7 +1422,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                         ),
                       ],
                     ),
-                    if (showThinking)
+                    if (showThinking || _isInitializingStudy)
                       Positioned(
                         bottom: 72,
                         left: 0,
@@ -1394,16 +1447,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
-                              children: const [
-                                SizedBox(
+                              children: [
+                                const SizedBox(
                                   width: 16,
                                   height: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                   ),
                                 ),
-                                SizedBox(width: 8),
-                                Text('Processing..…'),
+                                const SizedBox(width: 8),
+                                Text(_isInitializingStudy ? 'Analyzing your note...' : 'Processing...'),
                               ],
                             ),
                           ),
@@ -1620,7 +1673,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     final content =
-        (m['content'] as String?) ?? (m['message'] as String? ?? '');
+        (m['content'] as String?) ??
+        (m['message'] as String?) ??
+        (m['text'] as String? ?? '');
     if (content.isEmpty) return;
     final payload = {
       'uid': user.uid,
@@ -1679,7 +1734,10 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     if (_awaitingAI || _isSending) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    final text = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+    final text =
+        (m['content'] as String?) ??
+        (m['message'] as String?) ??
+        (m['text'] as String? ?? '');
     if (text.isEmpty) return;
     
     // Track which message is generating TTS
@@ -1986,7 +2044,10 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     if (_awaitingAI || _isSending) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    final text = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+    final text =
+        (m['content'] as String?) ??
+        (m['message'] as String?) ??
+        (m['text'] as String? ?? '');
     if (text.isEmpty) return;
     setState(() {
       _awaitingAI = true;
@@ -2052,7 +2113,10 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   }
 
   Future<void> _copyMessage(Map<String, dynamic> m) async {
-    final text = (m['content'] as String?) ?? (m['message'] as String? ?? '');
+    final text =
+        (m['content'] as String?) ??
+        (m['message'] as String?) ??
+        (m['text'] as String? ?? '');
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
@@ -2847,3 +2911,5 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     } catch (_) {}
   }
 }
+
+// Force refresh

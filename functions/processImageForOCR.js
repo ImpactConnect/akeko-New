@@ -1,7 +1,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const crypto = require('crypto'); // OPTIMIZATION: For cache keys
-const { getTutorSettings, getTutorAIPrompt, loadTutorProviderConfig, callLLMProvider, visionExtractText } = require('./utils/aiHandler');
+const { getTutorSettings, getTutorAIPrompt, loadTutorProviderConfig, callLLMProvider, visionExtractText, fillTemplateLoose } = require('./utils/aiHandler');
 
 // REFACTOR: Switched to onCall for automatic auth handling
 exports.processImageForOCR = functions.https.onCall(async (data, context) => {
@@ -109,15 +109,10 @@ exports.processImageForOCR = functions.https.onCall(async (data, context) => {
     // OPTIMIZATION: Generate Study Plan
     let studyPlan = '';
     try {
-      const planPrompt = `You are an expert AI Tutor. The user has just uploaded an image of study notes. 
-      Analyze the following extracted text and provide:
-      1. A brief 2-sentence summary of the key concepts.
-      2. 3 suggested study topics or questions to start the session.
-      
-      Keep the tone encouraging and helpful.
-      
-      Content:
-      ${cleanedText.substring(0, 5000)}... (truncated)`;
+      const promptDoc = await getTutorAIPrompt('note_study_plan_prompt');
+      const planPrompt = fillTemplateLoose(promptDoc.content || '', {
+        content: cleanedText.substring(0, 5000)
+      });
 
       studyPlan = await callLLMProvider(modelCfg, planPrompt);
 

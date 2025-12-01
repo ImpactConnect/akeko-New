@@ -162,12 +162,14 @@ class MyApp extends StatelessWidget {
                 final subject = args?['subject'] as String?;
                 final level = args?['level'] as String?;
                 final topic = args?['topic'] as String?;
+                final fileName = args?['fileName'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => AITutorChatPage(
                     sessionId: sessionId ?? '',
                     subject: subject ?? 'Subject',
                     level: level ?? 'Level',
                     topic: topic ?? '',
+                    fileName: fileName,
                   ),
                 );
               case AppRoutes.careerAssessmentBasic:

@@ -106,7 +106,7 @@ async function callLLMCareer(config, promptOrMessages) {
   let messages;
   if (typeof promptOrMessages === 'string') {
     // Do not add hard-coded system text; use the prompt's content from Firestore instead.
-    messages = [ { role: 'user', content: promptOrMessages } ];
+    messages = [{ role: 'user', content: promptOrMessages }];
   } else {
     messages = promptOrMessages;
   }
@@ -324,7 +324,7 @@ async function callLLMProvider(config, messagesOrPrompt) {
   if (typeof messagesOrPrompt === 'string') {
     // Avoid injecting hardcoded system message here. Firestore prompt templates should
     // include any system-level guidance needed.
-    messages = [ { role: 'user', content: messagesOrPrompt } ];
+    messages = [{ role: 'user', content: messagesOrPrompt }];
   } else {
     messages = messagesOrPrompt;
   }
@@ -444,7 +444,7 @@ module.exports = {
   callLLM,
   callLLMCareer,
   // resume builder exports (reuse generic caller)
-  getResumeProviderConfig: async function(providerId) {
+  getResumeProviderConfig: async function (providerId) {
     const pid = (providerId || 'openai').toLowerCase();
     const doc = await admin.firestore().doc(`resume_ai/ai_providers/items/${pid}`).get();
     if (!doc.exists) throw new Error(`Resume provider config missing: ${pid}`);
@@ -461,7 +461,7 @@ module.exports = {
       extraHeaders: d.extra_headers || undefined,
     };
   },
-  getResumePrompt: async function(promptId) {
+  getResumePrompt: async function (promptId) {
     const doc = await admin.firestore().doc(`resume_ai/ai_prompts/items/${promptId}`).get();
     if (!doc.exists) throw new Error(`Resume prompt not found: ${promptId}`);
     const d = doc.data() || {};
@@ -476,9 +476,10 @@ module.exports = {
   loadTutorActiveProvider,
   loadTutorProviderConfig,
   getTutorAIPrompt,
+  fillTemplateLoose,
   getTutorSettings,
   // New: separate TTS settings under tutor_ai/tts_settings
-  getTutorTTSSettings: async function() {
+  getTutorTTSSettings: async function () {
     // Preferred new path
     const doc = await admin.firestore().doc('tutor_ai/tts_settings').get();
     if (doc.exists) return doc.data() || {};
@@ -506,7 +507,7 @@ module.exports = {
   speechToTextFromUrl,
   synthesizeTTSAndUpload,
   // New: load active TTS provider for tutor_ai
-  loadTutorTTSActiveProvider: async function() {
+  loadTutorTTSActiveProvider: async function () {
     const doc = await admin.firestore().doc('tutor_ai/tts_model_config/items/active_provider').get();
     if (doc.exists) {
       const d = doc.data() || {};
@@ -517,7 +518,7 @@ module.exports = {
     return { provider: 'yarngpt' };
   },
   // New: load TTS provider config from tutor_ai/tts_providers/items/{provider}
-  loadTutorTTSProviderConfig: async function(providerId) {
+  loadTutorTTSProviderConfig: async function (providerId) {
     const active = await module.exports.loadTutorTTSActiveProvider();
     const pid = (providerId || active.provider || 'yarngpt').toLowerCase();
     const doc = await admin.firestore().doc(`tutor_ai/tts_providers/items/${pid}`).get();
@@ -538,7 +539,7 @@ module.exports = {
     return { provider: pid, apiKey, model, responseFormat };
   },
   // YarnGPT TTS uploader
-  synthesizeYarnGPTTTSAndUpload: async function(text, yarnApiKey, { voice = 'Idera', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
+  synthesizeYarnGPTTTSAndUpload: async function (text, yarnApiKey, { voice = 'Idera', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
     if (!yarnApiKey) throw new Error('YarnGPT API key missing');
     const resp = await fetch('https://yarngpt.ai/api/v1/tts', {
       method: 'POST',
@@ -569,10 +570,10 @@ module.exports = {
     return publicUrl;
   },
   // OpenAI TTS uploader
-  synthesizeOpenAITTSAndUpload: async function(text, openaiApiKey, { voice = 'alloy', model = 'gpt-4o-mini-tts', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
+  synthesizeOpenAITTSAndUpload: async function (text, openaiApiKey, { voice = 'alloy', model = 'gpt-4o-mini-tts', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
     if (!openaiApiKey) throw new Error('OpenAI API key missing');
     const apiBase = 'https://api.openai.com/v1';
-    const fmt = ['mp3','wav','flac','opus'].includes((responseFormat||'mp3')) ? responseFormat : 'mp3';
+    const fmt = ['mp3', 'wav', 'flac', 'opus'].includes((responseFormat || 'mp3')) ? responseFormat : 'mp3';
     const body = { model: model || 'gpt-4o-mini-tts', input: text, voice, format: fmt };
     const resp = await fetch(`${apiBase}/audio/speech`, {
       method: 'POST',
