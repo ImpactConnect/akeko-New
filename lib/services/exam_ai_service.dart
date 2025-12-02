@@ -288,10 +288,15 @@ class ExamAIService {
 
   Future<Map<String, dynamic>> summarizeNotesFile({
     required String fileName,
-    required List<int> bytes,
+    List<int>? bytes,
+    String? fileUrl,
   }) async {
     final url = Uri.parse(_base + Constants.examSummarizeNotesEndpoint);
-    final payload = {'file_name': fileName, 'file_base64': base64Encode(bytes)};
+    final payload = {
+      'file_name': fileName,
+      if (fileUrl != null) 'file_url': fileUrl,
+      if (bytes != null) 'file_base64': base64Encode(bytes),
+    };
     try {
       final res = await http.post(
         url,

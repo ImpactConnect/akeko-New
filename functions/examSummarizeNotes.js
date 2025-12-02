@@ -2,6 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
+const fetch = require('node-fetch');
 const {
   loadExamProviderConfig,
   callLLMGeneric,
@@ -43,9 +44,21 @@ function chunkByLength(text, maxLen = 4000) {
   return chunks;
 }
 
-async function extractTextFromFile(fileName, base64) {
+async function extractTextFromFile(fileName, base64, fileUrl) {
   const lower = (fileName || '').toLowerCase();
-  const buf = Buffer.from(base64, 'base64');
+  let buf;
+
+  if (fileUrl) {
+    const res = await fetch(fileUrl);
+    if (!res.ok) throw new Error(`Failed to fetch file: ${res.statusText}`);
+    const arrayBuffer = await res.arrayBuffer();
+    buf = Buffer.from(arrayBuffer);
+  } else if (base64) {
+    buf = Buffer.from(base64, 'base64');
+  } else {
+    throw new Error('No file content provided (url or base64)');
+  }
+
   if (lower.endsWith('.pdf')) {
     const res = await pdfParse(buf);
     return res.text || '';
@@ -98,7 +111,7 @@ function heuristicSummarize(text) {
 }
 
 const STOPWORDS = new Set([
-  'the','and','a','an','of','to','in','is','it','for','on','as','by','with','that','this','from','at','or','be','are','was','were','but','not','can','could','should','would','will','into','about','over','under','between','within','without','then','than'
+  'the', 'and', 'a', 'an', 'of', 'to', 'in', 'is', 'it', 'for', 'on', 'as', 'by', 'with', 'that', 'this', 'from', 'at', 'or', 'be', 'are', 'was', 'were', 'but', 'not', 'can', 'could', 'should', 'would', 'will', 'into', 'about', 'over', 'under', 'between', 'within', 'without', 'then', 'than'
 ]);
 
 exports.examSummarizeNotes = functions.https.onRequest(async (req, res) => {
@@ -107,18 +120,20 @@ exports.examSummarizeNotes = functions.https.onRequest(async (req, res) => {
     const noteText = (data.note_text || '').toString();
     const fileName = (data.file_name || '').toString();
     const base64 = (data.file_base64 || '').toString();
+    const fileUrl = (data.file_url || '').toString();
 
     let text = '';
     if (noteText && noteText.trim().length > 0) {
       text = noteText.trim();
     } else {
-      if (!fileName || !base64) {
-        return res.status(400).json({ error: 'Provide either note_text or file_name + file_base64' });
+      if (!fileName || (!base64 && !fileUrl)) {
+        return res.status(400).json({ error: 'Provide either note_text or file_name + (file_url OR file_base64)' });
       }
       try {
-        text = await extractTextFromFile(fileName, base64);
+        text = await extractTextFromFile(fileName, base64, fileUrl);
       } catch (e) {
-        return res.status(400).json({ error: e.message || 'Unsupported file type' });
+        console.error('Extraction error:', e);
+        return res.status(400).json({ error: e.message || 'Unsupported file type or download failed' });
       }
     }
 
@@ -159,7 +174,7 @@ exports.examSummarizeNotes = functions.https.onRequest(async (req, res) => {
       if (start >= 0 && end > start) {
         parsed = JSON.parse(trimmed.slice(start, end + 1));
       }
-    } catch (_) {}
+    } catch (_) { }
 
     let summary = '';
     let insights = [];
@@ -221,7 +236,7 @@ function tryParseJson(text) {
     if (start >= 0 && end > start) {
       return JSON.parse(trimmed.slice(start, end + 1));
     }
-  } catch (_) {}
+  } catch (_) { }
   return null;
 }
 

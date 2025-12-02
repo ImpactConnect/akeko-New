@@ -343,29 +343,48 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               // Attach feedback into answers entry below
                               if (_answers.length > index) {
                                 (_answers[index])['ai_feedback'] = feedback;
+                                (_answers[index])['isCorrect'] = isCorrectTheory;
+                              }
+                            }
+
+                            // Extract just the letter from selectedOption (e.g., "A. Text..." -> "A")
+                            String? studentAnswerForSave = selectedOption;
+                            if (!isTheory && selectedOption != null) {
+                              // Try to extract the letter at the start (A, B, C, D, etc.)
+                              final match = RegExp(r'^([A-Za-z])[\.\s]').firstMatch(selectedOption!);
+                              if (match != null) {
+                                studentAnswerForSave = match.group(1)?.toUpperCase();
                               }
                             }
 
                             final entry = {
-                              'question': (current['question'] ?? '')
-                                  .toString(),
+                              'question': (current['question'] ?? '').toString(),
                               'options': opts,
                               'correct_option': correctOption,
                               'student_answer': isTheory
                                   ? _theoryController.text.trim()
-                                  : selectedOption,
+                                  : studentAnswerForSave,
+                              'isCorrect': !isTheory &&
+                                  studentAnswerForSave != null &&
+                                  correctOption != null &&
+                                  studentAnswerForSave.toUpperCase() == correctOption.toUpperCase(),
                             };
                             if (_answers.length > index) {
+                              // Preserve existing feedback/isCorrect if updating
+                              final existing = _answers[index];
+                              if (existing.containsKey('ai_feedback')) {
+                                entry['ai_feedback'] = existing['ai_feedback'];
+                              }
+                              if (existing.containsKey('isCorrect')) {
+                                entry['isCorrect'] = existing['isCorrect'];
+                              }
                               _answers[index] = entry;
                             } else {
                               _answers.add(entry);
                             }
-                            if (!isTheory &&
-                                selectedOption != null &&
-                                correctOption != null &&
-                                selectedOption == correctOption) {
-                              correctCount += 1;
-                            }
+                            
+                            // Re-calculate correct count from all answers to be safe
+                            correctCount = _answers.where((a) => a['isCorrect'] == true).length;
 
                             if (index + 1 >= totalCount) {
                               if (!mounted) return;
@@ -392,6 +411,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                   'answers': _answers,
                                   'subject': subject,
                                   'sessionId': _sessionId,
+                                  'score': correctCount,
+                                  'total': totalCount,
                                 },
                               );
                             } else {

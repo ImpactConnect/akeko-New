@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_prep_service.dart';
 
@@ -35,7 +36,36 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
-            Text(summary.isNotEmpty ? summary : 'No summary available.'),
+            
+            // Scrollable Summary Section
+            Container(
+              height: 250,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              ),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Text(
+                        summary.isNotEmpty ? summary : 'No summary available.',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.primary.withOpacity(0.5),
+                  ),
+                ],
+              ),
+            ),
+
             const SizedBox(height: 16),
             const Text(
               'Insights',
@@ -89,12 +119,13 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                         String qType = 'MCQ';
                         // Allow selecting up to 20 questions; cap by available count
                         double sliderVal = 1;
+                        final effectiveMax = (maxCount >= 20 ? 20 : maxCount).toDouble();
+                        final textController = TextEditingController(text: '1');
+
                         showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.surface,
+                          backgroundColor: Theme.of(context).colorScheme.surface,
                           shape: const RoundedRectangleBorder(
                             borderRadius: BorderRadius.vertical(
                               top: Radius.circular(16),
@@ -105,139 +136,130 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                               builder: (ctx, setSheet) {
                                 return SafeArea(
                                   child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
+                                    padding: EdgeInsets.fromLTRB(
                                       16,
                                       12,
                                       16,
-                                      16,
+                                      MediaQuery.of(ctx).viewInsets.bottom + 16,
                                     ),
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           'Question type',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleMedium,
+                                          style: Theme.of(context).textTheme.titleMedium,
                                         ),
                                         const SizedBox(height: 6),
                                         RadioListTile<String>(
-                                          title: const Text(
-                                            'Multiple Choice (MCQ)',
-                                          ),
+                                          title: const Text('Multiple Choice (MCQ)'),
                                           value: 'MCQ',
                                           groupValue: qType,
-                                          onChanged: (v) => setSheet(
-                                            () => qType = v ?? 'MCQ',
-                                          ),
+                                          onChanged: (v) => setSheet(() => qType = v ?? 'MCQ'),
                                         ),
                                         RadioListTile<String>(
-                                          title: const Text(
-                                            'Theory / Open Answer',
-                                          ),
+                                          title: const Text('Theory / Open Answer'),
                                           value: 'Theory',
                                           groupValue: qType,
-                                          onChanged: (v) => setSheet(
-                                            () => qType = v ?? 'Theory',
-                                          ),
+                                          onChanged: (v) => setSheet(() => qType = v ?? 'Theory'),
                                         ),
                                         const SizedBox(height: 12),
                                         Text(
-                                          'Number of questions',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleMedium,
-                                        ),
-                                        Slider(
-                                          value: sliderVal,
-                                          min: 1,
-                                          max: (maxCount >= 20 ? 20 : maxCount)
-                                              .toDouble(),
-                                          divisions: (maxCount >= 20
-                                              ? 19
-                                              : (maxCount - 1).clamp(0, 19)),
-                                          label: sliderVal.round().toString(),
-                                          onChanged: (v) =>
-                                              setSheet(() => sliderVal = v),
+                                          'Number of questions (Max: ${effectiveMax.toInt()})',
+                                          style: Theme.of(context).textTheme.titleMedium,
                                         ),
                                         const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Slider(
+                                                value: sliderVal,
+                                                min: 1,
+                                                max: effectiveMax,
+                                                divisions: (effectiveMax > 1 ? effectiveMax.toInt() - 1 : 1),
+                                                label: sliderVal.round().toString(),
+                                                onChanged: (v) {
+                                                  setSheet(() {
+                                                    sliderVal = v;
+                                                    textController.text = v.round().toString();
+                                                  });
+                                                },
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: 60,
+                                              child: TextField(
+                                                controller: textController,
+                                                keyboardType: TextInputType.number,
+                                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                                textAlign: TextAlign.center,
+                                                decoration: const InputDecoration(
+                                                  border: OutlineInputBorder(),
+                                                  contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                                ),
+                                                onChanged: (val) {
+                                                  final n = int.tryParse(val);
+                                                  if (n != null) {
+                                                    if (n >= 1 && n <= effectiveMax) {
+                                                      setSheet(() => sliderVal = n.toDouble());
+                                                    }
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 16),
                                         SizedBox(
                                           width: double.infinity,
                                           child: ElevatedButton(
                                             onPressed: () async {
                                               // Prepare questions based on preferences
-                                              List<Map<String, dynamic>>
-                                              sourceQs =
-                                                  List<
-                                                    Map<String, dynamic>
-                                                  >.from(questions);
-                                              List<Map<String, dynamic>>
-                                              filtered;
+                                              List<Map<String, dynamic>> sourceQs = List<Map<String, dynamic>>.from(questions);
+                                              List<Map<String, dynamic>> filtered;
+                                              
                                               if (qType == 'MCQ') {
-                                                filtered = sourceQs
-                                                    .where(
-                                                      (q) =>
-                                                          ((q['options']
-                                                                  as List?)
-                                                              ?.isNotEmpty ??
-                                                          false),
-                                                    )
-                                                    .toList();
-                                                if (filtered.isEmpty)
-                                                  filtered =
-                                                      sourceQs; // fallback
+                                                filtered = sourceQs.where((q) => ((q['options'] as List?)?.isNotEmpty ?? false)).toList();
+                                                if (filtered.isEmpty) filtered = sourceQs; // fallback
                                               } else {
                                                 filtered = sourceQs.map((q) {
-                                                  final m =
-                                                      Map<String, dynamic>.from(
-                                                        q,
-                                                      );
+                                                  final m = Map<String, dynamic>.from(q);
                                                   m['options'] = const [];
                                                   return m;
                                                 }).toList();
                                               }
-                                              final count = sliderVal
-                                                  .round()
-                                                  .clamp(1, filtered.length);
-                                              final trimmed = filtered
-                                                  .take(count)
-                                                  .toList();
+                                              
+                                              final count = sliderVal.round().clamp(1, filtered.length);
+                                              final trimmed = filtered.take(count).toList();
+                                              
                                               Navigator.pop(ctx);
-                                              // Start a session for Notes Practice so summary and history work
-                                              final uid = FirebaseAuth
-                                                  .instance
-                                                  .currentUser
-                                                  ?.uid;
-                                              // Subject should be a clean label, not the source type
+                                              
+                                              // Start a session
+                                              final uid = FirebaseAuth.instance.currentUser?.uid;
                                               final subjectFinal = 'Notes';
                                               final service = ExamPrepService();
                                               String? newSessionId;
+                                              
                                               if (uid != null) {
                                                 try {
-                                                  newSessionId = await service
-                                                      .startSession(
-                                                        uid: uid,
-                                                        exam: 'Notes Practice',
-                                                        subject: subjectFinal,
-                                                        questionCount:
-                                                            trimmed.length,
-                                                      );
+                                                  newSessionId = await service.startSession(
+                                                    uid: uid,
+                                                    exam: 'Notes Practice',
+                                                    subject: subjectFinal,
+                                                    questionCount: trimmed.length,
+                                                  );
                                                   await service.saveSessionData(
                                                     sessionId: newSessionId!,
                                                     uid: uid,
                                                     questions: trimmed,
                                                     extra: {
                                                       'question_type': qType,
-                                                      'source_type':
-                                                          source.isNotEmpty
-                                                          ? source
-                                                          : 'typed',
+                                                      'source_type': source.isNotEmpty ? source : 'typed',
                                                     },
                                                   );
                                                 } catch (_) {}
                                               }
+                                              
                                               Navigator.pushNamed(
                                                 context,
                                                 AppRoutes.examPrepNoteQuestions,

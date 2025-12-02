@@ -123,6 +123,12 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   Future<void> _runAnalysis() async {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final sessionId = _sessionId ?? '';
+    
+    // Calculate local score if not passed
+    final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    final passedScore = args?['score'] as int?;
+    final passedTotal = args?['total'] as int?;
+
     final qa = _answers.map((a) {
       final student =
           a['student_answer'] ??
@@ -149,6 +155,11 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
         'topic': a['topic'] ?? a['subject'] ?? _subject,
       };
     }).toList();
+
+    // Use passed score if available, otherwise calculate from qa
+    final currentScore = passedScore ?? qa.where((q) => q['is_correct'] == true).length;
+    final currentTotal = passedTotal ?? qa.length;
+
     debugPrint('[Summary] questionsJson length: ${qa.length}');
     // Try cached analysis first to avoid recomputation
     if (sessionId.isNotEmpty) {
@@ -164,20 +175,20 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     if (sessionId.isNotEmpty && uid.isNotEmpty) {
       final prompt =
           '''You are an exam evaluator.
+The student scored $currentScore out of $currentTotal.
 Here are all student answers and correct options:
 ${qa}
 
 Tasks:
-1. Score the exam
-2. List wrong questions with explanations
-3. Identify strong and weak topics
-4. Give improvement tips
-5. Suggest what to study next
+1. Analyze the incorrect answers to identify weak topics.
+2. Identify strong topics based on correct answers.
+3. Give improvement tips.
+4. Suggest what to study next.
 
 Return JSON:
 {
-  "score": 0,
-  "total": 0,
+  "score": $currentScore,
+  "total": $currentTotal,
   "details": [],
   "strengths": [],
   "weaknesses": [],
@@ -205,6 +216,13 @@ Return JSON:
       sessionId: sessionId,
       questionsJson: qa,
     );
+    
+    // Ensure the returned analysis respects our verified score
+    if (res['score'] != currentScore) {
+       res['score'] = currentScore;
+       res['total'] = currentTotal;
+    }
+
     // Cache analysis by session
     if (sessionId.isNotEmpty && uid.isNotEmpty) {
       try {
@@ -233,17 +251,38 @@ Return JSON:
   Widget build(BuildContext context) {
     final isExamMode = _mode.toLowerCase() == 'exam';
     final answeredCount = _answers.length;
+    
+    // Get score from args or analysis or local calc
+    final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    final passedScore = args?['score'] as int?;
+    final passedTotal = args?['total'] as int?;
+    
+    debugPrint('[Summary BUILD] passedScore=$passedScore, passedTotal=$passedTotal');
+    debugPrint('[Summary BUILD] _answers.length=${_answers.length}');
+    
+    // Debug each answer
+    for (var i = 0; i < _answers.length; i++) {
+      final a = _answers[i];
+      debugPrint('[Summary BUILD] Answer $i: isCorrect=${a['isCorrect']}, student=${a['student_answer']}, correct=${a['correct_option']}');
+    }
+
     final localCorrect = _answers.where((a) {
       final student = a['student_answer'];
       final correctOpt = a['correct_option'] ?? a['answer'];
+      if (a['isCorrect'] == true) return true; // Trust explicit flag first
       if (student == null || correctOpt == null) return false;
       final s = student.toString().trim().toLowerCase();
       final c = correctOpt.toString().trim().toLowerCase();
-      return s == c;
+      final match = s == c;
+      debugPrint('[Summary BUILD] Comparing "$s" == "$c": $match');
+      return match;
     }).length;
-    final scoreCount = (_analysis?['score'] as int?) ?? localCorrect;
-    final totalCount = (_analysis?['total'] as int?) ?? answeredCount;
-    debugPrint('[Summary] answered=$answeredCount localScore=$localCorrect');
+
+    final scoreCount = passedScore ?? (_analysis?['score'] as int?) ?? localCorrect;
+    final totalCount = passedTotal ?? (_analysis?['total'] as int?) ?? answeredCount;
+    
+    debugPrint('[Summary BUILD] localCorrect=$localCorrect, scoreCount=$scoreCount, totalCount=$totalCount');
+    debugPrint('[Summary] answered=$answeredCount localScore=$localCorrect finalScore=$scoreCount');
     return Scaffold(
       appBar: AppBar(
         title: const Text('Session Summary'),
@@ -458,21 +497,272 @@ Return JSON:
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  AppRoutes.examPrepIntro,
-                  (route) => false,
-                );
-              },
-              child: const Text('Back to ExamPrep'),
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Practice Again button (only show if questions available)
+              if (_sessionId != null)
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showPracticeAgainSheet(context),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Practice Again'),
+                  ),
+                ),
+              if (_sessionId != null) const SizedBox(height: 12),
+              // Back to ExamPrep button
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      AppRoutes.examPrepIntro,
+                      (route) => false,
+                    );
+                  },
+                  child: const Text('Back to ExamPrep'),
+                ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  void _showPracticeAgainSheet(BuildContext pageContext) async {
+    // Fetch questions from session
+    final sessionData = await _service.getSession(sessionId: _sessionId!);
+    final allQuestions = List<Map<String, dynamic>>.from(
+      (sessionData?['questions'] as List?) ?? const [],
+    );
+
+    if (allQuestions.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(pageContext).showSnackBar(
+        const SnackBar(content: Text('No questions available for retry')),
+      );
+      return;
+    }
+
+    // Shuffle questions to provide variety
+    allQuestions.shuffle();
+
+    String qType = 'MCQ';
+    double sliderVal = (allQuestions.length >= 20 ? 20 : allQuestions.length).toDouble();
+    final effectiveMax = (allQuestions.length >= 20 ? 20 : allQuestions.length).toDouble();
+    final textController = TextEditingController(text: sliderVal.round().toString());
+
+    if (!mounted) return;
+    
+    showModalBottomSheet(
+      context: pageContext,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(pageContext).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  MediaQuery.of(ctx).viewInsets.bottom + 16,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Practice Again',
+                      style: Theme.of(pageContext).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Question type',
+                      style: Theme.of(pageContext).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    RadioListTile<String>(
+                      title: const Text('Multiple Choice (MCQ)'),
+                      value: 'MCQ',
+                      groupValue: qType,
+                      onChanged: (v) => setSheet(() => qType = v ?? 'MCQ'),
+                    ),
+                    RadioListTile<String>(
+                      title: const Text('Theory / Open Answer'),
+                      value: 'Theory',
+                      groupValue: qType,
+                      onChanged: (v) => setSheet(() => qType = v ?? 'Theory'),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Number of questions (Max: ${effectiveMax.toInt()})',
+                      style: Theme.of(pageContext).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(pageContext).copyWith(
+                              trackHeight: 4,
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 12),
+                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
+                            ),
+                            child: Slider(
+                              value: sliderVal,
+                              min: 1,
+                              max: effectiveMax,
+                              divisions: (effectiveMax > 1 ? effectiveMax.toInt() - 1 : 1),
+                              label: sliderVal.round().toString(),
+                              onChanged: (v) {
+                                setSheet(() {
+                                  sliderVal = v;
+                                  textController.text = v.round().toString();
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 60,
+                          child: TextField(
+                            controller: textController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            textAlign: TextAlign.center,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                            ),
+                            onChanged: (val) {
+                              final n = int.tryParse(val);
+                              if (n != null && n >= 1 && n <= effectiveMax) {
+                                setSheet(() => sliderVal = n.toDouble());
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          debugPrint('[PracticeAgain] Start button pressed');
+                          
+                          // Filter by question type
+                          List<Map<String, dynamic>> filtered;
+                          if (qType == 'MCQ') {
+                            filtered = allQuestions
+                                .where((q) => ((q['options'] as List?)?.isNotEmpty ?? false))
+                                .toList();
+                            if (filtered.isEmpty) filtered = allQuestions; // fallback
+                          } else {
+                            filtered = allQuestions.map((q) {
+                              final m = Map<String, dynamic>.from(q);
+                              m['options'] = const [];
+                              return m;
+                            }).toList();
+                          }
+
+                          final count = sliderVal.round().clamp(1, filtered.length);
+                          final selectedQuestions = filtered.take(count).toList();
+                          
+                          debugPrint('[PracticeAgain] Selected ${selectedQuestions.length} questions of type $qType');
+
+                          // Close the bottom sheet first
+                          Navigator.pop(ctx);
+                          debugPrint('[PracticeAgain] Bottom sheet closed');
+
+                          // Create new session for retry (with timeout to prevent blocking)
+                          final uid = FirebaseAuth.instance.currentUser?.uid;
+                          String? newSessionId;
+                          
+                          debugPrint('[PracticeAgain] Creating new session for uid: $uid');
+                          
+                          if (uid != null) {
+                            try {
+                              newSessionId = await _service.startSession(
+                                uid: uid,
+                                exam: _mode,
+                                subject: _subject,
+                                questionCount: selectedQuestions.length,
+                              ).timeout(
+                                const Duration(seconds: 3),
+                                onTimeout: () {
+                                  debugPrint('[PracticeAgain] Session creation timed out, proceeding anyway');
+                                  return 'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                },
+                              );
+                              debugPrint('[PracticeAgain] New session created: $newSessionId');
+                              
+                              if (!newSessionId.startsWith('offline_')) {
+                                await _service.saveSessionData(
+                                  sessionId: newSessionId,
+                                  uid: uid,
+                                  questions: selectedQuestions,
+                                  extra: {
+                                    'question_type': qType,
+                                    'retry_of': _sessionId,
+                                  },
+                                ).timeout(
+                                  const Duration(seconds: 3),
+                                  onTimeout: () {
+                                    debugPrint('[PracticeAgain] Save session data timed out');
+                                  },
+                                );
+                                debugPrint('[PracticeAgain] Session data saved');
+                              }
+                            } catch (e) {
+                              debugPrint('[PracticeAgain] Error creating retry session: $e');
+                              newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
+                            }
+                          }
+
+                          // Navigate using the page context (not the bottom sheet context)
+                          if (!mounted) {
+                            debugPrint('[PracticeAgain] Widget not mounted, aborting navigation');
+                            return;
+                          }
+                          
+                          debugPrint('[PracticeAgain] Navigating to: ${AppRoutes.examPrepNoteQuestions}');
+                          debugPrint('[PracticeAgain] With args: questions=${selectedQuestions.length}, subject=$_subject, sessionId=$newSessionId');
+                          
+                          try {
+                            await Navigator.pushNamed(
+                              pageContext,
+                              AppRoutes.examPrepNoteQuestions,
+                              arguments: {
+                                'questions': selectedQuestions,
+                                'subject': _subject,
+                                'sessionId': newSessionId,
+                              },
+                            );
+                            debugPrint('[PracticeAgain] Navigation completed (returned from question page)');
+                          } catch (e) {
+                            debugPrint('[PracticeAgain] Navigation error: $e');
+                          }
+                        },
+                        child: const Text('Start Practice'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
