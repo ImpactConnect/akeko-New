@@ -30,6 +30,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
   bool _creatingSession = true;
   bool _processing = false;
   final List<_Attachment> _attachments = [];
+  final _noteTextController = TextEditingController();
   
   // OPTIMIZATION: HTTP connection pooling
   static final http.Client _httpClient = http.Client();
@@ -585,6 +586,96 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     }
   }
 
+  Future<void> _processPastedNote() async {
+    final text = _noteTextController.text.trim();
+    if (text.isEmpty) return;
+
+    setState(() => _processing = true);
+
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || _sessionId == null) return;
+
+      // Save pasted text as a note to Firestore
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('tutor_sessions')
+          .doc(_sessionId)
+          .update({
+        'last_updated': FieldValue.serverTimestamp(),
+        'file_name': 'Pasted Note',
+        'note_text': text,
+        'file_type': 'text',
+      });
+
+      // Call backend to process the pasted text
+      final success = await _notifyTextProcessor(uid, text);
+      
+      if (!mounted) return;
+      
+      if (success) {
+        // Navigate to chat
+        Navigator.pushNamed(
+          context,
+          AppRoutes.aiTutorChat,
+          arguments: {
+            'sessionId': _sessionId,
+            'subject': 'Note Study',
+            'level': 'General',
+            'topic': '',
+            'fileName': 'Pasted Note',
+          },
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to process note. Please check your connection.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _processing = false);
+    }
+  }
+
+  Future<bool> _notifyTextProcessor(String uid, String text) async {
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null) return false;
+
+      final appCheckToken = await FirebaseAppCheck.instance.getToken();
+
+      final res = await _httpClient
+          .post(
+            Uri.parse('${Constants.functionsBaseUrl}${Constants.processTextForStudyEndpoint}'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+              if (appCheckToken != null)
+                'X-Firebase-AppCheck': appCheckToken,
+            },
+            body: jsonEncode({
+              'uid': uid,
+              'sessionId': _sessionId,
+              'text': text,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      return res.statusCode == 200;
+    } catch (e) {
+      debugPrint('[TutorNoteIntro] Text processor error: $e');
+      return false;
+    }
+  }
+
   void _continueToChat() {
     if (_sessionId == null) return;
     Navigator.pushNamed(
@@ -599,117 +690,222 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     );
   }
 
+  void _handleContinue() {
+    final text = _noteTextController.text.trim();
+    if (text.isNotEmpty) {
+      _processPastedNote();
+    } else if (_attachments.isNotEmpty) {
+      _continueToChat();
+    }
+  }
+
+  Widget _buildUploadOption({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+    required Color color,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 100,
+          decoration: BoxDecoration(
+            color: onTap == null ? Colors.grey.shade100 : color.withOpacity(0.05),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: onTap == null ? Colors.grey.shade300 : color.withOpacity(0.3),
+              width: 1.5,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 32,
+                color: onTap == null ? Colors.grey : color,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  color: onTap == null ? Colors.grey : color.withOpacity(0.8),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final primaryColor = theme.primaryColor;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Study from your note')),
+      backgroundColor: Colors.grey[50], // Lighter background for premium feel
+      appBar: AppBar(
+        title: const Text('Study from your note'),
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        titleTextStyle: theme.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.bold,
+          color: Colors.black87,
+        ),
+        iconTheme: const IconThemeData(color: Colors.black87),
+      ),
       body: _creatingSession
           ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(16),
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Intro card
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                  // Header Section
+                  Text(
+                    'How would you like to add your note?',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Padding(
-                            padding: EdgeInsets.only(right: 12, top: 2),
-                            child: Icon(Icons.info_outline),
-                          ),
-                          Expanded(
-                            child: Text(
-                              // Rephrased guidance per request
-                              'Upload an image or file of what you\'re working on. I\'ll break it down with clear, step-by-step guidance to help you learn the concepts in your note and figure out how to get the answer.',
-                              style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Upload a file, take a photo, or paste text. I\'ll analyze it and help you study.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.grey[600],
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Upload Options Row
+                  Row(
+                    children: [
+                      _buildUploadOption(
+                        icon: Icons.upload_file_rounded,
+                        label: 'Document',
+                        onTap: _processing ? null : _pickAndUploadFile,
+                        color: Colors.blue,
+                      ),
+                      const SizedBox(width: 12),
+                      _buildUploadOption(
+                        icon: Icons.camera_alt_rounded,
+                        label: 'Camera',
+                        onTap: _processing ? null : _captureImage,
+                        color: Colors.purple,
+                      ),
+                      const SizedBox(width: 12),
+                      _buildUploadOption(
+                        icon: Icons.photo_library_rounded,
+                        label: 'Gallery',
+                        onTap: _processing ? null : _pickImageFromGallery,
+                        color: Colors.orange,
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // Paste Note Section
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.green.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.text_snippet_rounded,
+                                color: Colors.green,
+                                size: 20,
+                              ),
                             ),
+                            const SizedBox(width: 12),
+                            Text(
+                              'Paste text directly',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _noteTextController,
+                          maxLines: 6,
+                          minLines: 3,
+                          maxLength: 10000,
+                          decoration: InputDecoration(
+                            hintText: 'Paste your note content here...',
+                            hintStyle: TextStyle(color: Colors.grey[400]),
+                            filled: true,
+                            fillColor: Colors.grey[50],
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide.none,
+                            ),
+                            contentPadding: const EdgeInsets.all(16),
                           ),
-                        ],
-                      ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  // Upload options card with a single row of icon buttons
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Upload options',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: _processing
-                                      ? null
-                                      : _pickAndUploadFile,
-                                  icon: const Icon(Icons.upload_file_outlined),
-                                  label: const Text('Document'),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: _processing ? null : _captureImage,
-                                  icon: const Icon(Icons.camera_alt_outlined),
-                                  label: const Text('Camera'),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: _processing
-                                      ? null
-                                      : _pickImageFromGallery,
-                                  icon: const Icon(
-                                    Icons.photo_library_outlined,
-                                  ),
-                                  label: const Text('Gallery'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                  
+                  const SizedBox(height: 24),
+                  
+                  // Recent/Attachments Section Header
+                  if (_attachments.isNotEmpty) ...[
+                    Text(
+                      'Attached Files',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  // Attachments card
-                  Expanded(
-                    child: Card(
-                      elevation: 2,
+                    const SizedBox(height: 12),
+                  ],
+                  if (_attachments.isNotEmpty)
+                    Card(
+                      elevation: 0,
+                      color: Colors.transparent,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: Colors.grey.shade200),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: _attachments.isEmpty
-                            ? const Center(
-                                child: Text('No uploads yet. Add your notes.'),
-                              )
-                            : ListView.separated(
-                                itemCount: _attachments.length,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (_, i) {
+                      child: _attachments.isEmpty
+                          ? const SizedBox.shrink()
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: _attachments.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (_, i) {
                                   final a = _attachments[i];
                                   IconData iconData;
                                   Color? iconColor;
@@ -794,20 +990,62 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                 },
                               ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _attachments.isEmpty ? null : _continueToChat,
-                      icon: const Icon(Icons.arrow_forward),
-                      label: const Text('Continue to Tutor Chat'),
-                    ),
-                  ),
                 ],
               ),
             ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.05),
+                blurRadius: 10,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: ElevatedButton.icon(
+              onPressed: (_processing ||
+                      (_attachments.isEmpty &&
+                          _noteTextController.text.trim().isEmpty))
+                  ? null
+                  : _handleContinue,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryColor,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: _processing
+                  ? const SizedBox.shrink()
+                  : const Icon(Icons.arrow_forward),
+              label: _processing
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'Start Studying',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

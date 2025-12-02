@@ -551,8 +551,12 @@ Return JSON:
     allQuestions.shuffle();
 
     String qType = 'MCQ';
-    double sliderVal = (allQuestions.length >= 20 ? 20 : allQuestions.length).toDouble();
-    final effectiveMax = (allQuestions.length >= 20 ? 20 : allQuestions.length).toDouble();
+    // Allow up to 20 questions OR total available, whichever is smaller
+    final maxAvailable = allQuestions.length;
+    final defaultCount = maxAvailable >= 5 ? 5 : maxAvailable;
+    final effectiveMax = (maxAvailable >= 20 ? 20 : maxAvailable).toDouble();
+    
+    double sliderVal = defaultCount.toDouble();
     final textController = TextEditingController(text: sliderVal.round().toString());
 
     if (!mounted) return;

@@ -29,6 +29,7 @@ if (EXAM_ONLY) {
   exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
   exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
   exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
+  exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
   exports.generateTTS = require('./generateTTS').generateTTS;
   exports.translateText = require('./translateText').translateText;
   // Tutor speech prompt/settings seeders

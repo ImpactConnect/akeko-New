@@ -17,6 +17,7 @@ class Constants {
   static const String processAudioForSttEndpoint = '/processAudioForSTT';
   static const String processDocumentForStudyEndpoint =
       '/processDocumentForStudy';
+  static const String processTextForStudyEndpoint = '/processTextForStudy';
   static const String generateTutorTtsEndpoint = '/generateTTS';
   static const String translateTextEndpoint = '/translateText';
 
