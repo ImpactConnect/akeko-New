@@ -27,9 +27,50 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Resume Builder')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.pushNamed(context, AppRoutes.resumeStart),
-        icon: const Icon(Icons.auto_awesome),
-        label: const Text('Generate Resume'),
+        onPressed: () {
+          showModalBottomSheet(
+            context: context,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            builder: (context) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Start Building Your Resume',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 16),
+                    ListTile(
+                      leading: Icon(Icons.upload_file, color: colors.primary),
+                      title: const Text('Upload Existing Resume'),
+                      subtitle: const Text('Tailor your existing resume for a job'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.pushNamed(
+                            context, AppRoutes.resumeExistingOptimize);
+                      },
+                    ),
+                    ListTile(
+                      leading: Icon(Icons.edit_document, color: colors.primary),
+                      title: const Text('Create from Scratch'),
+                      subtitle: const Text('Use our guided wizard'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.pushNamed(context, AppRoutes.resumeGuided);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('New Resume'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

@@ -444,8 +444,18 @@ module.exports = {
   callLLM,
   callLLMCareer,
   // resume builder exports (reuse generic caller)
+  loadResumeActiveProvider: async function () {
+    const doc = await admin.firestore().doc('resume_ai/model_config/items/active_provider').get();
+    return doc.exists ? (doc.data() || {}) : { provider: 'openai' };
+  },
   getResumeProviderConfig: async function (providerId) {
-    const pid = (providerId || 'openai').toLowerCase();
+    let pid = providerId;
+    if (!pid) {
+      const active = await module.exports.loadResumeActiveProvider();
+      pid = active.provider || 'openai';
+    }
+    pid = pid.toLowerCase();
+
     const doc = await admin.firestore().doc(`resume_ai/ai_providers/items/${pid}`).get();
     if (!doc.exists) throw new Error(`Resume provider config missing: ${pid}`);
     const d = doc.data() || {};

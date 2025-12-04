@@ -60,4 +60,87 @@ class ResumeService {
     }
     return null;
   }
+
+  Future<String?> optimizeResume({
+    required String existingText,
+    required Map<String, dynamic> target,
+    String template = 'ATS',
+  }) async {
+    final url = Uri.parse(
+      Constants.functionsBaseUrl + Constants.optimizeExistingResumeEndpoint,
+    );
+    try {
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'existingText': existingText,
+          'target': target,
+          'template': template,
+        }),
+      ).timeout(const Duration(seconds: 30));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        // The backend returns { text: "..." } or structured JSON.
+        // For simple rewrite, we expect 'text' or 'rewritten' or just the body if it's a string.
+        if (data is Map && data.containsKey('text')) {
+          return data['text'] as String?;
+        } else if (data is Map && data.containsKey('rewritten')) {
+           return data['rewritten'] as String?;
+        }
+        // Fallback: try to stringify
+        return data.toString();
+      }
+    } catch (e) {
+      print('Optimize error: $e');
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> optimizeResumeOnSubmit({
+    required Map<String, dynamic> resumeData,
+    required Map<String, dynamic> targetJob,
+  }) async {
+    final url = Uri.parse(
+      Constants.functionsBaseUrl + Constants.optimizeResumeOnSubmitEndpoint,
+    );
+    try {
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'resumeData': resumeData,
+          'targetJob': targetJob,
+        }),
+      ).timeout(const Duration(seconds: 60)); // Longer timeout for full optimization
+
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (e) {
+      print('Optimize on submit error: $e');
+    }
+    return null;
+  }
+
+  Future<void> sendChatMessage(String resumeId, String message) async {
+    final url = Uri.parse(
+      Constants.functionsBaseUrl + Constants.resumeChatEndpoint,
+    );
+    // Optimistic local write could be added here if needed
+    await http.post(
+      url,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'resumeId': resumeId, 'message': message}),
+    );
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> messagesStream(String resumeId) {
+    return _db
+        .collection('resumes')
+        .doc(resumeId)
+        .collection('chat')
+        .orderBy('createdAt', descending: false)
+        .snapshots();
+  }
 }

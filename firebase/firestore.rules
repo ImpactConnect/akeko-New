@@ -186,7 +186,8 @@ service cloud.firestore {
 
       // Generated subcollection under a resume (owner-only)
       match /generated/{docId} {
-        allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
+        // Check parent resume ownership instead of relying on userId on the subdoc
+        allow read: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
         // Writes typically performed by Cloud Functions; block client writes for safety
         allow create, update, delete: if false;
       }
@@ -203,6 +204,12 @@ service cloud.firestore {
 
       // Update/Delete allowed for the session owner
       allow update, delete: if isSignedIn() && request.auth.uid == resource.data.user_id;
+    }
+
+    // Resume AI Configuration (Temporary: Allow writes for seeding)
+    match /resume_ai/{document=**} {
+      allow read: if true;
+      allow write: if isSignedIn();
     }
   }
 }

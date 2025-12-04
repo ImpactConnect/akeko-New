@@ -41,4 +41,7 @@ class Constants {
   static const String rewriteResumeTextEndpoint = '/rewriteResumeText';
   static const String optimizeExistingResumeEndpoint =
       '/optimizeExistingResume';
+  static const String optimizeResumeOnSubmitEndpoint =
+      '/optimizeResumeOnSubmit';
+  static const String resumeChatEndpoint = '/resumeChat';
 }

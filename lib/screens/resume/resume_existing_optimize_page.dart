@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../utils/constants.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:archive/archive.dart';
+import '../../routes/app_routes.dart';
 
 class ResumeExistingOptimizePage extends StatefulWidget {
   const ResumeExistingOptimizePage({super.key});
@@ -108,7 +109,14 @@ class _ResumeExistingOptimizePageState
         }),
       );
       if (res.statusCode == 200) {
-        setState(() => _result = jsonDecode(res.body) as Map<String, dynamic>);
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        if (mounted) {
+          Navigator.pushNamed(
+            context,
+            AppRoutes.resumeGuided,
+            arguments: {'initialData': data},
+          );
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Optimize failed: ${res.statusCode}')),

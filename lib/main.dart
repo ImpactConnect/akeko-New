@@ -63,6 +63,8 @@ import 'screens/resume/resume_review_page.dart';
 import 'screens/resume/resume_start_page.dart';
 import 'screens/resume/resume_existing_optimize_page.dart';
 
+import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
@@ -75,6 +77,9 @@ Future<void> main() async {
   } catch (_) {
     // Safe to ignore if platform/provider not available
   }
+
+  // TEMPORARY: Seed Resume AI Configuration
+  seedResumeProviders().then((_) => print('Seeding complete'));
   // Ensure persistent auth on web so users stay signed in across sessions
   if (kIsWeb) {
     try {
@@ -145,7 +150,7 @@ class MyApp extends StatelessWidget {
             // Resume Builder
             AppRoutes.resumeBuilder: (_) => const ResumeHomePage(),
             AppRoutes.resumeStart: (_) => const ResumeStartPage(),
-            AppRoutes.resumeGuided: (_) => const ResumeGuidedFormPage(),
+            // AppRoutes.resumeGuided: (_) => const ResumeGuidedFormPage(),
             AppRoutes.resumeExistingOptimize: (_) =>
                 const ResumeExistingOptimizePage(),
           },
@@ -156,6 +161,15 @@ class MyApp extends StatelessWidget {
                 final resumeId = args?['resumeId'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => ResumeReviewPage(resumeId: resumeId ?? ''),
+                );
+              case AppRoutes.resumeGuided:
+                final resumeId = args?['resumeId'] as String?;
+                final initialData = args?['initialData'] as Map<String, dynamic>?;
+                return MaterialPageRoute(
+                  builder: (_) => ResumeGuidedFormPage(
+                    resumeId: resumeId,
+                    initialData: initialData,
+                  ),
                 );
               case AppRoutes.aiTutorChat:
                 final sessionId = args?['sessionId'] as String?;
@@ -233,6 +247,7 @@ class MyApp extends StatelessWidget {
                 final mode = args?['mode'] as String? ?? 'Practice';
                 final questionType = args?['questionType'] as String?;
                 final sessionId = args?['sessionId'] as String?;
+                final year = args?['year'] as String?;
                 final providedQuestions = args?['questions'] as List<dynamic>?;
                 return MaterialPageRoute(
                   builder: (_) => ExamPrepQuestionPage(
@@ -242,6 +257,7 @@ class MyApp extends StatelessWidget {
                     mode: mode,
                     questionType: questionType,
                     sessionId: sessionId,
+                    year: year,
                     questions: providedQuestions
                         ?.map((e) => Map<String, dynamic>.from(e as Map))
                         .toList(),

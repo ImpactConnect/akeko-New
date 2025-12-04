@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -105,6 +106,7 @@ class ExamPrepService {
     required String subject,
     required int questionCount,
     String mode = 'Practice',
+    String? year,
   }) async {
     final doc = _sessionsCol.doc();
     final payload = {
@@ -117,6 +119,7 @@ class ExamPrepService {
       'status': 'in_progress',
       'progress_percent': 0,
       'current_index': 0,
+      if (year != null) 'year': year,
     };
     await doc.set(payload);
     // Save initial cache copy (with sessionId for convenience)
@@ -344,5 +347,25 @@ class ExamPrepService {
   Future<void> deleteSession({required String sessionId}) async {
     await _sessionsCol.doc(sessionId).delete();
     await _deleteCache(sessionId);
+  }
+
+  Future<Map<String, dynamic>> fetchExamQuestions({
+    required String examType,
+    required String subject,
+    String? year,
+    int limit = 20,
+  }) async {
+    try {
+      final func = FirebaseFunctions.instance.httpsCallable('fetchExamQuestions');
+      final result = await func.call({
+        'exam_type': examType,
+        'subject': subject,
+        'year': year,
+        'limit': limit,
+      });
+      return Map<String, dynamic>.from(result.data);
+    } catch (e) {
+      throw Exception('Failed to fetch questions: $e');
+    }
   }
 }

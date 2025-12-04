@@ -141,28 +141,38 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
   Future<void> _send() async {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
+
+    // Optimistic update: Clear input immediately
+    _ctrl.clear();
     setState(() => _sending = true);
+
     try {
       final uid = FirebaseAuth.instance.currentUser!.uid;
+      
+      // The service now handles the local write (optimistic) + backend call
       await AICareerService().sendChatMessage(
         uid: uid,
         chatId: widget.chatId,
         reportId: widget.reportId,
         message: text,
       );
-      _ctrl.clear();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Failed to send message'),
-            action: SnackBarAction(label: 'Retry', onPressed: _send),
+            action: SnackBarAction(label: 'Retry', onPressed: () {
+               _ctrl.text = text; // Restore text on failure
+               _send();
+            }),
             duration: const Duration(seconds: 4),
           ),
         );
       }
     } finally {
-      setState(() => _sending = false);
+      if (mounted) {
+        setState(() => _sending = false);
+      }
     }
   }
 }

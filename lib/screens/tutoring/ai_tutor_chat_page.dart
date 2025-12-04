@@ -90,6 +90,11 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   // OPTIMIZATION: HTTP connection pooling
   static final http.Client _httpClient = http.Client();
 
+  // Sticky Audio Player
+  final AudioPlayer _stickyAudioPlayer = AudioPlayer();
+  String? _activeAudioUrl;
+  bool _isAudioPlayerVisible = false;
+
   @override
   void initState() {
     super.initState();
@@ -109,6 +114,19 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         } catch (_) {}
       });
     });
+  }
+
+  @override
+  void dispose() {
+    _stickyAudioPlayer.dispose();
+    _controller.dispose();
+    _textFocus.dispose();
+    _listController.dispose();
+    _audioRecorder.dispose();
+    _scrollDebounce?.cancel();
+    _aiTimeoutTimer?.cancel();
+    _initTimeoutTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadPreferences() async {
@@ -931,6 +949,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                             ),
                           ),
                         ),
+                        if (_isAudioPlayerVisible) _buildStickyAudioPlayer(),
                         Expanded(
                           child: ListView.builder(
                             cacheExtent: 500, // OPTIMIZATION: Pre-render off-screen items
@@ -1727,7 +1746,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     final existingUrl =
         (m['voice_url'] as String?) ?? (m['voiceUrl'] as String?);
     if (existingUrl != null && existingUrl.isNotEmpty) {
-      await _showAudioPlayerDialog(existingUrl);
+      await _playStickyAudio(existingUrl);
       return;
     }
 
@@ -1838,7 +1857,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .update({'last_updated': FieldValue.serverTimestamp()});
       }
       // Play immediately
-      await _showAudioPlayerDialog(url);
+      await _playStickyAudio(url);
     } catch (e) {
       final msg = e.toString();
       final isDnsIssue =
@@ -1856,150 +1875,170 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     }
   }
 
-  Future<void> _showAudioPlayerDialog(String url) async {
-    final player = AudioPlayer();
-    var started = false;
-    var muted = false;
-    try {
-      await showDialog(
-        context: context,
-        barrierDismissible: true,
-        builder: (ctx) {
-          return StatefulBuilder(
-            builder: (ctx, setState) {
-              if (!started) {
-                started = true;
-                // Start loading/playing asynchronously so the dialog appears immediately
-                player
-                    .setUrl(url)
-                    .then((_) => player.play())
-                    .catchError((_) {});
-              }
-              // Render a centered, compact pill without extra dialog padding
-              return Center(
-                child: Material(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(28),
-                  child: Container(
-                    constraints: const BoxConstraints.tightFor(
-                      width: 280,
-                      height: 44,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: StreamBuilder<Duration?>(
-                      stream: player.durationStream,
-                      builder: (context, snapDur) {
-                        final total = snapDur.data ?? Duration.zero;
-                        return StreamBuilder<Duration>(
-                          stream: player.positionStream,
-                          builder: (context, snapPos) {
-                            final pos = snapPos.data ?? Duration.zero;
-                            return Row(
-                              children: [
-                                IconButton(
-                                  tooltip: player.playing ? 'Pause' : 'Play',
-                                  icon: Icon(
-                                    player.playing
-                                        ? Icons.pause
-                                        : Icons.play_arrow,
-                                  ),
-                                  onPressed: () async {
-                                    if (player.playing) {
-                                      await player.pause();
-                                    } else {
-                                      await player.play();
-                                    }
-                                    setState(() {});
-                                  },
-                                  visualDensity: VisualDensity.compact,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 32,
-                                    minHeight: 32,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${_formatDuration(pos)} / ${_formatDuration(total)}',
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: SliderTheme(
-                                    data: SliderTheme.of(
-                                      context,
-                                    ).copyWith(trackHeight: 2),
-                                    child: Slider(
-                                      value: pos.inMilliseconds
-                                          .toDouble()
-                                          .clamp(
-                                            0,
-                                            (total.inMilliseconds.toDouble() > 0
-                                                ? total.inMilliseconds
-                                                      .toDouble()
-                                                : 1),
-                                          ),
-                                      max: total.inMilliseconds.toDouble() > 0
-                                          ? total.inMilliseconds.toDouble()
-                                          : 1,
-                                      onChanged: (v) async {
-                                        final d = Duration(
-                                          milliseconds: v.round(),
-                                        );
-                                        await player.seek(d);
-                                      },
+  String _formatTime(Duration duration) {
+    String twoDigits(int n) => n.toString().padLeft(2, '0');
+    final minutes = twoDigits(duration.inMinutes.remainder(60));
+    final seconds = twoDigits(duration.inSeconds.remainder(60));
+    return '$minutes:$seconds';
+  }
+
+  Widget _buildStickyAudioPlayer() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+          width: 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              // Play/Pause Button
+              StreamBuilder<PlayerState>(
+                stream: _stickyAudioPlayer.playerStateStream,
+                builder: (context, snapshot) {
+                  final playerState = snapshot.data;
+                  final processingState = playerState?.processingState;
+                  final playing = playerState?.playing;
+                  if (processingState == ProcessingState.loading ||
+                      processingState == ProcessingState.buffering) {
+                    return Container(
+                      margin: const EdgeInsets.all(8.0),
+                      width: 24.0,
+                      height: 24.0,
+                      child: const CircularProgressIndicator(strokeWidth: 2),
+                    );
+                  } else if (playing != true) {
+                    return IconButton(
+                      icon: const Icon(Icons.play_arrow),
+                      iconSize: 32.0,
+                      onPressed: _stickyAudioPlayer.play,
+                    );
+                  } else if (processingState != ProcessingState.completed) {
+                    return IconButton(
+                      icon: const Icon(Icons.pause),
+                      iconSize: 32.0,
+                      onPressed: _stickyAudioPlayer.pause,
+                    );
+                  } else {
+                    return IconButton(
+                      icon: const Icon(Icons.replay),
+                      iconSize: 32.0,
+                      onPressed: () => _stickyAudioPlayer.seek(Duration.zero),
+                    );
+                  }
+                },
+              ),
+              // Progress Bar
+              Expanded(
+                child: StreamBuilder<Duration>(
+                  stream: _stickyAudioPlayer.positionStream,
+                  builder: (context, snapshot) {
+                    final position = snapshot.data ?? Duration.zero;
+                    return StreamBuilder<Duration?>(
+                      stream: _stickyAudioPlayer.durationStream,
+                      builder: (context, snapshot) {
+                        final duration = snapshot.data ?? Duration.zero;
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Slider(
+                              value: position.inMilliseconds
+                                  .clamp(0, duration.inMilliseconds)
+                                  .toDouble(),
+                              onChanged: (value) {
+                                _stickyAudioPlayer
+                                    .seek(Duration(milliseconds: value.toInt()));
+                              },
+                              min: 0.0,
+                              max: duration.inMilliseconds.toDouble() > 0
+                                  ? duration.inMilliseconds.toDouble()
+                                  : 1.0,
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    _formatTime(position),
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontSize: 11,
+                                      color: Colors.grey[600],
                                     ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: muted ? 'Unmute' : 'Mute',
-                                  icon: Icon(
-                                    muted ? Icons.volume_off : Icons.volume_up,
+                                  Text(
+                                    _formatTime(duration),
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontSize: 11,
+                                      color: Colors.grey[600],
+                                    ),
                                   ),
-                                  onPressed: () async {
-                                    muted = !muted;
-                                    await player.setVolume(muted ? 0.0 : 1.0);
-                                    setState(() {});
-                                  },
-                                  visualDensity: VisualDensity.compact,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 32,
-                                    minHeight: 32,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Close',
-                                  icon: const Icon(Icons.more_vert),
-                                  onPressed: () async {
-                                    await player.stop();
-                                    if (context.mounted) Navigator.pop(ctx);
-                                  },
-                                  visualDensity: VisualDensity.compact,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 32,
-                                    minHeight: 32,
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
+                                ],
+                              ),
+                            ),
+                          ],
                         );
                       },
-                    ),
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
-          );
-        },
+              ),
+              // Close Button
+              IconButton(
+                icon: const Icon(Icons.close, color: Colors.grey),
+                onPressed: () {
+                  _stickyAudioPlayer.stop();
+                  setState(() {
+                    _isAudioPlayerVisible = false;
+                    _activeAudioUrl = null;
+                  });
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _playStickyAudio(String url) async {
+    try {
+      if (_activeAudioUrl == url && _isAudioPlayerVisible) {
+        if (_stickyAudioPlayer.playing) {
+          await _stickyAudioPlayer.pause();
+        } else {
+          await _stickyAudioPlayer.play();
+        }
+        return;
+      }
+
+      setState(() {
+        _isAudioPlayerVisible = true;
+        _activeAudioUrl = url;
+      });
+
+      await _stickyAudioPlayer.setUrl(url);
+      await _stickyAudioPlayer.play();
+    } catch (e) {
+      debugPrint("Error playing audio: $e");
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to play audio: $e')),
       );
-    } catch (_) {
-      // Fallback to external open if player fails
-      await _openUrl(url);
-    } finally {
-      await player.dispose();
     }
   }
 
@@ -2495,18 +2534,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     }
   }
 
-  @override
-  void dispose() {
-    _textFocus.dispose();
-    _controller.dispose();
-    _listController.dispose();
-    _aiTimeoutTimer?.cancel();
-    _initTimeoutTimer?.cancel();
-    try {
-      _audioRecorder.dispose();
-    } catch (_) {}
-    super.dispose();
-  }
+
 
   Future<void> _exportSessionAsPdf() async {
     final user = FirebaseAuth.instance.currentUser;

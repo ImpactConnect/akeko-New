@@ -13,16 +13,48 @@ class ExamPrepSubjectSelectionPage extends StatefulWidget {
 
 class _ExamPrepSubjectSelectionPageState
     extends State<ExamPrepSubjectSelectionPage> {
-  final List<String> subjects = const [
+  final List<String> subjects = [
     'Mathematics',
-    'English',
+    'English Language',
     'Biology',
     'Chemistry',
     'Physics',
     'Economics',
     'Government',
+    'Literature in English',
+    'Civic Education',
+    'Christian Religious Studies (CRS)',
+    'Islamic Religious Studies (IRS)',
+    'Agricultural Science',
     'Geography',
-  ];
+    'History',
+    'Commerce',
+    'Financial Accounting',
+    'Further Mathematics',
+    'Computer Studies',
+    'Data Processing',
+    'Technical Drawing',
+    'French',
+    'Yoruba',
+    'Igbo',
+    'Hausa',
+    'Music',
+    'Visual Arts',
+    'Physical Education',
+    'Health Education',
+    'Home Management',
+    'Foods and Nutrition',
+    'Marketing',
+    'Insurance',
+    'Office Practice',
+    'Store Management',
+    'Bookkeeping',
+    'Animal Husbandry',
+    'Fisheries',
+    'Dyeing & Bleaching',
+    'Photography',
+    'Tourism',
+  ]..sort();
   String? selected;
   String query = '';
 

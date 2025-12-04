@@ -13,7 +13,9 @@ class ExamPrepQuestionPage extends StatefulWidget {
   final String mode;
   final String? questionType;
   final String? sessionId;
+  final String? year;
   final List<Map<String, dynamic>>? questions;
+
   const ExamPrepQuestionPage({
     super.key,
     required this.exam,
@@ -22,6 +24,7 @@ class ExamPrepQuestionPage extends StatefulWidget {
     required this.mode,
     this.questionType,
     this.sessionId,
+    this.year,
     this.questions,
   });
 
@@ -36,9 +39,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   final _service = ExamPrepService();
   final _ai = ExamAIService();
   final List<Map<String, dynamic>> _answers = [];
-  late final List<Map<String, dynamic>> _questions;
+  late List<Map<String, dynamic>> _questions;
   final Map<int, bool> _retried = {};
   bool _busy = false;
+  bool _isLoading = false;
   bool _savedQuestionsOnce = false;
   final TextEditingController _theoryController = TextEditingController();
 
@@ -46,9 +50,41 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   void initState() {
     super.initState();
     _questions = (widget.questions == null || widget.questions!.isEmpty)
-        ? const []
+        ? []
         : widget.questions!;
-    _resumeIfNeeded();
+    
+    if (_questions.isEmpty) {
+      _fetchQuestions();
+    } else {
+      _resumeIfNeeded();
+    }
+  }
+
+  Future<void> _fetchQuestions() async {
+    setState(() => _isLoading = true);
+    try {
+      final result = await _service.fetchExamQuestions(
+        examType: widget.exam,
+        subject: widget.subject,
+        year: widget.year,
+        limit: widget.questionCount,
+      );
+      final list = result['questions'] as List;
+      if (mounted) {
+        setState(() {
+          _questions = list.map((e) => Map<String, dynamic>.from(e)).toList();
+          _isLoading = false;
+        });
+        _resumeIfNeeded();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load questions: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _resumeIfNeeded() async {
@@ -88,12 +124,26 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     if (_questions.isEmpty) {
       return Scaffold(
         appBar: AppBar(
-          automaticallyImplyLeading: index == 0,
+          automaticallyImplyLeading: true,
           title: Text(
-            '${widget.subject} — Q${index + 1}/${widget.questionCount}',
+            '${widget.subject}',
           ),
         ),
-        body: const Center(child: Text('Loading questions...')),
+        body: Center(
+          child: _isLoading
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('No questions found for this selection.'),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Go Back'),
+                    ),
+                  ],
+                ),
+        ),
       );
     }
     final totalCount = _questions.length;

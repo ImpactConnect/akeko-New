@@ -37,6 +37,10 @@ exports.seedResumePrompts = functions.https.onRequest(async (req, res) => {
         id: 'optimized_content_v1',
         template: `You are an expert resume writer. Using the provided experiences, education, skills, achievements, and ordering preferences, produce a tailored resume optimized for the specified job title, industry, requirements, and level.\nInputs:\nExperiences: {{experiences}}\nEducation: {{education}}\nSkills: {{skills}}\nAchievements: {{achievements}}\nOrder: {{order}}\nJobTitle: {{jobTitle}}\nIndustry: {{industry}}\nRequirements: {{requirements}}\nLevel: {{level}}\nOutput JSON keys: summary, experience (array of bullets), education (array), skills (grouped), certifications (array), ordering notes if any. Respond ONLY with minified JSON.`,
       },
+      {
+        id: 'optimize_resume_on_submit_v1',
+        template: `You are a professional resume writer. Your goal is to rewrite the user's resume to perfectly match the target job requirements while maintaining truthfulness.\n\nTARGET JOB:\nTitle: {{targetTitles}}\nIndustry: {{industryKeywords}}\nLevel: {{level}}\nRequirements: {{requirements}}\n\nCURRENT RESUME DATA:\nSummary: {{summary}}\nExperience: {{experience}}\nSkills: {{skills}}\n\nINSTRUCTIONS:\n1. Rewrite the "Summary" to be a powerful elevator pitch for the target role.\n2. Rewrite each "Experience" entry. Focus on achievements and impact. Use strong action verbs. Quantify where possible. Align with target requirements.\n3. Reorganize and refine "Skills". Group them logically (Technical, Soft, Tools, etc.). Prioritize skills relevant to the target job.\n4. Return the result as a JSON object with the exact same structure as the input, but with optimized content.\n\nOUTPUT JSON STRUCTURE:\n{\n  "summary": "...",\n  "experience": [ { "title": "...", "company": "...", "start": "...", "end": "...", "responsibilities": "...", "achievements": "...", "metrics": "..." } ],\n  "skills": { "technical": [...], "soft": [...], "languages": [...] }\n}\n\nRespond ONLY with valid minified JSON. Do not include markdown formatting.`,
+      },
     ];
 
     for (const p of prompts) {

@@ -24,6 +24,8 @@ if (EXAM_ONLY) {
   exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
   exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
   exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume;
+  exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
+  exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
   // AI Tutor functions
   exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
   exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
@@ -47,6 +49,8 @@ if (EXAM_ONLY) {
   exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
   exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
   exports.examSummarizeNotes = require('./examSummarizeNotes').examSummarizeNotes;
+  exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
+  exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
   // RAG pipeline functions
   exports.embedDocument = require('./embedDocument').embedDocument;
   exports.indexVectors = require('./indexVectors').indexVectors;

@@ -22,6 +22,7 @@ class ExamPrepSessionSetupPage extends StatefulWidget {
 class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   int questionCount = 10;
   String mode = 'Practice';
+  String? selectedYear;
   final _service = ExamPrepService();
 
   @override
@@ -44,6 +45,25 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
               divisions: 9,
               label: '$questionCount',
               onChanged: (v) => setState(() => questionCount = v.round()),
+            ),
+            const SizedBox(height: 12),
+            const Text('Year (Optional)'),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              ),
+              hint: const Text('All Years'),
+              value: selectedYear,
+              items: [
+                const DropdownMenuItem(value: null, child: Text('All Years')),
+                ...List.generate(16, (index) {
+                  final year = (2025 - index).toString();
+                  return DropdownMenuItem(value: year, child: Text(year));
+                }),
+              ],
+              onChanged: (v) => setState(() => selectedYear = v),
             ),
             const SizedBox(height: 12),
             const Text('Mode'),
@@ -80,8 +100,23 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
                       subject: widget.subject,
                       questionCount: questionCount,
                       mode: mode,
+                      year: selectedYear,
                     );
                     if (!mounted) return;
+                    
+                    // If mode is Practice, we might want to go to the new Chat-based practice
+                    // But for now, let's stick to the existing flow and update it later if needed.
+                    // Actually, the plan is to use AITutorChatPage for 'past_question_practice'.
+                    // So if it's a past question session (which this is), we should navigate there?
+                    // But wait, 'Practice' vs 'Exam Simulation' are modes within this context.
+                    // Let's assume for now we use the existing ExamQuestionPage but updated to fetch questions.
+                    // OR we navigate to AITutorChatPage if it's a "Practice" mode?
+                    // The user wants "Practice logic follows the same with the custom exam practice... only that the system will fetch from past questions".
+                    // Custom exam practice uses `note_question_page.dart` or `exam_question_page.dart`.
+                    // Let's keep using `exam_question_page.dart` but update IT to fetch from backend if needed.
+                    // OR, better yet, fetch questions HERE and pass them?
+                    // No, fetching should happen in the next screen or service.
+                    
                     Navigator.pushNamed(
                       context,
                       AppRoutes.examPrepQuestion,
@@ -91,6 +126,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
                         'questionCount': questionCount,
                         'mode': mode,
                         'sessionId': sessionId,
+                        'year': selectedYear,
                       },
                     );
                   } on FirebaseException catch (e) {
