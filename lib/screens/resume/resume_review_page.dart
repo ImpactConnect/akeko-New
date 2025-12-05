@@ -568,16 +568,19 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
   }
 
   Widget _buildTemplateSelector() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: Colors.white,
+      color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          const Text('Template: ', style: TextStyle(fontWeight: FontWeight.bold)),
+          Text('Template: ', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black)),
           const SizedBox(width: 8),
           Expanded(
             child: DropdownButton<String>(
               isExpanded: true,
+              dropdownColor: isDark ? const Color(0xFF2C2C2C) : Colors.white,
+              style: TextStyle(color: isDark ? Colors.white : Colors.black),
               value: ['ATS', 'Modern', 'One-page', 'Skill-based']
                       .contains(_selectedTemplate)
                   ? _selectedTemplate
@@ -588,7 +591,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
               onChanged: (v) {
                 if (v != null) setState(() => _selectedTemplate = v);
               },
-              underline: Container(height: 1, color: Colors.grey[300]),
+              underline: Container(height: 1, color: isDark ? Colors.grey[600] : Colors.grey[300]),
             ),
           ),
           const SizedBox(width: 16),
@@ -612,7 +615,9 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
   }
 
   Widget _buildBottomBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return BottomAppBar(
+      color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
         child: Row(
@@ -637,11 +642,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
             _BottomBarButton(
               icon: Icons.share,
               label: 'Share',
-              onTap: () {
-                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Sharing functionality coming soon!')),
-                );
-              },
+              onTap: _shareResume,
             ),
           ],
         ),
@@ -832,6 +833,24 @@ class _ModernLayout extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (data['profilePicture'] != null && data['profilePicture'].toString().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Center(
+                      child: Container(
+                        width: 120,
+                        height: 120,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          image: DecorationImage(
+                            image: FileImage(File(data['profilePicture'])),
+                            fit: BoxFit.cover,
+                          ),
+                          border: Border.all(color: Colors.white, width: 3),
+                        ),
+                      ),
+                    ),
+                  ),
                 Text(
                   '$firstName\n$lastName'.toUpperCase(),
                   style: const TextStyle(

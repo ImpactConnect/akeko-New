@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -54,6 +56,13 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
   final _roleRequirementsCtrl = TextEditingController();
   String _seniority = 'entry';
   String _template = 'ats';
+  
+  // Profile picture
+  String? _profileImage;
+  final ImagePicker _picker = ImagePicker();
+  
+  // AI optimization toggle
+  bool _useAiOptimization = true;
 
   @override
   void initState() {
@@ -78,6 +87,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
       _github.text = (d['contact']?['github'] ?? '').toString();
       _portfolio.text = (d['contact']?['portfolio'] ?? '').toString();
       _summary.text = (d['summary'] ?? '').toString();
+      _profileImage = d['profilePicture'];
 
       if (d['education'] is List) {
         _education = List<Map<String, String>>.from(
@@ -130,6 +140,15 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     } catch (_) {}
   }
 
+  Future<void> _pickImage() async {
+    final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
+    if (image != null) {
+      setState(() {
+        _profileImage = image.path;
+      });
+    }
+  }
+
   Future<void> _saveAll() async {
     setState(() => _saving = true);
     try {
@@ -155,32 +174,35 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         'seniority': _seniority,
       };
 
-      // Call AI Optimization
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Optimizing your resume with AI... this may take a minute'),
-            duration: Duration(seconds: 60),
-          ),
-        );
-      }
+      // Call AI Optimization only if enabled
+      Map<String, dynamic>? optimized;
+      if (_useAiOptimization) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Optimizing your resume with AI... this may take a minute'),
+              duration: Duration(seconds: 60),
+            ),
+          );
+        }
 
-      final optimized = await ResumeService().optimizeResumeOnSubmit(
-        resumeData: rawData,
-        targetJob: targetJob,
-      );
+        optimized = await ResumeService().optimizeResumeOnSubmit(
+          resumeData: rawData,
+          targetJob: targetJob,
+        );
+        
+        if (optimized == null && mounted) {
+           ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('AI optimization failed. Saving original version.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+      }
 
       // Use optimized data if available, otherwise fallback to raw
       final finalData = optimized ?? rawData;
-      
-      if (optimized == null && mounted) {
-         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('AI optimization failed. Saving original version.'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
 
       final docRef = widget.resumeId != null
           ? _db.collection('resumes').doc(widget.resumeId)
@@ -207,6 +229,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         'certifications': _certs,
         'target': targetJob,
         'template': _template,
+        'profilePicture': _profileImage,
         'updatedAt': FieldValue.serverTimestamp(),
         'createdAt': FieldValue.serverTimestamp(),
         'status': 'draft',
@@ -270,25 +293,55 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
   @override
   Widget build(BuildContext context) {
     final progress = (_step + 1) / _totalSteps;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Step ${_step + 1} of $_totalSteps'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(value: progress),
-        ),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: _buildCurrentStep(),
+    return Stack(
+      children: [
+        Scaffold(
+          appBar: AppBar(
+            title: Text('Step ${_step + 1} of $_totalSteps'),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(4),
+              child: LinearProgressIndicator(value: progress),
             ),
           ),
-          _buildBottomBar(),
-        ],
-      ),
+          body: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: _buildCurrentStep(),
+                ),
+              ),
+              _buildBottomBar(),
+            ],
+          ),
+        ),
+        if (_saving)
+          Container(
+            color: Colors.black.withOpacity(0.7),
+            child: Center(
+              child: Card(
+                margin: const EdgeInsets.all(32),
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 24),
+                      Text(
+                        _useAiOptimization 
+                          ? 'Optimizing your resume with AI...\nThis may take a minute'
+                          : 'Saving your resume...',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -357,6 +410,24 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         ),
         const SizedBox(height: 8),
         const Text('Let\'s start with your basic information.'),
+        const SizedBox(height: 24),
+        Center(
+          child: GestureDetector(
+            onTap: _pickImage,
+            child: CircleAvatar(
+              radius: 50,
+              backgroundColor: Colors.grey[200],
+              backgroundImage: _profileImage != null
+                  ? FileImage(File(_profileImage!))
+                  : null,
+              child: _profileImage == null
+                  ? const Icon(Icons.add_a_photo, size: 40, color: Colors.grey)
+                  : null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Center(child: Text('Tap to add profile picture (for Modern template)', style: Theme.of(context).textTheme.bodySmall)),
         const SizedBox(height: 24),
         Row(
           children: [
@@ -1193,12 +1264,28 @@ class _CertTileState extends State<_CertTile> {
               decoration: const InputDecoration(labelText: 'Issuing Body'),
               onChanged: (_) => _updateData()),
           const SizedBox(height: 8),
-          TextField(
-              controller: _dateCtrl,
-              textAlign: TextAlign.left,
-              textDirection: ui.TextDirection.ltr,
-              decoration: const InputDecoration(labelText: 'Date'),
-              onChanged: (_) => _updateData()),
+          GestureDetector(
+            onTap: () async {
+              final date = await pickDate(context, _dateCtrl.text);
+              if (date != null) {
+                setState(() {
+                  _dateCtrl.text = date;
+                  _updateData();
+                });
+              }
+            },
+            child: AbsorbPointer(
+              child: TextField(
+                controller: _dateCtrl,
+                textAlign: TextAlign.left,
+                textDirection: ui.TextDirection.ltr,
+                decoration: const InputDecoration(
+                  labelText: 'Date',
+                  suffixIcon: Icon(Icons.calendar_today),
+                ),
+              ),
+            ),
+          ),
         ]),
       ),
     );

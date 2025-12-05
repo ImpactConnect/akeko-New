@@ -1,13 +1,13 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
-const { callLLMGeneric, getResumeProviderConfig, getResumePrompt, fillPromptTemplate } = require('./utils/aiHandler');
+const { callLLMGeneric, getResumeProviderConfig, getResumePrompt, fillTemplate } = require('./utils/aiHandler');
 
 exports.optimizeResumeOnSubmit = functions.https.onRequest(async (req, res) => {
     try {
         const { resumeData = {}, targetJob = {} } = req.body || {};
         const db = admin.firestore();
         const providerCfg = await getResumeProviderConfig();
-        const promptTpl = await getResumePrompt(db, 'optimize_resume_on_submit_v1');
+        const promptTpl = await getResumePrompt( 'optimize_resume_on_submit_v1');
 
         if (!promptTpl) {
             return res.status(400).json({ error: 'Prompt optimize_resume_on_submit_v1 not found' });
@@ -24,10 +24,10 @@ exports.optimizeResumeOnSubmit = functions.https.onRequest(async (req, res) => {
             skills: JSON.stringify(resumeData.skills || {}),
         };
 
-        const prompt = fillPromptTemplate(promptTpl, variables);
+        const prompt = fillTemplate(promptTpl.content || promptTpl.template || '', variables);
 
         // Call LLM with a slightly lower temperature for consistency
-        const llmRes = await callLLMGeneric(providerCfg, prompt, { temperature: 0.3 });
+        const messages = [{ role: 'user', content: prompt }]; const llmRes = await callLLMGeneric(providerCfg, messages, { temperature: 0.3 });
 
         let optimizedData;
         try {

@@ -462,7 +462,7 @@ module.exports = {
     const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
     const defaultModel = (pid === 'google' || pid === 'gemini') ? 'gemini-1.5-flash' : 'gpt-4o-mini';
     return {
-      provider: pid,
+      providerId: pid,
       apiKey: resolvedKey,
       apiBase: d.apiBase || d.base_url || undefined,
       model: d.model || defaultModel,
