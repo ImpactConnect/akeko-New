@@ -744,21 +744,16 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           },
         ),
         const SizedBox(height: 24),
-        const Text('Select Resume Template',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _template,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-          items: const [
-            DropdownMenuItem(value: 'ats', child: Text('ATS')),
-            DropdownMenuItem(value: 'modern', child: Text('Modern')),
-            DropdownMenuItem(value: 'one-page', child: Text('One-page')),
-            DropdownMenuItem(value: 'skill-based', child: Text('Skill-based')),
-          ],
-          onChanged: (v) {
-            if (v != null) setState(() => _template = v);
-          },
+        Card(
+          color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.5),
+          child: SwitchListTile(
+            title: const Text('Enable AI Optimization'),
+            subtitle: const Text('Use AI to enhance your resume content'),
+            value: _useAiOptimization,
+            onChanged: (value) {
+              setState(() => _useAiOptimization = value);
+            },
+          ),
         ),
       ],
     );

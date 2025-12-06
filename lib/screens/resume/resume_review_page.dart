@@ -131,44 +131,8 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
   }
 
   Future<void> _handleExport() async {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Export Resume',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 16),
-            ListTile(
-              leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
-              title: const Text('Export as PDF'),
-              subtitle: const Text('Best for sharing and printing'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _exportAsPdf();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.description, color: Colors.blue),
-              title: const Text('Export as Word (.docx)'),
-              subtitle: const Text('Best for further editing'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _exportFormat('docx');
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+    // Directly call PDF export (removed DOCX option)
+    _exportAsPdf();
   }
 
   Future<void> _exportFormat(String format) async {
@@ -282,127 +246,208 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
 
   // Generate PDF from resume data
   Future<pw.Document> _generatePdf() async {
+    // Switch based on selected template (normalize to lowercase for comparison)
+    final template = _selectedTemplate.toLowerCase().replaceAll('-', '-');
+    switch (template) {
+      case 'modern':
+        return _generateModernPdf();
+      case 'one-page':
+        return _generateOnePagePdf();
+      case 'skill-based':
+      case 'skillbased':
+        return _generateSkillBasedPdf();
+      case 'ats':
+      default:
+        return _generateAtsPdf();
+    }
+  }
+
+  // ATS Template PDF Generator (matches preview exactly)
+  Future<pw.Document> _generateAtsPdf() async {
     final pdf = pw.Document();
     
     // Extract resume data
     final contact = _resumeData?['contact'] ?? {};
+    final firstName = contact['firstName'] ?? '';
+    final lastName = contact['lastName'] ?? '';
+    final email = contact['email'] ?? '';
+    final phone = contact['phone'] ?? '';
+    final location = contact['location'] ?? '';
     final summary = _resumeData?['summary'] ?? '';
     final experience = _resumeData?['experience'] as List? ?? [];
     final education = _resumeData?['education'] as List? ?? [];
     final skills = _resumeData?['skills'] ?? {};
-    final certs = _resumeData?['certifications'] as List? ?? [];
+    final technicalSkills = (skills['technical'] as List?) ?? [];
+    final softSkills = (skills['soft'] as List?) ?? [];
+    final languages = (skills['languages'] as List?) ?? [];
     
-    // Create PDF pages
+    // Define blueGrey color (matches preview)
+    final blueGrey = PdfColor.fromInt(0xFF607D8B);
+    
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(32),
+        margin: const pw.EdgeInsets.all(48),
         build: (context) {
           return [
-            // Header with name
-            pw.Header(
-              level: 0,
-              child: pw.Text(
-                '${contact['firstName'] ?? ''} ${contact['lastName'] ?? ''}',
-                style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+            // Centered Name and Contact
+            pw.Center(
+              child: pw.Column(
+                children: [
+                  pw.Text(
+                    '$firstName $lastName'.toUpperCase(),
+                    style: pw.TextStyle(
+                      fontSize: 24,
+                      fontWeight: pw.FontWeight.bold,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  pw.SizedBox(height: 8),
+                  pw.Text(
+                    [email, phone, location].where((e) => e.toString().isNotEmpty).join(' | '),
+                    style: pw.TextStyle(color: PdfColors.grey800, fontSize: 11),
+                  ),
+                ],
               ),
             ),
-            pw.SizedBox(height: 10),
-            
-            // Contact info
-            pw.Text('${contact['email'] ?? ''} | ${contact['phone'] ?? ''}'),
-            if (contact['location'] != null && contact['location'].toString().isNotEmpty)
-              pw.Text('${contact['location']}'),
-            if (contact['linkedin'] != null && contact['linkedin'].toString().isNotEmpty)
-              pw.Text('LinkedIn: ${contact['linkedin']}'),
-            pw.SizedBox(height: 20),
+            pw.Container(height: 1, color: PdfColors.black, margin: const pw.EdgeInsets.only(top: 16, bottom: 16)),
             
             // Professional Summary
             if (summary.toString().isNotEmpty) ...[
-              pw.Header(level: 1, text: 'PROFESSIONAL SUMMARY'),
-              pw.SizedBox(height: 5),
-              pw.Text(summary.toString()),
-              pw.SizedBox(height: 15),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'PROFESSIONAL SUMMARY',
+                    style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blueGrey),
+                  ),
+                  pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
+                  pw.Text(summary.toString(), style: const pw.TextStyle(height: 1.5, fontSize: 11)),
+                  pw.SizedBox(height: 24),
+                ],
+              ),
             ],
             
             // Experience
             if (experience.isNotEmpty) ...[
-              pw.Header(level: 1, text: 'EXPERIENCE'),
-              pw.SizedBox(height: 5),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'EXPERIENCE',
+                    style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blueGrey),
+                  ),
+                  pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
+                ],
+              ),
               ...experience.map((exp) {
-                return pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      exp['title'] ?? 'Position',
-                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
-                    ),
-                    pw.Text(
-                      '${exp['company'] ?? 'Company'} | ${exp['start'] ?? ''} - ${exp['end'] ?? ''}',
-                      style: const pw.TextStyle(fontSize: 10),
-                    ),
-                    if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty)
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.only(left: 10, top: 5),
-                        child: pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 10)),
+                return pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 16),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text(
+                            exp['title'] ?? '',
+                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 14),
+                          ),
+                          pw.Text(
+                            '${exp['start'] ?? ''} - ${exp['end'] ?? ''}',
+                            style: pw.TextStyle(color: PdfColors.grey, fontSize: 11),
+                          ),
+                        ],
                       ),
-                    pw.SizedBox(height: 10),
-                  ],
+                      pw.Text(
+                        exp['company'] ?? '',
+                        style: pw.TextStyle(fontStyle: pw.FontStyle.italic, fontSize: 12),
+                      ),
+                      pw.SizedBox(height: 4),
+                      if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
+                        pw.Text(
+                          exp['responsibilities'].toString(),
+                          style: const pw.TextStyle(height: 1.4, fontSize: 11),
+                        ),
+                        pw.SizedBox(height: 8),
+                      ],
+                      if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
+                        pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                        pw.SizedBox(height: 4),
+                        pw.Text(
+                          exp['achievements'].toString(),
+                          style: pw.TextStyle(height: 1.4, fontSize: 11, color: PdfColors.grey900),
+                        ),
+                        pw.SizedBox(height: 8),
+                      ],
+                      if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
+                        pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                        pw.SizedBox(height: 4),
+                        pw.Text(
+                          exp['metrics'].toString(),
+                          style: pw.TextStyle(height: 1.4, fontSize: 11, color: PdfColors.grey900),
+                        ),
+                      ],
+                    ],
+                  ),
                 );
               }).toList(),
-              pw.SizedBox(height: 10),
+              pw.SizedBox(height: 16),
             ],
             
             // Education
             if (education.isNotEmpty) ...[
-              pw.Header(level: 1, text: 'EDUCATION'),
-              pw.SizedBox(height: 5),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'EDUCATION',
+                    style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blueGrey),
+                  ),
+                  pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
+                ],
+              ),
               ...education.map((edu) {
-                return pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      '${edu['degree'] ?? 'Degree'} in ${edu['field'] ?? 'Field'}',
-                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11),
-                    ),
-                    pw.Text(
-                      '${edu['school'] ?? 'School'} | ${edu['start'] ?? ''} - ${edu['end'] ?? ''}',
-                      style: const pw.TextStyle(fontSize: 10),
-                    ),
-                    pw.SizedBox(height: 8),
-                  ],
+                return pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 12),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        edu['school'] ?? '',
+                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
+                      ),
+                      pw.Text(
+                        edu['degree'] ?? '',
+                        style: const pw.TextStyle(fontSize: 11),
+                      ),
+                      pw.Text(
+                        '${edu['start'] ?? ''} - ${edu['end'] ?? ''}',
+                        style: pw.TextStyle(color: PdfColors.grey700, fontSize: 10),
+                      ),
+                    ],
+                  ),
                 );
               }).toList(),
-              pw.SizedBox(height: 10),
+              pw.SizedBox(height: 16),
             ],
             
             // Skills
-            if (skills['technical'] != null || skills['soft'] != null) ...[
-              pw.Header(level: 1, text: 'SKILLS'),
-              pw.SizedBox(height: 5),
-              if (skills['technical'] != null && (skills['technical'] as List).isNotEmpty)
-                pw.Text(
-                  'Technical: ${(skills['technical'] as List).join(', ')}',
-                  style: const pw.TextStyle(fontSize: 10),
-                ),
-              if (skills['soft'] != null && (skills['soft'] as List).isNotEmpty)
-                pw.Text(
-                  'Soft Skills: ${(skills['soft'] as List).join(', ')}',
-                  style: const pw.TextStyle(fontSize: 10),
-                ),
-              pw.SizedBox(height: 10),
-            ],
-            
-            // Certifications
-            if (certs.isNotEmpty) ...[
-              pw.Header(level: 1, text: 'CERTIFICATIONS'),
-              pw.SizedBox(height: 5),
-              ...certs.map((cert) {
-                return pw.Text(
-                  '• ${cert['name'] ?? 'Certificate'} - ${cert['issuer'] ?? ''}',
-                  style: const pw.TextStyle(fontSize: 10),
-                );
-              }).toList(),
+            if (technicalSkills.isNotEmpty || softSkills.isNotEmpty || languages.isNotEmpty) ...[
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'SKILLS',
+                    style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blueGrey),
+                  ),
+                  pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
+                  pw.Text(
+                    [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).join(' • '),
+                    style: const pw.TextStyle(height: 1.5, fontSize: 11),
+                  ),
+                ],
+              ),
             ],
           ];
         },
@@ -411,6 +456,548 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     
     return pdf;
   }
+
+  // Modern Template PDF Generator (Two-column dark sidebar - matches preview)
+  Future<pw.Document> _generateModernPdf() async {
+    final pdf = pw.Document();
+    
+    final contact = _resumeData?['contact'] ?? {};
+    final firstName = contact['firstName'] ?? '';
+    final lastName = contact['lastName'] ?? '';
+    final email = contact['email'] ?? '';
+    final phone = contact['phone'] ?? '';
+    final location = contact['location'] ?? '';
+    final summary = _resumeData?['summary'] ?? '';
+    final experience = _resumeData?['experience'] as List? ?? [];
+    final education = _resumeData?['education'] as List? ?? [];
+    final skills = _resumeData?['skills'] ?? {};
+    final technicalSkills = (skills['technical'] as List?) ?? [];
+    final softSkills = (skills['soft'] as List?) ?? [];
+    final languages = (skills['languages'] as List?) ?? [];
+    final allSkills = [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).toList();
+    
+    final darkBlue = PdfColor.fromHex('#2C3E50');
+    final sidebarWidth = 180.0;
+
+    // Load profile image if available
+    pw.MemoryImage? profileImage;
+    if (_resumeData?['profilePicture'] != null && _resumeData!['profilePicture'].toString().isNotEmpty) {
+      try {
+        final file = File(_resumeData!['profilePicture']);
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+          profileImage = pw.MemoryImage(bytes);
+        }
+      } catch (e) {
+        print('Error loading profile image: $e');
+      }
+    }
+
+    // SVG Icons
+    final emailIcon = pw.SvgImage(svg: '<svg viewBox="0 0 24 24"><path fill="#ffffff" d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>');
+    final phoneIcon = pw.SvgImage(svg: '<svg viewBox="0 0 24 24"><path fill="#ffffff" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 1.25 0 2.45.19 3.57.57.35.11.74.03 1.02-.24l2.2-2.2z"/></svg>');
+    final locationIcon = pw.SvgImage(svg: '<svg viewBox="0 0 24 24"><path fill="#ffffff" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>');
+    
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: pw.EdgeInsets.zero,
+        build: (context) => [
+          pw.FullPage(
+            ignoreMargins: true,
+            child: pw.Stack(
+              children: [
+                // Full-height dark sidebar background
+                pw.Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: pw.Container(
+                    width: sidebarWidth,
+                    color: darkBlue,
+                  ),
+                ),
+                // Content row
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    // Sidebar content
+                    pw.Container(
+                      width: sidebarWidth,
+                      padding: const pw.EdgeInsets.all(28),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          // Circular profile image
+                          pw.Center(
+                            child: pw.Container(
+                              width: 100,
+                              height: 100,
+                              decoration: pw.BoxDecoration(
+                                shape: pw.BoxShape.circle,
+                                border: pw.Border.all(color: PdfColors.white, width: 3),
+                                color: PdfColor.fromInt(0xFF4A5F7F),
+                                image: profileImage != null ? pw.DecorationImage(image: profileImage, fit: pw.BoxFit.cover) : null,
+                              ),
+                            ),
+                          ),
+                          pw.SizedBox(height: 24),
+                          
+                          // Name (multiline, uppercase, auto-sized)
+                          pw.FittedBox(
+                            fit: pw.BoxFit.scaleDown,
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text(
+                              '$firstName\n$lastName'.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold, color: PdfColors.white, height: 1.1),
+                            ),
+                          ),
+                          pw.SizedBox(height: 40),
+                          
+                          // Contact section
+                          pw.Text('CONTACT', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                          pw.SizedBox(height: 12),
+                          if (email.isNotEmpty) ...[
+                            pw.Row(children: [
+                              pw.Container(width: 14, height: 14, child: emailIcon),
+                              pw.SizedBox(width: 6),
+                              pw.Expanded(child: pw.Text(email, style: const pw.TextStyle(color: PdfColors.white, fontSize: 10))),
+                            ]),
+                            pw.SizedBox(height: 8),
+                          ],
+                          if (phone.isNotEmpty) ...[
+                            pw.Row(children: [
+                              pw.Container(width: 14, height: 14, child: phoneIcon),
+                              pw.SizedBox(width: 6),
+                              pw.Expanded(child: pw.Text(phone, style: const pw.TextStyle(color: PdfColors.white, fontSize: 10))),
+                            ]),
+                            pw.SizedBox(height: 8),
+                          ],
+                          if (location.isNotEmpty)
+                            pw.Row(children: [
+                              pw.Container(width: 14, height: 14, child: locationIcon),
+                              pw.SizedBox(width: 6),
+                              pw.Expanded(child: pw.Text(location, style: const pw.TextStyle(color: PdfColors.white, fontSize: 10))),
+                            ]),
+                          pw.SizedBox(height: 28),
+                          
+                          // Skills as chips
+                          if (allSkills.isNotEmpty) ...[
+                            pw.Text('SKILLS', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                            pw.SizedBox(height: 12),
+                            pw.Wrap(
+                              spacing: 5,
+                              runSpacing: 5,
+                              children: allSkills.map((skill) => pw.Container(
+                                padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: pw.BoxDecoration(
+                                  color: PdfColors.white,
+                                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(12)),
+                                ),
+                                child: pw.Text(skill.toString(), style: pw.TextStyle(color: darkBlue, fontSize: 9)),
+                              )).toList(),
+                            ),
+                            pw.SizedBox(height: 28),
+                          ],
+                          
+                          // Education
+                          if (education.isNotEmpty) ...[
+                            pw.Text('EDUCATION', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                            pw.SizedBox(height: 12),
+                            ...education.map((edu) => pw.Padding(
+                              padding: const pw.EdgeInsets.only(bottom: 16),
+                              child: pw.Column(
+                                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                children: [
+                                  pw.Text(edu['school'] ?? '', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                                  pw.SizedBox(height: 3),
+                                  pw.Text(edu['degree'] ?? '', style: pw.TextStyle(color: PdfColor.fromInt(0xFFCCCCCC), fontSize: 10)),
+                                  pw.Text('${edu['start'] ?? ''} - ${edu['end'] ?? ''}', style: pw.TextStyle(color: PdfColor.fromInt(0xFFAAAAAA), fontSize: 9)),
+                                ],
+                              ),
+                            )).toList(),
+                          ],
+                        ],
+                      ),
+                    ),
+                    
+                    // Main content area
+                    pw.Expanded(
+                      child: pw.Padding(
+                        padding: const pw.EdgeInsets.all(36),
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            if (summary.toString().isNotEmpty) ...[
+                              pw.Text('PROFILE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
+                              pw.Container(height: 3, width: 60, color: darkBlue, margin: const pw.EdgeInsets.only(top: 4, bottom: 12)),
+                              pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 11, height: 1.5)),
+                              pw.SizedBox(height: 24),
+                            ],
+                            
+                            if (experience.isNotEmpty) ...[
+                              pw.Text('EXPERIENCE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
+                              pw.Container(height: 3, width: 60, color: darkBlue, margin: const pw.EdgeInsets.only(top: 4, bottom: 12)),
+                              ...experience.map((exp) => pw.Padding(
+                                padding: const pw.EdgeInsets.only(bottom: 18),
+                                child: pw.Column(
+                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                  children: [
+                                    pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+                                    pw.Text('${exp['company'] ?? ''} | ${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                                    pw.SizedBox(height: 6),
+                                    if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
+                                      pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                                      pw.SizedBox(height: 6),
+                                    ],
+                                    if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
+                                      pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                                      pw.SizedBox(height: 3),
+                                      pw.Text(exp['achievements'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                                      pw.SizedBox(height: 6),
+                                    ],
+                                    if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
+                                      pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                                      pw.SizedBox(height: 3),
+                                      pw.Text(exp['metrics'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                                    ],
+                                  ],
+                                ),
+                              )).toList(),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    
+    return pdf;
+  }
+
+
+
+  // One-Page Template PDF Generator (Two-column compact layout - matches preview)
+  Future<pw.Document> _generateOnePagePdf() async {
+    final pdf = pw.Document();
+    
+    final contact = _resumeData?['contact'] ?? {};
+    final firstName = contact['firstName'] ?? '';
+    final lastName = contact['lastName'] ?? '';
+    final email = contact['email'] ?? '';
+    final phone = contact['phone'] ?? '';
+    final location = contact['location'] ?? '';
+    final summary = _resumeData?['summary'] ?? '';
+    final experience = _resumeData?['experience'] as List? ?? [];
+    final education = _resumeData?['education'] as List? ?? [];
+    final skills = _resumeData?['skills'] ?? {};
+    final technicalSkills = (skills['technical'] as List?) ?? [];
+    final softSkills = (skills['soft'] as List?) ?? [];
+    final languages = (skills['languages'] as List?) ?? [];
+    final allSkills = [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).toList();
+    
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
+        build: (context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              // Header
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('$firstName $lastName', style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold)),
+                      pw.Text('Software Developer', style: pw.TextStyle(fontSize: 14, color: PdfColors.grey600)),
+                    ],
+                  ),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text(email, style: const pw.TextStyle(fontSize: 10)),
+                      pw.Text(phone, style: const pw.TextStyle(fontSize: 10)),
+                      pw.Text(location, style: const pw.TextStyle(fontSize: 10)),
+                    ],
+                  ),
+                ],
+              ),
+              pw.SizedBox(height: 16),
+              pw.Divider(thickness: 1.5, color: PdfColors.grey800),
+              pw.SizedBox(height: 16),
+              
+              // Two Column Layout
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  // Left column: Profile and Experience
+                  pw.Expanded(
+                    flex: 3,
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        if (summary.toString().isNotEmpty) ...[
+                          pw.Text('PROFILE', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          pw.SizedBox(height: 6),
+                          pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                          pw.SizedBox(height: 16),
+                        ],
+                        
+                        if (experience.isNotEmpty) ...[
+                          pw.Text('EXPERIENCE', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          pw.SizedBox(height: 6),
+                          ...experience.map((exp) => pw.Padding(
+                            padding: const pw.EdgeInsets.only(bottom: 12),
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                                pw.Text('${exp['company'] ?? ''}', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700, fontStyle: pw.FontStyle.italic)),
+                                pw.Text('${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                                if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
+                                  pw.SizedBox(height: 3),
+                                  pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 9, height: 1.3)),
+                                ],
+                                if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
+                                  pw.SizedBox(height: 3),
+                                  pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                                  pw.Text(exp['achievements'].toString(), style: const pw.TextStyle(fontSize: 9, height: 1.3)),
+                                ],
+                                if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
+                                  pw.SizedBox(height: 2),
+                                  pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                                  pw.Text(exp['metrics'].toString(), style: const pw.TextStyle(fontSize: 9, height: 1.3)),
+                                ],
+                              ],
+                            ),
+                          )).toList(),
+                        ],
+                      ],
+                    ),
+                  ),
+                  
+                  pw.SizedBox(width: 24),
+                  
+                  // Right column: Skills and Education
+                  pw.Expanded(
+                    flex: 2,
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        if (allSkills.isNotEmpty) ...[
+                          pw.Text('SKILLS', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          pw.SizedBox(height: 6),
+                          pw.Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: allSkills.map((skill) => pw.Container(
+                              padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                              decoration: pw.BoxDecoration(
+                                border: pw.Border.all(color: PdfColors.grey400),
+                                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+                              ),
+                              child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 8)),
+                            )).toList(),
+                          ),
+                          pw.SizedBox(height: 16),
+                        ],
+                        
+                        if (education.isNotEmpty) ...[
+                          pw.Text('EDUCATION', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          pw.SizedBox(height: 6),
+                          ...education.map((edu) => pw.Padding(
+                            padding: const pw.EdgeInsets.only(bottom: 10),
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(edu['school'] ?? '', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                                pw.Text(edu['degree'] ?? '', style: const pw.TextStyle(fontSize: 9)),
+                                pw.Text('${edu['start'] ?? ''} - ${edu['end'] ?? ''}', style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                              ],
+                            ),
+                          )).toList(),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    
+    return pdf;
+  }
+
+  // Skill-Based Template PDF Generator (Skills-focused layout)
+  Future<pw.Document> _generateSkillBasedPdf() async {
+    final pdf = pw.Document();
+    
+    // Extract resume data
+    final contact = _resumeData?['contact'] ?? {};
+    final summary = _resumeData?['summary'] ?? '';
+    final experience = _resumeData?['experience'] as List? ?? [];
+    final education = _resumeData?['education'] as List? ?? [];
+    final skills = _resumeData?['skills'] ?? {};
+    final technicalSkills = (skills['technical'] as List?) ?? [];
+    final softSkills = (skills['soft'] as List?) ?? [];
+    final languages = (skills['languages'] as List?) ?? [];
+    
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (context) {
+          return [
+            // Header
+            pw.Center(
+              child: pw.Text(
+                '${contact['firstName'] ?? ''} ${contact['lastName'] ?? ''}',
+                style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
+              ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Center(
+              child: pw.Text(
+                '${contact['email'] ?? ''} | ${contact['phone'] ?? ''} | ${contact['location'] ?? ''}',
+                style: const pw.TextStyle(fontSize: 9),
+              ),
+            ),
+            pw.SizedBox(height: 16),
+            
+            // Summary
+            if (summary.toString().isNotEmpty) ...[
+              pw.Text(summary.toString(), textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 10)),
+              pw.SizedBox(height: 16),
+            ],
+            
+            // Skills sections (prominently featured)
+            pw.Text('CORE COMPETENCIES', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+            pw.Divider(thickness: 2),
+            pw.SizedBox(height: 8),
+            
+            if (technicalSkills.isNotEmpty) ...[
+              pw.Text('Technical Skills', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 4),
+              pw.Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: technicalSkills.map((skill) => pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey600),
+                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+                  ),
+                  child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 9)),
+                )).toList(),
+              ),
+              pw.SizedBox(height: 12),
+            ],
+            
+            if (softSkills.isNotEmpty) ...[
+              pw.Text('Soft Skills', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 4),
+              pw.Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: softSkills.map((skill) => pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey600),
+                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+                  ),
+                  child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 9)),
+                )).toList(),
+              ),
+              pw.SizedBox(height: 12),
+            ],
+            
+            if (languages.isNotEmpty) ...[
+              pw.Text('Languages', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 4),
+              pw.Text(languages.join(', '), style: const pw.TextStyle(fontSize: 9)),
+              pw.SizedBox(height: 16),
+            ],
+            
+            // Experience
+            if (experience.isNotEmpty) ...[
+              pw.Text('PROFESSIONAL EXPERIENCE', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+              pw.Divider(thickness: 2),
+              pw.SizedBox(height: 8),
+              ...experience.map((exp) => pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 14),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('${exp['company']} | ${exp['start']} - ${exp['end']}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                    if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty)
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 4),
+                        child: pw.Text(exp['responsibilities'], style: const pw.TextStyle(fontSize: 9)),
+                      ),
+                    if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 6),
+                        child: pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 2),
+                        child: pw.Text(exp['achievements'], style: const pw.TextStyle(fontSize: 9)),
+                      ),
+                    ],
+                    if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 6),
+                        child: pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 2),
+                        child: pw.Text(exp['metrics'], style: const pw.TextStyle(fontSize: 9)),
+                      ),
+                    ],
+                  ],
+                ),
+              )).toList(),
+              pw.SizedBox(height: 12),
+            ],
+            
+            // Education
+            if (education.isNotEmpty) ...[
+              pw.Text('EDUCATION', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+              pw.Divider(thickness: 2),
+              pw.SizedBox(height: 8),
+              ...education.map((edu) => pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 8),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('${edu['degree']} in ${edu['field']}', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('${edu['school']} | ${edu['start']} - ${edu['end']}', style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              )).toList(),
+            ],
+          ];
+        },
+      ),
+    );
+    
+    return pdf;
+  }
+
 
   // Export resume as PDF to device
   Future<void> _exportAsPdf() async {
@@ -953,14 +1540,39 @@ class _ModernLayout extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              Text(
-                                  e['responsibilities'] ??
-                                      e['description'] ??
-                                      '',
-                                  style: const TextStyle(
-                                      height: 1.5,
-                                      fontSize: 14,
-                                      color: Colors.black87)),
+                              if (e['responsibilities'] != null && e['responsibilities'].toString().isNotEmpty)
+                                Text(
+                                    e['responsibilities'] ??
+                                        e['description'] ??
+                                        '',
+                                    style: const TextStyle(
+                                        height: 1.5,
+                                        fontSize: 14,
+                                        color: Colors.black87)),
+                              if (e['achievements'] != null && e['achievements'].toString().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Key Achievements:',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF2C3E50)),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  e['achievements'].toString(),
+                                  style: const TextStyle(height: 1.5, fontSize: 14, color: Colors.black87),
+                                ),
+                              ],
+                              if (e['metrics'] != null && e['metrics'].toString().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Metrics:',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF2C3E50)),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  e['metrics'].toString(),
+                                  style: const TextStyle(height: 1.5, fontSize: 14, color: Colors.black87),
+                                ),
+                              ],
                             ],
                           ),
                         )),
@@ -1062,12 +1674,37 @@ class _OnePageLayout extends StatelessWidget {
                                     style: TextStyle(
                                         fontSize: 12, color: Colors.grey[700])),
                                 const SizedBox(height: 4),
-                                Text(
-                                    e['responsibilities'] ??
-                                        e['description'] ??
-                                        '',
-                                    style: const TextStyle(
-                                        fontSize: 13, height: 1.4)),
+                                if (e['responsibilities'] != null && e['responsibilities'].toString().isNotEmpty)
+                                  Text(
+                                      e['responsibilities'] ??
+                                          e['description'] ??
+                                          '',
+                                      style: const TextStyle(
+                                          fontSize: 13, height: 1.4)),
+                                if (e['achievements'] != null && e['achievements'].toString().isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Key Achievements:',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    e['achievements'].toString(),
+                                    style: const TextStyle(fontSize: 12, height: 1.4),
+                                  ),
+                                ],
+                                if (e['metrics'] != null && e['metrics'].toString().isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Metrics:',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    e['metrics'].toString(),
+                                    style: const TextStyle(fontSize: 12, height: 1.4),
+                                  ),
+                                ],
                               ],
                             ),
                           )),
@@ -1218,8 +1855,33 @@ class _SkillBasedLayout extends StatelessWidget {
                           style: const TextStyle(
                               fontStyle: FontStyle.italic, color: Colors.teal)),
                       const SizedBox(height: 8),
-                      Text(e['responsibilities'] ?? e['description'] ?? '',
-                          style: const TextStyle(height: 1.5)),
+                      if (e['responsibilities'] != null && e['responsibilities'].toString().isNotEmpty)
+                        Text(e['responsibilities'] ?? e['description'] ?? '',
+                            style: const TextStyle(height: 1.5)),
+                      if (e['achievements'] != null && e['achievements'].toString().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Key Achievements:',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          e['achievements'].toString(),
+                          style: const TextStyle(height: 1.5),
+                        ),
+                      ],
+                      if (e['metrics'] != null && e['metrics'].toString().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Metrics:',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          e['metrics'].toString(),
+                          style: const TextStyle(height: 1.5),
+                        ),
+                      ],
                     ],
                   ),
                 )),
@@ -1437,6 +2099,8 @@ class _ExperienceItem extends StatelessWidget {
     final start = data['start'] ?? '';
     final end = data['end'] ?? '';
     final desc = data['responsibilities'] ?? data['description'] ?? '';
+    final achievements = data['achievements'] ?? '';
+    final metrics = data['metrics'] ?? '';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -1454,7 +2118,21 @@ class _ExperienceItem extends StatelessWidget {
           ),
           Text(company, style: const TextStyle(fontStyle: FontStyle.italic)),
           const SizedBox(height: 4),
-          Text(desc.toString(), style: const TextStyle(height: 1.4)),
+          if (desc.toString().isNotEmpty) ...[
+            Text(desc.toString(), style: const TextStyle(height: 1.4)),
+            const SizedBox(height: 8),
+          ],
+          if (achievements.toString().isNotEmpty) ...[
+            Text('Key Achievements:', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 4),
+            Text(achievements.toString(), style: const TextStyle(height: 1.4, color: Colors.black87)),
+            const SizedBox(height: 8),
+          ],
+          if (metrics.toString().isNotEmpty) ...[
+            Text('Metrics:', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 4),
+            Text(metrics.toString(), style: const TextStyle(height: 1.4, color: Colors.black87)),
+          ],
         ],
       ),
     );
@@ -1490,3 +2168,4 @@ class _EducationItem extends StatelessWidget {
     );
   }
 }
+
