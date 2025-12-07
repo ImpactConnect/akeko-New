@@ -105,6 +105,7 @@ class ResumeService {
       Constants.functionsBaseUrl + Constants.optimizeResumeOnSubmitEndpoint,
     );
     try {
+      print('Calling optimizeResumeOnSubmit: $url');
       final res = await http.post(
         url,
         headers: {'Content-Type': 'application/json'},
@@ -114,8 +115,13 @@ class ResumeService {
         }),
       ).timeout(const Duration(seconds: 60)); // Longer timeout for full optimization
 
+      print('Response status: ${res.statusCode}');
+      print('Response body: ${res.body}');
+
       if (res.statusCode == 200) {
         return jsonDecode(res.body) as Map<String, dynamic>;
+      } else {
+        print('Error: Server returned ${res.statusCode}');
       }
     } catch (e) {
       print('Optimize on submit error: $e');

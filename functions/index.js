@@ -26,6 +26,7 @@ if (EXAM_ONLY) {
   exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume;
   exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
   exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
+  exports.resumeChat = require('./resumeChat').resumeChat;
   // AI Tutor functions
   exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
   exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;

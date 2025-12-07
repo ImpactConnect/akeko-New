@@ -12,6 +12,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'resume_chat_page.dart';
 import '../../routes/app_routes.dart';
+import '../../services/resume_service.dart';
 
 class ResumeReviewPage extends StatefulWidget {
   final String resumeId;
@@ -71,64 +72,70 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     }
   }
 
-  Future<void> _regenerateResume() async {
-    setState(() => _busy = true);
-    try {
-      final url = Uri.parse(
-        Constants.functionsBaseUrl + Constants.generateResumeEndpoint,
-      );
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'resumeId': widget.resumeId}),
-      ).timeout(const Duration(seconds: 45)); // Increased timeout for AI generation
+  Map<String, dynamic> _sanitizeData(Map<String, dynamic> data) {
+    final sanitized = <String, dynamic>{};
+    data.forEach((key, value) {
+      if (value is Timestamp) {
+        sanitized[key] = value.toDate().toIso8601String();
+      } else if (value is Map) {
+        sanitized[key] = _sanitizeData(Map<String, dynamic>.from(value));
+      } else if (value is List) {
+        sanitized[key] = value.map((e) {
+          if (e is Map) return _sanitizeData(Map<String, dynamic>.from(e));
+          if (e is Timestamp) return e.toDate().toIso8601String();
+          return e;
+        }).toList();
+      } else {
+        sanitized[key] = value;
+      }
+    });
+    return sanitized;
+  }
 
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body) as Map<String, dynamic>;
-        setState(() => _generatedData = data['generated']);
+  Future<void> _regenerateResume() async {
+    if (_resumeData == null) return;
+
+    setState(() => _busy = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Regenerating resume with AI... this may take a moment.')),
+    );
+    
+    try {
+      // Sanitize data to handle Firestore Timestamps
+      final cleanData = _sanitizeData(_resumeData!);
+      
+      final targetJob = cleanData['target'] is Map 
+          ? cleanData['target'] as Map<String, dynamic> 
+          : <String, dynamic>{};
+          
+      // Use the service that is known to work
+      final optimized = await ResumeService().optimizeResumeOnSubmit(
+        resumeData: cleanData,
+        targetJob: targetJob,
+      );
+
+      if (optimized != null) {
+        setState(() => _generatedData = optimized);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Resume regenerated successfully!')),
+            const SnackBar(content: Text('Resume regenerated and optimized successfully!')),
           );
         }
       } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Regenerate failed: ${res.statusCode}')),
-          );
-        }
-      }
-    } on SocketException {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No internet connection. Please check your network and try again.'),
-            duration: Duration(seconds: 4),
-          ),
-        );
-      }
-    } on TimeoutException {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Request timed out. Please try again.'),
-            duration: Duration(seconds: 4),
-          ),
-        );
+        throw Exception('AI optimization returned null');
       }
     } catch (e) {
+      debugPrint('Error regenerating resume: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString().contains('Failed host lookup') ? 'No internet connection' : e.toString()}'),
-            duration: const Duration(seconds: 4),
-          ),
+          SnackBar(content: Text('Regenerate failed: $e')),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
 
   Future<void> _handleExport() async {
     // Directly call PDF export (removed DOCX option)
