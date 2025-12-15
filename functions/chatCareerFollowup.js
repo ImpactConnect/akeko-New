@@ -2,7 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getAIConfig, getPromptTemplate, fillTemplate, callLLMCareer } = require('./utils/aiHandler');
 
-exports.chatCareerFollowup = functions.runWith({ secrets: ['OPENAI_API_KEY'] }).https.onCall(async (data, context) => {
+exports.chatCareerFollowup = functions.https.onCall({ secrets: ['OPENAI_API_KEY'] }, async (data, context) => {
   try {
     const { chatId, reportId, message } = data || {};
     const userId = context.auth?.uid;

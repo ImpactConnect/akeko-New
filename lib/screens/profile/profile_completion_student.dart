@@ -1,11 +1,18 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image/image.dart' as img;
 import '../../services/user_service.dart';
 import '../../routes/app_routes.dart';
+import '../../widgets/profile/step_progress_indicator.dart';
+import '../../widgets/dialogs/celebration_dialogs.dart';
+import '../../utils/error_messages.dart';
+
 
 class ProfileCompletionStudent extends StatefulWidget {
   const ProfileCompletionStudent({super.key});
@@ -16,6 +23,11 @@ class ProfileCompletionStudent extends StatefulWidget {
 }
 
 class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
+  final PageController _pageController = PageController();
+  int _currentStep = 0;
+  final int _totalSteps = 4;
+
+  // Controllers
   final _nameController = TextEditingController();
   final _stateCityController = TextEditingController();
   final _institutionController = TextEditingController();
@@ -24,12 +36,14 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
   final _dobController = TextEditingController();
   final _otherInterestController = TextEditingController();
 
-  String? _gender; // Male / Female
+  // State variables
+  String? _gender;
   String? _country;
   File? _profileImageFile;
-  String? _educationLevel; // Secondary / Undergraduate / Graduate
+  String? _educationLevel;
   final Set<String> _careerInterests = {};
   DateTime? _dob;
+  bool _isUploading = false;
 
   static const List<String> _countries = [
     'Nigeria',
@@ -81,6 +95,20 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
   void initState() {
     super.initState();
     _loadPrefill();
+    _loadDraft();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _nameController.dispose();
+    _stateCityController.dispose();
+    _institutionController.dispose();
+    _courseController.dispose();
+    _bioController.dispose();
+    _dobController.dispose();
+    _otherInterestController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadPrefill() async {
@@ -91,6 +119,113 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     }
   }
 
+  Future<void> _loadDraft() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('profile_draft')
+          .doc('student')
+          .get();
+
+      if (doc.exists && mounted) {
+        final data = doc.data()!;
+        setState(() {
+          _currentStep = data['step'] ?? 0;
+          
+          // Load basic info
+          if (data['basicInfo'] != null) {
+            final basic = data['basicInfo'] as Map<String, dynamic>;
+            if (basic['fullName'] != null) _nameController.text = basic['fullName'];
+            _gender = basic['gender'];
+            _country = basic['country'];
+            if (basic['state'] != null) _stateCityController.text = basic['state'];
+            if (basic['dob'] != null) {
+              _dobController.text = basic['dob'];
+              // Parse date
+              final parts = basic['dob'].split('-');
+              if (parts.length == 3) {
+                _dob = DateTime(
+                  int.parse(parts[0]),
+                  int.parse(parts[1]),
+                  int.parse(parts[2]),
+                );
+              }
+            }
+          }
+
+          // Load education
+          if (data['education'] != null) {
+            final edu = data['education'] as Map<String, dynamic>;
+            _educationLevel = edu['level'];
+            if (edu['institution'] != null) {
+              _institutionController.text = edu['institution'];
+            }
+            if (edu['course'] != null) _courseController.text = edu['course'];
+          }
+
+          // Load interests
+          if (data['interests'] != null) {
+            final interests = data['interests'] as Map<String, dynamic>;
+            if (interests['career'] != null) {
+              _careerInterests.addAll(
+                (interests['career'] as List).cast<String>(),
+              );
+            }
+            if (interests['bio'] != null) _bioController.text = interests['bio'];
+          }
+        });
+
+        // Navigate to saved step
+        if (_currentStep > 0 && _currentStep < _totalSteps) {
+          _pageController.jumpToPage(_currentStep);
+        }
+      }
+    } catch (e) {
+      print('Error loading draft: $e');
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    try {
+      final draftData = {
+        'step': _currentStep,
+        'basicInfo': {
+          'fullName': _nameController.text.trim(),
+          'gender': _gender,
+          'country': _country,
+          'state': _stateCityController.text.trim(),
+          'dob': _dobController.text,
+        },
+        'education': {
+          'level': _educationLevel,
+          'institution': _institutionController.text.trim(),
+          'course': _courseController.text.trim(),
+        },
+        'interests': {
+          'career': _careerInterests.toList(),
+          'bio': _bioController.text.trim(),
+        },
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('profile_draft')
+          .doc('student')
+          .set(draftData);
+    } catch (e) {
+      print('Error saving draft: $e');
+    }
+  }
+
   Future<void> _pickImage() async {
     final ImagePicker picker = ImagePicker();
     final XFile? image = await picker.pickImage(source: ImageSource.gallery);
@@ -98,6 +233,36 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       setState(() {
         _profileImageFile = File(image.path);
       });
+    }
+  }
+
+  Future<String?> _uploadProfilePicture(File imageFile, String uid) async {
+    try {
+      final bytes = await imageFile.readAsBytes();
+      final decodedImage = img.decodeImage(bytes);
+      if (decodedImage == null) return null;
+
+      final resized = img.copyResize(decodedImage, width: 800);
+      final compressed = img.encodeJpg(resized, quality: 85);
+
+      final storageRef = FirebaseStorage.instance
+          .ref()
+          .child('profile_pictures')
+          .child(uid)
+          .child('profile.jpg');
+
+      final uploadTask = storageRef.putData(
+        Uint8List.fromList(compressed),
+        SettableMetadata(contentType: 'image/jpeg'),
+      );
+
+      final snapshot = await uploadTask;
+      final downloadUrl = await snapshot.ref.getDownloadURL();
+
+      return downloadUrl;
+    } catch (e) {
+      print('Upload error: $e');
+      return null;
     }
   }
 
@@ -121,12 +286,43 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     }
   }
 
+  void _nextStep() {
+    if (_currentStep < _totalSteps - 1) {
+      _saveDraft(); // Save before moving to next step
+      setState(() => _currentStep++);
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  void _previousStep() {
+    if (_currentStep > 0) {
+      setState(() => _currentStep--);
+      _pageController.previousPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  Future<void> _completeLater() async {
+    await _saveDraft();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('profile_skipped', true);
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(context, AppRoutes.home);
+  }
+
   Future<void> _submit() async {
     final prefs = await SharedPreferences.getInstance();
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final email = prefs.getString('prefill_email');
     final role = prefs.getString('user_role') ?? 'student';
+    
     if (uid == null) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Not signed in. Please sign in to save your profile.'),
@@ -134,6 +330,8 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       );
       return;
     }
+
+    setState(() => _isUploading = true);
 
     final interests = _careerInterests.isEmpty
         ? <String>[]
@@ -169,157 +367,415 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     };
 
     try {
+      // Upload profile picture if selected
+      if (_profileImageFile != null) {
+        final imageUrl = await _uploadProfilePicture(_profileImageFile!, uid);
+        if (imageUrl != null) {
+          data['profileImageUrl'] = imageUrl;
+        }
+      }
+
       await UserService().upsertUser(uid: uid, data: data);
+      
+      // Delete draft after successful submission
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('profile_draft')
+          .doc('student')
+          .delete();
+      
       await prefs.setBool('profile_completed', true);
+      await prefs.remove('profile_skipped');
+      
       if (!mounted) return;
-      Navigator.pushReplacementNamed(context, AppRoutes.profilePage);
+      
+      // Show success dialog
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => SuccessDialog(
+          title: 'Profile Complete!',
+          message: 'Welcome to Akeko! You can now explore all features and connect with mentors.',
+          onDismiss: () {
+            Navigator.pushReplacementNamed(context, AppRoutes.profilePage);
+          },
+        ),
+      );
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(FirebaseErrorMessages.getFirestoreError(e.code)),
+          backgroundColor: Colors.red,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to save profile: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save profile: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Student Profile')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            _Field(controller: _nameController, label: 'Full Name'),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(labelText: 'Gender'),
-              value: _gender,
-              items: const [
-                DropdownMenuItem(value: 'Male', child: Text('Male')),
-                DropdownMenuItem(value: 'Female', child: Text('Female')),
-                DropdownMenuItem(
-                  value: 'Prefer not to say',
-                  child: Text('Prefer not to say'),
-                ),
-              ],
-              onChanged: (v) => setState(() => _gender = v),
+      appBar: AppBar(
+        title: const Text('Complete Your Profile'),
+        actions: [
+          if (_currentStep < _totalSteps - 1)
+            TextButton(
+              onPressed: _isUploading ? null : _completeLater,
+              child: const Text('Later'),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _dobController,
-              readOnly: true,
-              decoration: const InputDecoration(labelText: 'Date of Birth'),
-              onTap: _pickDob,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(labelText: 'Country'),
-              value: _country,
-              items: _countries
-                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                  .toList(),
-              onChanged: (v) => setState(() => _country = v),
-            ),
-            const SizedBox(height: 12),
-            _Field(controller: _stateCityController, label: 'State / City'),
-            const SizedBox(height: 12),
-            _Field(controller: _institutionController, label: 'Institution'),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(labelText: 'Education Level'),
-              value: _educationLevel,
-              items: _educationLevels
-                  .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                  .toList(),
-              onChanged: (v) => setState(() => _educationLevel = v),
-            ),
-            const SizedBox(height: 12),
-            _Field(controller: _courseController, label: 'Course of Study'),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Career Interests',
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _interestOptions.map((i) {
-                final selected = _careerInterests.contains(i);
-                return FilterChip(
-                  selected: selected,
-                  label: Text(i),
-                  onSelected: (sel) {
-                    setState(() {
-                      if (sel) {
-                        _careerInterests.add(i);
-                      } else {
-                        _careerInterests.remove(i);
-                      }
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-            if (_careerInterests.contains('Other')) ...[
-              const SizedBox(height: 12),
-              _Field(
-                controller: _otherInterestController,
-                label: 'Other Interest',
-              ),
-            ],
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickImage,
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Pick Profile Picture'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (_profileImageFile != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.file(
-                  _profileImageFile!,
-                  height: 150,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _bioController,
-              minLines: 4,
-              maxLines: 8,
-              decoration: const InputDecoration(labelText: 'Bio'),
-            ),
-          ],
-        ),
+        ],
       ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.all(16),
-        child: ElevatedButton(onPressed: _submit, child: const Text('Submit')),
+      body: Column(
+        children: [
+          StepProgressIndicator(
+            currentStep: _currentStep,
+            totalSteps: _totalSteps,
+            stepLabels: const ['Basic', 'Education', 'Interests', 'Photo'],
+          ),
+          Expanded(
+            child: PageView(
+              controller: _pageController,
+              physics: const NeverScrollableScrollPhysics(),
+              onPageChanged: (index) => setState(() => _currentStep = index),
+              children: [
+                _buildStep1BasicInfo(),
+                _buildStep2Education(),
+                _buildStep3Interests(),
+                _buildStep4Photo(),
+              ],
+            ),
+          ),
+          _buildNavigationButtons(),
+        ],
       ),
     );
   }
-}
 
-class _Field extends StatelessWidget {
-  final String label;
-  final TextEditingController controller;
-  const _Field({required this.controller, required this.label});
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    decoration: InputDecoration(labelText: label),
-  );
+  Widget _buildStep1BasicInfo() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Basic Information',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Tell us about yourself',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 24),
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              labelText: 'Full Name *',
+              prefixIcon: Icon(Icons.person_outline),
+            ),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            decoration: const InputDecoration(
+              labelText: 'Gender *',
+              prefixIcon: Icon(Icons.wc),
+            ),
+            value: _gender,
+            items: const [
+              DropdownMenuItem(value: 'Male', child: Text('Male')),
+              DropdownMenuItem(value: 'Female', child: Text('Female')),
+              DropdownMenuItem(
+                value: 'Prefer not to say',
+                child: Text('Prefer not to say'),
+              ),
+            ],
+            onChanged: (v) => setState(() => _gender = v),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _dobController,
+            readOnly: true,
+            decoration: const InputDecoration(
+              labelText: 'Date of Birth *',
+              prefixIcon: Icon(Icons.calendar_today),
+              suffixIcon: Icon(Icons.arrow_drop_down),
+            ),
+            onTap: _pickDob,
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            decoration: const InputDecoration(
+              labelText: 'Country *',
+              prefixIcon: Icon(Icons.public),
+            ),
+            value: _country,
+            items: _countries
+                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                .toList(),
+            onChanged: (v) => setState(() => _country = v),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _stateCityController,
+            decoration: const InputDecoration(
+              labelText: 'State / City',
+              prefixIcon: Icon(Icons.location_city),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep2Education() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Education',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Your academic background',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 24),
+          DropdownButtonFormField<String>(
+            decoration: const InputDecoration(
+              labelText: 'Education Level *',
+              prefixIcon: Icon(Icons.school),
+            ),
+            value: _educationLevel,
+            items: _educationLevels
+                .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                .toList(),
+            onChanged: (v) => setState(() => _educationLevel = v),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _institutionController,
+            decoration: const InputDecoration(
+              labelText: 'Institution *',
+              prefixIcon: Icon(Icons.account_balance),
+              hintText: 'University or School name',
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _courseController,
+            decoration: const InputDecoration(
+              labelText: 'Course of Study',
+              prefixIcon: Icon(Icons.menu_book),
+              hintText: 'Major or field of study',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep3Interests() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Interests & Goals',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'What are you passionate about? (Optional)',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Career Interests',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _interestOptions.map((i) {
+              final selected = _careerInterests.contains(i);
+              return FilterChip(
+                selected: selected,
+                label: Text(i),
+                onSelected: (sel) {
+                  setState(() {
+                    if (sel) {
+                      _careerInterests.add(i);
+                    } else {
+                      _careerInterests.remove(i);
+                    }
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          if (_careerInterests.contains('Other')) ...[
+            const SizedBox(height: 16),
+            TextField(
+              controller: _otherInterestController,
+              decoration: const InputDecoration(
+                labelText: 'Specify Other Interest',
+                prefixIcon: Icon(Icons.edit),
+              ),
+            ),
+          ],
+          const SizedBox(height: 24),
+          TextField(
+            controller: _bioController,
+            minLines: 4,
+            maxLines: 8,
+            decoration: const InputDecoration(
+              labelText: 'Bio',
+              hintText: 'Tell us about yourself, your goals, and aspirations...',
+              alignLabelWithHint: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep4Photo() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Profile Picture',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Add a photo to personalize your profile (Optional)',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 32),
+          Center(
+            child: Column(
+              children: [
+                if (_profileImageFile != null)
+                  ClipOval(
+                    child: Image.file(
+                      _profileImageFile!,
+                      height: 200,
+                      width: 200,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else
+                  Container(
+                    height: 200,
+                    width: 200,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.grey.shade200,
+                      border: Border.all(color: Colors.grey.shade400, width: 2),
+                    ),
+                    child: Icon(
+                      Icons.person,
+                      size: 100,
+                      color: Colors.grey.shade400,
+                    ),
+                  ),
+                const SizedBox(height: 24),
+                OutlinedButton.icon(
+                  onPressed: _pickImage,
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: Text(
+                    _profileImageFile != null
+                        ? 'Change Photo'
+                        : 'Choose Photo',
+                  ),
+                ),
+                if (_profileImageFile != null) ...[
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    onPressed: () => setState(() => _profileImageFile = null),
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    label: const Text(
+                      'Remove Photo',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNavigationButtons() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 4,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          if (_currentStep > 0)
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _isUploading ? null : _previousStep,
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Back'),
+              ),
+            ),
+          if (_currentStep > 0) const SizedBox(width: 12),
+          Expanded(
+            flex: _currentStep > 0 ? 1 : 2,
+            child: ElevatedButton.icon(
+              onPressed: _isUploading
+                  ? null
+                  : (_currentStep < _totalSteps - 1 ? _nextStep : _submit),
+              icon: _isUploading
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      _currentStep < _totalSteps - 1
+                          ? Icons.arrow_forward
+                          : Icons.check,
+                    ),
+              label: Text(
+                _isUploading
+                    ? 'Uploading...'
+                    : _currentStep < _totalSteps - 1
+                        ? 'Next'
+                        : 'Complete Profile',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

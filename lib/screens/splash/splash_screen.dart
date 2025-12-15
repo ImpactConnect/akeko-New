@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 
@@ -13,6 +14,7 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> {
   final PageController _controller = PageController();
   int _index = 0;
+  Timer? _autoAdvanceTimer;
 
   final List<_SplashItem> _items = const [
     _SplashItem(
@@ -36,6 +38,14 @@ class _SplashScreenState extends State<SplashScreen> {
   void initState() {
     super.initState();
     _checkAuthAndRoute();
+    _startAutoAdvance();
+  }
+
+  @override
+  void dispose() {
+    _autoAdvanceTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
   }
 
   Future<void> _checkAuthAndRoute() async {
@@ -50,19 +60,51 @@ class _SplashScreenState extends State<SplashScreen> {
     // If not signed in, remain on splash and let user proceed to onboarding
   }
 
+  void _startAutoAdvance() {
+    _autoAdvanceTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_index < _items.length - 1) {
+        _controller.nextPage(
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeInOut,
+        );
+      } else {
+        // Stop auto-advance on last page
+        timer.cancel();
+      }
+    });
+  }
+
+  void _skipToWelcome() {
+    _autoAdvanceTimer?.cancel();
+    Navigator.pushReplacementNamed(context, AppRoutes.welcome);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       body: SafeArea(
-        child: Column(
+        child: Stack(
           children: [
-            Expanded(
-              child: PageView.builder(
-                controller: _controller,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemCount: _items.length,
-                itemBuilder: (_, i) {
+            Column(
+              children: [
+                Expanded(
+                  child: PageView.builder(
+                    controller: _controller,
+                    onPageChanged: (i) {
+                      setState(() => _index = i);
+                      // Restart timer when user manually changes page
+                      _autoAdvanceTimer?.cancel();
+                      if (i < _items.length - 1) {
+                        _startAutoAdvance();
+                      }
+                    },
+                    itemCount: _items.length,
+                    itemBuilder: (_, i) {
                   final item = _items[i];
                   return Padding(
                     padding: const EdgeInsets.all(16),
@@ -142,8 +184,29 @@ class _SplashScreenState extends State<SplashScreen> {
             ),
           ],
         ),
-      ),
-    );
+        // Skip button overlay
+        Positioned(
+          top: 8,
+          right: 8,
+          child: TextButton(
+            onPressed: _skipToWelcome,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
+            child: Text(
+              'Skip',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: isDark ? AppColors.accentBlue : AppColors.primaryBlue,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+);
   }
 }
 

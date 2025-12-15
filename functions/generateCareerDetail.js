@@ -2,7 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getAIConfig, getPromptTemplate, fillTemplate, callLLMCareer } = require('./utils/aiHandler');
 
-exports.generateCareerDetail = functions.runWith({ secrets: ['OPENAI_API_KEY'] }).https.onCall(async (data, context) => {
+exports.generateCareerDetail = functions.https.onCall({ secrets: ['OPENAI_API_KEY'] }, async (data, context) => {
   try {
     const { userId, careerTitle, assessmentId } = data || {};
     if (!context.auth || context.auth.uid !== userId) {

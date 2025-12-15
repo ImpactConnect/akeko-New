@@ -1,0 +1,19 @@
+// Mentor Applications - Add these rules to firebase/firestore.rules
+// Insert after line 139 (after classrooms collection, before mentors collection)
+
+    // Mentor Applications - pending applications for admin review
+    match /mentor_applications/{applicationId} {
+      // Users can read their own application
+      allow read: if isSignedIn() && request.auth.uid == applicationId;
+      
+      // Users can create their own application
+      allow create: if isSignedIn() && request.auth.uid == applicationId &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'pending';
+      
+      // Only admins can update/delete applications
+      allow update, delete: if isAdmin();
+      
+      // Admins can read all applications
+      allow read: if isAdmin();
+    }

@@ -1,12 +1,189 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/auth_service.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/validators.dart';
 
-class SignUpScreen extends StatelessWidget {
+class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
+
+  @override
+  State<SignUpScreen> createState() => _SignUpScreenState();
+}
+
+class _SignUpScreenState extends State<SignUpScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  bool _isLoading = false;
+  bool _acceptedTerms = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+  int _passwordStrength = 0;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signUpWithEmail() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    if (!_acceptedTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please accept the Terms & Privacy Policy'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      // Send email verification
+      await credential.user?.sendEmailVerification();
+
+      // Save name and email to SharedPreferences for profile completion prefill
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('prefill_full_name', _nameController.text.trim());
+      await prefs.setString('prefill_email', _emailController.text.trim());
+
+      if (!mounted) return;
+
+      // Show success message
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Account created! Please check your email for verification.'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 4),
+        ),
+      );
+
+      // Navigate to role selection
+      Navigator.pushReplacementNamed(context, AppRoutes.roleSelection);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_getErrorMessage(e.code)),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('An error occurred. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _signUpWithGoogle() async {
+    setState(() => _isLoading = true);
+    try {
+      final auth = AuthService();
+      final UserCredential? cred = await auth.signInWithGoogle();
+      if (cred != null) {
+        // Check if this is a new user
+        final isNewUser = cred.additionalUserInfo?.isNewUser ?? false;
+
+        // Save Google profile info
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'prefill_full_name',
+          cred.user?.displayName ?? '',
+        );
+        await prefs.setString(
+          'prefill_email',
+          cred.user?.email ?? '',
+        );
+
+        if (!mounted) return;
+
+        if (isNewUser) {
+          // New user - go to role selection
+          Navigator.pushReplacementNamed(context, AppRoutes.roleSelection);
+        } else {
+          // Existing user - go to home
+          Navigator.pushReplacementNamed(context, AppRoutes.home);
+        }
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Google sign-up failed'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Google sign-up error: ${e.toString()}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  String _getErrorMessage(String code) {
+    switch (code) {
+      case 'email-already-in-use':
+        return 'An account already exists with this email';
+      case 'weak-password':
+        return 'Password is too weak';
+      case 'invalid-email':
+        return 'Invalid email address';
+      case 'operation-not-allowed':
+        return 'Email/password accounts are not enabled';
+      default:
+        return 'Sign up failed. Please try again';
+    }
+  }
+
+  void _updatePasswordStrength(String password) {
+    setState(() {
+      _passwordStrength = Validators.getPasswordStrength(password);
+    });
+  }
+
+  Color _getPasswordStrengthColor() {
+    switch (_passwordStrength) {
+      case 0:
+      case 1:
+        return Colors.red;
+      case 2:
+        return Colors.orange;
+      case 3:
+        return Colors.yellow.shade700;
+      case 4:
+        return Colors.green;
+      default:
+        return Colors.red;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,120 +205,213 @@ class SignUpScreen extends StatelessWidget {
                   horizontal: 20,
                   vertical: 24,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Create your account',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            color: isDark
-                                ? AppColors.white
-                                : AppColors.primaryDarkBlue,
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Join Akeko+ to unlock classrooms, mentors, and more',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: isDark ? AppColors.lightGray : AppColors.gray,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Full Name',
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        prefixIcon: Icon(Icons.email_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: Icon(Icons.lock_outline),
-                      ),
-                      obscureText: true,
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Confirm Password',
-                        prefixIcon: Icon(Icons.lock_outline),
-                      ),
-                      obscureText: true,
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => Navigator.pushReplacementNamed(
-                        context,
-                        AppRoutes.roleSelection,
-                      ),
-                      child: const Text('Sign Up'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: const [
-                        Expanded(child: Divider()),
-                        SizedBox(width: 8),
-                        Text('or'),
-                        SizedBox(width: 8),
-                        Expanded(child: Divider()),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final auth = AuthService();
-                        final UserCredential? cred = await auth
-                            .signInWithGoogle();
-                        if (cred != null) {
-                          // ignore: use_build_context_synchronously
-                          Navigator.pushReplacementNamed(
-                            context,
-                            AppRoutes.roleSelection,
-                          );
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Google sign-up failed'),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Create your account',
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              color: isDark
+                                  ? AppColors.white
+                                  : AppColors.primaryDarkBlue,
+                              fontWeight: FontWeight.bold,
                             ),
-                          );
-                        }
-                      },
-                      icon: SvgPicture.asset(
-                        'assets/icons/google.svg',
-                        width: 20,
-                        height: 20,
                       ),
-                      label: const Text('Continue with Google'),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: isDark
-                            ? const Color(0xFF1E1E1E)
-                            : AppColors.white,
+                      const SizedBox(height: 6),
+                      Text(
+                        'Join Akeko+ to unlock classrooms, mentors, and more',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: isDark ? AppColors.lightGray : AppColors.gray,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('Already have an account?'),
-                        TextButton(
-                          onPressed: () =>
-                              Navigator.pushNamed(context, AppRoutes.signIn),
-                          child: const Text('Sign In'),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _nameController,
+                        decoration: const InputDecoration(
+                          labelText: 'Full Name',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                        validator: (value) => Validators.required(value, 'Full name'),
+                        enabled: !_isLoading,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                        validator: Validators.email,
+                        enabled: !_isLoading,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _passwordController,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                            ),
+                            onPressed: () {
+                              setState(() => _obscurePassword = !_obscurePassword);
+                            },
+                          ),
+                        ),
+                        obscureText: _obscurePassword,
+                        validator: Validators.password,
+                        enabled: !_isLoading,
+                        onChanged: _updatePasswordStrength,
+                      ),
+                      if (_passwordController.text.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LinearProgressIndicator(
+                                value: (_passwordStrength + 1) / 5,
+                                backgroundColor: Colors.grey.shade300,
+                                color: _getPasswordStrengthColor(),
+                                minHeight: 4,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              Validators.getPasswordStrengthLabel(_passwordStrength),
+                              style: TextStyle(
+                                color: _getPasswordStrengthColor(),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _confirmPasswordController,
+                        decoration: InputDecoration(
+                          labelText: 'Confirm Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscureConfirmPassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                            ),
+                            onPressed: () {
+                              setState(
+                                () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                              );
+                            },
+                          ),
+                        ),
+                        obscureText: _obscureConfirmPassword,
+                        validator: (value) => Validators.confirmPassword(
+                          value,
+                          _passwordController.text,
+                        ),
+                        enabled: !_isLoading,
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Checkbox(
+                            value: _acceptedTerms,
+                            onChanged: _isLoading
+                                ? null
+                                : (value) {
+                                    setState(() => _acceptedTerms = value ?? false);
+                                  },
+                          ),
+                          Expanded(
+                            child: Wrap(
+                              children: [
+                                const Text('I accept the '),
+                                InkWell(
+                                  onTap: () {
+                                    // TODO: Show terms
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Terms & Privacy Policy coming soon'),
+                                      ),
+                                    );
+                                  },
+                                  child: Text(
+                                    'Terms & Privacy Policy',
+                                    style: TextStyle(
+                                      color: Theme.of(context).primaryColor,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: _isLoading ? null : _signUpWithEmail,
+                        child: _isLoading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Sign Up'),
+                      ),
+                      const SizedBox(height: 10),
+                      const Row(
+                        children: [
+                          Expanded(child: Divider()),
+                          SizedBox(width: 8),
+                          Text('or'),
+                          SizedBox(width: 8),
+                          Expanded(child: Divider()),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _isLoading ? null : _signUpWithGoogle,
+                        icon: SvgPicture.asset(
+                          'assets/icons/google.svg',
+                          width: 20,
+                          height: 20,
+                        ),
+                        label: Text(
+                          _isLoading ? 'Signing up...' : 'Continue with Google',
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: isDark
+                              ? const Color(0xFF1E1E1E)
+                              : AppColors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text('Already have an account?'),
+                          TextButton(
+                            onPressed: _isLoading
+                                ? null
+                                : () =>
+                                    Navigator.pushNamed(context, AppRoutes.signIn),
+                            child: const Text('Sign In'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

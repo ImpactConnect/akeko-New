@@ -1,0 +1,15 @@
+// Add this inside the "match /resumes/{resumeId} {" block
+// After the "match /generated/{docId} { ... }" section
+// Before the closing brace "}"
+
+      // Chat subcollection under a resume (owner-only)
+      match /chat/{messageId} {
+        // Owner can read all chat messages for their resume
+        allow read: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
+        
+        // Owner can create messages (user messages written by client)
+        allow create: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
+        
+        // No updates or deletes from client (messages are immutable)
+        allow update, delete: if false;
+      }

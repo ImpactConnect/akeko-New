@@ -1,13 +1,18 @@
 const { onCall } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const pdf = require("pdf-parse");
 const fetch = require("node-fetch");
 
 const db = admin.firestore();
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
-exports.ingestExamPdf = onCall({ timeoutSeconds: 540, memory: "1GiB" }, async (request) => {
+exports.ingestExamPdf = onCall({
+    timeoutSeconds: 540,
+    memory: "1GiB",
+    secrets: [geminiApiKey]
+}, async (request) => {
     const { file_url, exam_type, subject } = request.data;
 
     if (!file_url || !exam_type || !subject) {
@@ -25,8 +30,8 @@ exports.ingestExamPdf = onCall({ timeoutSeconds: 540, memory: "1GiB" }, async (r
         const text = data.text;
 
         // 3. Process with Gemini
-        // We chunk the text if it's too long, but Gemini 1.5 Flash has a huge context window (1M tokens).
-        // So we can likely send the whole text.
+        // Initialize AI here to avoid deployment timeout
+        const genAI = new GoogleGenerativeAI(geminiApiKey.value());
         const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
 
         const prompt = `
@@ -41,7 +46,7 @@ exports.ingestExamPdf = onCall({ timeoutSeconds: 540, memory: "1GiB" }, async (r
       Extract the following fields for each question:
       - question_text: The full text of the question.
       - options: An array of options (e.g., ["A. ...", "B. ..."]).
-      - correct_answer: The correct option letter (e.g., "A", "B", "C", "D"). If not found, leave empty.
+      - correct_answer: The correct option letter (e.g., "A", "B", "C", "D"). If the answer key is not present in the document, YOU MUST SOLVE THE QUESTION and provide the correct option based on your knowledge.
       - explanation: A brief explanation of why the answer is correct (generate this if not present).
       - year: The year of the question (e.g., 2010).
       - topic: The topic this question belongs to (e.g., "Organic Chemistry").

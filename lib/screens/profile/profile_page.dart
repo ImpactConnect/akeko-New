@@ -40,7 +40,17 @@ class _ProfilePageState extends State<ProfilePage> {
   String? _professionalBackground;
   Map<String, dynamic>? _opportunityPrefs; // user preference for opportunities
   List<Map<String, dynamic>> _opportunityRecs = []; // computed recommendations
-  int _bottomIndex = 0;
+  // Mentor-specific fields
+  String? _experienceRange;
+  String? _careerLevel;
+  String? _qualification;
+  List<String> _mentorshipFocus = [];
+  List<String> _availableDays = [];
+  String? _preferredTime;
+  List<String> _communicationModes = [];
+  String? _achievementsText;
+  String? _gender;
+  String? _dob;
 
   @override
   void initState() {
@@ -69,6 +79,24 @@ class _ProfilePageState extends State<ProfilePage> {
     final skillsRaw = data['skills'];
     final country = data['country'] as String?;
     final state = data['state'] as String?;
+    
+    // For mentors: Check if we need to fetch from mentor_applications
+    Map<String, dynamic>? mentorData;
+    if (_role == 'mentor') {
+      bool hasMentorData = data['fieldsOfExpertise'] != null || data['expertise'] != null;
+      
+      if (!hasMentorData) {
+        // Fetch from mentor_applications BEFORE setState
+        final appDoc = await FirebaseFirestore.instance
+            .collection('mentor_applications')
+            .doc(uid)
+            .get();
+        if (appDoc.exists && appDoc.data() != null) {
+          mentorData = appDoc.data()!;
+        }
+      }
+    }
+    
     setState(() {
       _fullName = (data['fullName'] as String?) ?? _fullName;
       _email = (data['email'] as String?) ?? _email;
@@ -83,6 +111,70 @@ class _ProfilePageState extends State<ProfilePage> {
       _skills = skillsRaw is List
           ? skillsRaw.map((e) => e.toString()).toList()
           : _skills;
+          
+      // Load Mentor Specific Data
+      if (_role == 'mentor') {
+        // Use mentorData if we fetched it, otherwise use data
+        final sourceData = mentorData ?? data;
+
+        // Try loading from 'expertise' map (nested structure)
+        final exp = sourceData['expertise'];
+        if (exp is Map) {
+          _qualification = exp['qualification'] as String?;
+          _experienceRange = exp['experience'] as String?;
+          _careerLevel = exp['careerLevel'] as String?;
+          if (exp['focus'] is List) {
+            _mentorshipFocus = (exp['focus'] as List).map((e) => e.toString()).toList();
+          }
+        } else {
+          // Fallback: Try loading from flat structure (direct fields)
+          _qualification = sourceData['qualification'] as String? ?? _qualification;
+          _experienceRange = sourceData['yearsOfExperience'] as String? ?? _experienceRange;
+          _careerLevel = sourceData['careerLevel'] as String? ?? _careerLevel;
+          if (sourceData['mentorshipFocus'] is List) {
+            _mentorshipFocus = (sourceData['mentorshipFocus'] as List).map((e) => e.toString()).toList();
+          }
+        }
+        
+        // Try loading from 'availability' map (nested structure)
+        final avail = sourceData['availability'];
+        if (avail is Map) {
+          if (avail['days'] is List) {
+            _availableDays = (avail['days'] as List).map((e) => e.toString()).toList();
+          }
+          _preferredTime = avail['time'] as String?;
+          if (avail['communication'] is List) {
+            _communicationModes = (avail['communication'] as List).map((e) => e.toString()).toList();
+          }
+        } else {
+          // Fallback: Try loading from flat structure (direct fields)
+          if (sourceData['availableDays'] is List) {
+            _availableDays = (sourceData['availableDays'] as List).map((e) => e.toString()).toList();
+          }
+          _preferredTime = sourceData['preferredTime'] as String? ?? _preferredTime;
+          if (sourceData['communicationPreferences'] is List) {
+            _communicationModes = (sourceData['communicationPreferences'] as List).map((e) => e.toString()).toList();
+          }
+        }
+
+        // Additional flat fields
+        _professionalBackground = sourceData['professionalBackground'] as String? ?? _professionalBackground;
+        _linkedIn = sourceData['linkedInProfile'] as String? ?? _linkedIn;
+        _achievementsText = sourceData['achievements'] as String?;
+        _gender = sourceData['gender'] as String?;
+        _dob = sourceData['dateOfBirth'] as String?;
+        
+        // Load profile image - check both photoUrl and profileImageUrl
+        if (_photoUrl == null || _photoUrl!.isEmpty) {
+          _photoUrl = sourceData['profileImageUrl'] as String? ?? sourceData['photoUrl'] as String?;
+        }
+        
+        // Map 'fieldsOfExpertise' to _skills if _skills is empty
+        if (_skills.isEmpty && sourceData['fieldsOfExpertise'] is List) {
+          _skills = (sourceData['fieldsOfExpertise'] as List).map((e) => e.toString()).toList();
+        }
+      }
+
       // Optional extended fields
       final educRaw = data['education'];
       if (educRaw is List) {
@@ -177,6 +269,101 @@ class _ProfilePageState extends State<ProfilePage> {
         .replaceAll(RegExp(r"[^a-z0-9\s]"), '')
         .replaceAll(RegExp(r"\s+"), '-');
     return slug.isEmpty ? 'user-${math.Random().nextInt(9999)}' : slug;
+  }
+
+  String _formatRequestDate(Timestamp timestamp) {
+    final date = timestamp.toDate();
+    final now = DateTime.now();
+    final diff = now.difference(date);
+    
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
+    return '${(diff.inDays / 30).floor()}mo ago';
+  }
+
+  Future<Map<String, dynamic>> _fetchMentorStats() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return {};
+    
+    try {
+      // Fetch mentor profile data
+      final mentorDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      
+      final mentorData = mentorDoc.data() ?? {};
+      
+      // Count pending requests
+      final pendingSnapshot = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: uid)
+          .where('status', isEqualTo: 'pending')
+          .get();
+      
+      // Count active mentees (approved requests)
+      final activSnapshot = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: uid)
+          .where('status', isEqualTo: 'approved')
+          .get();
+      
+      return {
+        'activeMentees': activSnapshot.docs.length,
+        'pendingRequests': pendingSnapshot.docs.length,
+        'rating': mentorData['rating'] ?? 0.0,
+        'totalReviews': mentorData['totalReviews'] ?? 0,
+      };
+    } catch (e) {
+      print('Error fetching mentor stats: $e');
+      return {
+        'activeMentees': 0,
+        'pendingRequests': 0,
+        'rating': 0.0,
+        'totalReviews': 0,
+      };
+    }
+  }
+
+  Widget _buildStatItem({
+    required IconData icon,
+    required String value,
+    required String label,
+    required Color color,
+    required bool isDark,
+  }) {
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: color.withOpacity(isDark ? 0.2 : 0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: color, size: 28),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+            color: isDark ? Colors.white : Colors.black87,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            color: isDark ? Colors.grey[400] : Colors.grey[600],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _loadOpportunityRecommendations() async {
@@ -624,192 +811,447 @@ class _ProfilePageState extends State<ProfilePage> {
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // Header with cover
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  height: 110,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: isDark
-                          ? [const Color(0xFF1E1E1E), const Color(0xFF222222)]
-                          : [AppColors.primaryLightBlue, AppColors.white],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
+            // Refined Gradient Hero Header
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Color(0xFF5B21B6), // Darker purple
+                    Color(0xFF4F46E5), // Indigo
+                    Color(0xFF0EA5E9), // Sky Blue
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                 ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  top: 60,
-                  child: Card(
-                    elevation: 4,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkWell(
-                            onTap: _onAvatarTap,
-                            borderRadius: BorderRadius.circular(40),
-                            child: CircleAvatar(
-                              radius: 36,
-                              backgroundColor: isDark
-                                  ? AppColors.gray
-                                  : AppColors.lightGray,
-                              backgroundImage: _photoUrl != null
-                                  ? NetworkImage(_photoUrl!)
-                                  : null,
-                              child: _photoUrl == null
-                                  ? const Icon(
-                                      Icons.person_outline,
-                                      size: 36,
-                                      color: AppColors.darkGray,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _fullName,
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark
-                                      ? AppColors.white
-                                      : AppColors.primaryDarkBlue,
-                                ),
-                          ),
-                          const SizedBox(height: 4),
-                          InkWell(
-                            onTap: _editHeadlineDialog,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    (_purpose ?? '').isNotEmpty
-                                        ? _purpose!
-                                        : 'Add headline',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(color: AppColors.darkGray),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Edit headline',
-                                  icon: const Icon(Icons.edit_outlined),
-                                  onPressed: () => _editHeadlineDialog(),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Chip(
-                                label: Text(
-                                  _role[0].toUpperCase() + _role.substring(1),
-                                ),
-                                avatar: const Icon(
-                                  Icons.badge_outlined,
-                                  size: 18,
-                                ),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Avatar
+                      GestureDetector(
+                        onTap: _onAvatarTap,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 3),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.2),
+                                blurRadius: 10,
+                                spreadRadius: 2,
                               ),
-                              if (_role != 'student')
-                                Chip(
-                                  label: Text(
-                                    _verified
-                                        ? 'Verified'
-                                        : 'Pending Verification',
-                                  ),
-                                  avatar: Icon(
-                                    _verified
-                                        ? Icons.verified
-                                        : Icons.error_outline,
-                                    color: _verified
-                                        ? AppColors.successGreen
-                                        : AppColors.warningYellow,
-                                    size: 18,
-                                  ),
-                                ),
-                              if (_location != null)
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: const [
-                                    Icon(Icons.location_on_outlined, size: 18),
-                                    SizedBox(width: 4),
-                                  ],
-                                ),
-                              if (_location != null) Text(_location!),
                             ],
                           ),
-                        ],
+                          child: CircleAvatar(
+                            radius: 40,
+                            backgroundColor: Colors.white,
+                            backgroundImage: _photoUrl != null ? NetworkImage(_photoUrl!) : null,
+                            child: _photoUrl == null
+                                ? const Icon(Icons.person, size: 40, color: Color(0xFF6B46C1))
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      // Info
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 8),
+                            Text(
+                              _fullName,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            if (_professionalBackground != null && _professionalBackground!.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  _professionalBackground!,
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.9),
+                                    fontSize: 14,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.2),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: Colors.white.withOpacity(0.3)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.verified, color: Color(0xFF4ADE80), size: 14),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        _role == 'mentor' ? 'Mentor' : _role == 'tutor' ? 'Tutor' : 'Student',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (!_verified) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withOpacity(0.9),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: const Text(
+                                      'Pending',
+                                      style: TextStyle(
+                                        color: Colors.black87,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  // Edit Profile Button (Full Width)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        // Navigate to edit profile based on role
+                        String route;
+                        if (_role == 'mentor') {
+                          route = AppRoutes.profileMentor;
+                        } else if (_role == 'tutor') {
+                          route = AppRoutes.profileTutor;
+                        } else {
+                          route = AppRoutes.profileStudent;
+                        }
+                        Navigator.pushNamed(context, route);
+                      },
+                      icon: const Icon(Icons.edit, color: Colors.white, size: 16),
+                      label: const Text(
+                        'Edit Profile',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.white, width: 1.5),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-            const SizedBox(height: 180),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(thickness: 0.6),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             // Single-page sections
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
                 children: [
+                  // Mentorship Requests Widget (Mentors Only)
+                  if (_role == 'mentor') ...[
+                    StreamBuilder<QuerySnapshot>(
+                      stream: FirebaseFirestore.instance
+                          .collection('mentorship_requests')
+                          .where('mentorId', isEqualTo: FirebaseAuth.instance.currentUser?.uid)
+                          .where('status', isEqualTo: 'pending')
+                          .orderBy('createdAt', descending: true)
+                          .limit(3)
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        if (!snapshot.hasData || snapshot.connectionState == ConnectionState.waiting) {
+                          return const SizedBox.shrink();
+                        }
+                        
+                        final requests = snapshot.data!.docs;
+                        if (requests.isEmpty) return const SizedBox.shrink();
+                        
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Header
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: isDark ? Colors.deepPurple.shade900.withOpacity(0.3) : Colors.deepPurple.shade50,
+                                  borderRadius: const BorderRadius.only(
+                                    topLeft: Radius.circular(12),
+                                    topRight: Radius.circular(12),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.notifications_active, color: Colors.deepPurple),
+                                    const SizedBox(width: 12),
+                                    const Expanded(
+                                      child: Text(
+                                        'Mentorship Requests',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.deepPurple,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '${requests.length}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              
+                              // Request Cards
+                              ...requests.map((doc) {
+                                final data = doc.data() as Map<String, dynamic>;
+                                final studentName = data['studentName'] ?? 'Student';
+                                final message = data['message'] ?? '';
+                                final createdAt = data['createdAt'] as Timestamp?;
+                                
+                                return Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(color: Colors.grey.shade200),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 20,
+                                            backgroundColor: Colors.deepPurple.shade100,
+                                            child: Text(
+                                              studentName[0].toUpperCase(),
+                                              style: const TextStyle(
+                                                color: Colors.deepPurple,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  studentName,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 16,
+                                                  ),
+                                                ),
+                                                if (createdAt != null)
+                                                  Text(
+                                                    _formatRequestDate(createdAt),
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      color: Colors.grey[600],
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (message.isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          message.length > 100
+                                              ? '${message.substring(0, 100)}...'
+                                              : message,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: Colors.grey[700],
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                              
+                              // View All Button
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      Navigator.pushNamed(context, AppRoutes.mentorList);
+                                    },
+                                    icon: const Icon(Icons.arrow_forward),
+                                    label: const Text('View All Requests'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(vertical: 12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  
+                  // About Section
                   _sectionCard(
                     context,
                     'About',
-                    [_bio ?? 'No bio added yet'],
+                    [
+                      _bio ?? 'No bio added yet',
+                      if (_gender != null) 'Gender: $_gender',
+                      if (_dob != null) 'Date of Birth: $_dob',
+                    ],
                     icon: Icons.info_outline,
                     onEdit: _editAboutDialog,
                   ),
-                  _sectionCard(
-                    context,
-                    'Interests / Skills',
-                    _skills.isEmpty ? ['No skills added'] : _skills,
-                    icon: Icons.star_outline,
-                    onEdit: _editSkillsDialog,
-                    chips: true,
-                  ),
-                  _sectionCard(
-                    context,
-                    'Education',
-                    _educations.isNotEmpty
-                        ? _educations.map((e) {
-                            final inst = e['institution'] ?? '—';
-                            final lvl = e['level'] ?? '—';
-                            final crs = e['course'] ?? '—';
-                            final st = e['start'] ?? '—';
-                            final en = e['end'] ?? 'present';
-                            return '$inst • $lvl • $crs • $st–$en';
-                          }).toList()
-                        : [
-                            'Institution: ${_institution ?? '—'}',
-                            'Level: ${_educationLevel ?? '—'}',
-                            'Field of Study: ${_course ?? '—'}',
-                          ],
-                    icon: Icons.school_outlined,
-                    onEdit: _editEducationDialog,
-                  ),
-                  if (_role != 'student')
+
+                  // Achievements (Mentors Only)
+                  if (_role == 'mentor' && _achievementsText != null && _achievementsText!.isNotEmpty)
+                    _sectionCard(
+                      context,
+                      'Achievements',
+                      [_achievementsText!],
+                      icon: Icons.emoji_events_outlined,
+                      onEdit: null, // Edit via main profile edit
+                    ),
+
+                  // Fields of Expertise (Mentors Only)
+                  if (_role == 'mentor')
+                    _sectionCard(
+                      context,
+                      'Fields of Expertise',
+                      _skills.isEmpty ? ['No expertise listed'] : _skills,
+                      icon: Icons.lightbulb_outline,
+                      onEdit: _editSkillsDialog,
+                      chips: true,
+                    ),
+
+                  // Mentorship Focus (Mentors Only)
+                  if (_role == 'mentor')
+                    _sectionCard(
+                      context,
+                      'Mentorship Focus',
+                      _mentorshipFocus.isEmpty ? ['No focus areas listed'] : _mentorshipFocus,
+                      icon: Icons.psychology_outlined,
+                      onEdit: null, // Edit via main profile edit
+                      chips: true,
+                    ),
+
+                  // Experience & Qualification (Mentors Only)
+                  if (_role == 'mentor')
+                    _sectionCard(
+                      context,
+                      'Experience',
+                      [
+                        if (_careerLevel != null) 'Career Level: $_careerLevel',
+                        if (_experienceRange != null) 'Experience: $_experienceRange',
+                        if (_qualification != null) 'Qualification: $_qualification',
+                        if (_careerLevel == null && _experienceRange == null && _qualification == null) 'No experience details'
+                      ],
+                      icon: Icons.work_history_outlined,
+                      onEdit: null, // Edit via main profile edit
+                    ),
+
+                  // Availability (Mentors Only)
+                  if (_role == 'mentor')
+                    _sectionCard(
+                      context,
+                      'Availability',
+                      [
+                        if (_availableDays.isNotEmpty) 'Days: ${_availableDays.join(", ")}',
+                        if (_preferredTime != null) 'Time: $_preferredTime',
+                        if (_communicationModes.isNotEmpty) 'Mode: ${_communicationModes.join(", ")}',
+                        if (_availableDays.isEmpty && _preferredTime == null) 'No availability set'
+                      ],
+                      icon: Icons.schedule_outlined,
+                      onEdit: null, // Edit via main profile edit
+                    ),
+
+                  // Interests / Skills (Non-Mentors)
+                  if (_role != 'mentor')
+                    _sectionCard(
+                      context,
+                      'Interests / Skills',
+                      _skills.isEmpty ? ['No skills added'] : _skills,
+                      icon: Icons.star_outline,
+                      onEdit: _editSkillsDialog,
+                      chips: true,
+                    ),
+
+                  // Education (Show if populated, or if mentor has no qualification listed)
+                  if (_educations.isNotEmpty || (_role != 'mentor' && _qualification == null))
+                    _sectionCard(
+                      context,
+                      'Education',
+                      _educations.isNotEmpty
+                          ? _educations.map((e) {
+                              final inst = e['institution'] ?? '—';
+                              final lvl = e['level'] ?? '—';
+                              final crs = e['course'] ?? '—';
+                              final st = e['start'] ?? '—';
+                              final en = e['end'] ?? 'present';
+                              return '$inst • $lvl • $crs • $st–$en';
+                            }).toList()
+                          : [
+                              'Institution: ${_institution ?? '—'}',
+                              'Level: ${_educationLevel ?? '—'}',
+                              'Field of Study: ${_course ?? '—'}',
+                            ],
+                      icon: Icons.school_outlined,
+                      onEdit: _editEducationDialog,
+                    ),
+
+                  // Work Experience (Non-Mentors or if populated)
+                  if (_role != 'mentor')
                     _sectionCard(
                       context,
                       _role == 'mentor' ? 'Work Experience' : 'Courses Taught',
@@ -819,6 +1261,8 @@ class _ProfilePageState extends State<ProfilePage> {
                           : Icons.class_outlined,
                       onEdit: null,
                     ),
+
+                  // Licenses (All)
                   _sectionCard(
                     context,
                     'Licenses & Certifications',
@@ -833,6 +1277,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     icon: Icons.workspace_premium_outlined,
                     onEdit: _editLicensesDialog,
                   ),
+
+                  // Contact (All)
                   _sectionCard(
                     context,
                     'Contact',
@@ -845,7 +1291,97 @@ class _ProfilePageState extends State<ProfilePage> {
                     icon: Icons.contact_mail_outlined,
                     onEdit: _editContactDialog,
                   ),
-                  _sectionCard(
+
+                  // Mentor Stats Dashboard OR Activity
+                  if (_role == 'mentor')
+                    FutureBuilder<Map<String, dynamic>>(
+                      future: _fetchMentorStats(),
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return Card(
+                            elevation: 2,
+                            margin: const EdgeInsets.only(bottom: 16),
+                            child: const Padding(
+                              padding: EdgeInsets.all(32),
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                          );
+                        }
+                        
+                        final stats = snapshot.data ?? {};
+                        
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: isDark ? Colors.blue.shade900.withOpacity(0.3) : Colors.blue.shade50,
+                                  borderRadius: const BorderRadius.only(
+                                    topLeft: Radius.circular(12),
+                                    topRight: Radius.circular(12),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: const [
+                                    Icon(Icons.analytics_outlined, color: Colors.blue),
+                                    SizedBox(width: 12),
+                                    Text(
+                                      'Mentorship Overview',
+                                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                  children: [
+                                    _buildStatItem(
+                                      icon: Icons.people,
+                                      value: '${stats['activeMentees'] ?? 0}',
+                                      label: 'Active',
+                                      color: Colors.green,
+                                      isDark: isDark,
+                                    ),
+                                    _buildStatItem(
+                                      icon: Icons.pending_actions,
+                                      value: '${stats['pendingRequests'] ?? 0}',
+                                      label: 'Pending',
+                                      color: Colors.orange,
+                                      isDark: isDark,
+                                    ),
+                                    _buildStatItem(
+                                      icon: Icons.star,
+                                      value: (stats['rating'] as num?)?.toStringAsFixed(1) ?? '0.0',
+                                      label: 'Rating',
+                                      color: Colors.amber,
+                                      isDark: isDark,
+                                    ),
+                                    _buildStatItem(
+                                      icon: Icons.rate_review,
+                                      value: '${stats['totalReviews'] ?? 0}',
+                                      label: 'Reviews',
+                                      color: Colors.blue,
+                                      isDark: isDark,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    _sectionCard(
                     context,
                     'Activity',
                     [
@@ -860,7 +1396,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     icon: Icons.dynamic_feed_outlined,
                     onEdit: null,
                   ),
-                  _sectionCard(
+                  // Opportunity Preferences (Students Only)
+                  if (_role == 'student')
+                    _sectionCard(
                     context,
                     'Opportunity Preferences',
                     (() {
@@ -894,7 +1432,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     icon: Icons.emoji_objects_outlined,
                     onEdit: _editOpportunityPreferencesDialog,
                   ),
-                  _sectionCard(
+                  // Recommended Opportunities (Students Only)
+                  if (_role == 'student')
+                    _sectionCard(
                     context,
                     'Recommended Opportunities',
                     (_opportunityRecs.isEmpty)

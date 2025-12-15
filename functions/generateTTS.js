@@ -20,9 +20,7 @@ const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
 const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const YARNGPT_API_KEY = defineSecret('YARNGPT_API_KEY');
 
-exports.generateTTS = functions
-  .runWith({ secrets: [GOOGLE_TTS_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, YARNGPT_API_KEY] })
-  .https.onRequest(async (req, res) => {
+exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, YARNGPT_API_KEY] }, async (req, res) => {
     try {
       const data = req.body || {};
       const { uid, sessionId, text, language, voiceName } = data;

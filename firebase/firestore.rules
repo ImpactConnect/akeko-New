@@ -58,7 +58,12 @@ service cloud.firestore {
     // Users top-level document (public read, owner write)
     match /users/{uid} {
       allow read: if true;
-      allow write: if isSignedIn() && request.auth.uid == uid;
+      allow write: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+
+      // Profile drafts subcollection - owner can read/write
+      match /profile_draft/{draftId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
 
       // Career Assessments per user (owner-only)
       match /career_assessments/{assessmentId} {
@@ -93,6 +98,18 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).changedKeys().hasOnly(['saved']);
         allow create, delete: if false;
       }
+
+      // FCM Tokens for push notifications - owner can read/write
+      match /fcmTokens/{tokenId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
+
+      // Mentor application (single document per user)
+      match /mentor_applications/{applicationId} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow write: if isSignedIn() && request.auth.uid == uid;
+      }
+
 
       // Follow-up chat with AI on a career report — owner-only
       match /career_followup_chat/{chatId} {
@@ -139,6 +156,7 @@ service cloud.firestore {
     }
     match /mentors/{docId} {
       allow read: if true;
+      allow create, update, delete: if isAdmin();
     }
     match /scholarships/{docId} {
       allow read: if true;
@@ -206,10 +224,47 @@ service cloud.firestore {
       allow update, delete: if isSignedIn() && request.auth.uid == resource.data.user_id;
     }
 
+    // Mentor applications - users can create/read their own applications, admins can read all
+    match /mentor_applications/{applicationId} {
+      // Allow users to read their own applications
+      allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
+      
+      // Admins can read all applications
+      allow read: if isAdmin();
+      
+      // Allow users to create applications for themselves
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      
+      // Allow users to update their own applications
+      allow update: if isSignedIn() && request.auth.uid == resource.data.userId;
+      
+      // Only admins can update or delete applications
+      allow update, delete: if isAdmin();
+    }
+
+    // Saved Mentors (bookmarks) per user
+    match /users/{userId}/saved_mentors/{savedId} {
+      allow read, create, delete: if isSignedIn() && userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    // Mentor Reviews (Public read, student create, no update/delete)
+    match /mentor_reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // Resume AI Configuration (Temporary: Allow writes for seeding)
     match /resume_ai/{document=**} {
       allow read: if true;
       allow write: if isSignedIn();
+    }
+
+    // Featured Content (Home Screen Carousel)
+    match /featured_content/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
   }
 }

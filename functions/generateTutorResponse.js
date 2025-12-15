@@ -21,14 +21,12 @@ const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
 const GOOGLE_TTS_API_KEY = defineSecret('GOOGLE_TTS_API_KEY');
 const YARNGPT_API_KEY = defineSecret('YARNGPT_API_KEY');
 
-exports.generateTutorResponse = functions
-  .runWith({
+exports.generateTutorResponse = functions.https.onRequest({
     secrets: [GEMINI_API_KEY, OPENAI_API_KEY, GOOGLE_TTS_API_KEY, YARNGPT_API_KEY],
     timeoutSeconds: 120,
     memory: '512MB',
     minInstances: 1,
-  })
-  .https.onRequest(async (req, res) => {
+  }, async (req, res) => {
     try {
       const tStart = Date.now();
       const data = req.body || {};

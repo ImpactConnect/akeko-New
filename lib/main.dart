@@ -11,6 +11,7 @@ import 'screens/splash/splash_screen.dart';
 import 'screens/auth/welcome_screen.dart';
 import 'screens/auth/sign_in_screen.dart';
 import 'screens/auth/sign_up_screen.dart';
+import 'screens/auth/password_reset_screen.dart';
 import 'screens/auth/role_selection_screen.dart';
 import 'screens/profile/profile_completion_student.dart';
 import 'screens/profile/profile_completion_tutor.dart';
@@ -62,6 +63,11 @@ import 'screens/resume/resume_guided_form_page.dart';
 import 'screens/resume/resume_review_page.dart';
 import 'screens/resume/resume_start_page.dart';
 import 'screens/resume/resume_existing_optimize_page.dart';
+import 'screens/mentorship/mentor_list_screen.dart';
+import 'screens/mentorship/mentor_profile_screen.dart';
+import 'screens/mentorship/mentor_dashboard_screen.dart';
+import 'screens/community/community_feed_screen.dart';
+import 'services/notification_service.dart';
 
 import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
 
@@ -117,6 +123,7 @@ class MyApp extends StatelessWidget {
             AppRoutes.profileTutor: (_) => const ProfileCompletionTutor(),
             AppRoutes.profileMentor: (_) => const ProfileCompletionMentor(),
             AppRoutes.profilePage: (_) => const ProfilePage(),
+            AppRoutes.passwordReset: (_) => const PasswordResetScreen(),
             AppRoutes.home: (_) => const MyHomePage(title: 'Akeko+'),
             AppRoutes.scholarshipList: (_) => const OpportunitiesListScreen(),
             AppRoutes.scholarshipDetail: (_) => const OpportunityDetailScreen(),
@@ -153,6 +160,11 @@ class MyApp extends StatelessWidget {
             // AppRoutes.resumeGuided: (_) => const ResumeGuidedFormPage(),
             AppRoutes.resumeExistingOptimize: (_) =>
                 const ResumeExistingOptimizePage(),
+            // Mentorship
+            AppRoutes.mentorList: (_) => const MentorListScreen(),
+            '/mentor/dashboard': (_) => const MentorDashboardScreen(),
+            // Community
+            AppRoutes.community: (_) => const CommunityFeedScreen(),
           },
           onGenerateRoute: (settings) {
             final args = settings.arguments as Map<String, dynamic>?;
@@ -300,6 +312,15 @@ class MyApp extends StatelessWidget {
                     careerTitle: careerTitle ?? 'Ask AI',
                   ),
                 );
+              case '/mentor/profile': // Using string literal as AppRoutes.mentorDetail might be named differently
+                final mentorId = args?['mentorId'] as String?;
+                final mentorData = args?['mentorData'] as Map<String, dynamic>?;
+                return MaterialPageRoute(
+                  builder: (_) => MentorProfileScreen(
+                    mentorId: mentorId ?? '',
+                    mentorData: mentorData ?? {},
+                  ),
+                );
             }
             return null;
           },
@@ -329,6 +350,13 @@ class MyHomePage extends StatefulWidget {
 
 class _MyHomePageState extends State<MyHomePage> {
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Initialize Notifications
+    NotificationService().initialize(context);
+  }
 
   @override
   Widget build(BuildContext context) {

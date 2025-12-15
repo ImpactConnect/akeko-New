@@ -9,6 +9,7 @@ class AppRoutes {
   static const String profileTutor = '/onboarding/profile/tutor';
   static const String profileMentor = '/onboarding/profile/mentor';
   static const String profilePage = '/profile/page';
+  static const String passwordReset = '/auth/password-reset';
   static const String home = '/home';
   static const String profile = '/profile';
   // Settings
@@ -70,4 +71,6 @@ class AppRoutes {
   static const String examPrepUploadNotes = '/exam_prep/upload_notes';
   static const String examPrepNoteSummary = '/exam_prep/note_summary';
   static const String examPrepNoteQuestions = '/exam_prep/note_questions';
+  // Community
+  static const String community = '/community';
 }

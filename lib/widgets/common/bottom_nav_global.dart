@@ -27,8 +27,8 @@ class BottomNavGlobal extends StatelessWidget {
           label: 'Exam Prep AI',
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.workspaces_outline),
-          label: 'Toolkits',
+          icon: Icon(Icons.forum_outlined),
+          label: 'Community',
         ),
       ],
       onTap: (i) {
@@ -46,7 +46,7 @@ class BottomNavGlobal extends StatelessWidget {
             Navigator.pushNamed(context, AppRoutes.examPrepIntro);
             break;
           case 4:
-            showToolkitsSheet(context);
+            Navigator.pushNamed(context, AppRoutes.community);
             break;
           default:
             break;

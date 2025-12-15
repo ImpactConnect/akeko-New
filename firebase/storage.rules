@@ -1,19 +1,35 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Tutor session attachments: images, audio, files
-    match /users/{userId}/tutor_sessions/{sessionId}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-
-    // Exported conversation PDFs/DOCXs
-    match /exports/{userId}/{sessionId}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-
-    // Default deny for everything else
-    match /{path=**} {
+    // Default: no access
+    match /{allPaths=**} {
       allow read, write: if false;
+    }
+
+    // Resume files (authenticated users only)
+    match /resumes/{userId}/{allPaths=**} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Mentorship files (participants only)
+    match /mentorships/{mentorshipId}/files/{fileName} {
+      allow read, write: if request.auth != null && 
+        (firestore.get(/databases/(default)/documents/mentorships/$(mentorshipId)).data.studentId == request.auth.uid ||
+         firestore.get(/databases/(default)/documents/mentorships/$(mentorshipId)).data.mentorId == request.auth.uid);
+    }
+
+    // Mentorship voice notes (participants only)
+    match /mentorships/{mentorshipId}/voice/{fileName} {
+      allow read, write: if request.auth != null && 
+        (firestore.get(/databases/(default)/documents/mentorships/$(mentorshipId)).data.studentId == request.auth.uid ||
+         firestore.get(/databases/(default)/documents/mentorships/$(mentorshipId)).data.mentorId == request.auth.uid);
+    }
+
+    // Profile pictures (owner can write, anyone can read for public profiles)
+    match /profile_pictures/{userId}/{fileName} {
+      allow read: if true; // Public read for profile pictures
+      allow write: if request.auth != null && request.auth.uid == userId;
     }
   }
 }
