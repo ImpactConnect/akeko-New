@@ -133,7 +133,6 @@ class _OpportunityCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
             children: [
               // Image
               ClipRRect(
@@ -150,39 +149,44 @@ class _OpportunityCard extends StatelessWidget {
                       )
                     : _PlaceholderImage(),
               ),
-              // Content - make super compact to prevent overflow
+              // Content
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
+                      // Title - allows up to 5 lines, shrinking if needed
+                      Flexible(
+                        fit: FlexFit.loose,
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            height: 1.2,
+                          ),
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 6),
+                      // Organization
                       Text(
                         organization,
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.grey[600],
+                          color: Colors.grey[700],
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (daysLeft != null) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
-                            vertical: 2,
+                            vertical: 3,
                           ),
                           decoration: BoxDecoration(
                             color: daysLeft < 7 ? Colors.red[50] : Colors.green[50],
@@ -195,7 +199,7 @@ class _OpportunityCard extends StatelessWidget {
                                     ? 'Today!'
                                     : '$daysLeft days left',
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 10,
                               fontWeight: FontWeight.bold,
                               color: daysLeft < 7 ? Colors.red[700] : Colors.green[700],
                             ),

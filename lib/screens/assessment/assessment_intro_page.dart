@@ -134,7 +134,10 @@ class AssessmentIntroPage extends StatelessWidget {
         title: const Text('Career Assessment'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.of(context).pushNamedAndRemoveUntil(
+            AppRoutes.home,
+            (route) => false,
+          ),
         ),
       ),
       body: Padding(

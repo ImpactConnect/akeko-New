@@ -124,28 +124,31 @@ class OpportunityDetailScreen extends StatelessWidget {
     final thumb = data['thumbnailUrl']?.toString();
 
     return Scaffold(
-      appBar: const AppbarGlobal(),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('Back to Opportunities'),
-                onPressed: () => Navigator.pop(context),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Back to Opportunities'),
+                  onPressed: () => Navigator.pop(context),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            // Standalone header (topic/title)
-            Text(
-              title,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
+              const SizedBox(height: 8),
+              // Standalone header (topic/title)
+              Center(
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
             const SizedBox(height: 8),
             // Image below the header
             if (thumb != null && thumb.isNotEmpty)
@@ -327,6 +330,7 @@ class OpportunityDetailScreen extends StatelessWidget {
             const SizedBox(height: 12),
           ],
         ),
+      ),
       ),
       // No global bottom bar on this screen
     );

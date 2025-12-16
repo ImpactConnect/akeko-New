@@ -132,6 +132,9 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
       ),
       body: Column(
         children: [
+          // "What's on your mind?" Input Section
+          _buildCreatePostInput(),
+          
           // Filter chips
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -219,7 +222,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: posts.length,
                   itemBuilder: (context, index) {
                     final doc = posts[index];
@@ -264,6 +267,50 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
       bottomNavigationBar: const BottomNavGlobal(currentIndex: 4),
     );
   }
+
+  Widget _buildCreatePostInput() {
+    final user = FirebaseAuth.instance.currentUser;
+    // Show even if not mentor, but _startPost might need adjustment if you want everyone to post?
+    // User requested "return this section... like it was before". Assuming visible for all logged in.
+    if (user == null) return const SizedBox.shrink();
+
+    return Container(
+      color: Theme.of(context).cardColor,
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: Colors.grey[300],
+            child: Text(
+              user.email != null && user.email!.isNotEmpty
+                  ? user.email![0].toUpperCase()
+                  : 'U',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: GestureDetector(
+              onTap: _startPost,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Text(
+                  "What's on your mind?",
+                  style: TextStyle(color: Colors.grey[600]),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _FilterChip extends StatelessWidget {
@@ -286,14 +333,17 @@ class _FilterChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: isSelected
               ? Theme.of(context).primaryColor
-              : Colors.grey[200],
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? Theme.of(context).primaryColor : Colors.grey.shade300,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? Colors.white : Colors.grey[800],
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            color: isSelected ? Colors.white : Colors.grey[700],
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
           ),
         ),
       ),
@@ -323,10 +373,23 @@ class _PostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
-    
-    return Card(
+    final authorName = data['authorName'] ?? 'Anonymous';
+    final initial = authorName.isNotEmpty ? authorName[0].toUpperCase() : '?';
+
+    return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: InkWell(
         onTap: () {
           Navigator.push(
@@ -337,22 +400,23 @@ class _PostCard extends StatelessWidget {
             ),
           );
         },
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Author info
+              // Author Row
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
                     radius: 20,
-                    backgroundColor: Theme.of(context).primaryColor,
+                    backgroundColor: Colors.blue.shade100,
                     child: Text(
-                      (data['authorName'] ?? 'A')[0].toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white,
+                      initial,
+                      style: TextStyle(
+                        color: Colors.blue.shade900,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -364,29 +428,31 @@ class _PostCard extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              data['authorName'] ?? 'Anonymous',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
+                            Flexible(
+                              child: Text(
+                                authorName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             if (data['authorRole'] == 'mentor') ...[
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF6B46C1),
+                                  color: Colors.blue.shade50,
                                   borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: Colors.blue.shade100),
                                 ),
-                                child: const Text(
+                                child: Text(
                                   'MENTOR',
                                   style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
+                                    color: Colors.blue.shade700,
+                                    fontSize: 9,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -394,77 +460,135 @@ class _PostCard extends StatelessWidget {
                             ],
                           ],
                         ),
-                        if (createdAt != null)
-                          Text(
-                            timeago.format(createdAt),
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey[600],
-                            ),
+                        const SizedBox(height: 2),
+                        Text(
+                          createdAt != null ? timeago.format(createdAt) : 'Just now',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey[500],
                           ),
+                        ),
                       ],
                     ),
                   ),
-                  if (currentUserId != null)
-                    IconButton(
-                      icon: const Icon(Icons.bookmark_border),
-                      onPressed: onSave,
-                      iconSize: 20,
-                    ),
+                  // Save Button
+                  IconButton(
+                    icon: const Icon(Icons.bookmark_border),
+                    onPressed: onSave,
+                    color: Colors.grey[500],
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
-              // Post content
+              
+              // Post Content
               Text(
                 data['text'] ?? '',
-                style: const TextStyle(fontSize: 15),
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.4,
+                  color: Colors.black87,
+                ),
               ),
+              
               const SizedBox(height: 12),
-              // Category tag
+              
+              // Tags/Category
               if (data['category'] != null)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.blue[50],
-                    borderRadius: BorderRadius.circular(12),
+                    color: Colors.grey[100],
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     '#${data['category']}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.blue[700],
+                      color: Colors.grey[700],
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-              const SizedBox(height: 12),
-              const Divider(),
-              // Actions
+                
+              const SizedBox(height: 16),
+              
+              // Action Bar
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  IconButton(
-                    icon: Icon(
-                      isLiked ? Icons.favorite : Icons.favorite_border,
-                      color: isLiked ? Colors.red : null,
-                    ),
-                    onPressed: onLike,
+                  _ActionButton(
+                    icon: isLiked ? Icons.favorite : Icons.favorite_border,
+                    label: '${data['likeCount'] ?? 0}',
+                    color: isLiked ? Colors.red : Colors.grey[600],
+                    onTap: onLike,
                   ),
-                  Text('${data['likeCount'] ?? 0}'),
-                  const SizedBox(width: 16),
-                  const Icon(Icons.comment_outlined),
-                  const SizedBox(width: 4),
-                  Text('${data['commentCount'] ?? 0}'),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.share_outlined),
-                    onPressed: () {
-                      // TODO: Implement share
+                  _ActionButton(
+                    icon: Icons.chat_bubble_outline,
+                    label: '${data['commentCount'] ?? 0}',
+                    color: Colors.grey[600],
+                    onTap: () {
+                      // Navigate to detail
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const PostDetailPage(),
+                          settings: RouteSettings(arguments: postRef),
+                        ),
+                      );
                     },
+                  ),
+                  _ActionButton(
+                    icon: Icons.share_outlined,
+                    label: 'Share',
+                    color: Colors.grey[600],
+                    onTap: () {},
                   ),
                 ],
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color? color;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
         ),
       ),
     );
