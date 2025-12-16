@@ -31,7 +31,7 @@ class OpportunitiesSection extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: 200,
+          height: 240,
           child: StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('opportunities')
@@ -121,7 +121,7 @@ class _OpportunityCard extends StatelessWidget {
         : null;
 
     return Container(
-      width: 280,
+      width: 170,
       margin: const EdgeInsets.only(right: 12),
       child: Card(
         elevation: 2,

@@ -130,7 +130,13 @@ class AssessmentIntroPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: const AppbarGlobal(),
+      appBar: AppBar(
+        title: const Text('Career Assessment'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -205,7 +211,6 @@ class AssessmentIntroPage extends StatelessWidget {
           ],
         ),
       ),
-      bottomNavigationBar: const BottomNavGlobal(currentIndex: 0),
     );
   }
 

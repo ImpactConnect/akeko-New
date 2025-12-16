@@ -22,66 +22,54 @@ class QuickActionsGrid extends StatelessWidget {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisCount: 3,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
+            mainAxisSpacing: 16,
+            crossAxisSpacing: 16,
             childAspectRatio: 1.0,
             children: [
               _QuickActionCard(
                 icon: Icons.people,
                 label: 'Find a Mentor',
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF6B46C1), Color(0xFF4F46E5)],
-                ),
+                color: const Color(0xFF6B46C1),
                 onTap: () {
-                  Navigator.pushNamed(context, '/mentorship');
+                  Navigator.pushNamed(context, '/mentor/list');
                 },
               ),
               _QuickActionCard(
                 icon: Icons.psychology,
                 label: 'AI Tutor',
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0891B2), Color(0xFF06B6D4)],
-                ),
+                color: const Color(0xFF0891B2),
                 onTap: () {
-                  Navigator.pushNamed(context, '/ai-tutor');
+                  Navigator.pushNamed(context, '/tutor/home');
                 },
               ),
               _QuickActionCard(
                 icon: Icons.description,
                 label: 'Resume Builder',
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFDC2626), Color(0xFFF59E0B)],
-                ),
+                color: const Color(0xFFDC2626),
                 onTap: () {
-                  Navigator.pushNamed(context, '/resume/start');
+                  Navigator.pushNamed(context, '/resume/builder');
                 },
               ),
               _QuickActionCard(
                 icon: Icons.quiz,
                 label: 'Exam Prep',
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF059669), Color(0xFF10B981)],
-                ),
+                color: const Color(0xFF059669),
                 onTap: () {
-                  Navigator.pushNamed(context, '/exam-prep');
+                  Navigator.pushNamed(context, '/exam_prep/intro');
                 },
               ),
               _QuickActionCard(
                 icon: Icons.work,
                 label: 'Career Guide',
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF7C3AED), Color(0xFFA855F7)],
-                ),
+                color: const Color(0xFF7C3AED),
                 onTap: () {
-                  Navigator.pushNamed(context, '/career-advisor');
+                  Navigator.pushNamed(context, '/assessment/intro');
                 },
               ),
               _QuickActionCard(
                 icon: Icons.forum,
                 label: 'Community',
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFDB2777), Color(0xFFEC4899)],
-                ),
+                color: const Color(0xFFDB2777),
                 onTap: () {
                   Navigator.pushNamed(context, '/community');
                 },
@@ -97,58 +85,49 @@ class QuickActionsGrid extends StatelessWidget {
 class _QuickActionCard extends StatelessWidget {
   final IconData icon;
   final String label;
-  final LinearGradient gradient;
+  final Color color;
   final VoidCallback onTap;
 
   const _QuickActionCard({
     required this.icon,
     required this.label,
-    required this.gradient,
+    required this.color,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          decoration: BoxDecoration(
-            gradient: gradient,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: gradient.colors.first.withOpacity(0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-            ],
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              icon,
+              size: 28,
+              color: color,
+            ),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 32,
-                color: Colors.white,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+          const SizedBox(height: 8),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.grey[800],
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-        ),
+        ],
       ),
     );
   }

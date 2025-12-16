@@ -17,7 +17,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
   @override
   void initState() {
     super.initState();
-    _startAutoScroll();
+    // Auto-scroll disabled per user request
+    // _startAutoScroll();
   }
 
   void _startAutoScroll() {
@@ -54,8 +55,12 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
         arguments: {'url': linkValue, 'title': data['title'] ?? 'Featured'},
       );
     } else {
-      // Navigate to internal route
-      Navigator.pushNamed(context, linkValue);
+      // Navigate to internal route - fix common routes
+      String route = linkValue;
+      if (route == '/mentorship') {
+        route = '/mentor/list';
+      }
+      Navigator.pushNamed(context, route);
     }
   }
 
@@ -78,16 +83,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Text(
-                'Featured',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
+            // Featured label removed per user request
+            const SizedBox(height: 8),
             SizedBox(
               height: 200,
               child: PageView.builder(

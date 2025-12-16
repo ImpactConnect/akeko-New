@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'dart:typed_data';
+import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../routes/app_routes.dart';
@@ -170,33 +171,165 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     final title = _sanitizeTitle(widget.careerTitle);
     final detailJson = Map<String, dynamic>.from(report['detailJson'] ?? {});
     final detailText = (report['detailText'] as String?)?.trim() ?? '';
+    final generatedAt = report['generatedAt'];
+    final when = Formatters.timeAgoFrom(generatedAt);
 
     final doc = pw.Document();
+    
+    // Title Page
+    doc.addPage(
+      pw.Page(
+        build: (ctx) => pw.Center(
+          child: pw.Column(
+            mainAxisAlignment: pw.MainAxisAlignment.center,
+            children: [
+              pw.Text(
+                'Career Report',
+                style: pw.TextStyle(
+                  fontSize: 28,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 24),
+              pw.Container(
+                width: 400,
+                padding: const pw.EdgeInsets.all(20),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(width: 2),
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+                ),
+                child: pw.Column(
+                  children: [
+                    pw.Text(
+                      title,
+                      style: pw.TextStyle(
+                        fontSize: 22,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                      textAlign: pw.TextAlign.center,
+                    ),
+                    pw.SizedBox(height: 16),
+                    pw.Divider(),
+                    pw.SizedBox(height: 16),
+                    pw.Text(
+                      'Generated: ${when.isNotEmpty ? "$when ago" : "Recently"}',
+                      style: const pw.TextStyle(fontSize: 12),
+                    ),
+                    pw.SizedBox(height: 8),
+                    pw.Text(
+                      'Powered by Akeko+ AI Career Assistant',
+                      style: pw.TextStyle(
+                        fontSize: 10,
+                        fontStyle: pw.FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // Content Pages
     doc.addPage(
       pw.MultiPage(
+        header: (ctx) => pw.Container(
+          alignment: pw.Alignment.centerRight,
+          margin: const pw.EdgeInsets.only(bottom: 12),
+          padding: const pw.EdgeInsets.only(bottom: 8),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              bottom: pw.BorderSide(width: 0.5),
+            ),
+          ),
+          child: pw.Text(
+            title,
+            style: pw.TextStyle(
+              fontSize: 10,
+              fontStyle: pw.FontStyle.italic,
+            ),
+          ),
+        ),
+        footer: (ctx) => pw.Container(
+          alignment: pw.Alignment.centerRight,
+          margin: const pw.EdgeInsets.only(top: 12),
+          child: pw.Text(
+            'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+            style: const pw.TextStyle(fontSize: 10),
+          ),
+        ),
         build: (ctx) {
-          final content = <pw.Widget>[
-            pw.Text(title, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 12),
-          ];
+          final content = <pw.Widget>[];
+          
           if (detailJson.isNotEmpty) {
+            // Render structured JSON sections
             for (final e in detailJson.entries) {
               content.add(
-                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(e.key, style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-                  pw.SizedBox(height: 4),
-                  _pdfRenderValue(e.value),
-                  pw.SizedBox(height: 10),
-                ]),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    // Section Header
+                    pw.Container(
+                      width: double.infinity,
+                      padding: const pw.EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(width: 1),
+                        borderRadius: const pw.BorderRadius.all(
+                          pw.Radius.circular(4),
+                        ),
+                      ),
+                      child: pw.Text(
+                        e.key,
+                        style: pw.TextStyle(
+                          fontSize: 16,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    pw.SizedBox(height: 8),
+                    // Section Content
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(left: 8),
+                      child: _pdfRenderValue(e.value),
+                    ),
+                    pw.SizedBox(height: 20),
+                  ],
+                ),
               );
             }
+          } else if (detailText.isNotEmpty) {
+            // Fallback to text rendering
+            content.add(
+              pw.Text(
+                detailText,
+                style: const pw.TextStyle(fontSize: 12),
+                textAlign: pw.TextAlign.justify,
+              ),
+            );
           } else {
-            content.add(pw.Text(detailText.isNotEmpty ? detailText : 'No details provided'));
+            content.add(
+              pw.Center(
+                child: pw.Text(
+                  'No details available',
+                  style: pw.TextStyle(
+                    fontSize: 12,
+                    fontStyle: pw.FontStyle.italic,
+                  ),
+                ),
+              ),
+            );
           }
+          
           return content;
         },
       ),
     );
+    
     final bytes = await doc.save();
     return Uint8List.fromList(bytes);
   }
@@ -205,15 +338,62 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     if (val is List) {
       return pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [for (final item in val) pw.Text('- ${item.toString()}')],
+        children: [
+          for (final item in val)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 4, left: 4),
+              child: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text('• ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                  pw.Expanded(
+                    child: pw.Text(
+                      item.toString(),
+                      style: const pw.TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       );
     } else if (val is Map) {
       return pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [for (final e in val.entries) pw.Text('${e.key}: ${e.value}')],
+        children: [
+          for (final e in val.entries)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 6),
+              child: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Container(
+                    width: 150,
+                    child: pw.Text(
+                      '${e.key}:',
+                      style: pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  pw.Expanded(
+                    child: pw.Text(
+                      e.value.toString(),
+                      style: const pw.TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       );
     }
-    return pw.Text(val?.toString() ?? '—');
+    return pw.Text(
+      val?.toString() ?? '—',
+      style: const pw.TextStyle(fontSize: 12),
+      textAlign: pw.TextAlign.justify,
+    );
   }
 
   Future<void> _askAI() async {
@@ -309,29 +489,107 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
   // Actions moved to AppBar and FAB
 
   Widget _accordionView(BuildContext context, Map<String, dynamic> report) {
-    final json = Map<String, dynamic>.from(report['detailJson'] ?? {});
-    // If structured JSON is not available, fall back to parsing markdown text
+    var json = Map<String, dynamic>.from(report['detailJson'] ?? {});
+    final txt = (report['detailText'] as String?)?.trim() ?? '';
+    
+    // Debug: print what we have
+    print('=== CAREER DETAIL DEBUG ===');
+    print('Initial keys: ${json.keys.toList()}');
+    print('JSON isEmpty: ${json.isEmpty}');
+    print('Text length: ${txt.length}');
+    
+    // If structured JSON is not available, try to parse detailText if it looks like JSON
+    if (json.isEmpty && txt.isNotEmpty) {
+      String cleanTxt = txt.trim();
+      // Remove markdown code blocks if present
+      if (cleanTxt.startsWith('```json')) {
+        cleanTxt = cleanTxt.replaceFirst('```json', '').replaceFirst('```', '').trim();
+      } else if (cleanTxt.startsWith('```')) {
+        cleanTxt = cleanTxt.replaceFirst('```', '').replaceFirst('```', '').trim();
+      }
+
+      // Try parsing
+      try {
+        if (cleanTxt.startsWith('{') || cleanTxt.startsWith('[')) {
+           // Handle common malformed cases (comma separated objects)
+           if (cleanTxt.startsWith('{') && !cleanTxt.startsWith('[{') && cleanTxt.contains('},{')) {
+             cleanTxt = '[$cleanTxt]';
+           }
+
+           final parsed = jsonDecode(cleanTxt);
+           
+           if (parsed is Map) {
+             json = Map<String, dynamic>.from(parsed);
+             print('Successfully parsed JSON from text (Map)');
+           } else if (parsed is List) {
+             // Convert list to map using step/title as keys
+             for (var item in parsed) {
+               if (item is Map) {
+                 final key = item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
+                 json[key.toString()] = item;
+               }
+             }
+             print('Successfully parsed JSON from text (List -> Map)');
+           }
+        }
+      } catch (e) {
+        print('Failed to parse text as JSON: $e');
+      }
+    }
+    
+    print('Final JSON keys: ${json.keys.toList()}');
+    print('==========================');
+    
+    // If still empty, fall back to parsing markdown text
     // into collapsible sections.
     if (json.isEmpty) {
-      final txt = (report['detailText'] as String?)?.trim() ?? '';
       if (txt.isEmpty) return const Text('No details');
       return _accordionFromText(context, txt);
     }
 
+    // Simple approach: iterate through entries and create sections
     List<Widget> sections = [];
-    List<MapEntry<String, dynamic>> entries = json.entries.toList();
-    for (final e in entries) {
+    for (final e in json.entries) {
+      String title = _formatTitle(e.key);
+      dynamic value = e.value;
+      
+      // If value is a string that looks like JSON, try to parse it
+      if (value is String && value.trim().startsWith('{')) {
+        try {
+          final parsed = jsonDecode(value);
+          value = parsed;
+        } catch (_) {}
+      }
+      
       sections.add(
         Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          elevation: 1,
           child: ExpansionTile(
-            title: Text(e.key),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            children: [_renderValue(context, e.value)],
+            title: Text(
+              title,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            children: [_renderValue(context, value)],
           ),
         ),
       );
     }
     return Column(children: sections);
+  }
+
+  String _formatTitle(String raw) {
+    if (raw.isEmpty) return raw;
+    // Handle camelCase: "careerDescription" -> "Career Description"
+    final spaced = raw.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (Match m) {
+      return '${m[1]} ${m[2]}';
+    });
+    // Capitalize first letter
+    return spaced[0].toUpperCase() + spaced.substring(1);
   }
 
   Widget _renderValue(BuildContext context, dynamic val) {
@@ -341,29 +599,83 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: val
             .map<Widget>(
-              (item) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text('- $item'),
-              ),
+              (item) {
+                if (item is Map) {
+                  // Render as key-value pairs
+                  final itemMap = Map<String, dynamic>.from(item as Map);
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8, top: 4),
+                    color: Colors.grey[100],
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: itemMap.entries.map((e) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: RichText(
+                              text: TextSpan(
+                                style: const TextStyle(color: Colors.black87, fontSize: 14),
+                                children: [
+                                  TextSpan(
+                                    text: '${e.key}: ',
+                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                                  TextSpan(text: e.value.toString()),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6, left: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                      Expanded(child: Text(item.toString())),
+                    ],
+                  ),
+                );
+              },
             )
             .toList(),
       );
     } else if (val is Map) {
       if (val.isEmpty) return const Text('—');
+      final valMap = Map<String, dynamic>.from(val);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: val.entries
+        children: valMap.entries
             .map<Widget>(
               (x) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text('${x.key}: ${x.value}'),
+                padding: const EdgeInsets.only(bottom: 8),
+                child: RichText(
+                  text: TextSpan(
+                    style: const TextStyle(color: Colors.black87, fontSize: 14),
+                    children: [
+                      TextSpan(
+                        text: '${x.key}: ',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      TextSpan(text: x.value.toString()),
+                    ],
+                  ),
+                ),
               ),
             )
             .toList(),
       );
     } else {
       final text = (val?.toString().isNotEmpty ?? false) ? val.toString() : '—';
-      return Text(text);
+      return SelectableText(
+        text,
+        style: const TextStyle(fontSize: 14, height: 1.5),
+      );
     }
   }
 

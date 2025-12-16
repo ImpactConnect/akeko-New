@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../screens/home/post_detail_page.dart';
+import '../../widgets/common/bottom_nav_global.dart';
 
 class CommunityFeedScreen extends StatefulWidget {
   const CommunityFeedScreen({super.key});
@@ -118,6 +119,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
     
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Community'),
         actions: [
           if (_userRole == 'mentor')
@@ -222,7 +224,18 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
                   itemBuilder: (context, index) {
                     final doc = posts[index];
                     final data = doc.data() as Map<String, dynamic>;
-                    final likedBy = List<String>.from(data['likedBy'] ?? []);
+                    
+                    // Safely handle likedBy which might be Map or List
+                    final likedByData = data['likedBy'];
+                    List<String> likedBy;
+                    if (likedByData is List) {
+                      likedBy = List<String>.from(likedByData);
+                    } else if (likedByData is Map) {
+                      likedBy = (likedByData as Map).keys.cast<String>().toList();
+                    } else {
+                      likedBy = [];
+                    }
+                    
                     final isLiked = user != null && likedBy.contains(user.uid);
 
                     return _PostCard(
@@ -248,6 +261,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
               label: const Text('Create Post'),
             )
           : null,
+      bottomNavigationBar: const BottomNavGlobal(currentIndex: 4),
     );
   }
 }

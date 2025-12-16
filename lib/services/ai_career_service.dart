@@ -353,14 +353,14 @@ class AICareerService {
     Map<String, dynamic>? jsonDetail;
     final dj = data['detail_json'];
     if (dj is Map) {
-      jsonDetail = Map<String, dynamic>.from(dj);
+      jsonDetail = _deepParseJson(Map<String, dynamic>.from(dj));
     } else {
       final txt = data['detail_text'];
       if (txt is String && txt.trim().isNotEmpty) {
         try {
           final parsed = jsonDecode(txt);
           if (parsed is Map) {
-            jsonDetail = Map<String, dynamic>.from(parsed);
+            jsonDetail = _deepParseJson(Map<String, dynamic>.from(parsed));
           }
         } catch (_) {}
       }
@@ -376,5 +376,70 @@ class AICareerService {
       'pdfUrl': data['pdfUrl'],
     };
     return out;
+  }
+
+  /// Recursively parse any stringified JSON within the data structure
+  Map<String, dynamic> _deepParseJson(Map<String, dynamic> data) {
+    final result = <String, dynamic>{};
+    
+    for (final entry in data.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      
+      if (value is String) {
+        final trimmed = value.trim();
+        // Try to parse if it looks like JSON
+        if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+            (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+          try {
+            final parsed = jsonDecode(trimmed);
+            if (parsed is Map) {
+              result[key] = _deepParseJson(Map<String, dynamic>.from(parsed));
+            } else if (parsed is List) {
+              result[key] = parsed.map((item) {
+                if (item is Map) {
+                  return _deepParseJson(Map<String, dynamic>.from(item));
+                }
+                return item;
+              }).toList();
+            } else {
+              result[key] = parsed;
+            }
+          } catch (_) {
+            // Not valid JSON, keep as string
+            result[key] = value;
+          }
+        } else {
+          result[key] = value;
+        }
+      } else if (value is Map) {
+        result[key] = _deepParseJson(Map<String, dynamic>.from(value));
+      } else if (value is List) {
+        result[key] = value.map((item) {
+          if (item is Map) {
+            return _deepParseJson(Map<String, dynamic>.from(item));
+          } else if (item is String) {
+            final trimmed = item.trim();
+            if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+                (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+              try {
+                final parsed = jsonDecode(trimmed);
+                if (parsed is Map) {
+                  return _deepParseJson(Map<String, dynamic>.from(parsed));
+                }
+                return parsed;
+              } catch (_) {
+                return item;
+              }
+            }
+          }
+          return item;
+        }).toList();
+      } else {
+        result[key] = value;
+      }
+    }
+    
+    return result;
   }
 }
