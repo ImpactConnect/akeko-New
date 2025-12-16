@@ -4,7 +4,10 @@ import 'package:file_saver/file_saver.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'dart:typed_data';
 import 'dart:convert';
+import 'dart:io'; // Create file/directory
 import 'package:http/http.dart' as http;
+import 'package:permission_handler/permission_handler.dart'; // Request storage permission
+import 'package:path_provider/path_provider.dart';
 
 import '../../routes/app_routes.dart';
 import '../../services/ai_career_service.dart';
@@ -95,68 +98,101 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     final reportId = _report!['id'] as String?;
     if (reportId == null) return;
     setState(() => _exporting = true);
+    
+    // Helper to get formatted date string
+    String getFormattedDate() {
+      final now = DateTime.now();
+      return '${now.year}${now.month.toString().padLeft(2,'0')}${now.day.toString().padLeft(2,'0')}_${now.hour.toString().padLeft(2,'0')}${now.minute.toString().padLeft(2,'0')}';
+    }
+
     try {
       final url = await AICareerService().exportCareerReportPdf(
         uid: uid,
         reportId: reportId,
       );
       setState(() => _report!['pdfUrl'] = url);
-      if (url == null || url.isEmpty) {
-        // Fallback: generate local PDF and save
-        try {
-          final bytes = await _buildLocalPdfBytes(_report!);
-          final name = '${_sanitizeTitle(widget.careerTitle)}-${DateTime.now().millisecondsSinceEpoch}';
-          await FileSaver.instance.saveFile(
-            name: name,
-            bytes: bytes,
-            ext: 'pdf',
-            mimeType: MimeType.pdf,
-          );
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('PDF generated locally and saved.')),
-            );
-          }
-        } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('PDF export not available right now.')),
-            );
-          }
-        }
-      } else {
+      
+      // Get the bytes (either from URL or locally generated)
+      Uint8List bytes;
+      if (url != null && url.isNotEmpty) {
         try {
           final resp = await http.get(Uri.parse(url));
           if (resp.statusCode == 200) {
-            final bytes = resp.bodyBytes;
-            final name = '${_sanitizeTitle(widget.careerTitle)}-${DateTime.now().millisecondsSinceEpoch}';
-            await FileSaver.instance.saveFile(
-              name: name,
-              bytes: Uint8List.fromList(bytes),
-              ext: 'pdf',
-              mimeType: MimeType.pdf,
-            );
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('PDF saved to Downloads.')),
-              );
-            }
+            bytes = resp.bodyBytes;
           } else {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Failed to fetch PDF (HTTP ${resp.statusCode}).')),
-              );
-            }
+             // Fallback to local gen if download fails
+             bytes = await _buildLocalPdfBytes(_report!);
           }
         } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Failed to save PDF.')),
-            );
+          bytes = await _buildLocalPdfBytes(_report!);
+        }
+      } else {
+        bytes = await _buildLocalPdfBytes(_report!);
+      }
+
+      final fileName = '${_sanitizeTitle(widget.careerTitle)}_${getFormattedDate()}.pdf';
+
+      // Platform specific saving logic copied from Resume Builder
+      Directory? directory;
+      if (Theme.of(context).platform == TargetPlatform.android) {
+        // Try getting the public download folder first
+        directory = Directory('/storage/emulated/0/Download');
+        // If not accessible/existing, fallback to authorized external storage
+        if (!await directory.exists()) {
+          directory = await getExternalStorageDirectory();
+        }
+      } else {
+        directory = await getApplicationDocumentsDirectory();
+      }
+
+      // If for some reason directory is still null (rare cases), fallback to FileSaver
+      if (directory != null) {
+        try {
+          // Request storage permission specifically for Android if potentially needed
+          if (Theme.of(context).platform == TargetPlatform.android) {
+             var status = await Permission.storage.status;
+             if (!status.isGranted) {
+               status = await Permission.storage.request();
+             }
           }
+
+          final filePath = '${directory.path}/$fileName';
+          final file = File(filePath);
+          await file.writeAsBytes(bytes);
+          
+          if (mounted) {
+             ScaffoldMessenger.of(context).showSnackBar(
+               SnackBar(
+                 content: Text('Saved to Downloads: $fileName'),
+                 duration: const Duration(seconds: 4),
+               ),
+             );
+          }
+          return; // Success, skip FileSaver
+        } catch (e) {
+          debugPrint('Direct save failed, trying FileSaver: $e');
         }
       }
-    } catch (_) {
+
+      // Fallback / Other Platforms (iOS, Web)
+      final path = await FileSaver.instance.saveFile(
+        name: fileName.replaceAll('.pdf', ''), // FileSaver adds ext
+        bytes: bytes,
+        ext: 'pdf',
+        mimeType: MimeType.pdf,
+      );
+      
+      if (mounted) {
+         final msg = (path != null && path.isNotEmpty) 
+            ? 'Saved to: $path' 
+            : 'Saved to Downloads.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+
+    } catch (e) {
+      debugPrint('Export failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Failed to export PDF.')),
@@ -169,10 +205,38 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
 
   Future<Uint8List> _buildLocalPdfBytes(Map<String, dynamic> report) async {
     final title = _sanitizeTitle(widget.careerTitle);
-    final detailJson = Map<String, dynamic>.from(report['detailJson'] ?? {});
+    var detailJson = Map<String, dynamic>.from(report['detailJson'] ?? {});
     final detailText = (report['detailText'] as String?)?.trim() ?? '';
     final generatedAt = report['generatedAt'];
     final when = Formatters.timeAgoFrom(generatedAt);
+
+    // Try to parse detailed JSON from text if main json is empty
+    if (detailJson.isEmpty && detailText.isNotEmpty) {
+       String cleanTxt = detailText.trim();
+       if (cleanTxt.startsWith('```json')) {
+         cleanTxt = cleanTxt.replaceFirst('```json', '').replaceFirst('```', '').trim();
+       } else if (cleanTxt.startsWith('```')) {
+         cleanTxt = cleanTxt.replaceFirst('```', '').replaceFirst('```', '').trim();
+       }
+       try {
+         if (cleanTxt.startsWith('{') || cleanTxt.startsWith('[')) {
+            if (cleanTxt.startsWith('{') && !cleanTxt.startsWith('[{') && cleanTxt.contains('},{')) {
+               cleanTxt = '[$cleanTxt]';
+            }
+            final parsed = jsonDecode(cleanTxt);
+            if (parsed is Map) {
+              detailJson = Map<String, dynamic>.from(parsed);
+            } else if (parsed is List) {
+              for (var item in parsed) {
+                if (item is Map) {
+                  final key = item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
+                  detailJson[key.toString()] = item;
+                }
+              }
+            }
+         }
+       } catch (_) {}
+    }
 
     final doc = pw.Document();
     
@@ -284,7 +348,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                         ),
                       ),
                       child: pw.Text(
-                        e.key,
+                        _formatTitle(e.key), // Capitalized title
                         style: pw.TextStyle(
                           fontSize: 16,
                           fontWeight: pw.FontWeight.bold,
@@ -340,21 +404,27 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           for (final item in val)
-            pw.Padding(
-              padding: const pw.EdgeInsets.only(bottom: 4, left: 4),
-              child: pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text('• ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  pw.Expanded(
-                    child: pw.Text(
-                      item.toString(),
-                      style: const pw.TextStyle(fontSize: 12),
+            if (item is Map)
+               pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 8),
+                  child: _pdfRenderValue(item),
+               )
+            else
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 4, left: 4),
+                child: pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('• ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    pw.Expanded(
+                      child: pw.Text(
+                        item.toString(),
+                        style: const pw.TextStyle(fontSize: 12),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
         ],
       );
     } else if (val is Map) {
@@ -370,7 +440,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                   pw.Container(
                     width: 150,
                     child: pw.Text(
-                      '${e.key}:',
+                      '${_formatTitle(e.key.toString())}:', // Capitalized nested keys
                       style: pw.TextStyle(
                         fontSize: 12,
                         fontWeight: pw.FontWeight.bold,
@@ -389,8 +459,20 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         ],
       );
     }
+    
+    String textVal = val?.toString() ?? '—';
+    // Clean up JSON-like strings if they appear
+    if (textVal.trim().startsWith('{') || textVal.trim().startsWith('[')) {
+       try {
+         final parsed = jsonDecode(textVal);
+         // If it's valid JSON, recurse (simple case) implementation 
+         // But since we can't easily recurse cleanly without widget structure changes, just return string
+         // Actually, let's keep it simple for now to avoid complexity in PDF
+       } catch (_) {}
+    }
+
     return pw.Text(
-      val?.toString() ?? '—',
+      textVal,
       style: const pw.TextStyle(fontSize: 12),
       textAlign: pw.TextAlign.justify,
     );
@@ -488,6 +570,23 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
 
   // Actions moved to AppBar and FAB
 
+
+  String _capitalize(String s) {
+    if (s.isEmpty) return s;
+    return s[0].toUpperCase() + s.substring(1);
+  }
+
+  // Helper to split CamelCase into separate words (e.g. "careerDescription" -> "Career Description")
+  String _formatTitle(String s) {
+    if (s.isEmpty) return s;
+    // Replace CamelCase with separate words
+    String spaced = s.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (Match m) {
+      return '${m[1]} ${m[2]}';
+    });
+    // Capitalize first letter
+    return _capitalize(spaced);
+  }
+
   Widget _accordionView(BuildContext context, Map<String, dynamic> report) {
     var json = Map<String, dynamic>.from(report['detailJson'] ?? {});
     final txt = (report['detailText'] as String?)?.trim() ?? '';
@@ -541,7 +640,6 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     print('==========================');
     
     // If still empty, fall back to parsing markdown text
-    // into collapsible sections.
     if (json.isEmpty) {
       if (txt.isEmpty) return const Text('No details');
       return _accordionFromText(context, txt);
@@ -550,7 +648,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     // Simple approach: iterate through entries and create sections
     List<Widget> sections = [];
     for (final e in json.entries) {
-      String title = _formatTitle(e.key);
+      String title = _formatTitle(e.key); // Apply capitalization and spacing
       dynamic value = e.value;
       
       // If value is a string that looks like JSON, try to parse it
@@ -582,16 +680,6 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     return Column(children: sections);
   }
 
-  String _formatTitle(String raw) {
-    if (raw.isEmpty) return raw;
-    // Handle camelCase: "careerDescription" -> "Career Description"
-    final spaced = raw.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (Match m) {
-      return '${m[1]} ${m[2]}';
-    });
-    // Capitalize first letter
-    return spaced[0].toUpperCase() + spaced.substring(1);
-  }
-
   Widget _renderValue(BuildContext context, dynamic val) {
     if (val is List) {
       if (val.isEmpty) return const Text('—');
@@ -618,7 +706,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                                 style: const TextStyle(color: Colors.black87, fontSize: 14),
                                 children: [
                                   TextSpan(
-                                    text: '${e.key}: ',
+                                    text: '${_formatTitle(e.key)}: ',
                                     style: const TextStyle(fontWeight: FontWeight.bold),
                                   ),
                                   TextSpan(text: e.value.toString()),
@@ -659,7 +747,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                     style: const TextStyle(color: Colors.black87, fontSize: 14),
                     children: [
                       TextSpan(
-                        text: '${x.key}: ',
+                        text: '${_formatTitle(x.key)}: ',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       TextSpan(text: x.value.toString()),
