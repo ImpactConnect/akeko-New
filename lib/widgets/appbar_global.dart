@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_colors.dart';
 import '../routes/app_routes.dart';
 
@@ -19,12 +20,68 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
       titleSpacing: 8,
       leadingWidth: 52,
       leading: GestureDetector(
-        onTap: () {
+        onTap: () async {
           final user = FirebaseAuth.instance.currentUser;
           if (user == null) {
             Navigator.pushNamed(context, AppRoutes.welcome);
           } else {
-            Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+            // Fetch user data to check role
+            try {
+              final userDoc = await FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(user.uid)
+                  .get();
+              
+              if (userDoc.exists) {
+                var userData = userDoc.data() as Map<String, dynamic>;
+                final role = (userData['role'] ?? '').toString().toLowerCase();
+                
+                print('>>> APPBAR PROFILE CLICK <<<');
+                print('User ID: ${user.uid}');
+                print('Role: $role');
+                print('Full userData keys: ${userData.keys.toList()}');
+                
+                // For mentors/admins, try to get complete data from mentors collection if users doc is incomplete
+                if ((role == 'mentor' || role == 'admin') && (!userData.containsKey('fullName') || !userData.containsKey('currentJobTitle'))) {
+                  print('>>> Users doc incomplete, trying mentors collection...');
+                  try {
+                    final mentorDoc = await FirebaseFirestore.instance
+                        .collection('mentors')
+                        .doc(user.uid)
+                        .get();
+                    if (mentorDoc.exists) {
+                      userData = mentorDoc.data() as Map<String, dynamic>;
+                      print('>>> Loaded from mentors collection');
+                      print('>>> mentorData keys: ${userData.keys.toList()}');
+                    }
+                  } catch (e) {
+                    print('>>> Error fetching from mentors: $e');
+                  }
+                }
+                
+                // Navigate mentors to MentorProfileScreen
+                if (role == 'mentor' || role == 'admin') {
+                  print('>>> Navigating to: /mentor/profile');
+                  Navigator.pushNamed(
+                    context,
+                    '/mentor/profile',
+                    arguments: {
+                      'mentorId': user.uid,
+                      'mentorData': userData,  // Pass FULL userData, not just role
+                    },
+                  );
+                } else {
+                  print('>>> Navigating to: /profile/view');
+                  // Students/tutors use ProfileViewPage
+                  Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+                }
+              } else {
+                Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+              }
+            } catch (e) {
+              // Fallback to ProfileViewPage on error
+              Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+            }
           }
         },
         child: Padding(

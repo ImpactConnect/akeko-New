@@ -1029,11 +1029,32 @@ class _UserProfileSheet extends StatelessWidget {
                       child: ElevatedButton.icon(
                         onPressed: () {
                           Navigator.pop(context);
-                          Navigator.pushNamed(
-                            context, 
-                            '/profile/view',
-                            arguments: userId,
-                          );
+                          
+                          print('>>> COMMUNITY POST PROFILE CLICK <<<');
+                          print('User ID: $userId');
+                          print('Role: $role');
+                          
+                          // Navigate to MentorProfileScreen for mentors/admins
+                          final userRole = (role ?? '').toLowerCase();
+                          if (userRole == 'mentor' || userRole == 'admin') {
+                            print('>>> Navigating to: /mentor/profile');
+                            Navigator.pushNamed(
+                              context,
+                              '/mentor/profile',
+                              arguments: {
+                                'mentorId': userId,
+                                'mentorData': data,
+                              },
+                            );
+                          } else {
+                            print('>>> Navigating to: /profile/view');
+                            // For students/tutors, use ProfileViewPage
+                            Navigator.pushNamed(
+                              context,
+                              '/profile/view',
+                              arguments: userId,
+                            );
+                          }
                         },
                         icon: const Icon(Icons.person),
                         label: const Text('View Full Profile'),

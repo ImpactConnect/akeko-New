@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'mentor_profile_edit_screen.dart';
+import '../../services/user_service.dart';
 
 class MentorProfileScreen extends StatefulWidget {
   final String mentorId;
@@ -19,73 +19,231 @@ class MentorProfileScreen extends StatefulWidget {
 }
 
 class _MentorProfileScreenState extends State<MentorProfileScreen> {
-  bool _isSaved = false;
+  Map<String, dynamic>? _viewerData;
+  String? _mentorshipStatus; // null, 'pending', 'approved', 'rejected'
+  bool _isLoadingStatus = true;
+
+  bool get _isOwnProfile =>
+      FirebaseAuth.instance.currentUser?.uid == widget.mentorId;
+
+  String get _viewerRole {
+    final role = (_viewerData?['role'] ?? 'student').toString().toLowerCase();
+    return role == 'admin' ? 'mentor' : role;
+  }
 
   @override
   void initState() {
     super.initState();
-    _checkSavedStatus();
+    _loadSecondaryData();
   }
 
-  Future<void> _checkSavedStatus() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+  Future<void> _loadSecondaryData() async {
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUid == null || currentUid == widget.mentorId) {
+      setState(() => _isLoadingStatus = false);
+      return;
+    }
 
     try {
-      final doc = await FirebaseFirestore.instance
+      // Load viewer data
+      final viewerDoc = await FirebaseFirestore.instance
           .collection('users')
-          .doc(uid)
-          .collection('saved_mentors')
-          .doc(widget.mentorId)
+          .doc(currentUid)
           .get();
-      
       if (mounted) {
-        setState(() => _isSaved = doc.exists);
+        setState(() => _viewerData = viewerDoc.data());
+      }
+
+      // Check mentorship request status
+      final requestQuery = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('studentId', isEqualTo: currentUid)
+          .where('mentorId', isEqualTo: widget.mentorId)
+          .limit(1)
+          .get();
+
+      if (mounted) {
+        setState(() {
+          if (requestQuery.docs.isNotEmpty) {
+            _mentorshipStatus = requestQuery.docs.first.data()['status'] as String?;
+          }
+          _isLoadingStatus = false;
+        });
       }
     } catch (e) {
-      print('Error checking saved status: $e');
+debugPrint('Error loading status: $e');
+      if (mounted) setState(() => _isLoadingStatus = false);
     }
   }
 
-  Future<void> _toggleSave() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) {
+  Widget _buildRoleBadge({bool light = false}) {
+    final verified = widget.mentorData['status'] == 'approved' ||
+        widget.mentorData['verified'] == true;
+
+    if (!verified) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: light ? Colors.white.withOpacity(0.2) : Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: light ? Border.all(color: Colors.white.withOpacity(0.3)) : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.verified, size: 14, color: light ? Colors.white : Colors.blue.shade700),
+          const SizedBox(width: 4),
+          Text(
+            'Verified Mentor',
+            style: TextStyle(
+              color: light ? Colors.white : Colors.blue.shade700,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrimaryActionButton(String label, IconData icon, Color color, VoidCallback onTap) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon),
+        label: Text(label),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSecondaryActionButton(String label, IconData icon, VoidCallback? onTap) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Widget _buildActionButtons() {
+    if (_isOwnProfile) return const SizedBox.shrink();
+    if (_isLoadingStatus) {
+      return const Padding(
+        padding: EdgeInsets.all(20),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final viewerRole = _viewerRole;
+    List<Widget> buttons = [];
+
+    // Only show actions if viewer is a student
+    if (viewerRole == 'student') {
+      // Primary: Request Mentorship or show status
+      if (_mentorshipStatus == null) {
+        buttons.add(_buildPrimaryActionButton(
+          'Request Mentorship',
+          Icons.handshake,
+          Colors.blue,
+          _requestMentorship,
+        ));
+      } else if (_mentorshipStatus == 'pending') {
+        buttons.add(_buildPrimaryActionButton(
+          'Request Pending',
+          Icons.hourglass_empty,
+          Colors.orange,
+          () {},
+        ));
+      } else if (_mentorshipStatus == 'approved') {
+        buttons.add(_buildPrimaryActionButton(
+          'Connected',
+          Icons.check_circle,
+          Colors.green,
+          () {},
+        ));
+      } else {
+        // rejected - allow re-request
+        buttons.add(_buildPrimaryActionButton(
+          'Request Again',
+          Icons.refresh,
+          Colors.blue,
+          _requestMentorship,
+        ));
+      }
+
+      // Secondary actions
+      buttons.add(Row(
+        children: [
+          Expanded(
+            child: _buildSecondaryActionButton(
+              'Message',
+              Icons.message,
+              _mentorshipStatus == 'approved' ? _startConversation : null,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _buildSecondaryActionButton(
+              'Schedule',
+              Icons.calendar_today,
+              _mentorshipStatus == 'approved' ? _scheduleSession : null,
+            ),
+          ),
+        ],
+      ));
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        children: [
+          if (buttons.isNotEmpty) buttons[0],
+          if (buttons.length > 1) ...[
+            const SizedBox(height: 12),
+            buttons[1],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _requestMentorship() async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please sign in to save mentors')),
+        const SnackBar(content: Text('Please sign in to request mentorship')),
       );
       return;
     }
 
     try {
-      final docRef = FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .collection('saved_mentors')
-          .doc(widget.mentorId);
+      await FirebaseFirestore.instance.collection('mentorship_requests').add({
+        'studentId': currentUser.uid,
+        'mentorId': widget.mentorId,
+        'mentorName': widget.mentorData['fullName'],
+        'studentName': currentUser.displayName ?? 'Student',
+        'message': 'I would like to connect with you as my mentor.',
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
-      if (_isSaved) {
-        await docRef.delete();
-        if (mounted) {
-          setState(() => _isSaved = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Removed from saved mentors')),
-          );
-        }
-      } else {
-        await docRef.set({
-          'mentorId': widget.mentorId,
-          'mentorName': widget.mentorData['fullName'],
-          'savedAt': FieldValue.serverTimestamp(),
-        });
-        if (mounted) {
-          setState(() => _isSaved = true);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Saved to your mentors list'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
+      setState(() => _mentorshipStatus = 'pending');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Request sent! Wait for mentor approval'), backgroundColor: Colors.green),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -96,688 +254,544 @@ class _MentorProfileScreenState extends State<MentorProfileScreen> {
     }
   }
 
-  void _shareProfile() {
-    final mentorName = widget.mentorData['fullName'] ?? 'this mentor';
-    final expertise = (widget.mentorData['expertise'] as List?)?.join(', ') ?? '';
-    
-    Share.share(
-      'Check out $mentorName on Akeko! '
-      '${expertise.isNotEmpty ? "Expert in: $expertise. " : ""}'
-      'Connect with them for mentorship guidance.',
-      subject: 'Mentor Recommendation: $mentorName',
+  void _startConversation() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Opening chat...')),
+    );
+    // TODO: Navigate to mentorship chat
+  }
+
+  void _scheduleSession() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Opening scheduler...')),
+    );
+    // TODO: Navigate to session scheduler
+  }
+
+  Widget _buildSection({
+    required String title,
+    required Widget content,
+    IconData? icon,
+    VoidCallback? onEdit, // Add edit callback
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 20, color: Colors.blue),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                title,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              if (onEdit != null && _isOwnProfile) ...[
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.edit, size: 18, color: Colors.blue),
+                  onPressed: onEdit,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          content,
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final data = widget.mentorData;
+    final fullName = data['fullName'] ?? 'Mentor';
+    final bio = data['bio'] ?? '';
+    final photoUrl = data['profilePicture'];
+    final initial = fullName.isNotEmpty ? fullName[0].toUpperCase() : 'M';
+
+    // Professional info
+    final jobTitle = data['currentJobTitle'] ?? '';
+    final company = data['currentCompany'] ?? '';
+    final professionalBg = data['professionalBackground'] ?? '';
+    final linkedIn = data['linkedInProfile'] ?? '';
+    
+    // Skills/Expertise
+    List<String> skills = [];
+    final skillsRaw = data['skills'] ?? data['fieldsOfExpertise'];
+    if (skillsRaw is List) {
+      skills = skillsRaw.map((e) => e.toString()).toList();
+    }
+
+    final focus = (data['mentorshipFocus'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final rating = (data['rating'] as num?)?.toDouble() ?? 5.0;
+    final menteeCount = data['totalMentees'] ?? 0;
+    final sessionsCount = data['sessionsCompleted'] ?? 0;
+    final experience = data['yearsOfExperience'] ?? 'N/A';
+    final qualification = data['qualification'] ?? '';
+    final careerLevel = data['careerLevel'] ?? '';
+    
+    // Availability
+    final availableDays = (data['availableDays'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final preferredTime = data['preferredTime'] ?? '';
+    final communicationPrefs = (data['communicationPreferences'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final achievements = data['achievements'] ?? '';
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scaffoldBg = isDark ? const Color(0xFF121212) : Colors.grey[100];
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Mentor Profile'),
-        actions: [
-          IconButton(
-            icon: Icon(_isSaved ? Icons.bookmark : Icons.bookmark_border),
-            onPressed: _toggleSave,
-            tooltip: _isSaved ? 'Remove from saved' : 'Save mentor',
-          ),
-          IconButton(
-            icon: const Icon(Icons.share),
-            onPressed: _shareProfile,
-            tooltip: 'Share profile',
-          ),
-        ],
-      ),
+      backgroundColor: scaffoldBg,
       body: CustomScrollView(
         slivers: [
-          // Modern Gradient Header
-          SliverAppBar(
-            expandedHeight: 280,
-            pinned: true,
-            flexibleSpace: FlexibleSpaceBar(
-              background: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color(0xFF6B46C1), // Deep purple
-                      Color(0xFF4F46E5), // Indigo  
-                      Color(0xFF06B6D4), // Cyan
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+          // Header with gradient
+          SliverToBoxAdapter(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Colors.blue, Colors.blue.withOpacity(0.7)],
                 ),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    // App bar row
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      child: Row(
                         children: [
-                          const SizedBox(height: 30),
-                      // Avatar with glow effect
-                      Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.white.withOpacity(0.3),
-                              blurRadius: 20,
-                              spreadRadius: 5,
-                            ),
-                          ],
-                        ),
-                        child: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 60,
-                              backgroundColor: Colors.white,
-                              backgroundImage: widget.mentorData['profilePicture'] != null
-                                  ? NetworkImage(widget.mentorData['profilePicture'])
-                                  : null,
-                              child: widget.mentorData['profilePicture'] == null
-                                  ? const Icon(Icons.person, size: 60, color: Color(0xFF6B46C1))
-                                  : null,
-                            ),
-                            // Floating verified badge
-                            if (widget.mentorData['verified'] == true || widget.mentorData['status'] == 'approved')
-                              Positioned(
-                                bottom: 2,
-                                right: 2,
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [Color(0xFF10B981), Color(0xFF059669)],
-                                    ),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white, width: 3),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Color(0xFF10B981).withOpacity(0.5),
-                                        blurRadius: 8,
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.verified,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Name with enhanced typography
-                      Text(
-                        widget.mentorData['fullName'] ?? 'Mentor',
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 0.5,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      // Professional background
-                      if (widget.mentorData['professionalBackground'] != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: Text(
-                            widget.mentorData['professionalBackground'],
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: Colors.white.withOpacity(0.9),
-                              height: 1.4,
-                            ),
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          IconButton(
+                            icon: const Icon(Icons.arrow_back, color: Colors.white),
+                            onPressed: () => Navigator.pop(context),
                           ),
-                        ),
-                      const SizedBox(height: 12),
-                      // Metadata with icons
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.location_on, size: 16, color: Colors.white.withOpacity(0.8)),
-                          const SizedBox(width: 4),
-                          Text(
-                            widget.mentorData['careerLevel'] ?? 'Professional',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.white.withOpacity(0.8),
+                          Expanded(
+                            child: Text(
+                              _isOwnProfile ? 'My Profile' : 'Mentor Profile',
+                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
                             ),
+                          ),
+                          if (_isOwnProfile)
+                            IconButton(
+                              icon: const Icon(Icons.edit, color: Colors.white),
+                              onPressed: () async {
+                                final result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => MentorProfileEditScreen(
+                                      mentorId: widget.mentorId,
+                                      mentorData: widget.mentorData,
+                                    ),
+                                  ),
+                                );
+                                // Refresh if data was updated
+                                if (result == true) {
+                                  setState(() {});
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    // Profile info row
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                      child: Row(
+                        children: [
+                          // Avatar
+                          CircleAvatar(
+                            radius: 40,
+                            backgroundColor: Colors.white,
+                            backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                            child: photoUrl == null
+                                ? Text(initial, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.blue))
+                                : null,
                           ),
                           const SizedBox(width: 16),
-                          Icon(Icons.work_outline, size: 16, color: Colors.white.withOpacity(0.8)),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${widget.mentorData['experienceRange'] ?? 'N/A'} years',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.white.withOpacity(0.8),
+                          // Name & badge
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  fullName,
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                if (jobTitle.isNotEmpty)
+                                  Text(
+                                    jobTitle,
+                                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.9)),
+                                  )
+                                else if (professionalBg.isNotEmpty)
+                                  Text(
+                                    professionalBg.length > 50 ? '${professionalBg.substring(0, 50)}...' : professionalBg,
+                                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.9)),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                else if (qualification.isNotEmpty)
+                                  Text(
+                                    qualification,
+                                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.9)),
+                                  ),
+                                if (company.isNotEmpty)
+                                  Text(
+                                    company,
+                                    style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.8)),
+                                  ),
+                                const SizedBox(height: 6),
+                                _buildRoleBadge(light: true),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                    ],
-                  ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
           ),
-          
-          // Profile Content
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Colorful Gradient Stats Cards
-                  Row(
+
+          // Action buttons
+          SliverToBoxAdapter(child: _buildActionButtons()),
+
+          // Pending Requests (only for mentor viewing own profile)
+          if (_isOwnProfile)
+            SliverToBoxAdapter(child: _buildPendingRequestsSection()),
+
+          // Mentee List (only for mentor viewing own profile)
+          if (_isOwnProfile)
+            SliverToBoxAdapter(child: _buildMenteeListSection()),
+
+          // Content
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                // Stats
+                _buildSection(
+                  title: 'Mentorship Stats',
+                  icon: Icons.bar_chart,
+                  content: Row(
                     children: [
                       Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFF59E0B), Color(0xFFF97316)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFF59E0B).withOpacity(0.3),
-                                blurRadius: 8,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            children: [
-                              const Icon(Icons.star_rounded, color: Colors.white, size: 32),
-                              const SizedBox(height: 8),
-                              Text(
-                                (widget.mentorData['rating'] as num?)?.toStringAsFixed(1) ?? '5.0',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Rating',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        child: _buildStatCard('Rating', rating.toStringAsFixed(1), Icons.star, Colors.amber),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF10B981), Color(0xFF06B6D4)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF10B981).withOpacity(0.3),
-                                blurRadius: 8,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            children: [
-                              const Icon(Icons.people_rounded, color: Colors.white, size: 32),
-                              const SizedBox(height: 8),
-                              Text(
-                                '${widget.mentorData['totalMentees'] ?? 0}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Mentees',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        child: _buildStatCard('Mentees', '$menteeCount', Icons.people, Colors.blue),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF6B46C1), Color(0xFF8B5CF6)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF6B46C1).withOpacity(0.3),
-                                blurRadius: 8,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            children: [
-                              const Icon(Icons.rate_review_rounded, color: Colors.white, size: 32),
-                              const SizedBox(height: 8),
-                              Text(
-                                '${widget.mentorData['totalReviews'] ?? 0}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Reviews',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        child: _buildStatCard('Sessions', '$sessionsCount', Icons.schedule, Colors.purple),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  
-                  // Bio Section
-                  if (widget.mentorData['bio'] != null) ...[
-                    _SectionTitle('About'),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.mentorData['bio'],
-                      style: TextStyle(fontSize: 15, color: Colors.grey[800], height: 1.5),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // Professional Background
-                  if (widget.mentorData['professionalBackground'] != null) ...[
-                    _SectionTitle('Professional Background'),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.mentorData['professionalBackground'],
-                      style: TextStyle(fontSize: 15, color: Colors.grey[800], height: 1.5),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // Expertise
-                  if (widget.mentorData['expertise'] != null && (widget.mentorData['expertise'] as List).isNotEmpty) ...[
-                    _SectionTitle('Areas of Expertise'),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: (widget.mentorData['expertise'] as List).map((skill) => 
-                        Chip(
-                          label: Text(skill.toString()),
-                          backgroundColor: Colors.deepPurple[50],
-                          labelStyle: TextStyle(color: Colors.deepPurple[700]),
-                        )
-                      ).toList(),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // Mentorship Focus
-                  if (widget.mentorData['mentorshipFocus'] != null && (widget.mentorData['mentorshipFocus'] as List).isNotEmpty) ...[
-                    _SectionTitle('Mentorship Focus'),
-                    const SizedBox(height: 12),
-                    ...(widget.mentorData['mentorshipFocus'] as List).map((focus) => 
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.check_circle, color: Colors.green, size: 20),
-                            const SizedBox(width: 8),
-                            Text(focus.toString(), style: const TextStyle(fontSize: 15)),
-                          ],
-                        ),
-                      )
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // Achievements
-                  if (widget.mentorData['achievements'] != null) ...[
-                    _SectionTitle('Achievements'),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.mentorData['achievements'],
-                      style: TextStyle(fontSize: 15, color: Colors.grey[800], height: 1.5),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // Qualifications
-                  if (widget.mentorData['qualification'] != null) ...[
-                    _SectionTitle('Qualification'),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.mentorData['qualification'],
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // Availability
-                  _SectionTitle('Availability'),
-                  const SizedBox(height: 12),
-                  if (widget.mentorData['availableDays'] != null)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: (widget.mentorData['availableDays'] as List).map((day) => 
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.blue[50],
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Text(
-                            day.toString(),
-                            style: TextStyle(fontSize: 13, color: Colors.blue[700]),
-                          ),
-                        )
-                      ).toList(),
-                    ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Preferred Time: ${widget.mentorData['preferredTime'] ?? 'Flexible'}',
-                    style: TextStyle(color: Colors.grey[600]),
-                  ),
-                  const SizedBox(height: 24),
-                  
-                  // Communication Preferences
-                  if (widget.mentorData['communicationPreferences'] != null) ...[
-                    _SectionTitle('Communication Modes'),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      children: (widget.mentorData['communicationPreferences'] as List).map((mode) => 
-                        Chip(
-                          avatar: Icon(
-                            mode == 'Text Chat' ? Icons.chat_bubble :
-                            mode == 'Voice Notes' ? Icons.mic :
-                            Icons.videocam,
-                            size: 18,
-                          ),
-                          label: Text(mode.toString()),
-                        )
-                      ).toList(),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  
-                  // LinkedIn (if available)
-                  if (widget.mentorData['linkedIn'] != null && widget.mentorData['linkedIn'].toString().isNotEmpty) ...[
-                    _SectionTitle('Connect'),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () => _launchLinkedIn(widget.mentorData['linkedIn']),
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.blue.shade200),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF0077B5), // LinkedIn blue
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.link, color: Colors.white, size: 20),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'LinkedIn Profile',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    widget.mentorData['linkedIn'],
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontSize: 12,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Icon(Icons.open_in_new, color: Colors.blue.shade700, size: 20),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-                  ],
-                  
-                  // Reviews Section
-                  _SectionTitle('Reviews'),
-                  const SizedBox(height: 12),
-                  StreamBuilder<QuerySnapshot>(
-                    stream: FirebaseFirestore.instance
-                        .collection('mentor_reviews')
-                        .where('mentorId', isEqualTo: widget.mentorId)
-                        .orderBy('createdAt', descending: true)
-                        .limit(5)
-                        .snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
+                ),
 
-                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                        return Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.grey[100],
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Center(
-                            child: Text('No reviews yet'),
-                          ),
-                        );
-                      }
-
-                      return Column(
-                        children: snapshot.data!.docs.map((doc) {
-                          final data = doc.data() as Map<String, dynamic>;
-                          final rating = data['rating'] ?? 0;
-                          final review = data['review'] ?? '';
-                          final timestamp = data['createdAt'] as Timestamp?;
-
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
+                // Professional Details
+                if (qualification.isNotEmpty || careerLevel.isNotEmpty || experience.toString() != 'N/A')
+                  _buildSection(
+                    title: 'Professional Details',
+                    icon: Icons.work_outline,
+                    content: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (qualification.isNotEmpty)
+                          _buildDetailRow(Icons.school, 'Qualification', qualification),
+                        if (careerLevel.isNotEmpty)
+                          _buildDetailRow(Icons.trending_up, 'Career Level', careerLevel),
+                        if (experience.toString() != 'N/A')
+                          _buildDetailRow(Icons.access_time, 'Experience', '$experience years'),
+                        if (linkedIn.isNotEmpty)
+                          InkWell(
+                            onTap: () async {
+                              final url = linkedIn.startsWith('http') ? linkedIn : 'https://$linkedIn';
+                              // TODO: Launch URL
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('LinkedIn: $url')),
+                              );
+                            },
                             child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
                                 children: [
-                                  Row(
-                                    children: [
-                                      ...List.generate(5, (index) {
-                                        return Icon(
-                                          index < rating ? Icons.star : Icons.star_border,
-                                          color: Colors.amber,
-                                          size: 20,
-                                        );
-                                      }),
-                                      const Spacer(),
-                                      if (timestamp != null)
+                                  Icon(Icons.link, size: 20, color: Colors.blue.shade700),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('LinkedIn', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
                                         Text(
-                                          _formatDate(timestamp),
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey[600],
-                                          ),
+                                          'View Profile',
+                                          style: TextStyle(fontSize: 14, color: Colors.blue.shade700, decoration: TextDecoration.underline),
                                         ),
-                                    ],
-                                  ),
-                                  if (review.isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      review,
-                                      style: TextStyle(color: Colors.grey[800]),
+                                      ],
                                     ),
-                                  ],
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      if (data['helpful'] == true)
-                                        const Chip(
-                                          label: Text('Helpful', style: TextStyle(fontSize: 11)),
-                                          backgroundColor: Colors.green,
-                                          labelStyle: TextStyle(color: Colors.white),
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                      const SizedBox(width: 8),
-                                      if (data['wouldRecommend'] == true)
-                                        const Chip(
-                                          label: Text('Recommends', style: TextStyle(fontSize: 11)),
-                                          backgroundColor: Colors.blue,
-                                          labelStyle: TextStyle(color: Colors.white),
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                    ],
                                   ),
+                                  Icon(Icons.open_in_new, size: 16, color: Colors.grey[400]),
                                 ],
                               ),
                             ),
-                          );
-                        }).toList(),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                // Bio
+                if (bio.isNotEmpty)
+                  _buildSection(
+                    title: 'About',
+                    icon: Icons.info_outline,
+                    content: Text(bio, style: const TextStyle(height: 1.5)),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'About',
+                          ),
+                        ),
                       );
+                      if (result == true) setState(() {});
                     },
                   ),
-                  const SizedBox(height: 24),
-                  
-                  
-                  // Enhanced Action Buttons
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 56,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: const Color(0xFF6B46C1),
-                              width: 2,
-                            ),
-                          ),
-                          child: OutlinedButton.icon(
-                            onPressed: _showScheduleDialog,
-                            icon: const Icon(Icons.calendar_today, size: 18),
-                            label: const Text(
-                              'Schedule',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF6B46C1),
-                              side: BorderSide.none,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
+
+                // Professional Background
+                if (professionalBg.isNotEmpty)
+                  _buildSection(
+                    title: 'Professional Background',
+                    icon: Icons.business_center,
+                    content: Text(professionalBg, style: const TextStyle(height: 1.5)),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'Professional Background',
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: Container(
-                          height: 56,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF6B46C1), Color(0xFF4F46E5)],
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF6B46C1).withOpacity(0.4),
-                                blurRadius: 12,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: ElevatedButton.icon(
-                            onPressed: () => _requestMentorship(context),
-                            icon: const Icon(Icons.send_rounded, size: 20),
-                            label: const Text(
-                              'Request Mentorship',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.transparent,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      );
+                      if (result == true) setState(() {});
+                    },
                   ),
-                  const SizedBox(height: 32),
-                ],
-              ),
+
+                // Expertise
+                if (skills.isNotEmpty)
+                  _buildSection(
+                    title: 'Expertise',
+                    icon: Icons.lightbulb_outline,
+                    content: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: skills
+                          .map((s) => Chip(
+                                label: Text(s, style: const TextStyle(fontSize: 12)),
+                                backgroundColor: Colors.blue.shade50,
+                              ))
+                          .toList(),
+                    ),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'Expertise',
+                          ),
+                        ),
+                      );
+                      if (result == true) setState(() {});
+                    },
+                  ),
+
+                // Focus Areas
+                if (focus.isNotEmpty)
+                  _buildSection(
+                    title: 'Mentorship Focus',
+                    icon: Icons.track_changes,
+                    content: Column(
+                      children: focus
+                          .map((f) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.check_circle, color: Colors.green, size: 18),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: Text(f)),
+                                  ],
+                                ),
+                              ))
+                          .toList(),
+                    ),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'Mentorship Focus',
+                          ),
+                        ),
+                      );
+                      if (result == true) setState(() {});
+                    },
+                  ),
+
+                // Availability
+                if (availableDays.isNotEmpty || preferredTime.isNotEmpty)
+                  _buildSection(
+                    title: 'Availability',
+                    icon: Icons.calendar_today,
+                    content: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (availableDays.isNotEmpty) ...[
+                          Text('Available Days:', style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: availableDays.map((day) => Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.green.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.green.shade200),
+                              ),
+                              child: Text(day, style: TextStyle(fontSize: 11, color: Colors.green.shade700)),
+                            )).toList(),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (preferredTime.isNotEmpty)
+                          _buildDetailRow(Icons.access_time, 'Preferred Time', preferredTime),
+                      ],
+                    ),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'Availability',
+                          ),
+                        ),
+                      );
+                      if (result == true) setState(() {});
+                    },
+                  ),
+
+                // Communication Preferences
+                if (communicationPrefs.isNotEmpty)
+                  _buildSection(
+                    title: 'Communication Preferences',
+                    icon: Icons.chat_bubble_outline,
+                    content: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: communicationPrefs.map((pref) {
+                        IconData icon;
+                        switch (pref.toLowerCase()) {
+                          case 'video':
+                          case 'video call':
+                            icon = Icons.videocam;
+                            break;
+                          case 'audio':
+                          case 'voice call':
+                            icon = Icons.phone;
+                            break;
+                          case 'text':
+                          case 'chat':
+                            icon = Icons.message;
+                            break;
+                          default:
+                            icon = Icons.chat;
+                        }
+                        return Chip(
+                          avatar: Icon(icon, size: 16, color: Colors.purple.shade700),
+                          label: Text(pref, style: const TextStyle(fontSize: 12)),
+                          backgroundColor: Colors.purple.shade50,
+                        );
+                      }).toList(),
+                    ),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'Communication Preferences',
+                          ),
+                        ),
+                      );
+                      if (result == true) setState(() {});
+                    },
+                  ),
+
+                // Achievements
+                if (achievements.isNotEmpty)
+                  _buildSection(
+                    title: 'Achievements',
+                    icon: Icons.emoji_events,
+                    content: Text(achievements, style: const TextStyle(height: 1.5)),
+                    onEdit: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MentorProfileEditScreen(
+                            mentorId: widget.mentorId,
+                            mentorData: widget.mentorData,
+                            focusSection: 'Achievements',
+                          ),
+                        ),
+                      );
+                      if (result == true) setState(() {});
+                    },
+                  ),
+
+                // Reviews Section
+                _buildReviewsSection(),
+
+                // Posts Section
+                _buildPostsSection(),
+
+                const SizedBox(height: 40),
+              ]),
             ),
           ),
         ],
@@ -785,155 +799,674 @@ class _MentorProfileScreenState extends State<MentorProfileScreen> {
     );
   }
 
-  Future<void> _requestMentorship(BuildContext context) async {
-    final currentUser = FirebaseAuth.instance.currentUser;
-    
-    if (currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please sign in to request mentorship')),
-      );
-      return;
-    }
-
-    // Check if already requested or connected
-    final existingRequest = await FirebaseFirestore.instance
-        .collection('mentorship_requests')
-        .where('studentId', isEqualTo: currentUser.uid)
-        .where('mentorId', isEqualTo: widget.mentorId)
-        .get();
-
-    if (existingRequest.docs.isNotEmpty) {
-      final status = existingRequest.docs.first.data()['status'];
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            status == 'pending'
-                ? 'You already sent a request to this mentor'
-                : status == 'approved'
-                ? 'You are already connected with this mentor'
-                : 'Your previous request was declined',
+  Widget _buildDetailRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: Colors.blue.shade700),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                const SizedBox(height: 2),
+                Text(value, style: const TextStyle(fontSize: 14)),
+              ],
+            ),
           ),
-        ),
-      );
-      return;
-    }
-
-    // Show request dialog
-    final message = await showDialog<String>(
-      context: context,
-      builder: (context) => _RequestDialog(),
+        ],
+      ),
     );
+  }
 
-    if (message == null) return; // User cancelled
+  Widget _buildStatCard(String label, String value, IconData icon, Color color) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? color.withOpacity(0.2) : color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 24),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: TextStyle(fontSize: 10, color: Colors.grey[600])),
+        ],
+      ),
+    );
+  }
 
-    // Create mentorship request
-    try {
-      await FirebaseFirestore.instance.collection('mentorship_requests').add({
-        'studentId': currentUser.uid,
-        'mentorId': widget.mentorId,
-        'mentorName': widget.mentorData['fullName'],
-        'studentName': currentUser.displayName ?? 'Student',
-        'message': message,
-        'status': 'pending',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+  Widget _buildReviewsSection() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentor_reviews')
+          .where('mentorId', isEqualTo: widget.mentorId)
+          .orderBy('createdAt', descending: true)
+          .limit(10)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return _buildSection(
+            title: 'Reviews',
+            icon: Icons.rate_review,
+            content: const Center(child: CircularProgressIndicator()),
+          );
+        }
 
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Request sent! Wait for mentor approval'),
-            backgroundColor: Colors.green,
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return _buildSection(
+            title: 'Reviews',
+            icon: Icons.rate_review,
+            content: Text(
+              'No reviews yet',
+              style: TextStyle(color: Colors.grey[600], fontSize: 14),
+            ),
+          );
+        }
+
+        final reviews = snapshot.data!.docs;
+        
+        return _buildSection(
+          title: 'Reviews (${reviews.length})',
+          icon: Icons.rate_review,
+          content: Column(
+            children: reviews.map((doc) {
+              final reviewData = doc.data() as Map<String, dynamic>;
+              final studentName = reviewData['studentName'] ?? 'Anonymous';
+              final rating = (reviewData['rating'] as num?)?.toDouble() ?? 5.0;
+              final reviewText = reviewData['text'] ?? '';
+              final createdAt = reviewData['createdAt'] as Timestamp?;
+              
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor: Colors.blue.shade100,
+                          child: Text(
+                            studentName[0].toUpperCase(),
+                            style: TextStyle(color: Colors.blue.shade700, fontSize: 14, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                studentName,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              if (createdAt != null)
+                                Text(
+                                  _formatDate(createdAt),
+                                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          children: List.generate(5, (index) {
+                            return Icon(
+                              index < rating.round() ? Icons.star : Icons.star_border,
+                              color: Colors.amber,
+                              size: 16,
+                            );
+                          }),
+                        ),
+                      ],
+                    ),
+                    if (reviewText.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        reviewText,
+                        style: const TextStyle(fontSize: 13, height: 1.4),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }).toList(),
           ),
         );
-        Navigator.pop(context); // Go back to list
+      },
+    );
+  }
+
+  Widget _buildPendingRequestsSection() {
+    print('=== Building Pending Requests Section ===');
+    print('_isOwnProfile: $_isOwnProfile');
+    print('mentorId: ${widget.mentorId}');
+    print('currentUserId: ${FirebaseAuth.instance.currentUser?.uid}');
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: widget.mentorId)
+          .where('status', isEqualTo: 'pending')
+          .orderBy('createdAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        print('>>> REQUESTS STREAMBUILDER <<<');
+        print('Connection state: ${snapshot.connectionState}');
+        print('Has data: ${snapshot.hasData}');
+        print('Has error: ${snapshot.hasError}');
+        if (snapshot.hasError) {
+          print('Error: ${snapshot.error}');
+        }
+        if (snapshot.hasData) {
+          print('Docs count: ${snapshot.data!.docs.length}');
+          if (snapshot.data!.docs.isNotEmpty) {
+            print('First doc data: ${snapshot.data!.docs.first.data()}');
+          } else {
+            // Debug: Check if ANY requests exist for this mentor (any status)
+            FirebaseFirestore.instance
+                .collection('mentorship_requests')
+                .where('mentorId', isEqualTo: widget.mentorId)
+                .get()
+                .then((anyRequests) {
+              print('>>> Total requests (any status) for this mentorId: ${anyRequests.docs.length}');
+              if (anyRequests.docs.isNotEmpty) {
+                print('>>> Sample request: ${anyRequests.docs.first.data()}');
+              }
+            });
+          }
+        }
+        
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox.shrink();
+        }
+
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          print('>>> No pending requests found');
+          return const SizedBox.shrink();
+        }
+
+        final requests = snapshot.data!.docs;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+
+        return ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          itemCount: requests.length,
+          separatorBuilder: (_, __) => Divider(
+            height: 1,
+            color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+          ),
+          itemBuilder: (context, index) {
+            final doc = requests[index];
+            final data = doc.data() as Map<String, dynamic>;
+            final studentId = data['studentId'] ?? '';
+            final studentName = data['studentName'] ?? 'Unknown Student';
+            final message = data['message'] ?? '';
+            final createdAt = data['createdAt'] as Timestamp?;
+            final initial = studentName.isNotEmpty ? studentName[0].toUpperCase() : 'S';
+
+            return InkWell(
+              onTap: () {
+                Navigator.pushNamed(
+                  context,
+                  '/profile/view',
+                  arguments: studentId,
+                );
+              },
+              child: Container(
+                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    // Avatar
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: isDark ? Colors.blue.shade900 : Colors.blue.shade100,
+                      child: Text(
+                        initial,
+                        style: TextStyle(
+                          color: isDark ? Colors.blue.shade200 : Colors.blue.shade700,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Content
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            studentName,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white : Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          if (message.isNotEmpty)
+                            Text(
+                              message,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          else
+                            Text(
+                              'Mentorship request',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: isDark ? Colors.grey.shade500 : Colors.grey.shade600,
+                              ),
+                            ),
+                          const SizedBox(height: 2),
+                          Text(
+                            createdAt != null ? _formatDate(createdAt) : '',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.grey.shade500 : Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Action buttons - circular icons
+                    Row(
+                      children: [
+                        // Decline button
+                        InkWell(
+                          onTap: () => _handleRequest(doc.id, 'rejected'),
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isDark ? Colors.grey.shade700 : Colors.grey.shade400,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.close,
+                              color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        // Accept button
+                        InkWell(
+                          onTap: () => _handleRequest(doc.id, 'approved'),
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isDark ? Colors.blue.shade400 : Colors.blue.shade600,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.check,
+                              color: isDark ? Colors.blue.shade400 : Colors.blue.shade600,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _handleRequest(String requestId, String status) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .doc(requestId)
+          .update({'status': status});
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(status == 'approved' ? 'Request accepted!' : 'Request declined'),
+            backgroundColor: status == 'approved' ? Colors.green : Colors.orange,
+          ),
+        );
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to send request: $e')),
+          SnackBar(content: Text('Error: $e')),
         );
       }
     }
   }
 
-  void _showScheduleDialog() {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Schedule Consultation'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget _buildMenteeListSection() {
+    print('=== Building Mentee List Section ===');
+    print('_isOwnProfile: $_isOwnProfile');
+    print('mentorId: ${widget.mentorId}');
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: widget.mentorId)
+          .where('status', isEqualTo: 'approved')
+          .snapshots(),
+      builder: (context, snapshot) {
+        print('>>> MENTEE LIST STREAMBUILDER <<<');
+        print('Connection state: ${snapshot.connectionState}');
+        print('Has data: ${snapshot.hasData}');
+        print('Has error: ${snapshot.hasError}');
+        if (snapshot.hasError) {
+          print('Error: ${snapshot.error}');
+        }
+        if (snapshot.hasData) {
+          print('Mentee docs count: ${snapshot.data!.docs.length}');
+          if (snapshot.data!.docs.isNotEmpty) {
+            print('First mentee data: ${snapshot.data!.docs.first.data()}');
+          }
+        }
+        
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox.shrink();
+        }
+
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          print('>>> No approved mentees found');
+          return const SizedBox.shrink();
+        }
+
+        final mentees = snapshot.data!.docs;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final displayMentees = mentees.take(3).toList(); // Show only 3
+        final hasMore = mentees.length > 3;
+
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Connect with ${widget.mentorData['fullName']} by sending a mentorship request.',
-              style: const TextStyle(fontSize: 14),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
-              ),
+            // Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
+                  Icon(Icons.people, color: isDark ? Colors.blue.shade400 : Colors.blue.shade700, size: 20),
                   const SizedBox(width: 8),
-                  Expanded(
+                  Text(
+                    'My Mentees',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.blue.shade900 : Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                     child: Text(
-                      'Once approved, you can arrange meeting times via chat',
-                      style: TextStyle(fontSize: 12, color: Colors.blue.shade700),
+                      '${mentees.length}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.blue.shade200 : Colors.blue.shade700,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _requestMentorship(context);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.deepPurple,
+            // Mentee List (max 3)
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              itemCount: displayMentees.length,
+              separatorBuilder: (_, __) => Divider(
+                height: 1,
+                color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+              ),
+              itemBuilder: (context, index) {
+                final doc = displayMentees[index];
+                final data = doc.data() as Map<String, dynamic>;
+                final studentId = data['studentId'] ?? '';
+                final studentName = data['studentName'] ?? 'Unknown Student';
+                final updatedAt = data['updatedAt'] as Timestamp?;
+                final initial = studentName.isNotEmpty ? studentName[0].toUpperCase() : 'S';
+
+                return InkWell(
+                  onTap: () {
+                    Navigator.pushNamed(
+                      context,
+                      '/profile/view',
+                      arguments: studentId,
+                    );
+                  },
+                  child: Container(
+                    color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Row(
+                      children: [
+                        // Avatar
+                        CircleAvatar(
+                          radius: 24,
+                          backgroundColor: isDark ? Colors.green.shade900 : Colors.green.shade100,
+                          child: Text(
+                            initial,
+                            style: TextStyle(
+                              color: isDark ? Colors.green.shade200 : Colors.green.shade700,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        // Content
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                studentName,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                updatedAt != null ? 'Accepted ${_formatDate(updatedAt)}' : 'Mentee',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: isDark ? Colors.grey.shade500 : Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right,
+                          color: isDark ? Colors.grey.shade600 : Colors.grey.shade400,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
-            child: const Text('Send Request'),
-          ),
-        ],
-      ),
+            // View All Button
+            if (hasMore)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      // TODO: Navigate to full mentee list screen
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('View all ${mentees.length} mentees')),
+                      );
+                    },
+                    icon: Icon(Icons.group, color: isDark ? Colors.blue.shade400 : Colors.blue.shade700),
+                    label: Text(
+                      'View All Mentees (${mentees.length})',
+                      style: TextStyle(color: isDark ? Colors.blue.shade400 : Colors.blue.shade700),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: isDark ? Colors.blue.shade400 : Colors.blue.shade700),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
-  Future<void> _launchLinkedIn(String url) async {
-    try {
-      // Ensure URL has protocol
-      String linkedInUrl = url;
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        linkedInUrl = 'https://$url';
-      }
-      
-      final uri = Uri.parse(linkedInUrl);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open LinkedIn profile')),
+  Widget _buildPostsSection() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('posts')
+          .where('authorId', isEqualTo: widget.mentorId)
+          .orderBy('createdAt', descending: true)
+          .limit(10)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return _buildSection(
+            title: 'Posts',
+            icon: Icons.article,
+            content: const Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return _buildSection(
+            title: 'Posts',
+            icon: Icons.article,
+            content: Text(
+              'No posts yet',
+              style: TextStyle(color: Colors.grey[600], fontSize: 14),
+            ),
+          );
+        }
+
+        final posts = snapshot.data!.docs;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+
+        return _buildSection(
+          title: 'Posts (${posts.length})',
+          icon: Icons.article,
+          content: Column(
+            children: posts.map((doc) {
+              final postData = doc.data() as Map<String, dynamic>;
+              final content = postData['content'] ?? '';
+              final createdAt = postData['createdAt'] as Timestamp?;
+              final likesCount = (postData['likes'] as List?)?.length ?? 0;
+              final commentsCount = postData['commentsCount'] ?? 0;
+
+              return InkWell(
+                onTap: () {
+                  // Navigate to post detail
+                  Navigator.pushNamed(
+                    context,
+                    '/post/detail',
+                    arguments: {'postId': doc.id},
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.grey.shade900 : Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: isDark ? Colors.grey.shade700 : Colors.grey.shade200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        content,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: isDark ? Colors.white : Colors.black87,
+                          height: 1.4,
+                        ),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(Icons.favorite_border, size: 16, color: Colors.grey[600]),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$likesCount',
+                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          ),
+                          const SizedBox(width: 16),
+                          Icon(Icons.comment_outlined, size: 16, color: Colors.grey[600]),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$commentsCount',
+                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          ),
+                          const Spacer(),
+                          if (createdAt != null)
+                            Text(
+                              _formatDate(createdAt),
+                              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
         );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error opening link: $e')),
-      );
-    }
+      },
+    );
   }
 
   String _formatDate(Timestamp timestamp) {
@@ -946,129 +1479,5 @@ class _MentorProfileScreenState extends State<MentorProfileScreen> {
     if (diff < 7) return '$diff days ago';
     if (diff < 30) return '${(diff / 7).floor()} weeks ago';
     return '${(diff / 30).floor()} months ago';
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  final String title;
-  
-  const _SectionTitle(this.title);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.bold,
-        color: Colors.deepPurple,
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  final String label;
-
-  const _StatCard({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: Colors.deepPurple, size: 28),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: Colors.deepPurple,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RequestDialog extends StatefulWidget {
-  @override
-  State<_RequestDialog> createState() => _RequestDialogState();
-}
-
-class _RequestDialogState extends State<_RequestDialog> {
-  final _messageController = TextEditingController();
-
-  @override
-  void dispose() {
-    _messageController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Request Mentorship'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('Introduce yourself and explain why you\'d like this mentor\'s guidance:'),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _messageController,
-            decoration: const InputDecoration(
-              hintText: 'Write your message...',
-              border: OutlineInputBorder(),
-            ),
-            maxLines: 5,
-            maxLength: 500,
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: () {
-            if (_messageController.text.trim().isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Please write a message')),
-              );
-              return;
-            }
-            Navigator.pop(context, _messageController.text.trim());
-          },
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
-          child: const Text('Send Request'),
-        ),
-      ],
-    );
   }
 }

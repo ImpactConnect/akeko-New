@@ -70,11 +70,10 @@ class MentorSpotlight extends StatelessWidget {
                     expertise: List<String>.from(data['expertise'] ?? []),
                     onTap: () {
                       try {
-                        print('=== MENTOR CARD TAP DEBUG ===' );
+                        print('>>> HOMEPAGE MENTOR SPOTLIGHT CLICK <<<');
                         print('Mentor ID: ${mentors[index].id}');
-                        print('Mentor Data keys: ${data.keys.toList()}');
-                        print('fullName: ${data['fullName']}');
-                        print('Navigating to /mentor/profile...');
+                        print('Mentor Name: ${data['fullName']}');
+                        print('>>> Navigating to: /mentor/profile');
                         
                         Navigator.pushNamed(
                           context,
