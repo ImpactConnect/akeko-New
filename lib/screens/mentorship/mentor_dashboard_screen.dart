@@ -16,7 +16,7 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -37,10 +37,12 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
           indicatorColor: Colors.white,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
+          isScrollable: true,
           tabs: const [
             Tab(text: 'Overview'),
             Tab(text: 'Requests'),
-            Tab(text: 'My Mentees'),
+            Tab(text: 'Sessions'),
+            Tab(text: 'Mentees'),
           ],
         ),
       ),
@@ -49,6 +51,7 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
         children: [
           _OverviewTab(),
           _RequestsTab(),
+          _SessionsTab(),
           _MenteesTab(),
         ],
       ),
@@ -76,30 +79,18 @@ class _OverviewTab extends StatelessWidget {
         final rating = data['rating'] ?? 0.0;
         final mentees = data['totalMentees'] ?? 0;
         final reviews = data['totalReviews'] ?? 0;
+        final sessionsCompleted = data['sessionsCompleted'] ?? 0;
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _StatCard(
-              title: 'Total Mentees',
-              value: mentees.toString(),
-              icon: Icons.people,
-              color: Colors.blue,
-            ),
+            _StatCard(title: 'Total Mentees', value: mentees.toString(), icon: Icons.people, color: Colors.blue),
             const SizedBox(height: 16),
-            _StatCard(
-              title: 'Average Rating',
-              value: rating.toStringAsFixed(1),
-              icon: Icons.star,
-              color: Colors.amber,
-            ),
+            _StatCard(title: 'Sessions Completed', value: sessionsCompleted.toString(), icon: Icons.event_available, color: Colors.purple),
             const SizedBox(height: 16),
-            _StatCard(
-              title: 'Total Reviews',
-              value: reviews.toString(),
-              icon: Icons.rate_review,
-              color: Colors.green,
-            ),
+            _StatCard(title: 'Average Rating', value: rating.toStringAsFixed(1), icon: Icons.star, color: Colors.amber),
+            const SizedBox(height: 16),
+            _StatCard(title: 'Total Reviews', value: reviews.toString(), icon: Icons.rate_review, color: Colors.green),
           ],
         );
       },
@@ -113,12 +104,7 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final Color color;
 
-  const _StatCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
+  const _StatCard({required this.title, required this.value, required this.icon, required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -131,30 +117,15 @@ class _StatCard extends StatelessWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: color.withOpacity(0.1), shape: BoxShape.circle),
               child: Icon(icon, color: color, size: 32),
             ),
             const SizedBox(width: 20),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[600],
-                  ),
-                ),
+                Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                Text(title, style: TextStyle(fontSize: 14, color: Colors.grey[600])),
               ],
             ),
           ],
@@ -188,10 +159,7 @@ class _RequestsTab extends StatelessWidget {
               children: [
                 Icon(Icons.inbox, size: 64, color: Colors.grey[300]),
                 const SizedBox(height: 16),
-                Text(
-                  'No pending requests',
-                  style: TextStyle(color: Colors.grey[500], fontSize: 16),
-                ),
+                Text('No pending requests', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
               ],
             ),
           );
@@ -212,22 +180,14 @@ class _RequestsTab extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        CircleAvatar(
-                          child: Text((data['studentName'] ?? 'S')[0].toUpperCase()),
-                        ),
+                        CircleAvatar(child: Text((data['studentName'] ?? 'S')[0].toUpperCase())),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                data['studentName'] ?? 'Unknown Student',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                              ),
-                              Text(
-                                'Sent request',
-                                style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                              ),
+                              Text(data['studentName'] ?? 'Unknown Student', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              Text('Sent request', style: TextStyle(color: Colors.grey[600], fontSize: 12)),
                             ],
                           ),
                         ),
@@ -239,15 +199,9 @@ class _RequestsTab extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        OutlinedButton(
-                          onPressed: () => _handleRequest(context, doc.id, false),
-                          child: const Text('Decline'),
-                        ),
+                        OutlinedButton(onPressed: () => _handleRequest(context, doc.id, false), child: const Text('Decline')),
                         const SizedBox(width: 12),
-                        FilledButton(
-                          onPressed: () => _handleRequest(context, doc.id, true),
-                          child: const Text('Accept'),
-                        ),
+                        FilledButton(onPressed: () => _handleRequest(context, doc.id, true), child: const Text('Accept')),
                       ],
                     ),
                   ],
@@ -264,20 +218,14 @@ class _RequestsTab extends StatelessWidget {
     try {
       final firestore = FirebaseFirestore.instance;
       final batch = firestore.batch();
-      
       final requestRef = firestore.collection('mentorship_requests').doc(requestId);
       
-      batch.update(requestRef, {
-        'status': accept ? 'approved' : 'rejected',
-        'reviewedAt': FieldValue.serverTimestamp(),
-      });
+      batch.update(requestRef, {'status': accept ? 'approved' : 'rejected', 'reviewedAt': FieldValue.serverTimestamp()});
 
       if (accept) {
-        // Get request data to populate mentorship
         final requestDoc = await requestRef.get();
         final requestData = requestDoc.data() as Map<String, dynamic>;
         
-        // Create mentorship document
         final mentorshipRef = firestore.collection('mentorships').doc(requestId);
         batch.set(mentorshipRef, {
           'studentId': requestData['studentId'],
@@ -290,25 +238,186 @@ class _RequestsTab extends StatelessWidget {
           'lastMessageTime': null,
         });
 
-        // Increment mentee count
         final user = FirebaseAuth.instance.currentUser;
         if (user != null) {
-           final mentorRef = firestore.collection('mentors').doc(user.uid);
-           batch.update(mentorRef, {
-            'totalMentees': FieldValue.increment(1),
-          });
+          batch.update(firestore.collection('mentors').doc(user.uid), {'totalMentees': FieldValue.increment(1)});
         }
       }
 
       await batch.commit();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(accept ? 'Request accepted' : 'Request declined')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(accept ? 'Request accepted' : 'Request declined')));
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+    }
+  }
+}
+
+// ==================== SESSIONS TAB ====================
+class _SessionsTab extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const Center(child: Text('Please sign in'));
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorship_sessions')
+          .where('mentorId', isEqualTo: user.uid)
+          .orderBy('scheduledAt', descending: false)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.calendar_today, size: 64, color: Colors.grey[300]),
+                const SizedBox(height: 16),
+                Text('No sessions scheduled', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
+              ],
+            ),
+          );
+        }
+
+        final docs = snapshot.data!.docs;
+        final upcoming = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'scheduled').toList();
+        final completed = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'completed').toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (upcoming.isNotEmpty) ...[
+              Text('Upcoming Sessions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              ...upcoming.map((doc) => _buildSessionCard(context, doc, true)),
+              const SizedBox(height: 24),
+            ],
+            if (completed.isNotEmpty) ...[
+              Text('Completed Sessions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.grey)),
+              const SizedBox(height: 12),
+              ...completed.map((doc) => _buildSessionCard(context, doc, false)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSessionCard(BuildContext context, DocumentSnapshot doc, bool isUpcoming) {
+    final data = doc.data() as Map<String, dynamic>;
+    final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
+    final studentName = data['studentName'] ?? 'Student';
+    final notes = data['notes'] as String?;
+    
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: isUpcoming ? null : Colors.grey[100],
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: isUpcoming ? Colors.deepPurple.shade100 : Colors.grey.shade300,
+                  child: Text(studentName[0].toUpperCase()),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(studentName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text(
+                        '${scheduledAt.day}/${scheduledAt.month}/${scheduledAt.year} at ${scheduledAt.hour}:${scheduledAt.minute.toString().padLeft(2, '0')}',
+                        style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isUpcoming ? Colors.green.shade100 : Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(isUpcoming ? 'Upcoming' : 'Completed', style: TextStyle(fontSize: 11, color: isUpcoming ? Colors.green.shade700 : Colors.grey.shade700)),
+                ),
+              ],
+            ),
+            if (notes != null && notes.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('Notes: $notes', style: TextStyle(fontSize: 13, color: Colors.grey[700])),
+            ],
+            if (isUpcoming) ...[
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _cancelSession(context, doc.id),
+                    icon: const Icon(Icons.cancel, size: 16),
+                    label: const Text('Cancel'),
+                    style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: () => _markComplete(context, doc.id),
+                    icon: const Icon(Icons.check, size: 16),
+                    label: const Text('Mark Complete'),
+                    style: FilledButton.styleFrom(backgroundColor: Colors.green),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _markComplete(BuildContext context, String sessionId) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      final batch = FirebaseFirestore.instance.batch();
+      
+      batch.update(FirebaseFirestore.instance.collection('mentorship_sessions').doc(sessionId), {'status': 'completed', 'completedAt': FieldValue.serverTimestamp()});
+      
+      if (user != null) {
+        batch.update(FirebaseFirestore.instance.collection('mentors').doc(user.uid), {'sessionsCompleted': FieldValue.increment(1)});
+      }
+      
+      await batch.commit();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session marked as complete'), backgroundColor: Colors.green));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+    }
+  }
+
+  Future<void> _cancelSession(BuildContext context, String sessionId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Session?'),
+        content: const Text('Are you sure you want to cancel this session?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, Cancel')),
+        ],
+      ),
+    );
+    
+    if (confirm == true) {
+      try {
+        await FirebaseFirestore.instance.collection('mentorship_sessions').doc(sessionId).update({'status': 'cancelled'});
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session cancelled')));
+      } catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
     }
   }
 }
@@ -319,7 +428,6 @@ class _MenteesTab extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const Center(child: Text('Please sign in'));
 
-    // Query the active mentorships collection
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('mentorships')
@@ -338,10 +446,7 @@ class _MenteesTab extends StatelessWidget {
               children: [
                 Icon(Icons.people_outline, size: 64, color: Colors.grey[300]),
                 const SizedBox(height: 16),
-                Text(
-                  'No active mentees yet',
-                  style: TextStyle(color: Colors.grey[500], fontSize: 16),
-                ),
+                Text('No active mentees yet', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
               ],
             ),
           );
@@ -355,24 +460,19 @@ class _MenteesTab extends StatelessWidget {
             final data = doc.data() as Map<String, dynamic>;
             return Card(
               child: ListTile(
-                leading: CircleAvatar(
-                  child: Text((data['studentName'] ?? 'S')[0].toUpperCase()),
-                ),
+                leading: CircleAvatar(child: Text((data['studentName'] ?? 'S')[0].toUpperCase())),
                 title: Text(data['studentName'] ?? 'Unknown Student'),
                 subtitle: const Text('Active Mentee'),
                 trailing: IconButton(
                   icon: const Icon(Icons.chat_bubble_outline),
                   onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => MentorshipChatScreen(
-                          mentorshipId: doc.id,
-                          otherUserName: data['studentName'] ?? 'Student',
-                          otherUserId: data['studentId'],
-                        ),
+                    Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => MentorshipChatScreen(
+                        mentorshipId: doc.id,
+                        otherUserName: data['studentName'] ?? 'Student',
+                        otherUserId: data['studentId'],
                       ),
-                    );
+                    ));
                   },
                 ),
               ),

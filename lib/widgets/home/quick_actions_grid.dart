@@ -44,7 +44,7 @@ class QuickActionsGrid extends StatelessWidget {
               ),
               _QuickActionCard(
                 icon: Icons.description,
-                label: 'Resume Builder',
+                label: 'AI Resume',
                 color: const Color(0xFFDC2626),
                 onTap: () {
                   Navigator.pushNamed(context, '/resume/builder');
@@ -52,7 +52,7 @@ class QuickActionsGrid extends StatelessWidget {
               ),
               _QuickActionCard(
                 icon: Icons.quiz,
-                label: 'Exam Prep',
+                label: 'AI Exam Prep',
                 color: const Color(0xFF059669),
                 onTap: () {
                   Navigator.pushNamed(context, '/exam_prep/intro');
@@ -60,7 +60,7 @@ class QuickActionsGrid extends StatelessWidget {
               ),
               _QuickActionCard(
                 icon: Icons.work,
-                label: 'Career Guide',
+                label: 'AI Career Advisor',
                 color: const Color(0xFF7C3AED),
                 onTap: () {
                   Navigator.pushNamed(context, '/assessment/intro');

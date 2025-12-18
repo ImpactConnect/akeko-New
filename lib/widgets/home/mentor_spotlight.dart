@@ -69,14 +69,31 @@ class MentorSpotlight extends StatelessWidget {
                     imageUrl: data['profilePicture'],
                     expertise: List<String>.from(data['expertise'] ?? []),
                     onTap: () {
-                      Navigator.pushNamed(
-                        context,
-                        '/mentor/profile',
-                        arguments: {
-                          'mentorId': mentors[index].id,
-                          'mentorData': data,
-                        },
-                      );
+                      try {
+                        print('=== MENTOR CARD TAP DEBUG ===' );
+                        print('Mentor ID: ${mentors[index].id}');
+                        print('Mentor Data keys: ${data.keys.toList()}');
+                        print('fullName: ${data['fullName']}');
+                        print('Navigating to /mentor/profile...');
+                        
+                        Navigator.pushNamed(
+                          context,
+                          '/mentor/profile',
+                          arguments: {
+                            'mentorId': mentors[index].id,
+                            'mentorData': data,
+                          },
+                        ).then((_) {
+                          print('Navigation completed successfully');
+                        }).catchError((e, stackTrace) {
+                          print('Navigation error: $e');
+                          print('Stack trace: $stackTrace');
+                        });
+                      } catch (e, stackTrace) {
+                        print('=== MENTOR CARD TAP ERROR ===');
+                        print('Error: $e');
+                        print('Stack trace: $stackTrace');
+                      }
                     },
                   );
                 },

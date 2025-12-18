@@ -24,7 +24,7 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
           if (user == null) {
             Navigator.pushNamed(context, AppRoutes.welcome);
           } else {
-            Navigator.pushNamed(context, AppRoutes.profilePage);
+            Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
           }
         },
         child: Padding(

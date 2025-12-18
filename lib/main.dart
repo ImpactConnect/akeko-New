@@ -18,6 +18,7 @@ import 'screens/profile/profile_completion_tutor.dart';
 import 'screens/profile/profile_completion_mentor.dart';
 import 'widgets/common/bottom_nav_global.dart';
 import 'screens/profile/profile_page.dart';
+import 'screens/profile/profile_view_page.dart';
 import 'screens/scholarship/opportunities_list.dart';
 import 'screens/scholarship/opportunity_detail.dart';
 import 'screens/browser/in_app_browser.dart';
@@ -67,6 +68,8 @@ import 'screens/mentorship/mentor_list_screen.dart';
 import 'screens/mentorship/mentor_profile_screen.dart';
 import 'screens/mentorship/mentor_dashboard_screen.dart';
 import 'screens/community/community_feed_screen.dart';
+import 'screens/messaging/direct_chat_screen.dart';
+import 'screens/messaging/inbox_screen.dart';
 import 'services/notification_service.dart';
 
 import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
@@ -167,6 +170,33 @@ class MyApp extends StatelessWidget {
             AppRoutes.community: (_) => const CommunityFeedScreen(),
           },
           onGenerateRoute: (settings) {
+            // Handle routes with non-Map arguments first
+            if (settings.name == '/profile/view') {
+              final userId = settings.arguments as String?;
+              if (userId == null) return null;
+              return MaterialPageRoute(
+                builder: (_) => ProfileViewPage(userId: userId),
+              );
+            }
+            
+            // DM routes
+            if (settings.name == '/dm/chat') {
+              final args = settings.arguments as Map<String, dynamic>?;
+              if (args == null) return null;
+              return MaterialPageRoute(
+                builder: (_) => DirectChatScreen(
+                  otherUserId: args['otherUserId'] as String,
+                  otherUserName: args['otherUserName'] as String? ?? 'User',
+                ),
+              );
+            }
+            
+            if (settings.name == '/dm/inbox') {
+              return MaterialPageRoute(
+                builder: (_) => const InboxScreen(),
+              );
+            }
+            
             final args = settings.arguments as Map<String, dynamic>?;
             switch (settings.name) {
               case AppRoutes.portfolio:
@@ -313,14 +343,30 @@ class MyApp extends StatelessWidget {
                   ),
                 );
               case '/mentor/profile': // Using string literal as AppRoutes.mentorDetail might be named differently
-                final mentorId = args?['mentorId'] as String?;
-                final mentorData = args?['mentorData'] as Map<String, dynamic>?;
-                return MaterialPageRoute(
-                  builder: (_) => MentorProfileScreen(
-                    mentorId: mentorId ?? '',
-                    mentorData: mentorData ?? {},
-                  ),
-                );
+                try {
+                  print('=== ROUTE HANDLER DEBUG: /mentor/profile ===');
+                  print('args type: ${settings.arguments?.runtimeType}');
+                  print('args: ${settings.arguments}');
+                  final mentorId = args?['mentorId'] as String?;
+                  final mentorData = args?['mentorData'] as Map<String, dynamic>?;
+                  print('mentorId: $mentorId');
+                  print('mentorData keys: ${mentorData?.keys.toList()}');
+                  print('Creating MentorProfileScreen...');
+                  return MaterialPageRoute(
+                    builder: (_) {
+                      print('Building MentorProfileScreen widget...');
+                      return MentorProfileScreen(
+                        mentorId: mentorId ?? '',
+                        mentorData: mentorData ?? {},
+                      );
+                    },
+                  );
+                } catch (e, stackTrace) {
+                  print('=== ROUTE HANDLER ERROR: /mentor/profile ===');
+                  print('Error: $e');
+                  print('StackTrace: $stackTrace');
+                  rethrow;
+                }
             }
             return null;
           },

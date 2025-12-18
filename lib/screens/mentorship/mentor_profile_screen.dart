@@ -146,13 +146,15 @@ class _MentorProfileScreenState extends State<MentorProfileScreen> {
                   ),
                 ),
                 child: Center(
-                  child: SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                      const SizedBox(height: 30),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(height: 30),
                       // Avatar with glow effect
                       Container(
                         decoration: BoxDecoration(
@@ -264,6 +266,7 @@ class _MentorProfileScreenState extends State<MentorProfileScreen> {
                       ),
                     ],
                   ),
+                    ),
                   ),
                 ),
               ),

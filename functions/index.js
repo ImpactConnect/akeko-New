@@ -68,4 +68,10 @@ exports.onMentorshipRequestApproved = mentorshipNotifications.onMentorshipReques
 exports.onNewChatMessage = mentorshipNotifications.onNewChatMessage;
 exports.onNewReview = mentorshipNotifications.onNewReview;
 
+// Session & Enhanced Mentorship Notifications
+const sessionNotifications = require('./sendMentorshipNotification');
+exports.onSessionCreated = sessionNotifications.onSessionCreated;
+exports.onMentorshipRequestUpdated = sessionNotifications.onMentorshipRequestUpdated;
+exports.sessionReminder = sessionNotifications.sessionReminder;
+
 

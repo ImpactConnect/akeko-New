@@ -48,6 +48,246 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
     });
   }
 
+  // ==================== GOALS ====================
+  void _showGoalsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.7,
+        maxChildSize: 0.9,
+        minChildSize: 0.5,
+        expand: false,
+        builder: (ctx, scrollController) => Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.deepPurple.shade50,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.flag, color: Colors.deepPurple),
+                  const SizedBox(width: 12),
+                  const Text(
+                    'Mentorship Goals',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle, color: Colors.deepPurple),
+                    onPressed: () => _showAddGoalDialog(ctx),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('mentorship_goals')
+                    .where('mentorshipId', isEqualTo: widget.mentorshipId)
+                    .orderBy('createdAt', descending: true)
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  
+                  if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                    return Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.flag_outlined, size: 64, color: Colors.grey[300]),
+                          const SizedBox(height: 16),
+                          Text('No goals set yet', style: TextStyle(color: Colors.grey[500])),
+                          const SizedBox(height: 8),
+                          ElevatedButton.icon(
+                            onPressed: () => _showAddGoalDialog(ctx),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add First Goal'),
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  final goals = snapshot.data!.docs;
+                  final completed = goals.where((g) => (g.data() as Map)['status'] == 'completed').length;
+                  final total = goals.length;
+
+                  return Column(
+                    children: [
+                      // Progress indicator
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: LinearProgressIndicator(
+                                value: total > 0 ? completed / total : 0,
+                                backgroundColor: Colors.grey[200],
+                                valueColor: const AlwaysStoppedAnimation(Colors.deepPurple),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text('$completed/$total', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView.builder(
+                          controller: scrollController,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: goals.length,
+                          itemBuilder: (ctx, index) {
+                            final doc = goals[index];
+                            final data = doc.data() as Map<String, dynamic>;
+                            final isCompleted = data['status'] == 'completed';
+                            
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: ListTile(
+                                leading: IconButton(
+                                  icon: Icon(
+                                    isCompleted ? Icons.check_circle : Icons.radio_button_unchecked,
+                                    color: isCompleted ? Colors.green : Colors.grey,
+                                  ),
+                                  onPressed: isCompleted ? null : () => _toggleGoal(doc.id, true),
+                                ),
+                                title: Text(
+                                  data['title'] ?? 'Goal',
+                                  style: TextStyle(
+                                    decoration: isCompleted ? TextDecoration.lineThrough : null,
+                                    color: isCompleted ? Colors.grey : null,
+                                  ),
+                                ),
+                                subtitle: data['description'] != null && data['description'].toString().isNotEmpty
+                                    ? Text(data['description'], maxLines: 2, overflow: TextOverflow.ellipsis)
+                                    : null,
+                                trailing: isCompleted
+                                    ? const Chip(
+                                        label: Text('Done', style: TextStyle(fontSize: 10)),
+                                        backgroundColor: Colors.green,
+                                        labelStyle: TextStyle(color: Colors.white),
+                                        visualDensity: VisualDensity.compact,
+                                      )
+                                    : IconButton(
+                                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                        onPressed: () => _deleteGoal(doc.id),
+                                      ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddGoalDialog(BuildContext ctx) {
+    final titleController = TextEditingController();
+    final descController = TextEditingController();
+    
+    showDialog(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Add New Goal'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleController,
+              decoration: const InputDecoration(
+                labelText: 'Goal Title',
+                hintText: 'e.g., Complete resume review',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descController,
+              decoration: const InputDecoration(
+                labelText: 'Description (optional)',
+                hintText: 'Add more details...',
+                border: OutlineInputBorder(),
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              if (titleController.text.trim().isEmpty) return;
+              
+              await FirebaseFirestore.instance.collection('mentorship_goals').add({
+                'mentorshipId': widget.mentorshipId,
+                'title': titleController.text.trim(),
+                'description': descController.text.trim(),
+                'status': 'in_progress',
+                'createdBy': FirebaseAuth.instance.currentUser?.uid,
+                'createdAt': FieldValue.serverTimestamp(),
+              });
+              
+              Navigator.pop(dialogCtx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Goal added!'), backgroundColor: Colors.green),
+              );
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+            child: const Text('Add Goal'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _toggleGoal(String goalId, bool complete) async {
+    await FirebaseFirestore.instance.collection('mentorship_goals').doc(goalId).update({
+      'status': complete ? 'completed' : 'in_progress',
+      'completedAt': complete ? FieldValue.serverTimestamp() : null,
+    });
+    
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(complete ? 'Goal completed! 🎉' : 'Goal reopened'),
+        backgroundColor: complete ? Colors.green : Colors.orange,
+      ),
+    );
+  }
+
+  Future<void> _deleteGoal(String goalId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Goal?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    
+    if (confirm == true) {
+      await FirebaseFirestore.instance.collection('mentorship_goals').doc(goalId).delete();
+    }
+  }
+
   @override
   void dispose() {
     _messageController.dispose();
@@ -369,6 +609,13 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         ),
         backgroundColor: Colors.deepPurple,
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.flag),
+            tooltip: 'Goals',
+            onPressed: _showGoalsSheet,
+          ),
+        ],
       ),
       body: Column(
         children: [
