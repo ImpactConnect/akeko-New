@@ -14,12 +14,13 @@ class ProfileViewPage extends StatefulWidget {
   State<ProfileViewPage> createState() => _ProfileViewPageState();
 }
 
-class _ProfileViewPageState extends State<ProfileViewPage> {
+class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _userData;
   Map<String, dynamic>? _viewerData;
   bool _isLoading = true;
   int _postsCount = 0;
   int _commentsCount = 0;
+  late TabController _tabController;
   
   bool get _isOwnProfile => 
       FirebaseAuth.instance.currentUser?.uid == widget.userId;
@@ -36,7 +37,14 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this);
     _loadUserData();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   // Fast initial load - just the main user data
