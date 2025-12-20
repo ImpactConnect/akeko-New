@@ -21,10 +21,11 @@ class MentorProfileScreen extends StatefulWidget {
   State<MentorProfileScreen> createState() => _MentorProfileScreenState();
 }
 
-class _MentorProfileScreenState extends State<MentorProfileScreen> {
+class _MentorProfileScreenState extends State<MentorProfileScreen> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _viewerData;
   String? _mentorshipStatus; // null, 'pending', 'approved', 'rejected'
   bool _isLoadingStatus = true;
+  late TabController _tabController;
 
   bool get _isOwnProfile =>
       FirebaseAuth.instance.currentUser?.uid == widget.mentorId;
@@ -37,7 +38,14 @@ class _MentorProfileScreenState extends State<MentorProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this);
     _loadSecondaryData();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSecondaryData() async {
@@ -612,19 +620,44 @@ debugPrint('Error loading status: $e');
           if (_isOwnProfile)
             SliverToBoxAdapter(child: _buildMenteeListSection()),
 
-          // Content
-          SliverPadding(
-            padding: const EdgeInsets.all(16),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                // Stats
-                _buildSection(
-                  title: 'Mentorship Stats',
-                  icon: Icons.bar_chart,
-                  content: Row(
-                    children: [
-                      Expanded(
-                        child: _buildStatCard('Rating', rating.toStringAsFixed(1), Icons.star, Colors.amber),
+          // TabBar
+          SliverToBoxAdapter(
+            child: Container(
+              color: isDark ? const Color(0xFF121212) : Colors.grey[100],
+              child: TabBar(
+                controller: _tabController,
+                labelColor: isDark ? Colors.white : Colors.black87,
+                unselectedLabelColor: Colors.grey,
+                indicatorColor: Colors.blue,
+                indicatorWeight: 3,
+                tabs: const [
+                  Tab(text: 'Profile'),
+                  Tab(text: 'Activities'),
+                ],
+              ),
+            ),
+          ),
+
+          // TabBarView content
+          SliverFillRemaining(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                // Profile Tab
+                SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Stats
+                        _buildSection(
+                          title: 'Mentorship Stats',
+                          icon: Icons.bar_chart,
+                          content: Row(
+                            children: [
+                              Expanded(
+                                child: _buildStatCard('Rating', rating.toStringAsFixed(1), Icons.star, Colors.amber),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -911,13 +944,20 @@ debugPrint('Error loading status: $e');
                 // Reviews Section
                 _buildReviewsSection(),
 
-                // Posts Section
+                // Posts Section (keeping the old one for Profile tab)
                 _buildPostsSection(),
 
                 const SizedBox(height: 40),
-              ]),
+              ],
             ),
           ),
+        ),
+                
+        // Activities Tab
+        _buildActivitiesTab(),
+      ],
+    ),
+  ),
         ],
       ),
     );
@@ -1587,21 +1627,250 @@ debugPrint('Error loading status: $e');
                 ),
               );
             }).toList(),
+        ),
+      );
+    },
+  );
+}
+
+String _formatDate(Timestamp timestamp) {
+  final date = timestamp.toDate();
+  final now = DateTime.now();
+  final diff = now.difference(date);
+  
+  if (diff.inDays > 365) return '${(diff.inDays / 365).floor()}y ago';
+  if (diff.inDays > 30) return '${(diff.inDays / 30).floor()}mo ago';
+  if (diff.inDays > 0) return '${diff.inDays}d ago';
+  if (diff.inHours > 0) return '${diff.inHours}h ago';
+  if (diff.inMinutes > 0) return '${diff.inMinutes}m ago';
+  return 'Just now';
+}
+
+// Activities Tab
+Widget _buildActivitiesTab() {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  
+  return StreamBuilder<QuerySnapshot>(
+    stream: FirebaseFirestore.instance
+        .collection('posts')
+        .where('authorId', isEqualTo: widget.mentorId)
+        .orderBy('createdAt', descending: true)
+        .limit(20)
+        .snapshots(),
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator());
+      }
+
+      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.article_outlined, size: 64, color: Colors.grey[400]),
+                const SizedBox(height: 16),
+                Text(
+                  _isOwnProfile ? 'No posts yet' : 'No posts to show',
+                  style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                ),
+                if (_isOwnProfile) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Share your knowledge with the community',
+                    style: TextStyle(fontSize: 14, color: Colors.grey[500]),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ],
+            ),
           ),
         );
-      },
-    );
-  }
+      }
 
-  String _formatDate(Timestamp timestamp) {
-    final date = timestamp.toDate();
-    final now = DateTime.now();
-    final diff = now.difference(date).inDays;
-    
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Yesterday';
-    if (diff < 7) return '$diff days ago';
-    if (diff < 30) return '${(diff / 7).floor()} weeks ago';
-    return '${(diff / 30).floor()} months ago';
-  }
+      final posts = snapshot.data!.docs;
+
+      return ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: posts.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final post = posts[index];
+          final data = post.data() as Map<String, dynamic>;
+          
+          final text = data['text'] as String? ?? '';
+          final postType = data['postType'] as String? ?? 'text';
+          final imageUrl = data['imageUrl'] as String?;
+          final createdAt = data['createdAt'] as Timestamp?;
+          final likesCount = data['likeCount'] as int? ?? 0;
+          final commentsCount = data['commentCount'] as int? ?? 0;
+          
+          // Get type-specific info
+          IconData typeIcon;
+          String typeLabel;
+          Color typeColor;
+          
+          switch (postType) {
+            case 'image':
+              typeIcon = Icons.image;
+              typeLabel = 'Photo';
+              typeColor = Colors.purple;
+              break;
+            case 'poll':
+              typeIcon = Icons.poll;
+              typeLabel = 'Poll';
+              typeColor = Colors.blue;
+              break;
+            case 'quiz':
+              typeIcon = Icons.quiz;
+              typeLabel = 'Quiz';
+              typeColor = Colors.orange;
+              break;
+            default:
+              typeIcon = Icons.article;
+              typeLabel = 'Post';
+              typeColor = Colors.green;
+          }
+          
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Post type badge
+                Row(
+                  children: [
+                    Icon(typeIcon, size: 16, color: typeColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      typeLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: typeColor,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                
+                // Image preview for image posts
+                if (postType == 'image' && imageUrl != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      imageUrl,
+                      width: double.infinity,
+                      height: 150,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        height: 150,
+                        color: Colors.grey.shade300,
+                        child: const Icon(Icons.broken_image, size: 40),
+                      ),
+                    ),
+                  ),
+                  if (text.isNotEmpty) const SizedBox(height: 12),
+                ],
+                
+                // Poll question for polls
+                if (postType == 'poll' && data['pollQuestion'] != null) ...[
+                  Text(
+                    data['pollQuestion'],
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(Icons.how_to_vote, size: 14, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${(data['pollOptions'] as List?)?.length ?? 0} options',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                ] else if (postType == 'quiz' && text.isNotEmpty) ...[
+                  // Quiz question
+                  Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(Icons.help_outline, size: 14, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${(data['quizOptions'] as List?)?.length ?? 0} options',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                ] else if (text.isNotEmpty) ...[
+                  // Regular text content
+                  Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+                      height: 1.5,
+                    ),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Icon(Icons.favorite_border, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$likesCount',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    ),
+                    const SizedBox(width: 16),
+                    Icon(Icons.comment_outlined, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$commentsCount',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    ),
+                    const Spacer(),
+                    if (createdAt != null)
+                      Text(
+                        _formatDate(createdAt),
+                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+}
 }

@@ -1783,103 +1783,8 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     );
     
     if (result != null) {
+```
       await UserService().upsertUser(uid: widget.userId, data: {'achievements': result});
-      _loadUserData();
-    }
-  }
-
-  // ==================== SCHOLARSHIP PREFERENCES ====================
-  static const List<String> _scholarshipOptions = [
-    'Full-Funded Scholarship',
-    'Partial Scholarship',
-    'Local Scholarship',
-    'Abroad Scholarship',
-    'Student Grant',
-    'Tuition Waiver',
-    'Research Grant',
-    'Fellowship',
-    'Work-Study Program',
-    'Sports Scholarship',
-    'Merit-Based Scholarship',
-    'Need-Based Scholarship',
-  ];
-
-  Widget _buildScholarshipPreferencesSection() {
-    if (_viewedRole != 'student') return const SizedBox.shrink();
-    
-    final prefsRaw = _userData?['scholarshipPreferences'];
-    List<String> prefs = [];
-    if (prefsRaw is List) {
-      prefs = prefsRaw.map((e) => e.toString()).toList();
-    }
-    
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    return _buildSection(
-      title: 'Scholarship Preferences',
-      icon: Icons.school_outlined,
-      onEdit: _editScholarshipPreferences,
-      content: prefs.isNotEmpty
-          ? Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: prefs.map((p) => Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.blue.shade900.withOpacity(0.3) : Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.blue.shade200),
-                ),
-                child: Text(p, style: TextStyle(color: Colors.blue.shade700, fontSize: 12)),
-              )).toList(),
-            )
-          : Text('• No preferences set', style: TextStyle(color: Colors.grey[500], fontSize: 14)),
-    );
-  }
-
-  Future<void> _editScholarshipPreferences() async {
-    final currentItems = (_userData?['scholarshipPreferences'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    final selectedItems = Set<String>.from(currentItems);
-    
-    final result = await showDialog<Set<String>>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Scholarship Preferences'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _scholarshipOptions.map((option) {
-                  final isSelected = selectedItems.contains(option);
-                  return FilterChip(
-                    label: Text(option, style: const TextStyle(fontSize: 12)),
-                    selected: isSelected,
-                    onSelected: (selected) {
-                      setDialogState(() {
-                        if (selected) selectedItems.add(option);
-                        else selectedItems.remove(option);
-                      });
-                    },
-                    selectedColor: Colors.blue.shade100,
-                    checkmarkColor: Colors.blue.shade700,
-                  );
-                }).toList(),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, selectedItems), child: const Text('Save')),
-          ],
-        ),
-      ),
-    );
-    
-    if (result != null) {
-      await UserService().upsertUser(uid: widget.userId, data: {'scholarshipPreferences': result.toList()});
       _loadUserData();
     }
   }
@@ -3146,7 +3051,6 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
                         // Student-specific preference sections
                         _buildCertificationsSection(),
                         _buildAchievementsSection(),
-                        _buildScholarshipPreferencesSection(),
                         _buildMentorshipPreferencesSection(),
                         
                         // Recommended mentors (only for own student profile with preferences)
