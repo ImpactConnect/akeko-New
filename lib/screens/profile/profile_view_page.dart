@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/user_service.dart';
 
 class ProfileViewPage extends StatefulWidget {
@@ -194,38 +196,84 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
 
   Future<void> _editSkills() async {
     final currentSkills = (_userData?['skills'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    final controller = TextEditingController(text: currentSkills.join(', '));
+    final selectedSkills = Set<String>.from(currentSkills);
     
-    final result = await showDialog<String>(
+    // Same skill options as onboarding form
+    const skillOptions = [
+      'Science',
+      'Technology',
+      'Engineering',
+      'Mathematics',
+      'Arts',
+      'Humanities',
+      'Medicine',
+      'Nursing',
+      'Pharmacy',
+      'Business',
+      'Finance',
+      'Accounting',
+      'Economics',
+      'Law',
+      'Education',
+      'Agriculture',
+      'Architecture',
+      'Environmental Science',
+      'Social Sciences',
+      'Sports',
+      'Music',
+      'Languages',
+      'Other',
+    ];
+    
+    final result = await showDialog<Set<String>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(_viewedRole == 'mentor' ? 'Edit Expertise' : 
-                    _viewedRole == 'tutor' ? 'Edit Subjects' : 'Edit Skills'),
-        content: TextField(
-          controller: controller,
-          maxLines: 3,
-          decoration: InputDecoration(
-            hintText: _viewedRole == 'mentor' 
-                ? 'Enter expertise areas separated by commas...'
-                : _viewedRole == 'tutor'
-                    ? 'Enter subjects you teach separated by commas...'
-                    : 'Enter skills separated by commas...',
-            border: const OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text(_viewedRole == 'mentor' ? 'Edit Expertise' : 
+                      _viewedRole == 'tutor' ? 'Edit Subjects' : 'Edit Skills/Interests'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Select your areas of interest:'),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: skillOptions.map((skill) {
+                    final selected = selectedSkills.contains(skill);
+                    return FilterChip(
+                      selected: selected,
+                      label: Text(skill),
+                      onSelected: (sel) {
+                        setState(() {
+                          if (sel) {
+                            selectedSkills.add(skill);
+                          } else {
+                            selectedSkills.remove(skill);
+                          }
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, selectedSkills),
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
     
     if (result != null) {
-      final skills = result.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-      await UserService().upsertUser(uid: widget.userId, data: {'skills': skills});
+      await UserService().upsertUser(uid: widget.userId, data: {'skills': result.toList()});
       _loadUserData();
     }
   }
@@ -235,56 +283,316 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
     final courseController = TextEditingController(text: _userData?['course'] ?? '');
     final companyController = TextEditingController(text: _userData?['company'] ?? '');
     final titleController = TextEditingController(text: _userData?['jobTitle'] ?? '');
+    final stateController = TextEditingController(text: _userData?['state'] ?? '');
     
-    final result = await showDialog<bool>(
+    // Pre-fill values
+    String? educationLevel = _userData?['educationLevel'] as String?;
+    String? gender = _userData?['gender'] as String?;
+    String? country = _userData?['country'] as String?;
+    
+    const educationLevels = ['Secondary', 'Undergraduate', 'Graduate'];
+    const genders = ['Male', 'Female', 'Prefer not to say'];
+    const countries = [
+      'Nigeria', 'Ghana', 'Kenya', 'South Africa', 'United States', 
+      'Canada', 'United Kingdom', 'Germany', 'France', 'India', 'China',
+    ];
+    
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Details'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_viewedRole == 'mentor') ...[
-                TextField(
-                  controller: companyController,
-                  decoration: const InputDecoration(labelText: 'Company/Organization'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Job Title'),
-                ),
-              ] else ...[
-                TextField(
-                  controller: institutionController,
-                  decoration: const InputDecoration(labelText: 'Institution'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: courseController,
-                  decoration: const InputDecoration(labelText: 'Course/Program'),
-                ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Edit Details'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_viewedRole == 'mentor') ...[
+                  TextField(
+                    controller: companyController,
+                    decoration: const InputDecoration(
+                      labelText: 'Company/Organization',
+                      prefixIcon: Icon(Icons.business),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: titleController,
+                    decoration: const InputDecoration(
+                      labelText: 'Job Title',
+                      prefixIcon: Icon(Icons.work),
+                    ),
+                  ),
+                ] else ...[
+                  // Education Details
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      labelText: 'Education Level',
+                      prefixIcon: Icon(Icons.school),
+                    ),
+                    value: educationLevel,
+                    items: educationLevels
+                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                        .toList(),
+                    onChanged: (v) => setState(() => educationLevel = v),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: institutionController,
+                    decoration: const InputDecoration(
+                      labelText: 'Institution',
+                      prefixIcon: Icon(Icons.account_balance),
+                      hintText: 'University or School name',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: courseController,
+                    decoration: const InputDecoration(
+                      labelText: 'Course of Study',
+                      prefixIcon: Icon(Icons.menu_book),
+                      hintText: 'Major or field of study',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Location
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      labelText: 'Country',
+                      prefixIcon: Icon(Icons.public),
+                    ),
+                    value: country,
+                    items: countries
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) => setState(() => country = v),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: stateController,
+                    decoration: const InputDecoration(
+                      labelText: 'State / City',
+                      prefixIcon: Icon(Icons.location_city),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Gender
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      labelText: 'Gender',
+                      prefixIcon: Icon(Icons.wc),
+                    ),
+                    value: gender,
+                    items: genders
+                        .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                        .toList(),
+                    onChanged: (v) => setState(() => gender = v),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, {
+                if (_viewedRole == 'mentor') ...{
+                  'company': companyController.text.trim(),
+                  'jobTitle': titleController.text.trim(),
+                } else ...{
+                  'educationLevel': educationLevel,
+                  'institution': institutionController.text.trim(),
+                  'course': courseController.text.trim(),
+                  'country': country,
+                  'state': stateController.text.trim(),
+                  'gender': gender,
+                },
+              }),
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
     
-    if (result == true) {
-      final data = _viewedRole == 'mentor' 
-          ? {'company': companyController.text.trim(), 'jobTitle': titleController.text.trim()}
-          : {'institution': institutionController.text.trim(), 'course': courseController.text.trim()};
-      await UserService().upsertUser(uid: widget.userId, data: data);
+    if (result != null) {
+      await UserService().upsertUser(uid: widget.userId, data: result);
       _loadUserData();
     }
+  }
+
+  Widget _buildMyMentorsSection() {
+    if (!_isOwnProfile || _viewedRole != 'student') return const SizedBox.shrink();
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('studentId', isEqualTo: widget.userId)
+          .where('status', isEqualTo: 'approved')
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox.shrink();
+        }
+
+        final mentorships = snapshot.data!.docs;
+        if (mentorships.isEmpty) return const SizedBox.shrink();
+
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+
+        return Card(
+          elevation: 2,
+          margin: const EdgeInsets.only(bottom: 16),
+          color: cardColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.blue.shade900.withOpacity(0.3) : Colors.blue.shade50,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(12),
+                    topRight: Radius.circular(12),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.people, color: Colors.blue, size: 22),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'My Mentors',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.blue,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${mentorships.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Mentor Cards
+              ...mentorships.map((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+                final mentorId = data['mentorId'] as String?;
+
+                if (mentorId == null) return const SizedBox.shrink();
+
+                return FutureBuilder<DocumentSnapshot>(
+                  future: FirebaseFirestore.instance
+                      .collection('mentors')
+                      .doc(mentorId)
+                      .get(),
+                  builder: (context, mentorSnapshot) {
+                    if (!mentorSnapshot.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(16.0),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+
+                    final mentorData = mentorSnapshot.data!.data() as Map<String, dynamic>?;
+                    if (mentorData == null) return const SizedBox.shrink();
+
+                    final mentorName = mentorData['fullName'] ?? 'Mentor';
+                    final jobTitle = mentorData['currentJobTitle'] ?? '';
+                    final company = mentorData['currentCompany'] ?? '';
+                    final photoUrl = mentorData['photoUrl'] as String?;
+                    final initial = mentorName.isNotEmpty ? mentorName[0].toUpperCase() : 'M';
+
+                    return InkWell(
+                      onTap: () {
+                        Navigator.pushNamed(
+                          context,
+                          '/mentor/profile',
+                          arguments: {
+                            'mentorId': mentorId,
+                            'mentorData': mentorData,
+                          },
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 26,
+                              backgroundColor: Colors.blue.shade100,
+                              backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                              child: photoUrl == null
+                                  ? Text(
+                                      initial,
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.blue.shade900,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    mentorName,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: isDark ? Colors.white : Colors.black87,
+                                    ),
+                                  ),
+                                  if (jobTitle.isNotEmpty)
+                                    Text(
+                                      company.isNotEmpty ? '$jobTitle at $company' : jobTitle,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.grey[600],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.chevron_right, color: Colors.grey[400]),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              }).toList(),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   // ==================== SECTION BUILDERS ====================
@@ -1587,68 +1895,136 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
   Widget _buildMentorshipPreferencesSection() {
     if (_viewedRole != 'student') return const SizedBox.shrink();
     
-    final prefsRaw = _userData?['mentorshipPreferences'];
+    // Read opportunityPreferences from Firestore
+    final prefsRaw = _userData?['opportunityPreferences'];
     Map<String, dynamic> prefs = {};
     if (prefsRaw is Map) {
       prefs = Map<String, dynamic>.from(prefsRaw);
     }
     
-    final types = (prefs['types'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    final examTypes = (prefs['examTypes'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    final skillAreas = (prefs['skillAreas'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    // Extract preference fields
+    final countries = (prefs['country'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final fundTypes = (prefs['fundType'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final level = prefs['level'] as String?;
+    final locations = (prefs['location'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final fields = (prefs['field'] as List?)?.map((e) => e.toString()).toList() ?? [];
     
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
     return _buildSection(
-      title: 'Mentorship Preferences',
-      icon: Icons.people_outline,
-      onEdit: _editMentorshipPreferences,
-      content: types.isNotEmpty || examTypes.isNotEmpty || skillAreas.isNotEmpty
+      title: 'Opportunity Preferences',  // Renamed from Scholarship Preferences
+      icon: Icons.settings_suggest,
+      onEdit: _editOpportunityPreferences,
+      content: countries.isNotEmpty || fundTypes.isNotEmpty || level != null || locations.isNotEmpty || fields.isNotEmpty
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (types.isNotEmpty)
+                // Preferred Countries
+                if (countries.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      Icon(Icons.public, size: 16, color: Colors.grey[600]),
+                      const SizedBox(width: 6),
+                      Text('Countries: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: types.map((t) => Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: countries.map((c) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.blue.shade900.withOpacity(0.3) : Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.blue.shade200),
+                      ),
+                      child: Text(c, style: TextStyle(color: Colors.blue.shade700, fontSize: 12)),
+                    )).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                
+                // Fund Types
+                if (fundTypes.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      Icon(Icons.monetization_on, size: 16, color: Colors.grey[600]),
+                      const SizedBox(width: 6),
+                      Text('Funding: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: fundTypes.map((f) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
                         color: isDark ? Colors.green.shade900.withOpacity(0.3) : Colors.green.shade50,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: Colors.green.shade200),
                       ),
-                      child: Text(t, style: TextStyle(color: Colors.green.shade700, fontSize: 12)),
+                      child: Text(f, style: TextStyle(color: Colors.green.shade700, fontSize: 12)),
                     )).toList(),
                   ),
-                if (examTypes.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                ],
+                
+                // Education Level
+                if (level != null) ...[
+                  _buildDetailRow(Icons.school, 'Education Level', level),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
+                ],
+                
+                // Location Preferences (Local/Abroad)
+                if (locations.isNotEmpty) ...[
+                  Row(
                     children: [
-                      Text('Exams: ', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-                      ...examTypes.map((e) => Chip(
-                        label: Text(e, style: const TextStyle(fontSize: 11)),
-                        backgroundColor: Colors.orange.shade100,
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                      )),
+                      Icon(Icons.flight_takeoff, size: 16, color: Colors.grey[600]),
+                      const SizedBox(width: 6),
+                      Text('Location Preference: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87)),
                     ],
                   ),
-                ],
-                if (skillAreas.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
+                    runSpacing: 6,
+                    children: locations.map((l) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.orange.shade900.withOpacity(0.3) : Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Text(l, style: TextStyle(color: Colors.orange.shade700, fontSize: 12)),
+                    )).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                
+                // Fields of Interest
+                if (fields.isNotEmpty) ...[
+                  Row(
                     children: [
-                      Text('Skills: ', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-                      ...skillAreas.map((s) => Chip(
-                        label: Text(s, style: const TextStyle(fontSize: 11)),
-                        backgroundColor: Colors.purple.shade100,
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                      )),
+                      Icon(Icons.interests, size: 16, color: Colors.grey[600]),
+                      const SizedBox(width: 6),
+                      Text('Fields: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87)),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: fields.map((field) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.purple.shade900.withOpacity(0.3) : Colors.purple.shade50,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.purple.shade200),
+                      ),
+                      child: Text(field, style: TextStyle(color: Colors.purple.shade700, fontSize: 12)),
+                    )).toList(),
                   ),
                 ],
               ],
@@ -1763,6 +2139,171 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
     
     if (result != null) {
       await UserService().upsertUser(uid: widget.userId, data: {'mentorshipPreferences': result});
+      _loadUserData();
+    }
+  }
+
+  // Edit opportunity preferences (reads from opportunityPreferences field)
+  Future<void> _editOpportunityPreferences() async {
+    final prefsRaw = _userData?['opportunityPreferences'];
+    Map<String, dynamic> prefs = {};
+    if (prefsRaw is Map) {
+      prefs = Map<String, dynamic>.from(prefsRaw);
+    }
+    
+    // Extract current values
+    final selectedCountries = Set<String>.from((prefs['country'] as List?)?.map((e) => e.toString()) ?? []);
+    final selectedFundTypes = Set<String>.from((prefs['fundType'] as List?)?.map((e) => e.toString()) ?? []);
+    String? educationLevel = prefs['level'] as String?;
+    final selectedLocations = Set<String>.from((prefs['location'] as List?)?.map((e) => e.toString()) ?? []);
+    final selectedFields = Set<String>.from((prefs['field'] as List?)?.map((e) => e.toString()) ?? []);
+    
+    // Options
+    const countryOptions = ['Nigeria', 'Ghana', 'Kenya', 'South Africa', 'UK', 'USA', 'Canada', 'Germany', 'France'];
+    const fundTypeOptions = ['Fully Funded', 'Partially Funded', 'Self-Funded', 'Loan-Based'];
+    const educationLevels = ['Secondary', 'Undergraduate', 'Graduate', 'Postgraduate'];
+    const locationOptions = ['Local', 'Abroad', 'Hybrid'];
+    const fieldOptions = ['Science', 'Technology', 'Engineering', 'Mathematics', 'Arts', 'Business', 'Medicine', 'Law', 'Education'];
+    
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Edit Opportunity Preferences'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Preferred Countries
+                  const Text('Preferred Countries:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: countryOptions.map((country) {
+                      final selected = selectedCountries.contains(country);
+                      return FilterChip(
+                        label: Text(country, style: const TextStyle(fontSize: 11)),
+                        selected: selected,
+                        onSelected: (sel) {
+                          setDialogState(() {
+                            if (sel) selectedCountries.add(country);
+                            else selectedCountries.remove(country);
+                          });
+                        },
+                        selectedColor: Colors.blue.shade100,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  // Fund Types
+                  const Text('Funding Types:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: fundTypeOptions.map((fund) {
+                      final selected = selectedFundTypes.contains(fund);
+                      return FilterChip(
+                        label: Text(fund, style: const TextStyle(fontSize: 11)),
+                        selected: selected,
+                        onSelected: (sel) {
+                          setDialogState(() {
+                            if (sel) selectedFundTypes.add(fund);
+                            else selectedFundTypes.remove(fund);
+                          });
+                        },
+                        selectedColor: Colors.green.shade100,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  // Education Level
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      labelText: 'Education Level',
+                      prefixIcon: Icon(Icons.school),
+                    ),
+                    value: educationLevel,
+                    items: educationLevels
+                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                        .toList(),
+                    onChanged: (v) => setDialogState(() => educationLevel = v),
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  // Location Preferences
+                  const Text('Location Preference:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: locationOptions.map((loc) {
+                      final selected = selectedLocations.contains(loc);
+                      return FilterChip(
+                        label: Text(loc, style: const TextStyle(fontSize: 11)),
+                        selected: selected,
+                        onSelected: (sel) {
+                          setDialogState(() {
+                            if (sel) selectedLocations.add(loc);
+                            else selectedLocations.remove(loc);
+                          });
+                        },
+                        selectedColor: Colors.orange.shade100,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  // Fields of Interest
+                  const Text('Fields of Interest:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: fieldOptions.map((field) {
+                      final selected = selectedFields.contains(field);
+                      return FilterChip(
+                        label: Text(field, style: const TextStyle(fontSize: 11)),
+                        selected: selected,
+                        onSelected: (sel) {
+                          setDialogState(() {
+                            if (sel) selectedFields.add(field);
+                            else selectedFields.remove(field);
+                          });
+                        },
+                        selectedColor: Colors.purple.shade100,
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, {
+                'country': selectedCountries.toList(),
+                'fundType': selectedFundTypes.toList(),
+                'level': educationLevel,
+                'location': selectedLocations.toList(),
+                'field': selectedFields.toList(),
+              }),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    
+    if (result != null) {
+      await UserService().upsertUser(uid: widget.userId, data: {'opportunityPreferences': result});
       _loadUserData();
     }
   }
@@ -2140,6 +2681,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
     final jobTitle = data['jobTitle'] as String?;
     final country = data['country'] as String?;
     final state = data['state'] as String?;
+    final gender = data['gender'] as String?;
     final location = [state, country].where((e) => e != null && e.isNotEmpty).join(', ');
     
     // Skills/Expertise - check both 'skills' and 'fieldsOfExpertise' (mentor registration field)
@@ -2208,12 +2750,25 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
                           ),
                           if (_isOwnProfile) ...[
                             IconButton(
-                              icon: const Icon(Icons.inbox, color: Colors.white),
-                              onPressed: () => Navigator.pushNamed(context, '/dm/inbox'),
+                              icon: const Icon(Icons.edit_outlined, color: Colors.white),
+                              onPressed: () {
+                                // Navigate to student onboarding form
+                                Navigator.pushNamed(
+                                  context,
+                                  '/onboarding/profile/student',
+                                ).then((_) {
+                                  // Refresh profile data
+                                  setState(() {
+                                    _isLoading = true;
+                                  });
+                                  _loadUserData();
+                                });
+                              },
+                              tooltip: 'Edit Profile',
                             ),
                             IconButton(
-                              icon: const Icon(Icons.settings, color: Colors.white),
-                              onPressed: () => Navigator.pushNamed(context, '/settings'),
+                              icon: const Icon(Icons.inbox, color: Colors.white),
+                              onPressed: () => Navigator.pushNamed(context, '/dm/inbox'),
                             ),
                           ],
                         ],
@@ -2225,22 +2780,159 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                       child: Row(
                         children: [
-                          // Avatar with border
-                          Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white.withOpacity(0.3), width: 3),
-                            ),
-                            child: CircleAvatar(
-                              radius: 40,
-                              backgroundColor: Colors.white,
-                              backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
-                              child: photoUrl == null
-                                  ? Text(
-                                      initial,
-                                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: roleColor),
-                                    )
-                                  : null,
+                          // Avatar with border and camera badge - clickable for own profile
+                          GestureDetector(
+                            onTap: _isOwnProfile ? () async {
+                              // Show bottom sheet for profile picture upload
+                              final option = await showModalBottomSheet<String>(
+                                context: context,
+                                builder: (ctx) {
+                                  return SafeArea(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        ListTile(
+                                          leading: const Icon(Icons.camera_alt),
+                                          title: const Text('Take Photo'),
+                                          onTap: () => Navigator.pop(ctx, 'camera'),
+                                        ),
+                                        ListTile(
+                                          leading: const Icon(Icons.photo_library),
+                                          title: const Text('Choose from Gallery'),
+                                          onTap: () => Navigator.pop(ctx, 'gallery'),
+                                        ),
+                                        if (photoUrl != null)
+                                          ListTile(
+                                            leading: const Icon(Icons.delete),
+                                            title: const Text('Remove Photo'),
+                                            onTap: () => Navigator.pop(ctx, 'remove'),
+                                          ),
+                                        const SizedBox(height: 8),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              );
+
+                              if (option == null) return;
+
+                              try {
+                                if (option == 'remove') {
+                                  // Remove photo
+                                  await UserService().upsertUser(
+                                    uid: widget.userId,
+                                    data: {'photoUrl': null},
+                                  );
+                                  setState(() {
+                                    _isLoading = true;
+                                  });
+                                  await _loadUserData();
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Profile photo removed')),
+                                    );
+                                  }
+                                  return;
+                                }
+
+                                // Pick image
+                                final picker = ImagePicker();
+                                final XFile? image = await picker.pickImage(
+                                  source: option == 'camera' ? ImageSource.camera : ImageSource.gallery,
+                                  maxWidth: 1024,
+                                  maxHeight: 1024,
+                                  imageQuality: 85,
+                                );
+
+                                if (image == null) return;
+
+                                // Show loading
+                                if (mounted) {
+                                  showDialog(
+                                    context: context,
+                                    barrierDismissible: false,
+                                    builder: (_) => const Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                  );
+                                }
+
+                                // Upload to Firebase Storage
+                                final bytes = await image.readAsBytes();
+                                final ref = FirebaseStorage.instance.ref().child(
+                                  'profile_pictures/${widget.userId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                                );
+                                await ref.putData(
+                                  bytes,
+                                  SettableMetadata(contentType: 'image/jpeg'),
+                                );
+                                final downloadUrl = await ref.getDownloadURL();
+
+                                // Update Firestore
+                                await UserService().upsertUser(
+                                  uid: widget.userId,
+                                  data: {'photoUrl': downloadUrl},
+                                );
+
+                                // Dismiss loading and refresh
+                                if (mounted) Navigator.of(context).pop();
+                                setState(() {
+                                  _isLoading = true;
+                                });
+                                await _loadUserData();
+
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Profile photo updated successfully!')),
+                                  );
+                                }
+                              } catch (e) {
+                                // Dismiss loading if showing
+                                if (mounted && Navigator.of(context).canPop()) {
+                                  Navigator.of(context).pop();
+                                }
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Failed to update photo: $e')),
+                                  );
+                                }
+                              }
+                            } : null,
+                            child: Stack(
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white.withOpacity(0.3), width: 3),
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 40,
+                                    backgroundColor: Colors.white,
+                                    backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                                    child: photoUrl == null
+                                        ? Text(
+                                            initial,
+                                            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: roleColor),
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                                // Camera badge overlay (only for own profile)
+                                if (_isOwnProfile)
+                                  Positioned(
+                                    bottom: 0,
+                                    right: 0,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(6),
+                                      decoration: BoxDecoration(
+                                        color: roleColor,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white, width: 2),
+                                      ),
+                                      child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -2278,6 +2970,20 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
                                     ],
                                   ],
                                 ),
+                                // Location (Country, State)
+                                if (country != null || state != null) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Icon(Icons.location_on, size: 14, color: Colors.white.withOpacity(0.9)),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        [state, country].where((e) => e != null && e.isNotEmpty).join(', '),
+                                        style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                                 if (_viewedRole == 'mentor' && (company?.isNotEmpty == true || jobTitle?.isNotEmpty == true)) ...[
                                   const SizedBox(height: 6),
                                   Text(
@@ -2297,36 +3003,6 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
                         ],
                       ),
                     ),
-                    
-                    // Edit Profile button (only for own profile)
-                    if (_isOwnProfile)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              // Navigate to role-specific edit form
-                              final rawRole = (_userData?['role'] ?? 'student').toString().toLowerCase();
-                              if (rawRole == 'mentor' || rawRole == 'admin') {
-                                Navigator.pushNamed(context, '/onboarding/profile/mentor');
-                              } else if (rawRole == 'tutor') {
-                                Navigator.pushNamed(context, '/onboarding/profile/tutor');
-                              } else {
-                                Navigator.pushNamed(context, '/onboarding/profile/student');
-                              }
-                            },
-                            icon: const Icon(Icons.edit, size: 18),
-                            label: const Text('Edit Profile'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: roleColor,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -2361,6 +3037,9 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
                     ),
                   ),
                   
+                  // My Mentors Section (Students Only - Own Profile)
+                  _buildMyMentorsSection(),
+                  
                   // Role-specific stats
                   _buildRoleSpecificStats(),
                   
@@ -2392,14 +3071,21 @@ class _ProfileViewPageState extends State<ProfileViewPage> {
                             _buildDetailRow(Icons.menu_book, 'Course', course!),
                           if (educationLevel?.isNotEmpty == true)
                             _buildDetailRow(Icons.grade, 'Level', educationLevel!),
+                          if (gender?.isNotEmpty == true)
+                            _buildDetailRow(Icons.wc, 'Gender', gender!),
+                          if (country != null || state != null)
+                            _buildDetailRow(Icons.location_on, 'Location', [state, country].where((e) => e != null && e.isNotEmpty).join(', ')),
                         ],
-                        if (location.isNotEmpty)
-                          _buildDetailRow(Icons.location_on, 'Location', location),
                         if ((institution?.isEmpty ?? true) && 
-                            (course?.isEmpty ?? true) && 
-                            (company?.isEmpty ?? true) &&
-                            location.isEmpty)
-                          Text('• No details added yet', style: TextStyle(color: Colors.grey[500], fontSize: 14)),
+                            (company?.isEmpty ?? true) && 
+                            (gender?.isEmpty ?? true))
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Text(
+                              'No details yet',
+                              style: TextStyle(color: Colors.grey[400]),
+                            ),
+                          ),
                       ],
                     ),
                   ),

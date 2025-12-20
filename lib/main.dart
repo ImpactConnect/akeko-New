@@ -17,7 +17,6 @@ import 'screens/profile/profile_completion_student.dart';
 import 'screens/profile/profile_completion_tutor.dart';
 import 'screens/profile/profile_completion_mentor.dart';
 import 'widgets/common/bottom_nav_global.dart';
-import 'screens/profile/profile_page.dart';
 import 'screens/profile/profile_view_page.dart';
 import 'screens/scholarship/opportunities_list.dart';
 import 'screens/scholarship/opportunity_detail.dart';
@@ -125,7 +124,7 @@ class MyApp extends StatelessWidget {
             AppRoutes.profileStudent: (_) => const ProfileCompletionStudent(),
             AppRoutes.profileTutor: (_) => const ProfileCompletionTutor(),
             AppRoutes.profileMentor: (_) => const ProfileCompletionMentor(),
-            AppRoutes.profilePage: (_) => const ProfilePage(),
+            // ProfilePage removed - use ProfileViewPage instead via /profile/view
             AppRoutes.passwordReset: (_) => const PasswordResetScreen(),
             AppRoutes.home: (_) => const MyHomePage(title: 'Akeko+'),
             AppRoutes.scholarshipList: (_) => const OpportunitiesListScreen(),
@@ -172,7 +171,10 @@ class MyApp extends StatelessWidget {
           onGenerateRoute: (settings) {
             // Handle routes with non-Map arguments first
             if (settings.name == '/profile/view') {
+              print('🟢🟢🟢 ROUTING TO: ProfileViewPage (NEW DESIGN) via /profile/view');
               final userId = settings.arguments as String?;
+              print('🟢 userId argument: $userId');
+              print('🟢 Stack trace: ${StackTrace.current}');
               if (userId == null) return null;
               return MaterialPageRoute(
                 builder: (_) => ProfileViewPage(userId: userId),

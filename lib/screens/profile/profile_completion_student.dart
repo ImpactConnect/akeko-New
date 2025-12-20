@@ -124,17 +124,74 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     if (uid == null) return;
 
     try {
-      final doc = await FirebaseFirestore.instance
+      // First, try loading from draft
+      final draftDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
           .collection('profile_draft')
           .doc('student')
           .get();
 
-      if (doc.exists && mounted) {
-        final data = doc.data()!;
+      // If no draft exists, load from existing user document
+      Map<String, dynamic>? data = draftDoc.exists ? draftDoc.data() : null;
+      
+      if (data == null) {
+        // Load existing user data for editing
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
+        
+        if (userDoc.exists) {
+          print('📝 Loading existing user data for editing');
+          final userData = userDoc.data()!;
+          
+          // Convert existing user data to draft format for the form
+          data = {};
+          
+          // Basic Info Step
+          if (userData['fullName'] != null || 
+              userData['gender'] != null || 
+              userData['country'] != null ||
+              userData['state'] != null ||
+              userData['dateOfBirth'] != null) {
+            data['basicInfo'] = {
+              'fullName': userData['fullName'],
+              'gender': userData['gender'],
+              'country': userData['country'],
+              'state': userData['state'],
+              'dob': userData['dateOfBirth'],
+            };
+          }
+          
+          // Education Step
+          if (userData['educationLevel'] != null ||
+              userData['institution'] != null ||
+              userData['course'] != null) {
+            data['education'] = {
+              'level': userData['educationLevel'],
+              'institution': userData['institution'],
+              'course': userData['course'],
+            };
+          }
+          
+          // Interests Step
+          if (userData['skills'] != null) {
+            data['interests'] = userData['skills'];
+          }
+          
+          // Photo
+          if (userData['photoUrl'] != null) {
+            // Can't pre-load image file, but URL is stored
+          }
+          
+          print('📝 Loaded existing data: ${data.keys.toList()}');
+        }
+      }
+
+      if (data != null && mounted) {
         setState(() {
-          _currentStep = data['step'] ?? 0;
+          _currentStep = data!['step'] ?? 0;
           
           // Load basic info
           if (data['basicInfo'] != null) {
@@ -148,7 +205,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
               // Parse date
               final parts = basic['dob'].split('-');
               if (parts.length == 3) {
-                _dob = DateTime(
+                _dob = DateTime( // Changed from _selectedDate to _dob
                   int.parse(parts[0]),
                   int.parse(parts[1]),
                   int.parse(parts[2]),
@@ -156,33 +213,29 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
               }
             }
           }
-
+          
           // Load education
           if (data['education'] != null) {
             final edu = data['education'] as Map<String, dynamic>;
             _educationLevel = edu['level'];
-            if (edu['institution'] != null) {
-              _institutionController.text = edu['institution'];
-            }
+            if (edu['institution'] != null) _institutionController.text = edu['institution'];
             if (edu['course'] != null) _courseController.text = edu['course'];
           }
-
+          
           // Load interests
           if (data['interests'] != null) {
-            final interests = data['interests'] as Map<String, dynamic>;
-            if (interests['career'] != null) {
-              _careerInterests.addAll(
-                (interests['career'] as List).cast<String>(),
-              );
-            }
-            if (interests['bio'] != null) _bioController.text = interests['bio'];
+            final interests = (data['interests'] as List).map((e) => e.toString()).toSet();
+            _careerInterests.clear();
+            _careerInterests.addAll(interests);
           }
         });
-
+        
         // Navigate to saved step
         if (_currentStep > 0 && _currentStep < _totalSteps) {
           _pageController.jumpToPage(_currentStep);
         }
+        
+        print('📝 Form pre-filled with ${data['basicInfo'] != null ? "existing" : "draft"} data');
       }
     } catch (e) {
       print('Error loading draft: $e');
@@ -319,7 +372,6 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     final prefs = await SharedPreferences.getInstance();
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final email = prefs.getString('prefill_email');
-    final role = prefs.getString('user_role') ?? 'student';
     
     if (uid == null) {
       if (!mounted) return;
@@ -333,6 +385,27 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
 
     setState(() => _isUploading = true);
 
+    // Get current user data to preserve role
+    String role = 'student'; // Default for new users
+    try {
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      if (userDoc.exists) {
+        // Preserve existing role when editing
+        role = userDoc.data()?['role'] as String? ?? 'student';
+        print('📝 Editing existing profile, preserving role: $role');
+      } else {
+        // New user - use role from SharedPreferences or default to student
+        role = prefs.getString('user_role') ?? 'student';
+        print('📝 New profile, using role: $role');
+      }
+    } catch (e) {
+      print('📝 Error checking existing role, defaulting to student: $e');
+      role = 'student';
+    }
+
     final interests = _careerInterests.isEmpty
         ? <String>[]
         : _careerInterests.map((e) => e).toList();
@@ -345,7 +418,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     final data = {
       'fullName': _nameController.text.trim(),
       'email': email,
-      'role': role,
+      'role': role, // Now correctly preserves existing role
       'gender': _gender,
       'country': _country,
       'state': _stateCityController.text.trim().isEmpty
