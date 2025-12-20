@@ -121,7 +121,7 @@ class _BrowseLane extends StatelessWidget {
                     name: data['fullName'] ?? 'Unknown',
                     title: data['currentJobTitle'] ?? '',
                     rating: (data['rating'] as num?)?.toDouble() ?? 5.0,
-                    imageUrl: data['profilePicture'],
+                    imageUrl: data['photoUrl'],
                     onTap: () {
                       Navigator.pushNamed(
                         context,

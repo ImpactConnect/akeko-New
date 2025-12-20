@@ -362,17 +362,34 @@ class _PostDetailPageState extends State<PostDetailPage> {
                               onTap: authorId != null ? () => _navigateToProfile(authorId) : null,
                               child: Row(
                                 children: [
-                                  CircleAvatar(
-                                    radius: 24,
-                                    backgroundColor: Colors.blue.shade100,
-                                    child: Text(
-                                      initial,
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.blue.shade900,
-                                      ),
-                                    ),
+                                  // Fetch author's photo
+                                  StreamBuilder<DocumentSnapshot>(
+                                    stream: authorId != null
+                                        ? FirebaseFirestore.instance
+                                            .collection('users')
+                                            .doc(authorId)
+                                            .snapshots()
+                                        : null,
+                                    builder: (context, authorSnapshot) {
+                                      final authorData = authorSnapshot.data?.data() as Map<String, dynamic>?;
+                                      final photoUrl = authorData?['photoUrl'] as String?;
+                                      
+                                      return CircleAvatar(
+                                        radius: 24,
+                                        backgroundColor: Colors.blue.shade100,
+                                        backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                                        child: photoUrl == null
+                                            ? Text(
+                                                initial,
+                                                style: TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.blue.shade900,
+                                                ),
+                                              )
+                                            : null,
+                                      );
+                                    },
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -587,17 +604,33 @@ class _PostDetailPageState extends State<PostDetailPage> {
                                             onTap: commentAuthorId != null 
                                                 ? () => _navigateToProfile(commentAuthorId) 
                                                 : null,
-                                            child: CircleAvatar(
-                                              radius: 18,
-                                              backgroundColor: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
-                                              child: Text(
-                                                commentInitial,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  color: isDark ? Colors.grey[300] : Colors.grey[700],
-                                                  fontSize: 14,
-                                                ),
-                                              ),
+                                            child: StreamBuilder<DocumentSnapshot>(
+                                              stream: commentAuthorId != null
+                                                  ? FirebaseFirestore.instance
+                                                      .collection('users')
+                                                      .doc(commentAuthorId)
+                                                      .snapshots()
+                                                  : null,
+                                              builder: (context, commentAuthorSnapshot) {
+                                                final commentAuthorData = commentAuthorSnapshot.data?.data() as Map<String, dynamic>?;
+                                                final commentPhotoUrl = commentAuthorData?['photoUrl'] as String?;
+                                                
+                                                return CircleAvatar(
+                                                  radius: 18,
+                                                  backgroundColor: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+                                                  backgroundImage: commentPhotoUrl != null ? NetworkImage(commentPhotoUrl) : null,
+                                                  child: commentPhotoUrl == null
+                                                      ? Text(
+                                                          commentInitial,
+                                                          style: TextStyle(
+                                                            fontWeight: FontWeight.bold,
+                                                            color: isDark ? Colors.grey[300] : Colors.grey[700],
+                                                            fontSize: 14,
+                                                          ),
+                                                        )
+                                                      : null,
+                                                );
+                                              },
                                             ),
                                           ),
                                           const SizedBox(width: 12),

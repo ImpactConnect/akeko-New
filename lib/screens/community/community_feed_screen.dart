@@ -579,16 +579,33 @@ class _PostCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: Colors.blue.shade100,
-                    child: Text(
-                      initial,
-                      style: TextStyle(
-                        color: Colors.blue.shade900,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  // Fetch author's photo
+                  StreamBuilder<DocumentSnapshot>(
+                    stream: data['authorId'] != null
+                        ? FirebaseFirestore.instance
+                            .collection('users')
+                            .doc(data['authorId'])
+                            .snapshots()
+                        : null,
+                    builder: (context, snapshot) {
+                      final authorData = snapshot.data?.data() as Map<String, dynamic>?;
+                      final photoUrl = authorData?['photoUrl'] as String?;
+                      
+                      return CircleAvatar(
+                        radius: 20,
+                        backgroundColor: Colors.blue.shade100,
+                        backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                        child: photoUrl == null
+                            ? Text(
+                                initial,
+                                style: TextStyle(
+                                  color: Colors.blue.shade900,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              )
+                            : null,
+                      );
+                    },
                   ),
                   const SizedBox(width: 12),
                   Expanded(

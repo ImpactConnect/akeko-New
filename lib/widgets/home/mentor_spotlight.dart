@@ -66,7 +66,7 @@ class MentorSpotlight extends StatelessWidget {
                     company: data['currentCompany'] ?? '',
                     rating: (data['rating'] as num?)?.toDouble() ?? 5.0,
                     totalReviews: data['totalReviews'] ?? 0,
-                    imageUrl: data['profilePicture'],
+                    imageUrl: data['photoUrl'],
                     expertise: List<String>.from(data['expertise'] ?? []),
                     onTap: () {
                       try {

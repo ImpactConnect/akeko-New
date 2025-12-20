@@ -333,10 +333,10 @@ class _MentorCard extends StatelessWidget {
               // Profile Picture
               CircleAvatar(
                 radius: 36,
-                backgroundImage: mentorData['profilePicture'] != null
-                    ? NetworkImage(mentorData['profilePicture'])
+                backgroundImage: mentorData['photoUrl'] != null
+                    ? NetworkImage(mentorData['photoUrl'])
                     : null,
-                child: mentorData['profilePicture'] == null
+                child: mentorData['photoUrl'] == null
                     ? const Icon(Icons.person, size: 36)
                     : null,
               ),

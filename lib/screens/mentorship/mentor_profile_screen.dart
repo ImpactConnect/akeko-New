@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:io';
 import 'mentor_profile_edit_screen.dart';
 import '../../services/user_service.dart';
 
@@ -268,6 +271,107 @@ debugPrint('Error loading status: $e');
     // TODO: Navigate to session scheduler
   }
 
+  Future<void> _pickAndUploadProfilePicture() async {
+    final ImagePicker picker = ImagePicker();
+    
+    // Show bottom sheet to choose source
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (BuildContext context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Container(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Choose Profile Picture',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 20),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: Colors.blue),
+                title: const Text('Take Photo'),
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: Colors.blue),
+                title: const Text('Choose from Gallery'),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (source == null) return;
+
+    try {
+      final XFile? pickedFile = await picker.pickImage(
+        source: source,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
+
+      if (pickedFile == null) return;
+
+      // Show loading
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const Center(child: CircularProgressIndicator()),
+      );
+
+      // Upload to Firebase Storage
+      final File imageFile = File(pickedFile.path);
+      final String fileName = 'mentor_${widget.mentorId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final Reference storageRef = FirebaseStorage.instance.ref().child('profile_pictures/$fileName');
+      
+      final UploadTask uploadTask = storageRef.putFile(imageFile);
+      final TaskSnapshot snapshot = await uploadTask;
+      final String downloadUrl = await snapshot.ref.getDownloadURL();
+
+      // Update Firestore
+      await Future.wait([
+        FirebaseFirestore.instance.collection('users').doc(widget.mentorId).update({
+          'photoUrl': downloadUrl,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }),
+        FirebaseFirestore.instance.collection('mentors').doc(widget.mentorId).update({
+          'photoUrl': downloadUrl,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }),
+      ]);
+
+      if (!mounted) return;
+      Navigator.pop(context); // Close loading dialog
+      
+      // Update widget data with new photoUrl
+      widget.mentorData['photoUrl'] = downloadUrl;
+      widget.mentorData['updatedAt'] = Timestamp.now();
+      
+      setState(() {}); // Refresh to show new image
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile picture updated successfully!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context); // Close loading dialog if open
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error uploading picture: $e')),
+      );
+    }
+  }
+
   Widget _buildSection({
     required String title,
     required Widget content,
@@ -324,7 +428,7 @@ debugPrint('Error loading status: $e');
     final data = widget.mentorData;
     final fullName = data['fullName'] ?? 'Mentor';
     final bio = data['bio'] ?? '';
-    final photoUrl = data['profilePicture'];
+    final photoUrl = data['photoUrl'];
     final initial = fullName.isNotEmpty ? fullName[0].toUpperCase() : 'M';
 
     // Professional info
@@ -418,14 +522,34 @@ debugPrint('Error loading status: $e');
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                       child: Row(
                         children: [
-                          // Avatar
-                          CircleAvatar(
-                            radius: 40,
-                            backgroundColor: Colors.white,
-                            backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
-                            child: photoUrl == null
-                                ? Text(initial, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.blue))
-                                : null,
+                          // Avatar (clickable for own profile)
+                          GestureDetector(
+                            onTap: _isOwnProfile ? _pickAndUploadProfilePicture : null,
+                            child: Stack(
+                              children: [
+                                CircleAvatar(
+                                  radius: 40,
+                                  backgroundColor: Colors.white,
+                                  backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                                  child: photoUrl == null
+                                      ? Text(initial, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.blue))
+                                      : null,
+                                ),
+                                if (_isOwnProfile)
+                                  Positioned(
+                                    bottom: 0,
+                                    right: 0,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.blue,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.camera_alt, size: 16, color: Colors.white),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                           const SizedBox(width: 16),
                           // Name & badge

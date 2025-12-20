@@ -170,7 +170,10 @@ service cloud.firestore {
     }
     match /mentors/{docId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      // Mentors can update their own photoUrl
+      allow update: if isSignedIn() && request.auth.uid == docId &&
+        request.resource.data.diff(resource.data).changedKeys().hasOnly(['photoUrl', 'updatedAt']);
+      allow create, delete: if isAdmin();
     }
     match /scholarships/{docId} {
       allow read: if true;

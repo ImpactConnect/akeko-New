@@ -19,79 +19,101 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
       elevation: 1,
       titleSpacing: 8,
       leadingWidth: 52,
-      leading: GestureDetector(
-        onTap: () async {
-          final user = FirebaseAuth.instance.currentUser;
-          if (user == null) {
-            Navigator.pushNamed(context, AppRoutes.welcome);
-          } else {
-            // Fetch user data to check role
-            try {
-              final userDoc = await FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(user.uid)
-                  .get();
-              
-              if (userDoc.exists) {
-                var userData = userDoc.data() as Map<String, dynamic>;
-                final role = (userData['role'] ?? '').toString().toLowerCase();
-                
-                print('>>> APPBAR PROFILE CLICK <<<');
-                print('User ID: ${user.uid}');
-                print('Role: $role');
-                print('Full userData keys: ${userData.keys.toList()}');
-                
-                // For mentors/admins, try to get complete data from mentors collection if users doc is incomplete
-                if ((role == 'mentor' || role == 'admin') && (!userData.containsKey('fullName') || !userData.containsKey('currentJobTitle'))) {
-                  print('>>> Users doc incomplete, trying mentors collection...');
-                  try {
-                    final mentorDoc = await FirebaseFirestore.instance
-                        .collection('mentors')
-                        .doc(user.uid)
-                        .get();
-                    if (mentorDoc.exists) {
-                      userData = mentorDoc.data() as Map<String, dynamic>;
-                      print('>>> Loaded from mentors collection');
-                      print('>>> mentorData keys: ${userData.keys.toList()}');
+      leading: StreamBuilder<DocumentSnapshot>(
+        stream: FirebaseAuth.instance.currentUser != null
+            ? FirebaseFirestore.instance
+                .collection('users')
+                .doc(FirebaseAuth.instance.currentUser!.uid)
+                .snapshots()
+            : null,
+        builder: (context, snapshot) {
+          final data = snapshot.hasData && snapshot.data!.exists
+              ? snapshot.data!.data() as Map<String, dynamic>?
+              : null;
+          final photoUrl = data?['photoUrl'] as String?;
+          final userName = data?['fullName'] as String?;
+          final initial = userName != null && userName.isNotEmpty
+              ? userName[0].toUpperCase()
+              : 'U';
+
+          return GestureDetector(
+            onTap: () async {
+              final user = FirebaseAuth.instance.currentUser;
+              if (user == null) {
+                Navigator.pushNamed(context, AppRoutes.welcome);
+              } else {
+                // Fetch user data to check role
+                try {
+                  final userDoc = await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(user.uid)
+                      .get();
+                  
+                  if (userDoc.exists) {
+                    var userData = userDoc.data() as Map<String, dynamic>;
+                    final role = (userData['role'] ?? '').toString().toLowerCase();
+                    
+                    print('>>> APPBAR PROFILE CLICK <<<');
+                    print('User ID: ${user.uid}');
+                    print('Role: $role');
+                    print('Full userData keys: ${userData.keys.toList()}');
+                    
+                    // For mentors/admins, try to get complete data from mentors collection if users doc is incomplete
+                    if ((role == 'mentor' || role == 'admin') && (!userData.containsKey('fullName') || !userData.containsKey('currentJobTitle'))) {
+                      print('>>> Users doc incomplete, trying mentors collection...');
+                      try {
+                        final mentorDoc = await FirebaseFirestore.instance
+                            .collection('mentors')
+                            .doc(user.uid)
+                            .get();
+                        if (mentorDoc.exists) {
+                          userData = mentorDoc.data() as Map<String, dynamic>;
+                          print('>>> Loaded from mentors collection');
+                          print('>>> mentorData keys: ${userData.keys.toList()}');
+                        }
+                      } catch (e) {
+                        print('>>> Error fetching from mentors: $e');
+                      }
                     }
-                  } catch (e) {
-                    print('>>> Error fetching from mentors: $e');
+                    
+                    // Navigate mentors to MentorProfileScreen
+                    if (role == 'mentor' || role == 'admin') {
+                      print('>>> Navigating to: /mentor/profile');
+                      Navigator.pushNamed(
+                        context,
+                        '/mentor/profile',
+                        arguments: {
+                          'mentorId': user.uid,
+                          'mentorData': userData,  // Pass FULL userData, not just role
+                        },
+                      );
+                    } else {
+                      print('>>> Navigating to: /profile/view');
+                      // Students/tutors use ProfileViewPage
+                      Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+                    }
+                  } else {
+                    Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
                   }
-                }
-                
-                // Navigate mentors to MentorProfileScreen
-                if (role == 'mentor' || role == 'admin') {
-                  print('>>> Navigating to: /mentor/profile');
-                  Navigator.pushNamed(
-                    context,
-                    '/mentor/profile',
-                    arguments: {
-                      'mentorId': user.uid,
-                      'mentorData': userData,  // Pass FULL userData, not just role
-                    },
-                  );
-                } else {
-                  print('>>> Navigating to: /profile/view');
-                  // Students/tutors use ProfileViewPage
+                } catch (e) {
+                  // Fallback to ProfileViewPage on error
                   Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
                 }
-              } else {
-                Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
               }
-            } catch (e) {
-              // Fallback to ProfileViewPage on error
-              Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
-            }
-          }
+            },
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: isDark ? AppColors.gray : AppColors.lightGray,
+                backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                child: photoUrl == null
+                    ? Text(initial, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))
+                    : null,
+              ),
+            ),
+          );
         },
-        child: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: CircleAvatar(
-            radius: 18,
-            backgroundColor: isDark ? AppColors.gray : AppColors.lightGray,
-            child: const Icon(Icons.person_outline, color: AppColors.black),
-          ),
-        ),
       ),
       title: Container(
         height: 32,
