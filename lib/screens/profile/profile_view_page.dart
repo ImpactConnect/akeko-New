@@ -3021,121 +3021,389 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
           if (!_isOwnProfile)
             SliverToBoxAdapter(child: _buildActionButtons()),
           
-          // Content sections
+          // TabBar
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // About section
-                  _buildSection(
-                    title: 'About',
-                    icon: Icons.info_outline,
-                    onEdit: _editBio,
-                    content: Text(
-                      (bio?.isNotEmpty == true) ? bio! : '• No bio added yet',
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 1.5,
-                        color: (bio?.isNotEmpty == true) 
-                            ? (isDark ? Colors.white70 : Colors.black87) 
-                            : Colors.grey[500],
-                      ),
-                    ),
-                  ),
-                  
-                  // My Mentors Section (Students Only - Own Profile)
-                  _buildMyMentorsSection(),
-                  
-                  // Role-specific stats
-                  _buildRoleSpecificStats(),
-                  
-                  // Availability (for mentors/tutors, visible to students)
-                  _buildAvailabilitySection(),
-                  
-                  // Mentor-specific sections
-                  _buildMentorFocusSection(),
-                  _buildAvailabilityScheduleSection(),
-                  _buildExperienceSection(),
-                  _buildReviewsSection(),
-                  
-                  // Details section
-                  _buildSection(
-                    title: 'Details',
-                    icon: Icons.badge_outlined,
-                    onEdit: _editDetails,
-                    content: Column(
+            child: Container(
+              color: isDark ? const Color(0xFF121212) : Colors.grey[100],
+              child: TabBar(
+                controller: _tabController,
+                labelColor: isDark ? Colors.white : Colors.black87,
+                unselectedLabelColor: Colors.grey,
+                indicatorColor: roleColor,
+                indicatorWeight: 3,
+                tabs: const [
+                  Tab(text: 'Profile'),
+                  Tab(text: 'Activities'),
+                ],
+              ),
+            ),
+          ),
+          
+          // TabBarView content in Sliver
+          SliverFillRemaining(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                // Profile Tab - all existing content
+                SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (_viewedRole == 'mentor') ...[
-                          if (company?.isNotEmpty == true)
-                            _buildDetailRow(Icons.business, 'Company', company!),
-                          if (jobTitle?.isNotEmpty == true)
-                            _buildDetailRow(Icons.work, 'Title', jobTitle!),
-                        ] else ...[
-                          if (institution?.isNotEmpty == true)
-                            _buildDetailRow(Icons.school, 'Institution', institution!),
-                          if (course?.isNotEmpty == true)
-                            _buildDetailRow(Icons.menu_book, 'Course', course!),
-                          if (educationLevel?.isNotEmpty == true)
-                            _buildDetailRow(Icons.grade, 'Level', educationLevel!),
-                          if (gender?.isNotEmpty == true)
-                            _buildDetailRow(Icons.wc, 'Gender', gender!),
-                          if (country != null || state != null)
-                            _buildDetailRow(Icons.location_on, 'Location', [state, country].where((e) => e != null && e.isNotEmpty).join(', ')),
-                        ],
-                        if ((institution?.isEmpty ?? true) && 
-                            (company?.isEmpty ?? true) && 
-                            (gender?.isEmpty ?? true))
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            child: Text(
-                              'No details yet',
-                              style: TextStyle(color: Colors.grey[400]),
+                        // About section
+                        _buildSection(
+                          title: 'About',
+                          icon: Icons.info_outline,
+                          onEdit: _editBio,
+                          content: Text(
+                            (bio?.isNotEmpty == true) ? bio! : '• No bio added yet',
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.5,
+                              color: (bio?.isNotEmpty == true) 
+                                  ? (isDark ? Colors.white70 : Colors.black87) 
+                                  : Colors.grey[500],
                             ),
                           ),
+                        ),
+                        
+                        // My Mentors Section (Students Only - Own Profile)
+                        _buildMyMentorsSection(),
+                        
+                        // Role-specific stats
+                        _buildRoleSpecificStats(),
+                        
+                        // Availability (for mentors/tutors, visible to students)
+                        _buildAvailabilitySection(),
+                        
+                        // Mentor-specific sections
+                        _buildMentorFocusSection(),
+                        _buildAvailabilityScheduleSection(),
+                        _buildExperienceSection(),
+                        _buildReviewsSection(),
+                        
+                        // Details section
+                        _buildSection(
+                          title: 'Details',
+                          icon: Icons.badge_outlined,
+                          onEdit: _editDetails,
+                          content: Column(
+                            children: [
+                              if (_viewedRole == 'mentor') ...[
+                                if (company?.isNotEmpty == true)
+                                  _buildDetailRow(Icons.business, 'Company', company!),
+                                if (jobTitle?.isNotEmpty == true)
+                                  _buildDetailRow(Icons.work, 'Title', jobTitle!),
+                              ] else ...[
+                                if (institution?.isNotEmpty == true)
+                                  _buildDetailRow(Icons.school, 'Institution', institution!),
+                                if (course?.isNotEmpty == true)
+                                  _buildDetailRow(Icons.menu_book, 'Course', course!),
+                                if (educationLevel?.isNotEmpty == true)
+                                  _buildDetailRow(Icons.grade, 'Level', educationLevel!),
+                                if (gender?.isNotEmpty == true)
+                                  _buildDetailRow(Icons.wc, 'Gender', gender!),
+                                if (country != null || state != null)
+                                  _buildDetailRow(Icons.location_on, 'Location', [state, country].where((e) => e != null && e.isNotEmpty).join(', ')),
+                              ],
+                              if ((institution?.isEmpty ?? true) && 
+                                  (company?.isEmpty ?? true) && 
+                                  (gender?.isEmpty ?? true))
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  child: Text(
+                                    'No details yet',
+                                    style: TextStyle(color: Colors.grey[400]),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        
+                        // Skills/Expertise/Subjects section
+                        _buildSection(
+                          title: _viewedRole == 'mentor' ? 'Expertise' : 
+                                 _viewedRole == 'tutor' ? 'Subjects' : 'Skills & Interests',
+                          icon: Icons.lightbulb_outline,
+                          onEdit: _editSkills,
+                          content: skills.isNotEmpty
+                              ? Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: skills.map((skill) => _buildSkillChip(skill, roleColor)).toList(),
+                                )
+                              : Text(
+                                  _viewedRole == 'mentor' ? '• No expertise listed' :
+                                  _viewedRole == 'tutor' ? '• No subjects listed' : '• No skills listed',
+                                  style: TextStyle(color: Colors.grey[500], fontSize: 14),
+                                ),
+                        ),
+                        
+                        // Looking For section (opportunities)
+                        _buildLookingForSection(),
+                        
+                        // Student-specific preference sections
+                        _buildCertificationsSection(),
+                        _buildAchievementsSection(),
+                        _buildScholarshipPreferencesSection(),
+                        _buildMentorshipPreferencesSection(),
+                        
+                        // Recommended mentors (only for own student profile with preferences)
+                        _buildRecommendedMentorsSection(),
+                        
+                        const SizedBox(height: 20),
                       ],
                     ),
                   ),
+                ),
                   
-                  // Skills/Expertise/Subjects section
-                  _buildSection(
-                    title: _viewedRole == 'mentor' ? 'Expertise' : 
-                           _viewedRole == 'tutor' ? 'Subjects' : 'Skills & Interests',
-                    icon: Icons.lightbulb_outline,
-                    onEdit: _editSkills,
-                    content: skills.isNotEmpty
-                        ? Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: skills.map((skill) => _buildSkillChip(skill, roleColor)).toList(),
-                          )
-                        : Text(
-                            _viewedRole == 'mentor' ? '• No expertise listed' :
-                            _viewedRole == 'tutor' ? '• No subjects listed' : '• No skills listed',
-                            style: TextStyle(color: Colors.grey[500], fontSize: 14),
-                          ),
-                  ),
-                  
-                  // Looking For section (opportunities)
-                  _buildLookingForSection(),
-                  
-                  // Student-specific preference sections
-                  _buildCertificationsSection(),
-                  _buildAchievementsSection(),
-                  _buildScholarshipPreferencesSection(),
-                  _buildMentorshipPreferencesSection(),
-                  
-                  // Recommended mentors (only for own student profile with preferences)
-                  _buildRecommendedMentorsSection(),
-                  
-                  const SizedBox(height: 20),
-                ],
-              ),
+                // Activities Tab
+                _buildActivitiesTab(),
+              ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  // ==================== ACTIVITIES TAB ====================
+  Widget _buildActivitiesTab() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('posts')
+          .where('authorId', isEqualTo: widget.userId)
+          .orderBy('createdAt', descending: true)
+          .limit(20)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.article_outlined, size: 64, color: Colors.grey[400]),
+                  const SizedBox(height: 16),
+                  Text(
+                    _isOwnProfile ? 'No posts yet' : 'No posts to show',
+                    style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                  ),
+                  if (_isOwnProfile) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Share your knowledge with the community',
+                      style: TextStyle(fontSize: 14, color: Colors.grey[500]),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }
+
+        final posts = snapshot.data!.docs;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+
+        return ListView.separated(
+          padding: const EdgeInsets.all(16),
+          itemCount: posts.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 12),
+          itemBuilder: (context, index) {
+            final post = posts[index];
+            final data = post.data() as Map<String, dynamic>;
+            
+            final text = data['text'] as String? ?? '';
+            final postType = data['postType'] as String? ?? 'text';
+            final imageUrl = data['imageUrl'] as String?;
+            final createdAt = data['createdAt'] as Timestamp?;
+            final likesCount = data['likeCount'] as int? ?? 0;
+            final commentsCount = data['commentCount'] as int? ?? 0;
+            
+            // Get type-specific info
+            IconData typeIcon;
+            String typeLabel;
+            Color typeColor;
+            
+            switch (postType) {
+              case 'image':
+                typeIcon = Icons.image;
+                typeLabel = 'Photo';
+                typeColor = Colors.purple;
+                break;
+              case 'poll':
+                typeIcon = Icons.poll;
+                typeLabel = 'Poll';
+                typeColor = Colors.blue;
+                break;
+              case 'quiz':
+                typeIcon = Icons.quiz;
+                typeLabel = 'Quiz';
+                typeColor = Colors.orange;
+                break;
+              default:
+                typeIcon = Icons.article;
+                typeLabel = 'Post';
+                typeColor = Colors.green;
+            }
+            
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Post type badge
+                  Row(
+                    children: [
+                      Icon(typeIcon, size: 16, color: typeColor),
+                      const SizedBox(width: 6),
+                      Text(
+                        typeLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: typeColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  
+                  // Image preview for image posts
+                  if (postType == 'image' && imageUrl != null) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        imageUrl,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          height: 150,
+                          color: Colors.grey.shade300,
+                          child: const Icon(Icons.broken_image, size: 40),
+                        ),
+                      ),
+                    ),
+                    if (text.isNotEmpty) const SizedBox(height: 12),
+                  ],
+                  
+                  // Poll question for polls
+                  if (postType == 'poll' && data['pollQuestion'] != null) ...[
+                    Text(
+                      data['pollQuestion'],
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(Icons.how_to_vote, size: 14, color: Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${(data['pollOptions'] as List?)?.length ?? 0} options',
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        ),
+                      ],
+                    ),
+                  ] else if (postType == 'quiz' && text.isNotEmpty) ...[
+                    // Quiz question
+                    Text(
+                      text,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(Icons.help_outline, size: 14, color: Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${(data['quizOptions'] as List?)?.length ?? 0} options',
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        ),
+                      ],
+                    ),
+                  ] else if (text.isNotEmpty) ...[
+                    // Regular text content
+                    Text(
+                      text,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+                        height: 1.5,
+                      ),
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(Icons.favorite_border, size: 16, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$likesCount',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                      const SizedBox(width: 16),
+                      Icon(Icons.comment_outlined, size: 16, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$commentsCount',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                      const Spacer(),
+                      if (createdAt != null)
+                        Text(
+                          _formatPostDate(createdAt.toDate()),
+                          style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _formatPostDate(DateTime date) {
+    final now = DateTime.now();
+    final diff = now.difference(date);
+    
+    if (diff.inDays > 365) return '${(diff.inDays / 365).floor()}y ago';
+    if (diff.inDays > 30) return '${(diff.inDays / 30).floor()}mo ago';
+    if (diff.inDays > 0) return '${diff.inDays}d ago';
+    if (diff.inHours > 0) return '${diff.inHours}h ago';
+    if (diff.inMinutes > 0) return '${diff.inMinutes}m ago';
+    return 'Just now';
   }
 }
