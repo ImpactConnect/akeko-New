@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/user_service.dart';
 import '../mentorship/student_mentorships_screen.dart';
+import '../mentorship/mentorship_chat_screen.dart';
+import '../mentorship/session_booking_screen.dart';
 
 class ProfileViewPage extends StatefulWidget {
   final String userId;
@@ -732,22 +734,36 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     final role = _viewedRole;
     
     if (role == 'mentor') {
-      final menteeCount = _userData?['menteeCount'] ?? 0;
-      final rating = (_userData?['mentorRating'] ?? 0.0).toDouble();
-      final sessionsCount = _userData?['sessionsCompleted'] ?? 0;
-      
-      return _buildSection(
-        title: 'Mentorship Stats',
-        icon: Icons.bar_chart,
-        content: Row(
-          children: [
-            Expanded(child: _buildStatCard('Mentees', '$menteeCount', Icons.people, Colors.blue)),
-            const SizedBox(width: 12),
-            Expanded(child: _buildStatCard('Rating', rating > 0 ? rating.toStringAsFixed(1) : '--', Icons.star, Colors.amber)),
-            const SizedBox(width: 12),
-            Expanded(child: _buildStatCard('Sessions', '$sessionsCount', Icons.videocam, Colors.green)),
-          ],
-        ),
+      return FutureBuilder<Map<String, dynamic>>(
+        future: _getMentorshipStats(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return _buildSection(
+              title: 'Mentorship Stats',
+              icon: Icons.bar_chart,
+              content: const Center(child: CircularProgressIndicator()),
+            );
+          }
+          
+          final stats = snapshot.data!;
+          final menteeCount = stats['mentees'] ?? 0;
+          final rating = stats['rating'] ?? 0.0;
+          final sessionsCount = stats['sessions'] ?? 0;
+          
+          return _buildSection(
+            title: 'Mentorship Stats',
+            icon: Icons.bar_chart,
+            content: Row(
+              children: [
+                Expanded(child: _buildStatCard('Rating', rating > 0 ? rating.toStringAsFixed(1) : '5.0', Icons.star, Colors.amber)),
+                const SizedBox(width: 12),
+                Expanded(child: _buildStatCard('Mentees', '$menteeCount', Icons.people, Colors.blue)),
+                const SizedBox(width: 12),
+                Expanded(child: _buildStatCard('Sessions', '$sessionsCount', Icons.schedule, Colors.purple)),
+              ],
+            ),
+          );
+        },
       );
     } else if (role == 'tutor') {
       final studentsHelped = _userData?['studentsHelped'] ?? 0;
@@ -2421,6 +2437,109 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     final viewedRole = _viewedRole;
     final viewerRole = _viewerRole;
     
+    // Check if there's a mentorship relationship (mentor viewing student)
+    if (viewerRole == 'mentor' && viewedRole == 'student') {
+      return FutureBuilder<QuerySnapshot>(
+        future: FirebaseFirestore.instance
+            .collection('mentorship_requests')
+            .where('mentorId', isEqualTo: FirebaseAuth.instance.currentUser?.uid)
+            .where('studentId', isEqualTo: widget.userId)
+            .where('status', isEqualTo: 'approved')
+            .limit(1)
+            .get(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+
+          // If mentorship exists, show mentorship-specific buttons
+          if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Column(
+                children: [
+                  // "Our Mentorship" badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.blue.withOpacity(0.3)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.handshake, color: Colors.blue, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Active Mentorship',
+                          style: TextStyle(
+                            color: Colors.blue[700],
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Action buttons row
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _startConversation(),
+                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                          label: const Text('Chat'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.blue,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            side: BorderSide(color: Colors.blue.shade300),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => _bookSession(),
+                          icon: const Icon(Icons.calendar_today, size: 18),
+                          label: const Text('Schedule'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.blue,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }
+
+          // No mentorship relationship - show default buttons
+          return _buildDefaultActionButtons();
+        },
+      );
+    }
+    
+    // For all other cases, show default buttons
+    return _buildDefaultActionButtons();
+  }
+
+  Widget _buildDefaultActionButtons() {
+    final viewedRole = _viewedRole;
+    final viewerRole = _viewerRole;
+    
     List<Widget> buttons = [];
     
     // Primary action based on viewer → viewed role
@@ -2521,10 +2640,56 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     );
   }
 
-  void _bookSession() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Booking feature coming soon!')),
-    );
+  Future<void> _bookSession() async {
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUserId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in to book a session')),
+      );
+      return;
+    }
+
+    // Find the mentorship relationship
+    try {
+      final mentorshipQuery = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: currentUserId)
+          .where('studentId', isEqualTo: widget.userId)
+          .where('status', isEqualTo: 'approved')
+          .limit(1)
+          .get();
+
+      if (mentorshipQuery.docs.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No active mentorship found')),
+        );
+        return;
+      }
+
+      final mentorshipId = mentorshipQuery.docs.first.id;
+
+      // Navigate to session booking screen
+      final currentUserData = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUserId)
+          .get();
+      final mentorName = currentUserData.data()?['fullName'] ?? 'Mentor';
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SessionBookingScreen(
+            mentorId: currentUserId,
+            mentorshipId: mentorshipId,
+            mentorName: mentorName,
+          ),
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    }
   }
 
   Future<void> _startConversation() async {
@@ -2535,16 +2700,47 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
       );
       return;
     }
-    
-    // Navigate to DM screen with both user IDs
-    Navigator.pushNamed(
-      context, 
-      '/dm/chat',
-      arguments: {
-        'otherUserId': widget.userId,
-        'otherUserName': _userData?['fullName'] ?? 'User',
-      },
-    );
+
+    // Check if there's a mentorship relationship
+    try {
+      final mentorshipQuery = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: currentUserId)
+          .where('studentId', isEqualTo: widget.userId)
+          .where('status', isEqualTo: 'approved')
+          .limit(1)
+          .get();
+
+      if (mentorshipQuery.docs.isNotEmpty) {
+        final mentorshipId = mentorshipQuery.docs.first.id;
+        
+        // Navigate to mentorship chat screen
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MentorshipChatScreen(
+              mentorshipId: mentorshipId,
+              otherUserName: _userData?['fullName'] ?? 'Student',
+              otherUserId: widget.userId,
+            ),
+          ),
+        );
+      } else {
+        // Fallback to DM screen
+        Navigator.pushNamed(
+          context,
+          '/dm/chat',
+          arguments: {
+            'otherUserId': widget.userId,
+            'otherUserName': _userData?['fullName'] ?? 'User',
+          },
+        );
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    }
   }
 
   void _saveProfile() {
@@ -2989,6 +3185,9 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
                         // My Mentors Section (Students Only - Own Profile)
                         _buildMyMentorsSection(),
                         
+                        // My Mentees Section (Mentors Only - Own Profile)
+                        _buildMyMenteesSection(),
+                        
                         // Role-specific stats
                         _buildRoleSpecificStats(),
                         
@@ -3323,4 +3522,227 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     if (diff.inMinutes > 0) return '${diff.inMinutes}m ago';
     return 'Just now';
   }
+
+  // ==================== MENTORSHIP STATS HELPER ====================
+  Future<Map<String, dynamic>> _getMentorshipStats() async {
+    try {
+      final userId = widget.userId;
+      
+      // Count mentees
+      final menteesSnapshot = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: userId)
+          .where('status', isEqualTo: 'approved')
+          .get();
+      
+      // Count completed sessions
+      final sessionsSnapshot = await FirebaseFirestore.instance
+          .collection('mentorshipSessions')
+          .where('mentorId', isEqualTo: userId)
+          .where('status', isEqualTo: 'completed')
+          .get();
+      
+      // Calculate average rating from reviews
+      final reviewsSnapshot = await FirebaseFirestore.instance
+          .collection('mentor_reviews')
+          .where('mentorId', isEqualTo: userId)
+          .get();
+      
+      double avgRating = 5.0; // Default 5.0 if no reviews
+      if (reviewsSnapshot.docs.isNotEmpty) {
+        final ratings = reviewsSnapshot.docs.map((doc) => 
+          ((doc.data()['rating'] ?? 5) as num).toDouble()
+        );
+        avgRating = ratings.reduce((a, b) => a + b) / ratings.length;
+      }
+      
+      return {
+        'mentees': menteesSnapshot.docs.length,
+        'sessions': sessionsSnapshot.docs.length,
+        'rating': avgRating,
+      };
+    } catch (e) {
+      return {
+        'mentees': 0,
+        'sessions': 0,
+        'rating': 5.0,
+      };
+    }
+  }
+
+  // ==================== MY MENTEES SECTION (MENTOR PROFILE) ====================
+  Widget _buildMyMenteesSection() {
+    if (!_isOwnProfile || _viewedRole != 'mentor') return const SizedBox.shrink();
+    
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('mentorId', isEqualTo: widget.userId)
+          .where('status', isEqualTo: 'approved')
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox.shrink();
+        }
+
+        final mentees = snapshot.data!.docs;
+        if (mentees.isEmpty) return const SizedBox.shrink();
+
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+
+        return Card(
+          elevation: 2,
+          margin: const EdgeInsets.only(bottom: 16),
+          color: cardColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.blue.shade900.withOpacity(0.3) : Colors.blue.shade50,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(12),
+                    topRight: Radius.circular(12),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.people, color: Colors.blue, size: 22),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'My Mentees',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.blue,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${mentees.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Mentee Cards
+              ...mentees.map((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+                final studentId = data['studentId'] as String?;
+
+                if (studentId == null) return const SizedBox.shrink();
+
+                return FutureBuilder<DocumentSnapshot>(
+                  future: FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(studentId)
+                      .get(),
+                  builder: (context, studentSnapshot) {
+                    if (!studentSnapshot.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(16.0),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+
+                    final studentData = studentSnapshot.data!.data() as Map<String, dynamic>?;
+                    if (studentData == null) return const SizedBox.shrink();
+
+                    final studentName = studentData['fullName'] ?? 'Mentee';
+                    final institution = studentData['institution'] ?? '';
+                    final course = studentData['course'] ?? '';
+                    final photoUrl = studentData['photoUrl'] as String?;
+                    final initial = studentName.isNotEmpty ? studentName[0].toUpperCase() : 'M';
+
+                    return InkWell(
+                      onTap: () {
+                        Navigator.pushNamed(
+                          context,
+                          '/profile',
+                          arguments: studentId,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 26,
+                              backgroundColor: Colors.green.shade100,
+                              backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                              child: photoUrl == null
+                                  ? Text(
+                                      initial,
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.green.shade900,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    studentName,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: isDark ? Colors.white : Colors.black87,
+                                    ),
+                                  ),
+                                  if (course.isNotEmpty || institution.isNotEmpty)
+                                    Text(
+                                      [course, institution].where((e) => e.isNotEmpty).join(' • '),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.grey[600],
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.chevron_right, color: Colors.grey[400]),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              }).toList(),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
+

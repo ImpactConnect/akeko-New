@@ -9,6 +9,7 @@ import 'session_booking_screen.dart';
 import 'mentorship_chat_screen.dart';
 import 'rate_mentor_screen.dart';
 import 'student_mentorships_screen.dart';
+import 'mentor_dashboard_screen.dart';
 import '../../services/user_service.dart';
 
 class MentorProfileScreen extends StatefulWidget {
@@ -1565,38 +1566,50 @@ debugPrint('Error loading status: $e');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Row(
-                children: [
-                  Icon(Icons.people, color: isDark ? Colors.blue.shade400 : Colors.blue.shade700, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'My Mentees',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
+            // Header (Tappable)
+            InkWell(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MentorDashboardScreen(),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.blue.shade900 : Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${mentees.length}',
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.people, color: isDark ? Colors.blue.shade400 : Colors.blue.shade700, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'My Mentees',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.blue.shade200 : Colors.blue.shade700,
+                        color: isDark ? Colors.white : Colors.black87,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.blue.shade900 : Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${mentees.length}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.blue.shade200 : Colors.blue.shade700,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(Icons.chevron_right, color: isDark ? Colors.blue.shade400 : Colors.blue.shade700, size: 20),
+                  ],
+                ),
               ),
             ),
             // Mentee List (max 3)
@@ -1686,9 +1699,11 @@ debugPrint('Error loading status: $e');
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: () {
-                      // TODO: Navigate to full mentee list screen
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('View all ${mentees.length} mentees')),
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const MentorDashboardScreen(),
+                        ),
                       );
                     },
                     icon: Icon(Icons.group, color: isDark ? Colors.blue.shade400 : Colors.blue.shade700),
