@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'mentorship_chat_screen.dart';
+import 'session_room_screen.dart';
 
 class MentorDashboardScreen extends StatefulWidget {
   const MentorDashboardScreen({Key? key}) : super(key: key);
@@ -311,70 +312,98 @@ class _SessionsTab extends StatelessWidget {
     final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
     final studentName = data['studentName'] ?? 'Student';
     final notes = data['notes'] as String?;
+    final mentorshipId = data['mentorshipId'] ?? '';
+    final goal = data['goal'] ?? '';
     
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       color: isUpcoming ? null : Colors.grey[100],
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: isUpcoming ? Colors.deepPurple.shade100 : Colors.grey.shade300,
-                  child: Text(studentName[0].toUpperCase()),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(studentName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      Text(
-                        '${scheduledAt.day}/${scheduledAt.month}/${scheduledAt.year} at ${scheduledAt.hour}:${scheduledAt.minute.toString().padLeft(2, '0')}',
-                        style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isUpcoming ? Colors.green.shade100 : Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(isUpcoming ? 'Upcoming' : 'Completed', style: TextStyle(fontSize: 11, color: isUpcoming ? Colors.green.shade700 : Colors.grey.shade700)),
-                ),
-              ],
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => SessionRoomScreen(
+                sessionId: doc.id,
+                mentorshipId: mentorshipId,
+                isMentor: true,
+              ),
             ),
-            if (notes != null && notes.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text('Notes: $notes', style: TextStyle(fontSize: 13, color: Colors.grey[700])),
-            ],
-            if (isUpcoming) ...[
-              const SizedBox(height: 12),
+          );
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _cancelSession(context, doc.id),
-                    icon: const Icon(Icons.cancel, size: 16),
-                    label: const Text('Cancel'),
-                    style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                  CircleAvatar(
+                    backgroundColor: isUpcoming ? Colors.deepPurple.shade100 : Colors.grey.shade300,
+                    child: Text(studentName[0].toUpperCase()),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: () => _markComplete(context, doc.id),
-                    icon: const Icon(Icons.check, size: 16),
-                    label: const Text('Mark Complete'),
-                    style: FilledButton.styleFrom(backgroundColor: Colors.green),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(studentName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                          '${scheduledAt.day}/${scheduledAt.month}/${scheduledAt.year} at ${scheduledAt.hour}:${scheduledAt.minute.toString().padLeft(2, '0')}',
+                          style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isUpcoming ? Colors.green.shade100 : Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(isUpcoming ? 'Upcoming' : 'Completed', style: TextStyle(fontSize: 11, color: isUpcoming ? Colors.green.shade700 : Colors.grey.shade700)),
                   ),
                 ],
               ),
+              if (notes != null && notes.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('Notes: $notes', style: TextStyle(fontSize: 13, color: Colors.grey[700])),
+              ],
+              if (isUpcoming) ...[
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _cancelSession(context, doc.id),
+                      icon: const Icon(Icons.cancel, size: 16),
+                      label: const Text('Cancel'),
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SessionRoomScreen(
+                              sessionId: doc.id,
+                              mentorshipId: mentorshipId,
+                              isMentor: true,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.meeting_room, size: 16),
+                      label: const Text('Open Session'),
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                    ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

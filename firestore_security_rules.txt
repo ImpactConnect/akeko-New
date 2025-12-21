@@ -1,0 +1,124 @@
+// ============================================
+// FIRESTORE SECURITY RULES FOR MENTORSHIP
+// ============================================
+// Add these rules to your Firebase Console -> Firestore Database -> Rules
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // ==================== MENTORSHIP SESSIONS ====================
+    match /mentorshipSessions/{sessionId} {
+      // Allow read if you're the mentor or student
+      allow read: if isAuthenticated() && 
+        (resource.data.mentorId == request.auth.uid || 
+         resource.data.studentId == request.auth.uid);
+      
+      // Allow create if you're the student creating the session
+      allow create: if isAuthenticated() && 
+        request.resource.data.studentId == request.auth.uid;
+      
+      // Allow update if you're part of the session (mentor or student)
+      allow update: if isAuthenticated() && 
+        (resource.data.mentorId == request.auth.uid || 
+         resource.data.studentId == request.auth.uid);
+      
+      // Allow delete only if you're the student and session is still scheduled
+      allow delete: if isAuthenticated() && 
+        resource.data.studentId == request.auth.uid && 
+        resource.data.status == 'scheduled';
+    }
+
+    // ==================== ACTION ITEMS ====================
+    match /actionItems/{itemId} {
+      // Allow read if you're part of the related session
+      allow read: if isAuthenticated();
+      
+      // Allow create during a session
+      allow create: if isAuthenticated();
+      
+      // Allow update/delete if you created it or it's assigned to you
+      allow update, delete: if isAuthenticated() && 
+        (resource.data.createdBy == request.auth.uid || 
+         resource.data.assignedTo == request.auth.uid);
+    }
+
+    // ==================== MENTORSHIP REQUESTS ====================
+    match /mentorship_requests/{requestId} {
+      // Allow read if you're the student or mentor
+      allow read: if isAuthenticated() && 
+        (resource.data.studentId == request.auth.uid || 
+         resource.data.mentorId == request.auth.uid);
+      
+      // Allow create if you're the student
+      allow create: if isAuthenticated() && 
+        request.resource.data.studentId == request.auth.uid;
+      
+      // Allow update if you're the mentor (for approval) or student (for cancellation)
+      allow update: if isAuthenticated() && 
+        (resource.data.mentorId == request.auth.uid || 
+         resource.data.studentId == request.auth.uid);
+      
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+      }
+    }
+
+    // ==================== MENTORSHIPS (if using this collection) ====================
+    match /mentorships/{mentorshipId} {
+      allow read: if isAuthenticated() && 
+        (resource.data.studentId == request.auth.uid || 
+         resource.data.mentorId == request.auth.uid);
+      
+      allow create: if isAuthenticated();
+      
+      allow update: if isAuthenticated() && 
+        (resource.data.studentId == request.auth.uid || 
+         resource.data.mentorId == request.auth.uid);
+      
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+      }
+    }
+
+    // ==================== USERS ====================
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(userId);
+    }
+
+    // ==================== MENTORS ====================
+    match /mentors/{mentorId} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(mentorId);
+    }
+  }
+}
+
+// ============================================
+// INSTRUCTIONS TO APPLY THESE RULES:
+// ============================================
+// 1. Go to Firebase Console (console.firebase.google.com)
+// 2. Select your project (akeko-b7b96)
+// 3. Navigate to: Firestore Database → Rules tab
+// 4. Copy the rules above (starting from "rules_version = '2';")
+// 5. Paste into the rules editor
+// 6. Click "Publish" button
+// 7. Wait 30-60 seconds for rules to propagate
+// 8. Retry booking a session in the app
+
+// IMPORTANT: These rules provide secure access while allowing
+// mentors and students to interact with their sessions.

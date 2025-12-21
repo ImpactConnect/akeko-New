@@ -478,7 +478,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
           .doc();
 
       batch.set(messageRef, {
-        'sender Id': user.uid,
+        'senderId': user.uid,
         'type': 'file',
         'fileUrl': downloadUrl,
         'fileName': fileName,

@@ -339,5 +339,64 @@ service cloud.firestore {
         allow update, delete: if isSignedIn() && resource.data.senderId == request.auth.uid;
       }
     }
+
+    // Mentorship Sessions - For scheduled mentorship meetings
+    match /mentorshipSessions/{sessionId} {
+      // Allow read if you're the mentor or student
+      allow read: if isSignedIn() && (
+        resource.data.mentorId == request.auth.uid ||
+        resource.data.studentId == request.auth.uid
+      );
+      
+      // Allow create if you're the student creating the session
+      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+      
+      // Allow update if you're part of the session (mentor or student)
+      allow update: if isSignedIn() && (
+        resource.data.mentorId == request.auth.uid ||
+        resource.data.studentId == request.auth.uid
+      );
+      
+      // Allow delete only if you're the student and session is still scheduled
+      allow delete: if isSignedIn() && 
+        resource.data.studentId == request.auth.uid &&
+        resource.data.status == 'scheduled';
+    }
+
+    // Action Items - Tasks created during mentorship sessions
+    match /actionItems/{itemId} {
+      // Allow read if authenticated
+      allow read: if isSignedIn();
+      
+      // Anyone authenticated can create action items
+      allow create: if isSignedIn();
+      
+      // Allow update/delete if you created it or it's assigned to you
+      allow update, delete: if isSignedIn() && (
+        resource.data.createdBy == request.auth.uid ||
+        resource.data.assignedTo == request.auth.uid
+      );
+    }
+
+    // Mentorships collection (if using) - For ongoing mentorship relationships
+    match /mentorships/{mentorshipId} {
+      allow read: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        resource.data.mentorId == request.auth.uid
+      );
+      
+      allow create: if isSignedIn();
+      
+      allow update: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        resource.data.mentorId == request.auth.uid
+      );
+      
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+      }
+    }
   }
 }

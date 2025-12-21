@@ -1,0 +1,886 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:intl/intl.dart';
+import 'dart:io';
+import 'dart:async';
+import 'package:url_launcher/url_launcher.dart';
+import '../../models/mentorship_session.dart';
+import '../../models/action_item.dart';
+import '../../services/mentorship_session_service.dart';
+
+class SessionRoomScreen extends StatefulWidget {
+  final String sessionId;
+  final String mentorshipId;
+  final bool isMentor;
+
+  const SessionRoomScreen({
+    Key? key,
+    required this.sessionId,
+    required this.mentorshipId,
+    required this.isMentor,
+  }) : super(key: key);
+
+  @override
+  State<SessionRoomScreen> createState() => _SessionRoomScreenState();
+}
+
+class _SessionRoomScreenState extends State<SessionRoomScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  final _sessionService = MentorshipSessionService();
+  final _notesController = TextEditingController();
+  Timer? _notesAutoSaveTimer;
+  bool _isSavingNotes = false;
+  bool _isUploadingResource = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+    _setupNotesAutosave();
+  }
+
+  @override
+  void dispose() {
+    _notesAutoSaveTimer?.cancel();
+    _notesController.dispose();
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _setupNotesAutosave() {
+    _notesController.addListener(() {
+      _notesAutoSaveTimer?.cancel();
+      _notesAutoSaveTimer = Timer(const Duration(seconds: 2), () {
+        if (_notesController.text.isNotEmpty && !_isSavingNotes) {
+          _saveNotes();
+        }
+      });
+    });
+  }
+
+  Future<void> _saveNotes() async {
+    setState(() => _isSavingNotes = true);
+    try {
+      await _sessionService.updateSessionNotes(
+        widget.sessionId,
+        _notesController.text,
+      );
+    } catch (e) {
+      debugPrint('Error saving notes: $e');
+    } finally {
+      if (mounted) setState(() => _isSavingNotes = false);
+    }
+  }
+
+  Future<void> _startSession() async {
+    try {
+      await _sessionService.startSession(widget.sessionId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Session started!'), backgroundColor: Colors.green),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error starting session: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _completeSession() async {
+    final summaryController = TextEditingController();
+    int? rating;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Complete Session'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Session Summary', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: summaryController,
+                  decoration: const InputDecoration(
+                    hintText: 'What was accomplished in this session?',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 4,
+                ),
+                const SizedBox(height: 16),
+                const Text('Rate this session', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(5, (index) {
+                    return IconButton(
+                      icon: Icon(
+                        rating != null && index < rating! ? Icons.star : Icons.star_border,
+                        color: Colors.amber,
+                        size: 32,
+                      ),
+                      onPressed: () {
+                        setDialogState(() {
+                          rating = index + 1;
+                        });
+                      },
+                    );
+                  }),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: summaryController.text.trim().isNotEmpty
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+              child: const Text('Complete'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      try {
+        await _sessionService.completeSession(
+          widget.sessionId,
+          summary: summaryController.text.trim(),
+          studentRating: widget.isMentor ? null : rating,
+          mentorRating: widget.isMentor ? rating : null,
+        );
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Session completed! 🎉'), backgroundColor: Colors.green),
+          );
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error completing session: $e')),
+          );
+        }
+      }
+    }
+
+    summaryController.dispose();
+  }
+
+  Future<void> _cancelSession() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Session?'),
+        content: const Text('Are you sure you want to cancel this session?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Yes, Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      try {
+        await _sessionService.cancelSession(widget.sessionId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Session cancelled')),
+          );
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error cancelling session: $e')),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _shareResource() async {
+    setState(() => _isUploadingResource = true);
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
+      );
+
+      if (result == null) {
+        setState(() => _isUploadingResource = false);
+        return;
+      }
+
+      final file = File(result.files.single.path!);
+      final fileName = result.files.single.name;
+
+      // Upload to Firebase Storage
+      final storageRef = FirebaseStorage.instance
+          .ref()
+          .child('mentorships')
+          .child(widget.mentorshipId)
+          .child('session_resources')
+          .child('${DateTime.now().millisecondsSinceEpoch}_$fileName');
+
+      await storageRef.putFile(file);
+      final downloadUrl = await storageRef.getDownloadURL();
+
+      // Add resource to session
+      await _sessionService.addResource(widget.sessionId, downloadUrl);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$fileName shared successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error sharing resource: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingResource = false);
+    }
+  }
+
+  void _showAddActionItemDialog() {
+    final titleController = TextEditingController();
+    final descController = TextEditingController();
+    String assignTo = 'student';
+    DateTime? dueDate;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add Action Item'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Title *',
+                    hintText: 'e.g., Update resume',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descController,
+                  decoration: const InputDecoration(
+                    labelText: 'Description (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: assignTo,
+                  decoration: const InputDecoration(
+                    labelText: 'Assign to',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'student', child: Text('Student')),
+                    DropdownMenuItem(value: 'mentor', child: Text('Mentor')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => assignTo = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.calendar_today),
+                  title: Text(dueDate == null
+                      ? 'Set due date (optional)'
+                      : 'Due: ${DateFormat('MMM dd, yyyy').format(dueDate!)}'),
+                  trailing: dueDate != null
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setDialogState(() => dueDate = null),
+                        )
+                      : null,
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: DateTime.now().add(const Duration(days: 7)),
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => dueDate = picked);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: titleController.text.trim().isEmpty
+                  ? null
+                  : () async {
+                      try {
+                        final currentUser = FirebaseAuth.instance.currentUser;
+                        if (currentUser == null) return;
+
+                        await _sessionService.createActionItem(
+                          sessionId: widget.sessionId,
+                          title: titleController.text.trim(),
+                          description: descController.text.trim(),
+                          dueDate: dueDate,
+                          assignedTo: assignTo,
+                          createdBy: currentUser.uid,
+                        );
+
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Action item added!'), backgroundColor: Colors.green),
+                        );
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Error: $e')),
+                        );
+                      }
+                    },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotesTab(MentorshipSession session) {
+    // Initialize notes controller if not already set
+    if (_notesController.text != session.sharedNotes && session.sharedNotes.isNotEmpty) {
+      _notesController.text = session.sharedNotes;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.notes, size: 20, color: Colors.deepPurple),
+              const SizedBox(width: 8),
+              const Text(
+                'Shared Notes',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const Spacer(),
+              if (_isSavingNotes)
+                const Row(
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 8),
+                    Text('Saving...', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  ],
+                )
+              else
+                const Row(
+                  children: [
+                    Icon(Icons.check_circle, size: 14, color: Colors.green),
+                    SizedBox(width: 4),
+                    Text('Auto-saved', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Both mentor and student can edit these notes.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: TextField(
+              controller: _notesController,
+              decoration: const InputDecoration(
+                hintText: 'Write your notes here...\n\n• Key discussion points\n• Important insights\n• Resources mentioned',
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.all(16),
+              ),
+              maxLines: null,
+              expands: true,
+              textAlignVertical: TextAlignVertical.top,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionItemsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(Icons.checklist, size: 20, color: Colors.deepPurple),
+              const SizedBox(width: 8),
+              const Text(
+                'Action Items',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const Spacer(),
+              ElevatedButton.icon(
+                onPressed: _showAddActionItemDialog,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<List<ActionItem>>(
+            stream: _sessionService.getSessionActionItems(widget.sessionId),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                return Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.playlist_add_check, size: 64, color: Colors.grey[300]),
+                      const SizedBox(height: 16),
+                      Text('No action items yet', style: TextStyle(color: Colors.grey[500])),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: _showAddActionItemDialog,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add First Action Item'),
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              final items = snapshot.data!;
+              return ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  final isOverdue = item.isOverdue;
+
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ListTile(
+                      leading: Checkbox(
+                        value: item.isCompleted,
+                        onChanged: (completed) {
+                          if (completed != null) {
+                            _sessionService.toggleActionItem(item.id, completed);
+                          }
+                        },
+                      ),
+                      title: Text(
+                        item.title,
+                        style: TextStyle(
+                          decoration: item.isCompleted ? TextDecoration.lineThrough : null,
+                          color: item.isCompleted ? Colors.grey : null,
+                        ),
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (item.description.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(item.description, style: const TextStyle(fontSize: 12)),
+                          ],
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Chip(
+                                label: Text(
+                                  item.assignedTo == 'student' ? 'Student' : 'Mentor',
+                                  style: const TextStyle(fontSize: 10),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: item.assignedTo == 'student'
+                                    ? Colors.blue.shade50
+                                    : Colors.purple.shade50,
+                              ),
+                              if (item.dueDate != null) ...[
+                                const SizedBox(width: 8),
+                                Icon(
+                                  Icons.calendar_today,
+                                  size: 12,
+                                  color: isOverdue ? Colors.red : Colors.grey,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  DateFormat('MMM dd').format(item.dueDate!),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isOverdue ? Colors.red : Colors.grey,
+                                    fontWeight: isOverdue ? FontWeight.bold : null,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                        onPressed: () async {
+                          final confirm = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Delete Action Item?'),
+                              content: const Text('This cannot be undone.'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Delete', style: TextStyle(color: Colors.red)),
+                                ),
+                              ],
+                            ),
+                          );
+
+                          if (confirm == true) {
+                            await _sessionService.deleteActionItem(item.id);
+                          }
+                        },
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildResourcesTab(MentorshipSession session) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(Icons.folder_open, size: 20, color: Colors.deepPurple),
+              const SizedBox(width: 8),
+              const Text(
+                'Shared Resources',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const Spacer(),
+              ElevatedButton.icon(
+                onPressed: _isUploadingResource ? null : _shareResource,
+                icon: _isUploadingResource
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.upload_file, size: 18),
+                label:Text(_isUploadingResource ? 'Uploading...' : 'Share'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: session.resourceUrls.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.cloud_upload, size: 64, color: Colors.grey[300]),
+                      const SizedBox(height: 16),
+                      Text('No resources shared yet', style: TextStyle(color: Colors.grey[500])),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: _shareResource,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Share First Resource'),
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: session.resourceUrls.length,
+                  itemBuilder: (context, index) {
+                    final url = session.resourceUrls[index];
+                    final fileName = url.split('/').last.split('_').skip(1).join('_');
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const Icon(Icons.insert_drive_file, color: Colors.deepPurple),
+                        title: Text(Uri.decodeComponent(fileName)),
+                        trailing: const Icon(Icons.download),
+                        onTap: () async {
+                          try {
+                            final uri = Uri.parse(url);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            } else {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Could not open resource')),
+                                );
+                              }
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Error opening resource: $e')),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<MentorshipSession?>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorshipSessions')
+          .doc(widget.sessionId)
+          .snapshots()
+          .map((doc) => doc.exists ? MentorshipSession.fromFirestore(doc) : null),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (!snapshot.hasData || snapshot.data == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Session Not Found')),
+            body: const Center(child: Text('Session not found')),
+          );
+        }
+
+        final session = snapshot.data!;
+        final isScheduled = session.status == 'scheduled';
+        final isInProgress = session.status == 'in_progress';
+        final isCompleted = session.status == 'completed';
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Session Room'),
+                Text(
+                  isScheduled
+                      ? 'Scheduled'
+                      : isInProgress
+                          ? 'In Progress'
+                          : 'Completed',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isCompleted ? Colors.grey : Colors.white70,
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.deepPurple,
+            foregroundColor: Colors.white,
+          ),
+          body: Column(
+            children: [
+              // Session Info Card
+              Container(
+                color: Colors.deepPurple.shade50,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.flag, color: Colors.deepPurple, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            session.goal.isNotEmpty ? session.goal : 'No goal set',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          DateFormat('MMM dd, yyyy • HH:mm').format(session.scheduledAt),
+                          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                        ),
+                        const SizedBox(width: 16),
+                        Icon(Icons.timer, size: 16, color: Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${session.durationMinutes} min',
+                          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // Tabs
+              TabBar(
+                controller: _tabController,
+                labelColor: Colors.deepPurple,
+                indicatorColor: Colors.deepPurple,
+                tabs: const [
+                  Tab(text: 'Notes'),
+                  Tab(text: 'Action Items'),
+                  Tab(text: 'Resources'),
+                ],
+              ),
+
+              // Tab Views
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildNotesTab(session),
+                    _buildActionItemsTab(),
+                    _buildResourcesTab(session),
+                  ],
+                ),
+              ),
+
+              // Bottom Action Bar
+              if (!isCompleted)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 4,
+                        offset: const Offset(0, -2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _cancelSession,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: const Text('Cancel Session'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      if (isScheduled)
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton(
+                            onPressed: _startSession,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('Start Session'),
+                          ),
+                        ),
+                      if (isInProgress)
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton(
+                            onPressed: _completeSession,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('Mark Complete'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

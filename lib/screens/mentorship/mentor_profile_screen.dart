@@ -5,6 +5,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
 import 'mentor_profile_edit_screen.dart';
+import 'session_booking_screen.dart';
+import 'mentorship_chat_screen.dart';
+import 'rate_mentor_screen.dart';
+import 'student_mentorships_screen.dart';
 import '../../services/user_service.dart';
 
 class MentorProfileScreen extends StatefulWidget {
@@ -147,6 +151,20 @@ debugPrint('Error loading status: $e');
     );
   }
 
+  Widget _buildTertiaryActionButton(String label, IconData icon, VoidCallback? onTap) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.deepPurple,
+        side: const BorderSide(color: Colors.deepPurple),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
   Widget _buildActionButtons() {
     if (_isOwnProfile) return const SizedBox.shrink();
     if (_isLoadingStatus) {
@@ -157,74 +175,158 @@ debugPrint('Error loading status: $e');
     }
 
     final viewerRole = _viewerRole;
-    List<Widget> buttons = [];
 
     // Only show actions if viewer is a student
-    if (viewerRole == 'student') {
-      // Primary: Request Mentorship or show status
-      if (_mentorshipStatus == null) {
-        buttons.add(_buildPrimaryActionButton(
-          'Request Mentorship',
-          Icons.handshake,
-          Colors.blue,
-          _requestMentorship,
-        ));
-      } else if (_mentorshipStatus == 'pending') {
-        buttons.add(_buildPrimaryActionButton(
-          'Request Pending',
-          Icons.hourglass_empty,
-          Colors.orange,
-          () {},
-        ));
-      } else if (_mentorshipStatus == 'approved') {
-        buttons.add(_buildPrimaryActionButton(
-          'Connected',
-          Icons.check_circle,
-          Colors.green,
-          () {},
-        ));
-      } else {
-        // rejected - allow re-request
-        buttons.add(_buildPrimaryActionButton(
-          'Request Again',
-          Icons.refresh,
-          Colors.blue,
-          _requestMentorship,
-        ));
-      }
-
-      // Secondary actions
-      buttons.add(Row(
-        children: [
-          Expanded(
-            child: _buildSecondaryActionButton(
-              'Message',
-              Icons.message,
-              _mentorshipStatus == 'approved' ? _startConversation : null,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _buildSecondaryActionButton(
-              'Schedule',
-              Icons.calendar_today,
-              _mentorshipStatus == 'approved' ? _scheduleSession : null,
-            ),
-          ),
-        ],
-      ));
-    }
+    if (viewerRole != 'student') return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         children: [
-          if (buttons.isNotEmpty) buttons[0],
-          if (buttons.length > 1) ...[
-            const SizedBox(height: 12),
-            buttons[1],
+          // Status Badge
+          _buildStatusBadge(),
+          
+          // Modern Action Buttons (only for approved)
+          if (_mentorshipStatus == 'approved') ...[
+            const SizedBox(height: 16),
+            _buildModernActionChips(),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildStatusBadge() {
+    Color bgColor;
+    Color textColor;
+    IconData icon;
+    String label;
+    VoidCallback? onTap;
+
+    switch (_mentorshipStatus) {
+      case null:
+        bgColor = Colors.blue;
+        textColor = Colors.white;
+        icon = Icons.handshake;
+        label = 'Request Mentorship';
+        onTap = _requestMentorship;
+        break;
+      case 'pending':
+        bgColor = Colors.orange.shade100;
+        textColor = Colors.orange.shade900;
+        icon = Icons.hourglass_empty;
+        label = 'Request Pending';
+        onTap = null;
+        break;
+      case 'approved':
+        bgColor = Color(0xFF4CAF50);
+        textColor = Colors.white;
+        icon = Icons.check_circle;
+        label = 'Connected';
+        onTap = null;
+        break;
+      default: // rejected
+        bgColor = Colors.blue;
+        textColor = Colors.white;
+        icon = Icons.refresh;
+        label = 'Request Again';
+        onTap = _requestMentorship;
+    }
+
+    return Material(
+      color: bgColor,
+      elevation: 0,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: textColor, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModernActionChips() {
+    return Row(
+      children: [
+        Expanded(
+          child: _buildActionChip(
+            'Chat',
+            Icons.chat_bubble_outline,
+            Colors.deepPurple,
+            _startConversation,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildActionChip(
+            'Schedule',
+            Icons.calendar_today,
+            Colors.blue,
+            _scheduleSession,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildActionChip(
+            'Sessions',
+            Icons.event_note,
+            Colors.green,
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const StudentMentorshipsScreen(),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActionChip(String label, IconData icon, Color color, VoidCallback onTap) {
+    return Material(
+      color: color.withOpacity(0.1),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -265,18 +367,99 @@ debugPrint('Error loading status: $e');
     }
   }
 
-  void _startConversation() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Opening chat...')),
-    );
-    // TODO: Navigate to mentorship chat
+  Future<void> _startConversation() async {
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) return;
+
+      // Find the approved mentorship request to get the mentorshipId
+      final requestQuery = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('studentId', isEqualTo: currentUser.uid)
+          .where('mentorId', isEqualTo: widget.mentorId)
+          .where('status', isEqualTo: 'approved')
+          .limit(1)
+          .get();
+
+      if (requestQuery.docs.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Mentorship not found')),
+          );
+        }
+        return;
+      }
+
+      // Get the mentorship request document
+      final requestDoc = requestQuery.docs.first;
+      final requestId = requestDoc.id;
+      
+      if (mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MentorshipChatScreen(
+              mentorshipId: requestId, // Use the request ID as mentorship ID
+              otherUserName: widget.mentorData['fullName'] ?? 'Mentor',
+              otherUserId: widget.mentorId,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error opening chat: $e')),
+        );
+      }
+    }
   }
 
-  void _scheduleSession() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Opening scheduler...')),
-    );
-    // TODO: Navigate to session scheduler
+  Future<void> _scheduleSession() async {
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) return;
+
+      // Find the approved mentorship request
+      final requestQuery = await FirebaseFirestore.instance
+          .collection('mentorship_requests')
+          .where('studentId', isEqualTo: currentUser.uid)
+          .where('mentorId', isEqualTo: widget.mentorId)
+          .where('status', isEqualTo: 'approved')
+          .limit(1)
+          .get();
+
+      if (requestQuery.docs.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Mentorship not found')),
+          );
+        }
+        return;
+      }
+
+      final requestDoc = requestQuery.docs.first;
+      final requestId = requestDoc.id;
+      
+      if (mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SessionBookingScreen(
+              mentorshipId: requestId, // Use the request ID
+              mentorId: widget.mentorId,
+              mentorName: widget.mentorData['fullName'] ?? 'Mentor',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error opening scheduler: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _pickAndUploadProfilePicture() async {
