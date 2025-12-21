@@ -3,6 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'mentorship_chat_screen.dart';
 import 'session_room_screen.dart';
+import '../../services/mentorship_goals_service.dart';
+import '../../models/mentorship_goal.dart';
+import 'goal_details_screen.dart';
 
 class MentorDashboardScreen extends StatefulWidget {
   const MentorDashboardScreen({Key? key}) : super(key: key);
@@ -17,7 +20,7 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
   }
 
   @override
@@ -44,6 +47,7 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
             Tab(text: 'Requests'),
             Tab(text: 'Sessions'),
             Tab(text: 'Mentees'),
+            Tab(text: 'Goals'),
           ],
         ),
       ),
@@ -54,6 +58,7 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
           _RequestsTab(),
           _SessionsTab(),
           _MenteesTab(),
+          _GoalsTab(),
         ],
       ),
     );
@@ -605,5 +610,295 @@ class _MenteesTab extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+// ==================== GOALS TAB ====================
+class _GoalsTab extends StatelessWidget {
+  final _goalsService = MentorshipGoalsService();
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return const Center(child: Text('Please sign in'));
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('mentorshipGoals')
+          .where('mentorId', isEqualTo: user.uid)
+          .orderBy('createdAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.emoji_events_outlined, size: 64, color: Colors.grey[400]),
+                const SizedBox(height: 16),
+                Text(
+                  'No mentee goals yet',
+                  style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Goals will appear here when your mentees create them',
+                  style: TextStyle(fontSize: 13, color: Colors.grey[500]),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final goals = snapshot.data!.docs.map((doc) => MentorshipGoal.fromFirestore(doc)).toList();
+
+        // Group goals by status
+        final activeGoals = goals.where((g) => g.status == 'active').toList();
+        final completedGoals = goals.where((g) => g.status == 'completed').toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            // Stats cards
+            Row(
+              children: [
+                Expanded(
+                  child: _buildStatCard(
+                    'Active Goals',
+                    activeGoals.length.toString(),
+                    Icons.flag,
+                    Colors.blue,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _buildStatCard(
+                    'Completed',
+                    completedGoals.length.toString(),
+                    Icons.check_circle,
+                    Colors.green,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // Active Goals Section
+            if (activeGoals.isNotEmpty) ...[
+              const Text(
+                'Active Goals',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              ...activeGoals.map((goal) => _buildGoalCard(context, goal)),
+            ],
+
+            // Completed Goals Section
+            if (completedGoals.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              const Text(
+                'Completed Goals',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              ...completedGoals.map((goal) => _buildGoalCard(context, goal)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildStatCard(String label, String value, IconData icon, Color color) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 32),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color),
+            ),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGoalCard(BuildContext context, MentorshipGoal goal) {
+    final progress = goal.progressPercentage / 100;
+    final isCompleted = goal.status == 'completed';
+    final categoryColor = _getCategoryColor(goal.category);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => GoalDetailsScreen(goal: goal),
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: categoryColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(_getCategoryIcon(goal.category), color: categoryColor, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          goal.title,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            decoration: isCompleted ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                        FutureBuilder<DocumentSnapshot>(
+                          future: FirebaseFirestore.instance.collection('users').doc(goal.studentId).get(),
+                          builder: (context, snapshot) {
+                            final studentName = snapshot.hasData && snapshot.data!.exists
+                                ? (snapshot.data!.data() as Map<String, dynamic>)['fullName'] ?? 'Student'
+                                : 'Student';
+                            return Text(
+                              studentName,
+                              style: const TextStyle(fontSize: 12, color: Colors.grey),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isCompleted)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade100,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_circle, size: 14, color: Colors.green.shade700),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Completed',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.green.shade700,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Progress
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Progress', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                      Text(
+                        '${goal.progressPercentage.toStringAsFixed(0)}%',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 8,
+                      backgroundColor: Colors.grey[200],
+                      valueColor: AlwaysStoppedAnimation<Color>(categoryColor),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Milestone count
+              Row(
+                children: [
+                  Icon(Icons.check_circle_outline, size: 16, color: Colors.grey[600]),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${goal.completedMilestones}/${goal.totalMilestones} milestones completed',
+                    style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _getCategoryColor(String category) {
+    switch (category.toLowerCase()) {
+      case 'career':
+        return Colors.blue;
+      case 'academic':
+        return Colors.purple;
+      case 'skill':
+        return Colors.orange;
+      case 'personal':
+        return Colors.green;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  IconData _getCategoryIcon(String category) {
+    switch (category.toLowerCase()) {
+      case 'career':
+        return Icons.work_outline;
+      case 'academic':
+        return Icons.school_outlined;
+      case 'skill':
+        return Icons.star_outline;
+      case 'personal':
+        return Icons.person_outline;
+      default:
+        return Icons.flag_outlined;
+    }
   }
 }

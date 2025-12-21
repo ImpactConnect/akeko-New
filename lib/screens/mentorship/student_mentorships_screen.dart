@@ -6,6 +6,9 @@ import 'mentorship_chat_screen.dart';
 import 'rate_mentor_screen.dart';
 import 'session_booking_screen.dart';
 import 'session_room_screen.dart';
+import '../../services/mentorship_goals_service.dart';
+import '../../models/mentorship_goal.dart';
+import 'goal_details_screen.dart';
 
 class StudentMentorshipsScreen extends StatefulWidget {
   const StudentMentorshipsScreen({Key? key}) : super(key: key);
@@ -21,7 +24,7 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -46,6 +49,7 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
             Tab(text: 'Mentors'),
             Tab(text: 'Sessions'),
             Tab(text: 'Tasks'),
+            Tab(text: 'Goals'),
           ],
         ),
       ),
@@ -55,6 +59,7 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
           _MentorsTab(),
           _SessionsTab(),
           _TasksTab(),
+          _GoalsTab(),
         ],
       ),
     );
@@ -608,6 +613,459 @@ class _TasksTab extends StatelessWidget {
                 ],
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ==================== GOALS TAB ====================
+class _GoalsTab extends StatelessWidget {
+  final _goalsService = MentorshipGoalsService();
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return const Center(child: Text('Please sign in'));
+    }
+
+    return Column(
+      children: [
+        // Header with Add Goal button
+        Container(
+          padding: const EdgeInsets.all(16),
+          color: Colors.deepPurple.shade50,
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'My Goals',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Track your progress toward your mentorship goals',
+                      style: TextStyle(fontSize: 13, color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: () => _showCreateGoalDialog(context, user.uid),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add Goal'),
+                style: FilledButton.styleFrom(backgroundColor: Colors.deepPurple),
+              ),
+            ],
+          ),
+        ),
+
+        // Goals List
+        Expanded(
+          child: StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance
+                .collection('mentorship_requests')
+                .where('studentId', isEqualTo: user.uid)
+                .where('status', isEqualTo: 'approved')
+                .snapshots(),
+            builder: (context, mentorshipSnapshot) {
+              if (mentorshipSnapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (!mentorshipSnapshot.hasData || mentorshipSnapshot.data!.docs.isEmpty) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.people_outline, size: 64, color: Colors.grey[400]),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No active mentorships yet',
+                        style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              // Get all mentorship IDs
+              final mentorshipIds = mentorshipSnapshot.data!.docs.map((doc) => doc.id).toList();
+
+              // Stream goals for all mentorships
+              return StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('mentorshipGoals')
+                    .where('studentId', isEqualTo: user.uid)
+                    .orderBy('createdAt', descending: true)
+                    .snapshots(),
+                builder: (context, goalsSnapshot) {
+                  if (goalsSnapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+
+                  if (!goalsSnapshot.hasData || goalsSnapshot.data!.docs.isEmpty) {
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.emoji_events_outlined, size: 64, color: Colors.grey[400]),
+                          const SizedBox(height: 16),
+                          Text(
+                            'No goals yet',
+                            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Create your first goal to start tracking progress',
+                            style: TextStyle(fontSize: 13, color: Colors.grey[500]),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  final goals = goalsSnapshot.data!.docs;
+
+                  return ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: goals.length,
+                    itemBuilder: (context, index) {
+                      final goal = MentorshipGoal.fromFirestore(goals[index]);
+                      return _buildGoalCard(context, goal);
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGoalCard(BuildContext context, MentorshipGoal goal) {
+    final progress = goal.progressPercentage / 100;
+    final isCompleted = goal.status == 'completed';
+    final categoryColor = _getCategoryColor(goal.category);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => GoalDetailsScreen(goal: goal),
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header row
+              Row(
+                children: [
+                  // Category icon
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: categoryColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      _getCategoryIcon(goal.category),
+                      color: categoryColor,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Title and category
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          goal.title,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            decoration: isCompleted ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          goal.category.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: categoryColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Status badge
+                  if (isCompleted)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade100,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_circle, size: 14, color: Colors.green.shade700),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Completed',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.green.shade700,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Progress bar
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Progress',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                      Text(
+                        '${goal.progressPercentage.toStringAsFixed(0)}%',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 8,
+                      backgroundColor: Colors.grey[200],
+                      valueColor: AlwaysStoppedAnimation<Color>(categoryColor),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Milestones and target date
+              Row(
+                children: [
+                  Icon(Icons.check_circle_outline, size: 16, color: Colors.grey[600]),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${goal.completedMilestones}/${goal.totalMilestones} milestones',
+                    style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+                  ),
+                  const Spacer(),
+                  Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
+                  const SizedBox(width: 6),
+                  Text(
+                    _formatDate(goal.targetDate),
+                    style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _getCategoryColor(String category) {
+    switch (category.toLowerCase()) {
+      case 'career':
+        return Colors.blue;
+      case 'academic':
+        return Colors.purple;
+      case 'skill':
+        return Colors.orange;
+      case 'personal':
+        return Colors.green;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  IconData _getCategoryIcon(String category) {
+    switch (category.toLowerCase()) {
+      case 'career':
+        return Icons.work_outline;
+      case 'academic':
+        return Icons.school_outlined;
+      case 'skill':
+        return Icons.star_outline;
+      case 'personal':
+        return Icons.person_outline;
+      default:
+        return Icons.flag_outlined;
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    return DateFormat('MMM d, yyyy').format(date);
+  }
+
+  void _showCreateGoalDialog(BuildContext context, String userId) {
+    final titleController = TextEditingController();
+    final descriptionController = TextEditingController();
+    String selectedCategory = 'academic';
+    DateTime targetDate = DateTime.now().add(const Duration(days: 90));
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Create New Goal'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Goal Title',
+                    hintText: 'e.g., Complete Final Year Project',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLength: 100,
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: descriptionController,
+                  decoration: const InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'Describe your goal...',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 3,
+                  maxLength: 500,
+                ),
+                const SizedBox(height: 16),
+                const Text('Category', style: TextStyle(fontWeight: FontWeight.w500)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: ['academic', 'career', 'skill', 'personal'].map((category) {
+                    final isSelected = category == selectedCategory;
+                    return ChoiceChip(
+                      label: Text(category[0].toUpperCase() + category.substring(1)),
+                      selected: isSelected,
+                      onSelected: (selected) {
+                        if (selected) {
+                          setState(() => selectedCategory = category);
+                        }
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.calendar_today),
+                  title: const Text('Target Date'),
+                  subtitle: Text(DateFormat('MMM d, yyyy').format(targetDate)),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: targetDate,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 1095)), // 3 years
+                    );
+                    if (picked != null) {
+                      setState(() => targetDate = picked);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (titleController.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Please enter a goal title')),
+                  );
+                  return;
+                }
+
+                // Get first mentorship
+                final mentorshipSnapshot = await FirebaseFirestore.instance
+                    .collection('mentorship_requests')
+                    .where('studentId', isEqualTo: userId)
+                    .where('status', isEqualTo: 'approved')
+                    .limit(1)
+                    .get();
+
+                if (mentorshipSnapshot.docs.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('No active mentorship found')),
+                  );
+                  return;
+                }
+
+                final mentorshipData = mentorshipSnapshot.docs.first.data();
+                final mentorshipId = mentorshipSnapshot.docs.first.id;
+
+                try {
+                  await _goalsService.createGoal(
+                    mentorshipId: mentorshipId,
+                    studentId: userId,
+                    mentorId: mentorshipData['mentorId'],
+                    title: titleController.text.trim(),
+                    description: descriptionController.text.trim(),
+                    targetDate: targetDate,
+                    category: selectedCategory,
+                    createdBy: 'student',
+                  );
+
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Goal created successfully!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                } catch (e) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Error: $e')),
+                  );
+                }
+              },
+              child: const Text('Create'),
+            ),
           ],
         ),
       ),
