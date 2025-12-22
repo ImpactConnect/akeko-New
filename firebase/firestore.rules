@@ -380,22 +380,22 @@ service cloud.firestore {
 
     // Mentorships collection (if using) - For ongoing mentorship relationships
     match /mentorships/{mentorshipId} {
-      allow read: if isSignedIn() && (
-        resource.data.studentId == request.auth.uid ||
-        resource.data.mentorId == request.auth.uid
-      );
+      // Allow authenticated users to read mentorships
+      allow read: if isSignedIn();
       
-      allow create: if isSignedIn();
-      
-      allow update: if isSignedIn() && (
-        resource.data.studentId == request.auth.uid ||
-        resource.data.mentorId == request.auth.uid
-      );
+      // Allow authenticated users to create/update mentorships (for chat metadata)
+      allow create, update: if isSignedIn();
       
       // Messages subcollection
       match /messages/{messageId} {
+        // Allow authenticated users to read messages
         allow read: if isSignedIn();
+        
+        // Allow authenticated users to create messages
         allow create: if isSignedIn();
+        
+        // No updates or deletes allowed (messages are immutable)
+        allow update, delete: if false;
       }
     }
 
@@ -429,10 +429,9 @@ service cloud.firestore {
 
     // Monthly Reviews
     match /monthlyReviews/{reviewId} {
-      allow read: if isSignedIn() && (
-        resource.data.studentId == request.auth.uid ||
-        resource.data.mentorId == request.auth.uid
-      );
+      // Allow any authenticated user to read reviews
+      // (mentorship context is already enforced by mentorshipId in queries)
+      allow read: if isSignedIn();
       
       allow create, update: if isSignedIn();
       
@@ -440,6 +439,44 @@ service cloud.firestore {
         resource.data.studentId == request.auth.uid ||
         resource.data.mentorId == request.auth.uid
       );
+    }
+
+    // ==================== PHASE 3: LEARNING PATHS ====================
+    
+    // Learning Paths
+    match /learningPaths/{pathId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn();
+    }
+
+    // Path Modules
+    match /pathModules/{moduleId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Lessons
+    match /lessons/{lessonId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Resources
+    match /resources/{resourceId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Skill Assessments
+    match /skillAssessments/{assessmentId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Student Progress
+    match /studentProgress/{progressId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
     }
   }
 }

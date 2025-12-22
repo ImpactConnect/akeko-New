@@ -6,6 +6,8 @@ import 'session_room_screen.dart';
 import '../../services/mentorship_goals_service.dart';
 import '../../models/mentorship_goal.dart';
 import 'goal_details_screen.dart';
+import 'monthly_review_screen.dart';
+import '../learning/paths_browser_screen.dart';
 
 class MentorDashboardScreen extends StatefulWidget {
   const MentorDashboardScreen({Key? key}) : super(key: key);
@@ -20,13 +22,48 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _navigateToReviews(BuildContext context) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    // Get first mentee
+    final mentorshipSnapshot = await FirebaseFirestore.instance
+        .collection('mentorship_requests')
+        .where('mentorId', isEqualTo: user.uid)
+        .where('status', isEqualTo: 'approved')
+        .limit(1)
+        .get();
+
+    if (mentorshipSnapshot.docs.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No active mentorships found')),
+        );
+      }
+      return;
+    }
+
+    final mentorshipData = mentorshipSnapshot.docs.first.data();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MonthlyReviewScreen(
+          mentorshipId: mentorshipSnapshot.docs.first.id,
+          mentorId: user.uid,
+          studentId: mentorshipData['studentId'],
+          isMentor: true,
+        ),
+      ),
+    );
   }
 
   @override
@@ -48,8 +85,16 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
             Tab(text: 'Sessions'),
             Tab(text: 'Mentees'),
             Tab(text: 'Goals'),
+            Tab(text: 'Learning'),
           ],
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.rate_review),
+            tooltip: 'Monthly Reviews',
+            onPressed: () => _navigateToReviews(context),
+          ),
+        ],
       ),
       body: TabBarView(
         controller: _tabController,
@@ -59,6 +104,7 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
           _SessionsTab(),
           _MenteesTab(),
           _GoalsTab(),
+          const PathsBrowserScreen(),
         ],
       ),
     );
@@ -659,7 +705,16 @@ class _GoalsTab extends StatelessWidget {
 
         final goals = snapshot.data!.docs.map((doc) => MentorshipGoal.fromFirestore(doc)).toList();
 
-        // Group goals by status
+        // Group goals by student
+        final Map<String, List<MentorshipGoal>> goalsByStudent = {};
+        for (var goal in goals) {
+          if (!goalsByStudent.containsKey(goal.studentId)) {
+            goalsByStudent[goal.studentId] = [];
+          }
+          goalsByStudent[goal.studentId]!.add(goal);
+        }
+
+        // Calculate stats
         final activeGoals = goals.where((g) => g.status == 'active').toList();
         final completedGoals = goals.where((g) => g.status == 'completed').toList();
 
@@ -690,26 +745,18 @@ class _GoalsTab extends StatelessWidget {
             ),
             const SizedBox(height: 24),
 
-            // Active Goals Section
-            if (activeGoals.isNotEmpty) ...[
-              const Text(
-                'Active Goals',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              ...activeGoals.map((goal) => _buildGoalCard(context, goal)),
-            ],
-
-            // Completed Goals Section
-            if (completedGoals.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              const Text(
-                'Completed Goals',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              ...completedGoals.map((goal) => _buildGoalCard(context, goal)),
-            ],
+            // Goals grouped by student
+            const Text(
+              'Goals by Mentee',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            
+            ...goalsByStudent.entries.map((entry) {
+              final studentId = entry.key;
+              final studentGoals = entry.value;
+              return _buildStudentGoalsSection(context, studentId, studentGoals);
+            }).toList(),
           ],
         );
       },
@@ -900,5 +947,50 @@ class _GoalsTab extends StatelessWidget {
       default:
         return Icons.flag_outlined;
     }
+  }
+
+  Widget _buildStudentGoalsSection(BuildContext context, String studentId, List<MentorshipGoal> goals) {
+    final activeGoals = goals.where((g) => g.status == 'active').length;
+    final completedGoals = goals.where((g) => g.status == 'completed').length;
+
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance.collection('users').doc(studentId).get(),
+      builder: (context, snapshot) {
+        final studentName = snapshot.hasData && snapshot.data!.exists
+            ? (snapshot.data!.data() as Map<String, dynamic>)['fullName'] ?? 'Student'
+            : 'Loading...';
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ExpansionTile(
+            leading: CircleAvatar(
+              backgroundColor: Colors.deepPurple,
+              child: Text(
+                studentName[0].toUpperCase(),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              ),
+            ),
+            title: Text(
+              studentName,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            subtitle: Text(
+              '$activeGoals active, $completedGoals completed',
+              style: const TextStyle(fontSize: 13),
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  children: goals.map((goal) {
+                    return _buildGoalCard(context, goal);
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

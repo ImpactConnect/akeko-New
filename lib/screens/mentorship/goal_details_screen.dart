@@ -396,11 +396,13 @@ class _GoalDetailsScreenState extends State<GoalDetailsScreen> {
                     color: milestone.isOverdue ? Colors.red : Colors.grey,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    'Due: ${DateFormat('MMM dd, yyyy').format(milestone.dueDate!)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: milestone.isOverdue ? Colors.red : Colors.grey,
+                  Expanded(
+                    child: Text(
+                      'Due: ${DateFormat('MMM dd, yyyy').format(milestone.dueDate!)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: milestone.isOverdue ? Colors.red : Colors.grey,
+                      ),
                     ),
                   ),
                   if (milestone.isOverdue && !milestone.isCompleted) ...[

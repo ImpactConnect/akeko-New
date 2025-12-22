@@ -9,6 +9,8 @@ import 'session_room_screen.dart';
 import '../../services/mentorship_goals_service.dart';
 import '../../models/mentorship_goal.dart';
 import 'goal_details_screen.dart';
+import 'monthly_review_screen.dart';
+import '../learning/paths_browser_screen.dart';
 
 class StudentMentorshipsScreen extends StatefulWidget {
   const StudentMentorshipsScreen({Key? key}) : super(key: key);
@@ -24,13 +26,48 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _navigateToReviews(BuildContext context) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    // Get first mentorship
+    final mentorshipSnapshot = await FirebaseFirestore.instance
+        .collection('mentorship_requests')
+        .where('studentId', isEqualTo: user.uid)
+        .where('status', isEqualTo: 'approved')
+        .limit(1)
+        .get();
+
+    if (mentorshipSnapshot.docs.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No active mentorship found')),
+        );
+      }
+      return;
+    }
+
+    final mentorshipData = mentorshipSnapshot.docs.first.data();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MonthlyReviewScreen(
+          mentorshipId: mentorshipSnapshot.docs.first.id,
+          mentorId: mentorshipData['mentorId'],
+          studentId: user.uid,
+          isMentor: false,
+        ),
+      ),
+    );
   }
 
   @override
@@ -50,8 +87,16 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
             Tab(text: 'Sessions'),
             Tab(text: 'Tasks'),
             Tab(text: 'Goals'),
+            Tab(text: 'Learning'),
           ],
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.rate_review),
+            tooltip: 'Monthly Reviews',
+            onPressed: () => _navigateToReviews(context),
+          ),
+        ],
       ),
       body: TabBarView(
         controller: _tabController,
@@ -60,6 +105,7 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
           _SessionsTab(),
           _TasksTab(),
           _GoalsTab(),
+          const PathsBrowserScreen(),
         ],
       ),
     );

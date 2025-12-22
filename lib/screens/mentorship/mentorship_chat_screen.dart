@@ -8,6 +8,7 @@ import 'package:record/record.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:io';
 import 'dart:async';
 
@@ -381,11 +382,11 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
           .collection('mentorships')
           .doc(widget.mentorshipId);
 
-      batch.update(mentorshipRef, {
+      batch.set(mentorshipRef, {
         'lastMessage': '🎤 Voice Message',
         'lastMessageTime': FieldValue.serverTimestamp(),
         'lastMessageSenderId': user.uid,
-      });
+      }, SetOptions(merge: true));
 
       await batch.commit();
 
@@ -491,11 +492,11 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
           .collection('mentorships')
           .doc(widget.mentorshipId);
 
-      batch.update(mentorshipRef, {
+      batch.set(mentorshipRef, {
         'lastMessage': '📎 $fileName',
         'lastMessageTime': FieldValue.serverTimestamp(),
         'lastMessageSenderId': user.uid,
-      });
+      }, SetOptions(merge: true));
 
       await batch.commit();
 
@@ -548,11 +549,11 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
           .collection('mentorships')
           .doc(widget.mentorshipId);
 
-      batch.update(mentorshipRef, {
+      batch.set(mentorshipRef, {
         'lastMessage': text,
         'lastMessageTime': FieldValue.serverTimestamp(),
         'lastMessageSenderId': user.uid,
-      });
+      }, SetOptions(merge: true));
 
       await batch.commit();
       
@@ -691,11 +692,28 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                               )
                             else if (messageType == 'file')
                               InkWell(
-                                onTap: () {
-                                  // TODO: Download/open file
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('File download coming soon!')),
-                                  );
+                                onTap: () async {
+                                  final fileUrl = data['fileUrl'] as String?;
+                                  if (fileUrl != null) {
+                                    try {
+                                      final uri = Uri.parse(fileUrl);
+                                      if (await canLaunchUrl(uri)) {
+                                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                      } else {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Could not open file')),
+                                          );
+                                        }
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('Error opening file: $e')),
+                                        );
+                                      }
+                                    }
+                                  }
                                 },
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
