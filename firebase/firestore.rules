@@ -340,7 +340,7 @@ service cloud.firestore {
       }
     }
 
-    // Mentorship Sessions - For scheduled mentorship meetings
+    // Mentorship Sessions - For scheduled mentorship meetings with approval workflow
     match /mentorshipSessions/{sessionId} {
       // Allow read if you're the mentor or student
       allow read: if isSignedIn() && (
@@ -348,19 +348,53 @@ service cloud.firestore {
         resource.data.studentId == request.auth.uid
       );
       
-      // Allow create if you're the student creating the session
-      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+      // Students can create sessions (defaults to pending_approval status)
+      allow create: if isSignedIn() && 
+        request.resource.data.studentId == request.auth.uid &&
+        request.resource.data.status == 'pending_approval';
       
-      // Allow update if you're part of the session (mentor or student)
+      // Mentors can update to approve/decline/request changes
+      // Students can update after changes requested
       allow update: if isSignedIn() && (
-        resource.data.mentorId == request.auth.uid ||
-        resource.data.studentId == request.auth.uid
+        // Mentor updating (approve, decline, request changes)
+        (resource.data.mentorId == request.auth.uid && (
+          // Approving: pending_approval -> scheduled
+          (resource.data.status == 'pending_approval' && request.resource.data.status == 'scheduled') ||
+          // Declining: pending_approval -> cancelled
+          (resource.data.status == 'pending_approval' && request.resource.data.status == 'cancelled') ||
+          // Requesting changes: pending_approval -> changes_requested
+          (resource.data.status == 'pending_approval' && request.resource.data.status == 'changes_requested') ||
+          // Normal session updates (call, notes, agenda, action items)
+          (resource.data.status in ['scheduled', 'in_progress', 'completed'])
+        )) ||
+        
+        // Student updating after changes requested
+        (resource.data.studentId == request.auth.uid && (
+          // Resubmitting: changes_requested -> pending_approval
+          (resource.data.status == 'changes_requested' && request.resource.data.status == 'pending_approval') ||
+          // Normal session participation (notes, action items)
+          (resource.data.status in ['scheduled', 'in_progress', 'completed'])
+        ))
       );
       
-      // Allow delete only if you're the student and session is still scheduled
+      // Students can delete their own pending or changes_requested sessions
       allow delete: if isSignedIn() && 
         resource.data.studentId == request.auth.uid &&
-        resource.data.status == 'scheduled';
+        resource.data.status in ['pending_approval', 'changes_requested'];
+    }
+
+    // Mentor Availability - For managing mentor time slots
+    match /mentor_availability/{availabilityId} {
+      // Anyone can read availability (for booking time checks)
+      allow read: if isSignedIn();
+      
+      // Only the mentor can create their own availability
+      allow create: if isSignedIn() && 
+        request.resource.data.mentorId == request.auth.uid;
+      
+      // Only the mentor can update/delete their availability
+      allow update, delete: if isSignedIn() && 
+        resource.data.mentorId == request.auth.uid;
     }
 
     // Action Items - Tasks created during mentorship sessions

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
 import 'mentorship_chat_screen.dart';
 import 'session_room_screen.dart';
 import '../../services/mentorship_goals_service.dart';
@@ -8,7 +9,9 @@ import '../../models/mentorship_goal.dart';
 import 'goal_details_screen.dart';
 import 'monthly_review_screen.dart';
 import '../learning/paths_browser_screen.dart';
-
+import '../../models/mentorship_session.dart';
+import '../../widgets/mentorship/session_card.dart';
+import 'session_approval_screen.dart';
 class MentorDashboardScreen extends StatefulWidget {
   const MentorDashboardScreen({Key? key}) : super(key: key);
 
@@ -399,10 +402,16 @@ class _SessionsTab extends StatelessWidget {
           print('Session ${doc.id}: status=${data['status']}, scheduledAt=${data['scheduledAt']}');
         }
         
-        // Filter sessions - include 'scheduled', 'pending', 'confirmed', 'in_progress' as upcoming
+        // Filter by status
+        final pending = docs.where((d) {
+          final status = (d.data() as Map<String, dynamic>)['status'];
+          return status == 'pending_approval';
+        }).toList();
+        
+        // Upcoming sessions (scheduled or in_progress)
         final upcoming = docs.where((d) {
           final status = (d.data() as Map<String, dynamic>)['status'];
-          return status == 'scheduled' || status == 'pending' || status == 'confirmed' || status == 'in_progress';
+          return status == 'scheduled' || status == 'in_progress';
         }).toList();
         
         // Completed sessions
@@ -411,21 +420,52 @@ class _SessionsTab extends StatelessWidget {
           return status == 'completed';
         }).toList();
         
-        print('Upcoming: ${upcoming.length}, Completed: ${completed.length}');
+        print('Pending: ${pending.length}, Upcoming: ${upcoming.length}, Completed: ${completed.length}');
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Pending Approvals Section
+            if (pending.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.pending_actions, color: Colors.orange.shade700),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Pending Approvals (${pending.length})',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.orange.shade900,
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(Icons.arrow_forward, color: Colors.orange.shade700, size: 20),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...pending.map((doc) => _buildPendingSessionCard(doc)),
+              const SizedBox(height: 24),
+            ],
+            
             if (upcoming.isNotEmpty) ...[
               Text('Upcoming Sessions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
-              ...upcoming.map((doc) => _buildSessionCard(context, doc, true)),
+              ...upcoming.map((doc) => _buildNewSessionCard(doc)),
               const SizedBox(height: 24),
             ],
             if (completed.isNotEmpty) ...[
               Text('Completed Sessions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.grey)),
               const SizedBox(height: 12),
-              ...completed.map((doc) => _buildSessionCard(context, doc, false)),
+              ...completed.map((doc) => _buildNewSessionCard(doc)),
             ],
           ],
         );
@@ -546,6 +586,157 @@ class _SessionsTab extends StatelessWidget {
                       ],
                     ),
                   ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // New session card using SessionCard widget with voice calling
+  Widget _buildNewSessionCard(DocumentSnapshot doc) {
+    final session = MentorshipSession.fromFirestore(doc);
+    
+    // Fetch student name
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance.collection('users').doc(session.studentId).get(),
+      builder: (context, snapshot) {
+        final studentData = snapshot.hasData && snapshot.data!.exists
+            ? snapshot.data!.data() as Map<String, dynamic>?
+            : null;
+        final studentName = studentData?['fullName'] ?? 'Student';
+
+        return SessionCard(
+          session: session,
+          otherUserName: studentName,
+          isMentor: true,
+        );
+      },
+    );
+  }
+
+  // Pending session card for approval
+  Widget _buildPendingSessionCard(DocumentSnapshot doc) {
+    final session = MentorshipSession.fromFirestore(doc);
+    
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance.collection('users').doc(session.studentId).get(),
+      builder: (context, snapshot) {
+        final studentData = snapshot.hasData && snapshot.data!.exists
+            ? snapshot.data!.data() as Map<String, dynamic>?
+            : null;
+        final studentName = studentData?['fullName'] ?? 'Student';
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: Colors.orange.shade300, width: 2),
+          ),
+          child: InkWell(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => SessionApprovalScreen(
+                    session: session,
+                    studentName: studentName,
+                  ),
+                ),
+              );
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade100,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.schedule, color: Colors.orange.shade700),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              studentName,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              session.goal.isNotEmpty ? session.goal : 'Session Request',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      ElevatedButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => SessionApprovalScreen(
+                                session: session,
+                                studentName: studentName,
+                              ),
+                            ),
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.orange,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: const Text('Review'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(Icons.access_time, size: 16, color: Colors.grey.shade600),
+                      const SizedBox(width: 4),
+                      Text(
+                        DateFormat('MMM dd, yyyy • hh:mm a').format(session.scheduledAt),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      const SizedBox(width: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${session.durationMinutes} min',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange.shade700,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

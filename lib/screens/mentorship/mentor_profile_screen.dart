@@ -275,15 +275,17 @@ debugPrint('Error loading status: $e');
           ),
         ),
         const SizedBox(width: 12),
-        Expanded(
-          child: _buildActionChip(
-            'Schedule',
-            Icons.calendar_today,
-            Colors.blue,
-            _scheduleSession,
+        // Only show Schedule button to students, not mentors
+        if (_viewerRole == 'student')
+          Expanded(
+            child: _buildActionChip(
+              'Schedule',
+              Icons.calendar_today,
+              Colors.blue,
+              _scheduleSession,
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
+        if (_viewerRole == 'student') const SizedBox(width: 12),
         Expanded(
           child: _buildActionChip(
             'Sessions',

@@ -270,6 +270,178 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
     }
   }
 
+  // Edit session dialog for changes_requested status
+  void _showEditSessionDialog(MentorshipSession session) {
+    DateTime selectedDate = session.scheduledAt;
+    TimeOfDay selectedTime = TimeOfDay.fromDateTime(session.scheduledAt);
+    final agendaController = TextEditingController(text: session.agenda);
+    final objectivesController = TextEditingController(
+      text: session.learningObjectives.join('\n'),
+    );
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Edit Session & Resubmit'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Show mentor's feedback
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.amber.shade300),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.info, color: Colors.amber.shade700, size: 20),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Mentor\'s Feedback',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        session.requestChangesReason ?? 'Please update the session details.',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Date picker
+                ListTile(
+                  leading: const Icon(Icons.calendar_today),
+                  title: const Text('Date'),
+                  subtitle: Text(DateFormat('MMM dd, yyyy').format(selectedDate)),
+                  onTap: () async {
+                    final date = await showDatePicker(
+                      context: context,
+                      initialDate: selectedDate,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 90)),
+                    );
+                    if (date != null) {
+                      setDialogState(() => selectedDate = date);
+                    }
+                  },
+                  contentPadding: EdgeInsets.zero,
+                ),
+
+                // Time picker
+                ListTile(
+                  leading: const Icon(Icons.access_time),
+                  title: const Text('Time'),
+                  subtitle: Text(selectedTime.format(context)),
+                  onTap: () async {
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: selectedTime,
+                    );
+                    if (time != null) {
+                      setDialogState(() => selectedTime = time);
+                    }
+                  },
+                  contentPadding: EdgeInsets.zero,
+                ),
+
+                const SizedBox(height: 16),
+
+                // Agenda
+                TextField(
+                  controller: agendaController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Session Agenda',
+                    hintText: 'What do you want to cover?',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Learning Objectives
+                TextField(
+                  controller: objectivesController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Learning Objectives (one per line)',
+                    hintText: 'What do you want to achieve?',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () async {
+                final newScheduledAt = DateTime(
+                  selectedDate.year,
+                  selectedDate.month,
+                  selectedDate.day,
+                  selectedTime.hour,
+                  selectedTime.minute,
+                );
+
+                final objectives = objectivesController.text
+                    .split('\n')
+                    .where((s) => s.trim().isNotEmpty)
+                    .toList();
+
+                try {
+                  await _sessionService.updateSessionAfterChanges(
+                    sessionId: session.id,
+                    newScheduledAt: newScheduledAt,
+                    updatedAgenda: agendaController.text.trim(),
+                    updatedObjectives: objectives,
+                  );
+
+                  if (mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Session updated and resubmitted for approval!'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Error: $e')),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.send),
+              label: const Text('Resubmit'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.amber,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showAddActionItemDialog() {
     final titleController = TextEditingController();
     final descController = TextEditingController();

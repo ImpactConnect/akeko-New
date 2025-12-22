@@ -6,6 +6,8 @@ import 'mentorship_chat_screen.dart';
 import 'rate_mentor_screen.dart';
 import 'session_booking_screen.dart';
 import 'session_room_screen.dart';
+import 'session_edit_screen.dart';
+import '../../models/mentorship_session.dart';
 import '../../services/mentorship_goals_service.dart';
 import '../../models/mentorship_goal.dart';
 import 'goal_details_screen.dart';
@@ -320,6 +322,10 @@ class _SessionsTab extends StatelessWidget {
         }
 
         final docs = snapshot.data!.docs;
+        
+        // Filter sessions by status
+        final pending = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'pending_approval').toList();
+        final changesRequested = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'changes_requested').toList();
         final upcoming = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'scheduled').toList();
         final inProgress = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'in_progress').toList();
         final completed = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'completed').toList();
@@ -327,6 +333,64 @@ class _SessionsTab extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Pending Approval Section
+            if (pending.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.pending_actions, color: Colors.orange.shade700, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Pending Mentor Approval (${pending.length})',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.orange.shade900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...pending.map((doc) => _buildSessionCard(context, doc, 'pending')),
+              const SizedBox(height: 24),
+            ],
+            
+            // Changes Requested Section
+            if (changesRequested.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_note, color: Colors.amber.shade700, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Changes Requested (${changesRequested.length})',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.amber.shade900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...changesRequested.map((doc) => _buildSessionCard(context, doc, 'changes_requested')),
+              const SizedBox(height: 24),
+            ],
+            
             if (inProgress.isNotEmpty) ...[
               Text('In Progress', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.blue)),
               const SizedBox(height: 12),
@@ -454,28 +518,75 @@ class _SessionsTab extends StatelessWidget {
               ),
               if (type != 'completed') ...[
                 const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => SessionRoomScreen(
-                            sessionId: doc.id,
-                            mentorshipId: mentorshipId,
-                            isMentor: false,
-                          ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: type != 'completed'
+                            ? () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => SessionRoomScreen(
+                                      sessionId: doc.id,
+                                      mentorshipId: mentorshipId,
+                                      isMentor: false,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                        icon: Icon(type == 'in_progress' ? Icons.phone : Icons.visibility),
+                        label: Text(type == 'in_progress' ? 'Join Call' : 'View Session'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: type == 'in_progress' ? Colors.green : Colors.blue,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.meeting_room, size: 18),
-                    label: Text(type == 'in_progress' ? 'Join Session' : 'View Session'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: type == 'in_progress' ? Colors.blue : Colors.deepPurple,
-                      foregroundColor: Colors.white,
+                      ),
                     ),
-                  ),
+                    // Add Edit button for changes_requested
+                    if (type == 'changes_requested') ...[
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FutureBuilder<DocumentSnapshot>(
+                          future: FirebaseFirestore.instance
+                              .collection('users')
+                              .doc(data['mentorId'])
+                              .get(),
+                          builder: (context, mentorSnapshot) {
+                            final mentorName = mentorSnapshot.hasData &&
+                                    mentorSnapshot.data!.exists
+                                ? (mentorSnapshot.data!.data()
+                                        as Map<String, dynamic>)['fullName'] ??
+                                    'Mentor'
+                                : 'Mentor';
+
+                            return OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => SessionEditScreen(
+                                      session:
+                                          MentorshipSession.fromFirestore(doc),
+                                      mentorName: mentorName,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.edit),
+                              label: const Text('Edit'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.amber,
+                                side: BorderSide(color: Colors.amber.shade300),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ],

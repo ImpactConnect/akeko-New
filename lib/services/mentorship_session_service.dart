@@ -297,6 +297,183 @@ class MentorshipSessionService {
       throw Exception('Failed to get mentorship stats: $e');
     }
   }
+
+  // ==================== COLLABORATIVE EDITING ====================
+
+  /// Update session agenda with collaboration tracking
+  Future<void> updateAgenda({
+    required String sessionId,
+    required String agenda,
+    required List<String> learningObjectives,
+    required String updatedBy,
+  }) async {
+    try {
+      await _sessionsCollection.doc(sessionId).update({
+        'agenda': agenda,
+        'learningObjectives': learningObjectives,
+        'agendaLastUpdatedAt': FieldValue.serverTimestamp(),
+        'agendaLastUpdatedBy': updatedBy,
+      });
+    } catch (e) {
+      throw Exception('Failed to update agenda: $e');
+    }
+  }
+
+  /// Update session notes with collaboration tracking
+  Future<void> updateNotes({
+    required String sessionId,
+    required String notes,
+    required String updatedBy,
+  }) async {
+    try {
+      await _sessionsCollection.doc(sessionId).update({
+        'sharedNotes': notes,
+        'notesLastUpdatedAt': FieldValue.serverTimestamp(),
+        'notesLastUpdatedBy': updatedBy,
+      });
+    } catch (e) {
+      throw Exception('Failed to update notes: $e');
+    }
+  }
+
+  // ==================== VOICE CALL MANAGEMENT ====================
+
+  /// Start a voice call for a session
+  Future<void> startCall({
+    required String sessionId,
+    required String callId,
+  }) async {
+    try {
+      await _sessionsCollection.doc(sessionId).update({
+        'callId': callId,
+        'callStartedAt': FieldValue.serverTimestamp(),
+        'status': 'in_progress',
+      });
+    } catch (e) {
+      throw Exception('Failed to start call: $e');
+    }
+  }
+
+  /// End a voice call and record duration
+  Future<void> endCall(String sessionId) async {
+    try {
+      final session = await getSession(sessionId);
+      if (session?.callStartedAt == null) {
+        throw Exception('No active call found');
+      }
+
+      final duration = DateTime.now().difference(session!.callStartedAt!).inSeconds;
+
+      await _sessionsCollection.doc(sessionId).update({
+        'callEndedAt': FieldValue.serverTimestamp(),
+        'callDurationSeconds': duration,
+      });
+    } catch (e) {
+      throw Exception('Failed to end call: $e');
+    }
+  }
+
+  // ==================== SESSION APPROVAL WORKFLOW ====================
+
+  /// Get pending sessions for a mentor to review
+  Stream<List<MentorshipSession>> getPendingSessions(String mentorId) {
+    return _sessionsCollection
+        .where('mentorId', isEqualTo: mentorId)
+        .where('status', isEqualTo: 'pending_approval')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => MentorshipSession.fromFirestore(doc))
+            .toList());
+  }
+
+  /// Approve a session request
+  Future<void> approveSession({
+    required String sessionId,
+    required String mentorId,
+    String? mentorComment,
+  }) async {
+    try {
+      await _sessionsCollection.doc(sessionId).update({
+        'status': 'scheduled',
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'reviewedBy': mentorId,
+        'mentorComment': mentorComment ?? '',
+        'requiresStudentResponse': false,
+      });
+    } catch (e) {
+      throw Exception('Failed to approve session: $e');
+    }
+  }
+
+  /// Decline a session request
+  Future<void> declineSession({
+    required String sessionId,
+    required String mentorId,
+    required String reason,
+  }) async {
+    try {
+      await _sessionsCollection.doc(sessionId).update({
+        'status': 'cancelled',
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'reviewedBy': mentorId,
+        'requestChangesReason': reason,
+        'requiresStudentResponse': false,
+      });
+    } catch (e) {
+      throw Exception('Failed to decline session: $e');
+    }
+  }
+
+  /// Request changes to a session (time, agenda, etc.)
+  Future<void> requestSessionChanges({
+    required String sessionId,
+    required String mentorId,
+    required String changeReason,
+    String? suggestions,
+  }) async {
+    try {
+      final comment = suggestions != null 
+          ? '$changeReason\n\nSuggestions: $suggestions'
+          : changeReason;
+      
+      await _sessionsCollection.doc(sessionId).update({
+        'status': 'changes_requested',
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'reviewedBy': mentorId,
+        'requestChangesReason': changeReason,
+        'mentorComment': comment,
+        'requiresStudentResponse': true,
+      });
+    } catch (e) {
+      throw Exception('Failed to request changes: $e');
+    }
+  }
+
+  /// Update session after student responds to change request
+  Future<void> updateSessionAfterChanges({
+    required String sessionId,
+    required DateTime newScheduledAt,
+    String? updatedAgenda,
+    List<String>? updatedObjectives,
+  }) async {
+    try {
+      final Map<String, dynamic> updates = {
+        'scheduledAt': Timestamp.fromDate(newScheduledAt),
+        'status': 'pending_approval', // Back to pending for re-review
+        'requiresStudentResponse': false,
+      };
+
+      if (updatedAgenda != null) {
+        updates['agenda'] = updatedAgenda;
+      }
+      if (updatedObjectives != null) {
+        updates['learningObjectives'] = updatedObjectives;
+      }
+
+      await _sessionsCollection.doc(sessionId).update(updates);
+    } catch (e) {
+      throw Exception('Failed to update session: $e');
+    }
+  }
 }
-
-

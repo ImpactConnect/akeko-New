@@ -2505,20 +2505,22 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
                         ),
                       ),
                       const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => _bookSession(),
-                          icon: const Icon(Icons.calendar_today, size: 18),
-                          label: const Text('Schedule'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.blue,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                      // Only show Schedule button to students, not mentors
+                      if (_viewerRole == 'student')
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => _bookSession(),
+                            icon: const Icon(Icons.calendar_today, size: 18),
+                            label: const Text('Schedule'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.blue,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ],
