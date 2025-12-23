@@ -74,4 +74,7 @@ exports.onSessionCreated = sessionNotifications.onSessionCreated;
 exports.onMentorshipRequestUpdated = sessionNotifications.onMentorshipRequestUpdated;
 exports.sessionReminder = sessionNotifications.sessionReminder;
 
+// Agora Token Generation
+const { generateAgoraToken } = require('./generateAgoraToken');
+exports.generateAgoraToken = generateAgoraToken;
 

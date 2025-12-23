@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import 'dart:io';
 import '../../models/mentorship_session.dart';
 import '../../models/action_item.dart';
 import '../../services/mentorship_session_service.dart';
 import 'voice_call_screen.dart';
+import 'mentorship_chat_screen.dart';
 
 class SessionDetailsScreen extends StatefulWidget {
   final MentorshipSession session;
@@ -33,11 +38,12 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
   List<String> _learningObjectives = [];
   bool _isEditing = false;
   bool _isSaving = false;
+  bool _isUploadingResource = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 3, vsync: this); // Changed from 4 to 3
     _agendaController.text = widget.session.agenda;
     _notesController.text = widget.session.sharedNotes;
     _learningObjectives = List.from(widget.session.learningObjectives);
@@ -59,15 +65,11 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
       return false;
     }
     
-    final now = DateTime.now();
-    final sessionTime = widget.session.scheduledAt;
-    final sessionEnd = sessionTime.add(Duration(minutes: widget.session.durationMinutes));
-    
-    // Can join 15 minutes before to 15 minutes after end time
-    final canJoinFrom = sessionTime.subtract(const Duration(minutes: 15));
-    final canJoinUntil = sessionEnd.add(const Duration(minutes: 15));
-    
-    return now.isAfter(canJoinFrom) && now.isBefore(canJoinUntil);
+    // Check if session time has passed
+    final sessionEndTime = widget.session.scheduledAt.add(
+      Duration(minutes: widget.session.durationMinutes),
+    );
+    return DateTime.now().isBefore(sessionEndTime);
   }
 
   Future<void> _joinVoiceCall() async {
@@ -81,6 +83,53 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
         ),
       ),
     );
+  }
+
+  Future<void> _shareResource() async {
+    setState(() => _isUploadingResource = true);
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
+      );
+
+      if (result == null) {
+        setState(() => _isUploadingResource = false);
+        return;
+      }
+
+      final file = File(result.files.single.path!);
+      final fileName = result.files.single.name;
+
+      // Upload to Firebase Storage
+      final storageRef = FirebaseStorage.instance
+          .ref()
+          .child('mentorships')
+          .child(widget.session.mentorshipId)
+          .child('session_resources')
+          .child('${DateTime.now().millisecondsSinceEpoch}_$fileName');
+
+      await storageRef.putFile(file);
+      final downloadUrl = await storageRef.getDownloadURL();
+
+      // Add resource to session
+      await _sessionService.addResource(widget.session.id, downloadUrl);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$fileName shared successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error sharing resource: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingResource = false);
+    }
   }
 
   Future<void> _saveAgenda() async {
@@ -154,88 +203,235 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
 
   @override
   Widget build(BuildContext context) {
+    final isScheduled = widget.session.status == 'scheduled';
+    final isInProgress = widget.session.status == 'in_progress';
+    final isCompleted = widget.session.status == 'completed';
+    
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.session.goal.isNotEmpty ? widget.session.goal : 'Session Details'),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
-        actions: [
-          if (_canJoinCall)
-            Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: ElevatedButton.icon(
-                onPressed: _joinVoiceCall,
-                icon: const Icon(Icons.phone, size: 20),
-                label: const Text('Join Call'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.session.status == 'pending_approval' || widget.session.status == 'changes_requested'
+                ? 'Session Review'
+                : 'Session Details'
+            ),
+            Text(
+              isScheduled
+                  ? 'Scheduled'
+                  : isInProgress
+                      ? 'In Progress'
+                      : widget.session.status == 'pending_approval'
+                        ? 'Pending Approval'
+                        : widget.session.status == 'changes_requested'
+                          ? 'Changes Requested'
+                          : 'Completed',
+              style: TextStyle(
+                fontSize: 12,
+                color: isCompleted ? Colors.grey : Colors.white70,
               ),
             ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          tabs: const [
-            Tab(icon: Icon(Icons.list_alt), text: 'Agenda'),
-            Tab(icon: Icon(Icons.notes), text: 'Notes'),
-            Tab(icon: Icon(Icons.attach_file), text: 'Resources'),
-            Tab(icon: Icon(Icons.check_circle_outline), text: 'Actions'),
           ],
         ),
+        backgroundColor: Colors.deepPurple,
+        foregroundColor: Colors.white,
       ),
       body: Column(
         children: [
-          // Session Info Header
+          // Session Info Card
           Container(
+            color: Colors.deepPurple.shade50,
             padding: const EdgeInsets.all(16),
-            color: Colors.grey.shade100,
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.calendar_today, color: Colors.deepPurple, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  DateFormat('MMM dd, yyyy • hh:mm a').format(widget.session.scheduledAt),
-                  style: const TextStyle(fontWeight: FontWeight.w500),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _getStatusColor(widget.session.status),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    widget.session.status.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  children: [
+                    const Icon(Icons.flag, color: Colors.deepPurple, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.session.goal.isNotEmpty ? widget.session.goal : 'No goal set',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
                     ),
-                  ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
+                    Text(
+                      DateFormat('MMM dd, yyyy • HH:mm').format(widget.session.scheduledAt),
+                      style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                    ),
+                    const SizedBox(width: 16),
+                    Icon(Icons.timer, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${widget.session.durationMinutes} min',
+                      style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
 
-          // Tab Content
+          // Tabs
+          TabBar(
+            controller: _tabController,
+            labelColor: Colors.deepPurple,
+            indicatorColor: Colors.deepPurple,
+            tabs: const [
+              Tab(text: 'Notes'),
+              Tab(text: 'Action Items'),
+              Tab(text: 'Resources'),
+            ],
+          ),
+
+          // Tab Views
           Expanded(
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildAgendaTab(),
                 _buildNotesTab(),
-                _buildResourcesTab(),
                 _buildActionItemsTab(),
+                _buildResourcesTab(),
               ],
             ),
           ),
+
+          // Bottom Action Bar
+          if (!isCompleted)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 4,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Join Call and Convo Room buttons in same row - Always show
+                  Row(
+                    children: [
+                      // Join Call button
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          onPressed: _canJoinCall ? _joinVoiceCall : null,
+                          icon: Icon(
+                            _canJoinCall ? Icons.phone : Icons.phone_disabled,
+                            size: 20,
+                          ),
+                          label: Text(
+                            _canJoinCall 
+                              ? (isInProgress ? 'Join Call' : 'Start Call')
+                              : 'Session Ended',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _canJoinCall ? Colors.green : Colors.grey,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      // Convo Room button - Always accessible
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MentorshipChatScreen(
+                                  mentorshipId: widget.session.mentorshipId,
+                                  otherUserName: widget.otherUserName,
+                                  otherUserId: widget.isMentor ? widget.session.studentId : widget.session.mentorId,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                          label: const Text('Convo'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.deepPurple,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  
+                  const SizedBox(height: 12),
+
+                  // Bottom buttons row - only for mentors
+                  if (widget.isMentor)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {
+                              // Cancel session logic
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('Cancel Session'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        if (isScheduled)
+                          Expanded(
+                            flex: 2,
+                            child: ElevatedButton(
+                              onPressed: () async {
+                                await MentorshipSessionService().startSession(widget.session.id);
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.deepPurple,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                              child: const Text('Mark In Progress'),
+                            ),
+                          ),
+                        if (isInProgress)
+                          Expanded(
+                            flex: 2,
+                            child: ElevatedButton(
+                              onPressed: () {
+                                // Navigate back - completion happens in parent screen
+                                Navigator.pop(context);
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                              child: const Text('Mark Complete'),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -390,42 +586,94 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
   }
 
   Widget _buildResourcesTab() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return Column(
       children: [
-        const Text(
-          'Session Resources',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 16),
-        
-        if (widget.session.resourceUrls.isEmpty)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(32.0),
-              child: Column(
-                children: [
-                  Icon(Icons.attach_file, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    'No resources added yet',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(Icons.folder_open, size: 20, color: Colors.deepPurple),
+              const SizedBox(width: 8),
+              const Text(
+                'Shared Resources',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-            ),
-          )
-        else
-          ...widget.session.resourceUrls.map((url) {
-            return ListTile(
-              leading: const Icon(Icons.link, color: Colors.deepPurple),
-              title: Text(url),
-              trailing: const Icon(Icons.open_in_new),
-              onTap: () {
-                // Open URL
-              },
-            );
-          }).toList(),
+              const Spacer(),
+              ElevatedButton.icon(
+                onPressed: _isUploadingResource ? null : _shareResource,
+                icon: _isUploadingResource
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.upload_file, size: 18),
+                label: Text(_isUploadingResource ? 'Uploading...' : 'Share'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: widget.session.resourceUrls.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.cloud_upload, size: 64, color: Colors.grey[300]),
+                      const SizedBox(height: 16),
+                      Text('No resources shared yet', style: TextStyle(color: Colors.grey[500])),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: _shareResource,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Share First Resource'),
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: widget.session.resourceUrls.length,
+                  itemBuilder: (context, index) {
+                    final url = widget.session.resourceUrls[index];
+                    final fileName = url.split('/').last.split('_').skip(1).join('_');
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const Icon(Icons.insert_drive_file, color: Colors.deepPurple),
+                        title: Text(Uri.decodeComponent(fileName)),
+                        trailing: const Icon(Icons.download),
+                        onTap: () async {
+                          try {
+                            final uri = Uri.parse(url);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            } else {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Could not open resource')),
+                                );
+                              }
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Error opening resource: $e')),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }

@@ -323,98 +323,320 @@ class _SessionsTab extends StatelessWidget {
 
         final docs = snapshot.data!.docs;
         
+        // Auto-complete expired sessions
+        final now = DateTime.now();
+        for (var doc in docs) {
+          final data = doc.data() as Map<String, dynamic>;
+          final status = data['status'];
+          
+          // Only check scheduled or in_progress sessions
+          if (status == 'scheduled' || status == 'in_progress') {
+            final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
+            final durationMinutes = data['durationMinutes'] ?? 60;
+            final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+            
+            // If session time has passed, mark as completed
+            if (now.isAfter(sessionEndTime)) {
+              // Update to completed (you may want to do this via a service)
+              FirebaseFirestore.instance
+                .collection('mentorshipSessions')
+                .doc(doc.id)
+                .update({'status': 'completed'});
+            }
+          }
+        }
+        
         // Filter sessions by status
         final pending = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'pending_approval').toList();
         final changesRequested = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'changes_requested').toList();
-        final upcoming = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'scheduled').toList();
-        final inProgress = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'in_progress').toList();
+        
+        // For upcoming and in_progress, check if time has passed
+        final upcoming = docs.where((d) {
+          final data = d.data() as Map<String, dynamic>;
+          if (data['status'] != 'scheduled') return false;
+          
+          final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
+          final durationMinutes = data['durationMinutes'] ?? 60;
+          final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+          return now.isBefore(sessionEndTime);
+        }).toList();
+        
+        final inProgress = docs.where((d) {
+          final data = d.data() as Map<String, dynamic>;
+          if (data['status'] != 'in_progress') return false;
+          
+          final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
+          final durationMinutes = data['durationMinutes'] ?? 60;
+          final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+          return now.isBefore(sessionEndTime);
+        }).toList();
+        
         final completed = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'completed').toList();
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            // Pending Approval Section
-            if (pending.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange.shade200),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.pending_actions, color: Colors.orange.shade700, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Pending Mentor Approval (${pending.length})',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.orange.shade900,
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        
+        return Container(
+          color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // Pending Approval Section
+              if (pending.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.pending_actions, color: Colors.orange.shade700, size: 20),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Pending Mentor Approval (${pending.length})',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.orange.shade900,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              ...pending.map((doc) => _buildSessionCard(context, doc, 'pending')),
-              const SizedBox(height: 24),
-            ],
-            
-            // Changes Requested Section
-            if (changesRequested.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade300),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.edit_note, color: Colors.amber.shade700, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Changes Requested (${changesRequested.length})',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.amber.shade900,
+                const SizedBox(height: 12),
+                ...pending.map((doc) => _buildPendingSessionCard(context, doc, 'pending')),
+                const SizedBox(height: 24),
+              ],
+              
+              // Changes Requested Section
+              if (changesRequested.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.amber.shade300),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.edit_note, color: Colors.amber.shade700, size: 20),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Changes Requested (${changesRequested.length})',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.amber.shade900,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              ...changesRequested.map((doc) => _buildSessionCard(context, doc, 'changes_requested')),
-              const SizedBox(height: 24),
+                const SizedBox(height: 12),
+                ...changesRequested.map((doc) => _buildPendingSessionCard(context, doc, 'changes_requested')),
+                const SizedBox(height: 24),
+              ],
+              
+              if (inProgress.isNotEmpty) ...[
+                Text('In Progress', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black)),
+                const SizedBox(height: 12),
+                ...inProgress.map((doc) => _buildSessionCard(context, doc, 'in_progress')),
+                const SizedBox(height: 24),
+              ],
+              if (upcoming.isNotEmpty) ...[
+                Text('Upcoming Sessions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black)),
+                const SizedBox(height: 12),
+                ...upcoming.map((doc) => _buildSessionCard(context, doc, 'upcoming')),
+                const SizedBox(height: 24),
+              ],
+              if (completed.isNotEmpty) ...[
+                const Text('Completed Sessions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey)),
+                const SizedBox(height: 12),
+                ...completed.map((doc) => _buildSessionCard(context, doc, 'completed')),
+              ],
             ],
-            
-            if (inProgress.isNotEmpty) ...[
-              Text('In Progress', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.blue)),
-              const SizedBox(height: 12),
-              ...inProgress.map((doc) => _buildSessionCard(context, doc, 'in_progress')),
-              const SizedBox(height: 24),
-            ],
-            if (upcoming.isNotEmpty) ...[
-              Text('Upcoming Sessions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              ...upcoming.map((doc) => _buildSessionCard(context, doc, 'upcoming')),
-              const SizedBox(height: 24),
-            ],
-            if (completed.isNotEmpty) ...[
-              Text('Completed Sessions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.grey)),
-              const SizedBox(height: 12),
-              ...completed.map((doc) => _buildSessionCard(context, doc, 'completed')),
-            ],
-          ],
+          ),
         );
       },
     );
   }
 
+  Future<String> _getMentorName(String storedName, dynamic mentorId) async {
+    // If mentorName is generic, fetch actual name
+    if (storedName == 'Mentor' && mentorId != null) {
+      try {
+        final mentorDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(mentorId as String)
+          .get();
+        if (mentorDoc.exists) {
+          return (mentorDoc.data()?['name'] as String?) ?? storedName;
+        }
+      } catch (e) {
+        return storedName;
+      }
+    }
+    return storedName;
+  }
+
   Widget _buildSessionCard(BuildContext context, DocumentSnapshot doc, String type) {
+    final data = doc.data() as Map<String, dynamic>;
+    final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
+    final mentorName = data['mentorName'] ?? 'Mentor';
+    final goal = data['goal'] ?? 'No goal set';
+    final durationMinutes = data['durationMinutes'] ?? 60;
+    final mentorshipId = data['mentorshipId'] ?? '';
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
+    Color badgeColor;
+    String badgeText;
+    IconData sessionIcon;
+
+    switch (type) {
+      case 'in_progress':
+        badgeColor = Colors.green;
+        badgeText = 'IN_PROGRESS';
+        sessionIcon = Icons.campaign; // Megaphone icon
+        break;
+      case 'upcoming':
+        badgeColor = Colors.blue;
+        badgeText = 'SCHEDULED';
+        sessionIcon = Icons.calendar_month;
+        break;
+      default: // completed
+        badgeColor = Colors.grey;
+        badgeText = 'COMPLETED';
+        sessionIcon = Icons.check_circle;
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: isDark ? const Color(0xFF2D2D2D) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => SessionRoomScreen(
+                sessionId: doc.id,
+                mentorshipId: mentorshipId,
+                isMentor: false,
+              ),
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              // Session icon on left
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: badgeColor.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(sessionIcon, color: badgeColor, size: 24),
+              ),
+              const SizedBox(width: 16),
+              
+              // Session details
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Goal/Session name
+                    Text(
+                      goal,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    
+                    // Mentor name
+                    FutureBuilder<String>(
+                      future: _getMentorName(mentorName, data['mentorId']),
+                      builder: (context, snapshot) {
+                        final displayName = snapshot.data ?? mentorName;
+                        return Row(
+                          children: [
+                            Icon(Icons.person, size: 14, color: isDark ? Colors.grey : Colors.grey[600]),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                displayName,
+                                style: TextStyle(fontSize: 13, color: isDark ? Colors.grey : Colors.grey[600]),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    
+                    // Date, time, and duration
+                    Row(
+                      children: [
+                        Icon(Icons.access_time, size: 14, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            DateFormat('MMM dd, yyyy • HH:mm').format(scheduledAt),
+                            style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.grey[700] : Colors.grey[300],
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '$durationMinutes min',
+                            style: TextStyle(fontSize: 10, color: isDark ? Colors.grey[300] : Colors.grey[700]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              
+              // Status badge on right
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  badgeText,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPendingSessionCard(BuildContext context, DocumentSnapshot doc, String type) {
     final data = doc.data() as Map<String, dynamic>;
     final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
     final mentorName = data['mentorName'] ?? 'Mentor';
@@ -518,11 +740,16 @@ class _SessionsTab extends StatelessWidget {
               ),
               if (type != 'completed') ...[
                 const SizedBox(height: 12),
-                Row(
+                // Check if session time has passed
+                () {
+                  final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+                  final canJoinCall = DateTime.now().isBefore(sessionEndTime);
+
+                  return Row(
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: type != 'completed'
+                        onPressed: (type != 'completed' && (type != 'in_progress' || canJoinCall))
                             ? () {
                                 Navigator.push(
                                   context,
@@ -536,10 +763,20 @@ class _SessionsTab extends StatelessWidget {
                                 );
                               }
                             : null,
-                        icon: Icon(type == 'in_progress' ? Icons.phone : Icons.visibility),
-                        label: Text(type == 'in_progress' ? 'Join Call' : 'View Session'),
+                        icon: Icon(
+                          type == 'in_progress' 
+                            ? (canJoinCall ? Icons.phone : Icons.phone_disabled)
+                            : Icons.visibility
+                        ),
+                        label: Text(
+                          type == 'in_progress' 
+                            ? (canJoinCall ? 'Join Call' : 'Time Passed')
+                            : 'View Session'
+                        ),
                         style: FilledButton.styleFrom(
-                          backgroundColor: type == 'in_progress' ? Colors.green : Colors.blue,
+                          backgroundColor: type == 'in_progress' 
+                            ? (canJoinCall ? Colors.green : Colors.grey)
+                            : Colors.blue,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                       ),
@@ -587,7 +824,8 @@ class _SessionsTab extends StatelessWidget {
                       ),
                     ],
                   ],
-                ),
+                );
+                }(),
               ],
             ],
           ),

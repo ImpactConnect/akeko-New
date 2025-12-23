@@ -19,7 +19,8 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
-        tools:targetApi="33">
+        tools:targetApi="33"
+        tools:replace="android:label">
         <activity
             android:name=".MainActivity"
             android:exported="true"

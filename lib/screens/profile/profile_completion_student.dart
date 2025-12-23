@@ -471,7 +471,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
           title: 'Profile Complete!',
           message: 'Welcome to Akeko! You can now explore all features and connect with mentors.',
           onDismiss: () {
-            Navigator.pushReplacementNamed(context, AppRoutes.profilePage);
+            Navigator.pushReplacementNamed(context, AppRoutes.home);
           },
         ),
       );

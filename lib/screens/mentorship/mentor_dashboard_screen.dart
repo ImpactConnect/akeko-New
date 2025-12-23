@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import 'mentorship_chat_screen.dart';
 import 'session_room_screen.dart';
+import 'voice_call_screen.dart';
 import '../../services/mentorship_goals_service.dart';
 import '../../models/mentorship_goal.dart';
 import 'goal_details_screen.dart';
@@ -554,6 +555,47 @@ class _SessionsTab extends StatelessWidget {
                     const SizedBox(height: 12),
                     Text('Goal: $goal', style: TextStyle(fontSize: 13, color: Colors.grey[700])),
                   ],
+                  
+                  // Join Call button for scheduled/in_progress sessions
+                  if ((data['status'] == 'scheduled' || data['status'] == 'in_progress') && isUpcoming) ...[
+                    const SizedBox(height: 12),
+                    () {
+                      // Check if session time has passed
+                      final durationMinutes = data['durationMinutes'] ?? 60;
+                      final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+                      final canJoinCall = DateTime.now().isBefore(sessionEndTime);
+                      
+                      return SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: canJoinCall ? () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => VoiceCallScreen(
+                                  session: MentorshipSession.fromFirestore(doc),
+                                  otherUserName: 'Student',
+                                  isMentor: true,
+                                ),
+                              ),
+                            );
+                          } : null,
+                          icon: Icon(canJoinCall ? Icons.phone : Icons.phone_disabled, size: 18),
+                          label: Text(
+                            canJoinCall
+                              ? (data['status'] == 'in_progress' ? 'Join Call' : 'Start Call')
+                              : 'Session Time Passed'
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: canJoinCall ? Colors.green : Colors.grey,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                        ),
+                      );
+                    }(),
+                  ],
+                  
                   if (isUpcoming) ...[
                     const SizedBox(height: 12),
                     Row(

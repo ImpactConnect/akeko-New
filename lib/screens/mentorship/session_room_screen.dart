@@ -10,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../models/mentorship_session.dart';
 import '../../models/action_item.dart';
 import '../../services/mentorship_session_service.dart';
+import 'voice_call_screen.dart';
+import 'mentorship_chat_screen.dart';
 
 class SessionRoomScreen extends StatefulWidget {
   final String sessionId;
@@ -1007,7 +1009,115 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                       ),
                     ],
                   ),
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Join Call and Convo Room buttons in same row - Always show
+                      () {
+                        // Calculate if session time has passed
+                        final sessionEndTime = session.scheduledAt.add(
+                          Duration(minutes: session.durationMinutes),
+                        );
+                        final canJoinCall = DateTime.now().isBefore(sessionEndTime) && !isCompleted;
+                        
+                        // For mentees - disable if session is not approved yet
+                        final isApproved = session.status == 'scheduled' || session.status == 'in_progress';
+                        final canAccessSession = widget.isMentor || isApproved;
+                        
+                        return Column(
+                          children: [
+                            Row(
+                              children: [
+                                // Join Call button
+                                Expanded(
+                                  flex: 2,
+                                  child: ElevatedButton.icon(
+                                    onPressed: (canJoinCall && canAccessSession) ? () async {
+                                      // Fetch the other user's name
+                                      String otherUserName = 'User';
+                                      try {
+                                        final userId = widget.isMentor ? session.studentId : session.mentorId;
+                                        final userDoc = await FirebaseFirestore.instance
+                                          .collection('users')
+                                          .doc(userId)
+                                          .get();
+                                        if (userDoc.exists) {
+                                          final userData = userDoc.data()!;
+                                          otherUserName = userData['name'] ?? (widget.isMentor ? 'Student' : 'Mentor');
+                                        }
+                                      } catch (e) {
+                                        print('Error fetching user name: $e');
+                                      }
+                                      
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => VoiceCallScreen(
+                                            session: session,
+                                            otherUserName: otherUserName,
+                                            isMentor: widget.isMentor,
+                                          ),
+                                        ),
+                                      );
+                                    } : null,
+                                    icon: Icon(
+                                      canJoinCall ? Icons.phone : Icons.phone_disabled,
+                                      size: 20,
+                                    ),
+                                    label: Text(
+                                      !canAccessSession 
+                                        ? 'Awaiting Approval'
+                                        : (canJoinCall 
+                                          ? (isInProgress ? 'Join Call' : 'Start Call')
+                                          : 'Session Ended'),
+                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: (canJoinCall && canAccessSession) ? Colors.green : Colors.grey,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                // Convo Room button - disabled for mentees if not approved
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: canAccessSession ? () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => MentorshipChatScreen(
+                                            mentorshipId: widget.mentorshipId,
+                                            otherUserName: widget.isMentor ? 'Student' : 'Mentor',
+                                            otherUserId: widget.isMentor ? session.studentId : session.mentorId,
+                                          ),
+                                        ),
+                                      );
+                                    } : null,
+                                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                                    label: const Text('Convo'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: canAccessSession ? Colors.deepPurple : Colors.grey,
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                        );
+                      }(),
+
+                      // Bottom buttons row
+                      Row(
                     children: [
                       Expanded(
                         child: OutlinedButton(
@@ -1046,6 +1156,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                             child: const Text('Mark Complete'),
                           ),
                         ),
+                    ],
+                  ),
                     ],
                   ),
                 ),

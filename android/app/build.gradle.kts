@@ -25,8 +25,8 @@ android {
         applicationId = "com.akeko.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // Raise minSdk to 23 to satisfy record_android plugin requirements
-        minSdk = 23
+        // Raise minSdk to 26 to satisfy Jitsi Meet SDK requirements
+        minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

@@ -12,6 +12,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Jitsi Maven Repository
+        maven {
+            url = uri("https://github.com/jitsi/jitsi-maven-repository/raw/master/releases")
+        }
     }
 }
 
