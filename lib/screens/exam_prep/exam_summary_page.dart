@@ -877,7 +877,6 @@ Return JSON:
     final savedPath = await FileSaver.instance.saveFile(
       name: name,
       bytes: bytes,
-      ext: 'pdf',
       mimeType: MimeType.pdf,
     );
     if (savedPath != null && savedPath.isNotEmpty) {

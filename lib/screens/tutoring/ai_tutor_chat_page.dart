@@ -2631,7 +2631,6 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         savedPath = await FileSaver.instance.saveFile(
           name: filename,
           bytes: bytes,
-          ext: 'pdf',
           mimeType: MimeType.pdf,
         );
       } catch (_) {
@@ -2797,7 +2796,6 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           savedPath = await FileSaver.instance.saveFile(
             name: filename,
             bytes: bytes,
-            ext: 'docx',
             mimeType: MimeType.other,
           );
         } catch (_) {}

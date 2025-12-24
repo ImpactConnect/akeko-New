@@ -176,9 +176,8 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
 
       // Fallback / Other Platforms (iOS, Web)
       final path = await FileSaver.instance.saveFile(
-        name: fileName.replaceAll('.pdf', ''), // FileSaver adds ext
+        name: fileName,
         bytes: bytes,
-        ext: 'pdf',
         mimeType: MimeType.pdf,
       );
       

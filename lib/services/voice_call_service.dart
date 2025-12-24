@@ -1,171 +1,211 @@
-import 'package:jitsi_meet_flutter_sdk/jitsi_meet_flutter_sdk.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:hmssdk_flutter/hmssdk_flutter.dart';
+import '../config/hms_config.dart';
 
-/// Voice Call Service using Jitsi Meet
+/// Voice Call Service using 100ms
 /// Handles audio-only voice calls for mentorship sessions
 class VoiceCallService {
   static final VoiceCallService _instance = VoiceCallService._internal();
   factory VoiceCallService() => _instance;
   VoiceCallService._internal();
 
-  final JitsiMeet _jitsiMeet = JitsiMeet();
-  
+  HMSSDK? _hmsSDK;
   bool _isInCall = false;
-  String? _currentChannelName;
   
   // Callbacks for UI updates
   Function(bool connected)? onConnectionChanged;
-  Function(int uid, bool joined)? onRemoteUserChanged;
-  Function(int uid, int volume)? onAudioVolumeIndication;
+  Function(String participantId, bool joined)? onRemoteUserChanged;
 
   bool get isInCall => _isInCall;
-  String? get currentChannelName => _currentChannelName;
 
-  /// Initialize Jitsi (no initialization needed, but keeping for compatibility)
+  /// Initialize 100ms SDK
   Future<void> initialize() async {
-    // Jitsi doesn't require explicit initialization
-    print('Jitsi initialized (no-op)');
-  }
-
-  /// Join a voice channel (audio-only)
-  Future<void> joinChannel(String channelName, {int uid = 0}) async {
-    if (_isInCall) {
-      throw Exception('Already in a call');
-    }
-
     try {
-      _currentChannelName = channelName;
-      
-      print('📞 Joining Jitsi meeting: $channelName');
-      
-      // Configure Jitsi for audio-only meeting
-      var options = JitsiMeetConferenceOptions(
-        serverURL: "https://meet.jit.si",
-        room: channelName,
-        configOverrides: {
-          "startWithAudioMuted": false,  // Start with audio ON
-          "startWithVideoMuted": true,  // Start with video OFF (audio-only)
-          "requireDisplayName": false,
-          "prejoinPageEnabled": false,  // Skip pre-join screen
-          "enableLobbyChat": false,  // Disable lobby chat
-          "enableNoisyMicDetection": false,  // Disable noisy mic detection
-          "disableModeratorIndicator": true,  // No moderator needed
-          "startSilent": false,  // Regular audio mode
-          "openSharedDocumentOnJoin": false,  // No documents
-          "p2p": {
-            "enabled": true,  // Enable P2P for better audio
-            "useStunTurn": true,
-          },
-          "toolbarButtons": [
-            'microphone',  // Mute/unmute
-            'hangup',  // End call
-            'tileview',  // Speaker view
-          ],
-        },
-        featureFlags: {
-          "toolbox.alwaysVisible": true,
-          "video-share.enabled": false,  // Disable video completely
-          "audio-only.enabled": true,  // Enable audio-only mode
-          "call-integration.enabled": true,  // Better call experience
-          "pip.enabled": false,  // Disable picture-in-picture(video)
-          "lobby-mode.enabled": false,  // DISABLE LOBBY/WAITING ROOM
-          "security-options.enabled": false,  // Disable security options
-          "invite.enabled": false,  // Disable invite button
-          "authentication.enabled": false,  // No authentication required
-          "prejoin.enabled": false,  // Skip pre-join completely
-        },
-        userInfo: JitsiMeetUserInfo(
-          displayName: "User",  // Can be customized per user
-          email: "",
-        ),
-      );
-
-      // Set up listeners
-      var listener = JitsiMeetEventListener(
-        conferenceJoined: (url) {
-          print('✅ Jitsi: Conference joined');
-          _isInCall = true;
-          onConnectionChanged?.call(true);
-        },
-        conferenceTerminated: (url, error) {
-          print('❌ Jitsi: Conference terminated');
-          _isInCall = false;
-          _currentChannelName = null;
-          onConnectionChanged?.call(false);
-        },
-        conferenceWillJoin: (url) {
-          print('⏳ Jitsi: Conference will join');
-        },
-        participantJoined: (email, name, role, participantId) {
-          print('👤 Jitsi: Participant joined - $name');
-          // Notify remote user joined (using participantId hash as uid)
-          onRemoteUserChanged?.call(participantId.hashCode, true);
-        },
-        participantLeft: (participantId) {
-          print('👋 Jitsi: Participant left');
-          onRemoteUserChanged?.call(participantId.hashCode, false);
-        },
-        audioMutedChanged: (muted) {
-          print('🎤 Jitsi: Audio muted - $muted');
-        },
-        endpointTextMessageReceived: (senderId, message) {
-          print('💬 Jitsi: Message received - $message');
-        },
-        readyToClose: () {
-          print('🚪 Jitsi: Ready to close');
-          _isInCall = false;
-          _currentChannelName = null;
-          onConnectionChanged?.call(false);
-        },
-      );
-
-      await _jitsiMeet.join(options, listener);
-      
-      print('Jitsi meeting joined successfully');
+      _hmsSDK = HMSSDK();
+      await _hmsSDK!.build();
+      print('100ms SDK initialized');
     } catch (e) {
-      print('❌ Failed to join Jitsi meeting: $e');
-      _isInCall = false;
-      _currentChannelName = null;
+      print('Failed to initialize 100ms: $e');
       rethrow;
     }
   }
 
-  /// Leave the current channel
-  Future<void> leaveChannel() async {
-    if (!_isInCall) return;
+  /// Create a room in 100ms (or get existing room ID)
+  Future<String> _createOrGetRoom(String sessionId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('https://api.100ms.live/v2/rooms'),
+        headers: {
+          'Authorization': 'Bearer ${HmsConfig.managementToken}',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'name': 'session_$sessionId',
+          'description': 'Mentorship session audio call',
+          'template_id': HmsConfig.templateId, // Use template with speaker role
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['id'] as String;
+      } else if (response.statusCode == 409) {
+        // Room already exists, get its ID
+        return await _getRoomId(sessionId);
+      } else {
+        print('Room creation failed: ${response.statusCode} - ${response.body}');
+        throw Exception('Failed to create room: ${response.statusCode}');
+      }
+    } catch (e) {
+      print('Error creating room: $e');
+      rethrow;
+    }
+  }
+
+  /// Get existing room ID by name
+  Future<String> _getRoomId(String sessionId) async {
+    try {
+      final response = await http.get(
+        Uri.parse('https://api.100ms.live/v2/rooms?name=session_$sessionId'),
+        headers: {
+          'Authorization': 'Bearer ${HmsConfig.managementToken}',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final rooms = data['data'] as List;
+        if (rooms.isNotEmpty) {
+          return rooms[0]['id'] as String;
+        }
+      }
+      throw Exception('Room not found');
+    } catch (e) {
+      print('Error getting room: $e');
+      rethrow;
+    }
+  }
+
+  /// Get auth token from 100ms for joining a room
+  Future<String> _getAuthToken({
+    required String roomId,
+    required String userId,
+    required String userName,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('https://api.100ms.live/v2/auth-tokens'),
+        headers: {
+          'Authorization': 'Bearer ${HmsConfig.managementToken}',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'room_id': roomId,
+          'user_id': userId,
+          'role': 'speaker', // Changed from 'guest' to 'speaker' (default role)
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['token'] as String;
+      } else {
+        print('Token generation failed: ${response.statusCode} - ${response.body}');
+        throw Exception('Failed to get auth token: ${response.statusCode}');
+      }
+    } catch (e) {
+      print('Error getting auth token: $e');
+      rethrow;
+    }
+  }
+
+  /// Join a voice call
+  Future<void> joinCall({
+    required String sessionId,
+    required String userId,
+    required String userName,
+  }) async {
+    if (_isInCall) {
+      throw Exception('Already in a call');
+    }
+
+    if (_hmsSDK == null) {
+      await initialize();
+    }
 
     try {
-      await _jitsiMeet.hangUp();
-      print('Left Jitsi meeting');
-      _isInCall = false;
-      _currentChannelName = null;
+      print('📞 Joining 100ms call for session: $sessionId');
+
+      // Step 1: Create or get room
+      print('Creating/getting room...');
+      final roomId = await _createOrGetRoom(sessionId);
+      print('✅ Room ID: $roomId');
+
+      // Step 2: Get authentication token
+      print('Getting auth token...');
+      final token = await _getAuthToken(
+        roomId: roomId,
+        userId: userId,
+        userName: userName,
+      );
+      print('✅ Got auth token');
+
+      // Step 3: Join the room
+      print('Joining room...');
+      final config = HMSConfig(
+        authToken: token,
+        userName: userName,
+      );
+
+      await _hmsSDK!.join(config: config);
+      _isInCall = true;
+      onConnectionChanged?.call(true);
+      
+      print('✅ Successfully joined call');
     } catch (e) {
-      print('Error leaving Jitsi meeting: $e');
+      print('❌ Failed to join call: $e');
+      _isInCall = false;
+      rethrow;
+    }
+  }
+
+  /// Leave the current call
+  Future<void> leaveCall() async {
+    if (!_isInCall || _hmsSDK == null) return;
+
+    try {
+      await _hmsSDK!.leave();
+      print('Left 100ms call');
+      _isInCall = false;
+      onConnectionChanged?.call(false);
+    } catch (e) {
+      print('Error leaving call: $e');
     }
   }
 
   /// Toggle microphone mute
   Future<void> toggleMute() async {
+    if (_hmsSDK == null) return;
+
     try {
-      // Jitsi handles mute via UI button
-      // This can be called programmatically if needed
-      print('Toggle mute (handled by Jitsi UI)');
+      final localPeer = await _hmsSDK!.getLocalPeer();
+      final audioTrack = localPeer?.audioTrack;
+      
+      if (audioTrack != null) {
+        await _hmsSDK!.toggleMicMuteState();
+        final isMuted = audioTrack.isMute;
+        print('🎤 Microphone ${isMuted ? 'muted' : 'unmuted'}');
+      }
     } catch (e) {
       print('Error toggling mute: $e');
     }
   }
 
-  /// Toggle speaker
-  Future<void> toggleSpeaker(bool enabled) async {
-    try {
-      // Jitsi handles speaker via UI
-      print('Toggle speaker: $enabled (handled by Jitsi UI)');
-    } catch (e) {
-      print('Error toggling speaker: $e');
-    }
-  }
-
   /// Dispose resources
   void dispose() {
-    leaveChannel();
+    leaveCall();
+    _hmsSDK?.destroy();
+    _hmsSDK = null;
   }
 }

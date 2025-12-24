@@ -8,8 +8,8 @@ plugins {
 
 android {
     namespace = "com.akeko.app"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    compileSdk = 36
+    ndkVersion = "27.3.13750724"
 
     compileOptions {
         // AGP 8.x requires Java 17
