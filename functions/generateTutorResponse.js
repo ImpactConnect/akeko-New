@@ -22,345 +22,386 @@ const GOOGLE_TTS_API_KEY = defineSecret('GOOGLE_TTS_API_KEY');
 const YARNGPT_API_KEY = defineSecret('YARNGPT_API_KEY');
 
 exports.generateTutorResponse = functions.https.onRequest({
-    secrets: [GEMINI_API_KEY, OPENAI_API_KEY, GOOGLE_TTS_API_KEY, YARNGPT_API_KEY],
-    timeoutSeconds: 120,
-    memory: '512MB',
-    minInstances: 1,
-  }, async (req, res) => {
+  secrets: [GEMINI_API_KEY, OPENAI_API_KEY, GOOGLE_TTS_API_KEY, YARNGPT_API_KEY],
+  timeoutSeconds: 120,
+  memory: '512MB',
+  minInstances: 1,
+}, async (req, res) => {
+  try {
+    const tStart = Date.now();
+    const data = req.body || {};
+    const { uid, sessionId, text, subject, level, topic, stage, selected_area } = data;
+
+    if (!uid || !sessionId) {
+      return res.status(400).json({ error: 'uid and sessionId are required' });
+    }
+
+    const db = admin.firestore();
+    const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc(sessionId);
+    const sessionSnap = await sessionRef.get();
+    if (!sessionSnap.exists) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    const session = sessionSnap.data() || {};
+    const language = (session.language || req.body?.tts_language || 'en').toString();
+    const messagesCol = sessionRef.collection('messages');
+
+    // Tutor content model settings and provider selection
+    const tutorSettings = await getTutorSettings();
+    const modelCfg = await loadTutorProviderConfig();
+    // Log the resolved provider/model for observability
     try {
-      const tStart = Date.now();
-      const data = req.body || {};
-      const { uid, sessionId, text, subject, level, topic, stage, selected_area } = data;
+      await admin
+        .firestore()
+        .collection('ai_logs')
+        .add({
+          function: 'generateTutorResponse',
+          step: 'LLM_call_init',
+          provider: modelCfg?.provider || 'unknown',
+          model: modelCfg?.model || 'unknown',
+          timestamp: new Date().toISOString(),
+        });
+      await admin
+        .firestore()
+        .collection('ai_logs')
+        .add({
+          function: 'generateTutorResponse',
+          step: 'provider_config',
+          provider: modelCfg?.provider || 'unknown',
+          model: modelCfg?.model || 'unknown',
+          has_key: !!modelCfg?.apiKey,
+          timestamp: new Date().toISOString(),
+        });
+    } catch (_) { }
 
-      if (!uid || !sessionId) {
-        return res.status(400).json({ error: 'uid and sessionId are required' });
-      }
+    // Build prompt by selecting a template per stage
+    const subj = subject || session.subject || '';
+    const lvl = level || session.level || '';
+    const tpc = topic || session.topic || '';
 
-      const db = admin.firestore();
-      const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc(sessionId);
-      const sessionSnap = await sessionRef.get();
-      if (!sessionSnap.exists) {
-        return res.status(404).json({ error: 'Session not found' });
-      }
+    let promptId = 'tutor_response_prompt';
+    let variables = { subject: subj, level: lvl };
+    const currentStage = (stage || '').toString();
+    if (currentStage === 'init') {
+      promptId = 'tutor_area_list_prompt';
+      variables = { subject: subj, level: lvl, topic: tpc };
+    } else if (currentStage === 'area_content') {
+      promptId = 'tutor_area_teach_prompt';
+      const area = (selected_area || text || '').toString().trim();
+      variables = { subject: subj, level: lvl, topic: tpc, area };
+    } else if (currentStage === 'el10') {
+      promptId = 'tutor_el10_prompt';
+      variables = { subject: subj, level: lvl, topic: tpc, answer: (text || '').toString().trim() };
+    } else {
+      promptId = 'tutor_response_prompt';
+      variables = { subject: subj, level: lvl, question: (text || '').toString().trim(), topic: tpc };
+    }
 
-      const session = sessionSnap.data() || {};
-      const language = (session.language || req.body?.tts_language || 'en').toString();
-      const messagesCol = sessionRef.collection('messages');
+    console.log(`[TutorFn] stage=${currentStage} prompt_id=${promptId}`);
+    const promptDoc = await getTutorAIPrompt(promptId);
+    const template = typeof promptDoc?.content === 'string' ? promptDoc.content : '';
+    const finalPrompt = fillTemplateLoose(template, variables);
+    console.log(`[TutorFn] template_len=${template.length} preview=${finalPrompt.slice(0, 200).replace(/\n/g, ' ')}`);
 
-      // Tutor content model settings and provider selection
-      const tutorSettings = await getTutorSettings();
-      const modelCfg = await loadTutorProviderConfig();
-      // Log the resolved provider/model for observability
-      try {
-        await admin
-          .firestore()
-          .collection('ai_logs')
-          .add({
-            function: 'generateTutorResponse',
-            step: 'LLM_call_init',
-            provider: modelCfg?.provider || 'unknown',
-            model: modelCfg?.model || 'unknown',
-            timestamp: new Date().toISOString(),
-          });
-        await admin
-          .firestore()
-          .collection('ai_logs')
-          .add({
-            function: 'generateTutorResponse',
-            step: 'provider_config',
-            provider: modelCfg?.provider || 'unknown',
-            model: modelCfg?.model || 'unknown',
-            has_key: !!modelCfg?.apiKey,
-            timestamp: new Date().toISOString(),
-          });
-      } catch (_) { }
+    // Debug logging: trace prompt resolution and final prompt payload
+    try {
+      await admin.firestore().collection('ai_logs').add({
+        function: 'generateTutorResponse',
+        step: 'prompt_resolved',
+        stage: currentStage,
+        prompt_id: promptId,
+        template_len: template.length,
+        has_variables: Object.keys(variables || {}).length > 0,
+        preview: finalPrompt.slice(0, 240),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (_) { }
 
-      // Build prompt by selecting a template per stage
-      const subj = subject || session.subject || '';
-      const lvl = level || session.level || '';
-      const tpc = topic || session.topic || '';
+    // OPTIMIZATION: Check cache before expensive LLM call
+    const cacheKey = generateCacheKey(subj, lvl, tpc, (text || '').trim(), currentStage);
+    const cachedResult = await getCachedResponse(cacheKey);
+    if (cachedResult) {
+      // Cache hit - return immediately
+      const tTotal = Date.now() - tStart;
+      console.log(`[TutorFn] Cache hit, returning in ${tTotal}ms`);
 
-      let promptId = 'tutor_response_prompt';
-      let variables = { subject: subj, level: lvl };
-      const currentStage = (stage || '').toString();
-      if (currentStage === 'init') {
-        promptId = 'tutor_area_list_prompt';
-        variables = { subject: subj, level: lvl, topic: tpc };
-      } else if (currentStage === 'area_content') {
-        promptId = 'tutor_area_teach_prompt';
-        const area = (selected_area || text || '').toString().trim();
-        variables = { subject: subj, level: lvl, topic: tpc, area };
-      } else if (currentStage === 'el10') {
-        promptId = 'tutor_el10_prompt';
-        variables = { subject: subj, level: lvl, topic: tpc, answer: (text || '').toString().trim() };
-      } else {
-        promptId = 'tutor_response_prompt';
-        variables = { subject: subj, level: lvl, question: (text || '').toString().trim(), topic: tpc };
-      }
-
-      console.log(`[TutorFn] stage=${currentStage} prompt_id=${promptId}`);
-      const promptDoc = await getTutorAIPrompt(promptId);
-      const template = typeof promptDoc?.content === 'string' ? promptDoc.content : '';
-      const finalPrompt = fillTemplateLoose(template, variables);
-      console.log(`[TutorFn] template_len=${template.length} preview=${finalPrompt.slice(0, 200).replace(/\n/g, ' ')}`);
-
-      // Debug logging: trace prompt resolution and final prompt payload
+      // Log cache usage
       try {
         await admin.firestore().collection('ai_logs').add({
           function: 'generateTutorResponse',
-          step: 'prompt_resolved',
+          step: 'cache_hit',
+          duration_ms: tTotal,
           stage: currentStage,
-          prompt_id: promptId,
-          template_len: template.length,
-          has_variables: Object.keys(variables || {}).length > 0,
-          preview: finalPrompt.slice(0, 240),
+          cache_key: cacheKey.substring(0, 16),
           timestamp: new Date().toISOString(),
         });
       } catch (_) { }
 
-      // OPTIMIZATION: Check cache before expensive LLM call
-      const cacheKey = generateCacheKey(subj, lvl, tpc, (text || '').trim(), currentStage);
-      const cachedResult = await getCachedResponse(cacheKey);
-      if (cachedResult) {
-        // Cache hit - return immediately
-        const tTotal = Date.now() - tStart;
-        console.log(`[TutorFn] Cache hit, returning in ${tTotal}ms`);
+      // Return cached response immediately (HTTP only, no Firestore write)
+      // Frontend will echo this via HTTP, avoiding duplicate messages
+      res.status(200).json({ ok: true, reply: cachedResult.reply, voice_url: cachedResult.voiceUrl, cached: true });
+      return; // Exit early, no LLM call needed
+    }
 
-        // Log cache usage
-        try {
-          await admin.firestore().collection('ai_logs').add({
-            function: 'generateTutorResponse',
-            step: 'cache_hit',
-            duration_ms: tTotal,
-            stage: currentStage,
-            cache_key: cacheKey.substring(0, 16),
-            timestamp: new Date().toISOString(),
-          });
-        } catch (_) { }
+    let llmText;
+    let hadError = false;
+    try {
+      // Always pass the exact Firestore template-derived prompt; no hardcoded system text
+      console.log(`[TutorFn] provider=${modelCfg?.provider} model=${modelCfg?.model}`);
 
-        // Return cached response immediately (HTTP only, no Firestore write)
-        // Frontend will echo this via HTTP, avoiding duplicate messages
-        res.status(200).json({ ok: true, reply: cachedResult.reply, voice_url: cachedResult.voiceUrl, cached: true });
-        return; // Exit early, no LLM call needed
-      }
+      // OPTIMIZATION: Use conversation history for context-aware responses
+      // Prioritize frontend-provided history (faster), fallback to Firestore
+      let messagesForLLM = [{ role: 'user', content: finalPrompt }];
 
-      let llmText;
-      let hadError = false;
-      try {
-        // Always pass the exact Firestore template-derived prompt; no hardcoded system text
-        console.log(`[TutorFn] provider=${modelCfg?.provider} model=${modelCfg?.model}`);
+      if (promptId === 'tutor_response_prompt') {
+        // Check if frontend sent conversation history
+        const frontendHistory = data.conversation_history || [];
 
-        // OPTIMIZATION: Fetch recent history to include system messages (notes)
-        // Only needed for 'tutor_response_prompt' (chat mode)
-        let messagesForLLM = [{ role: 'user', content: finalPrompt }];
+        if (frontendHistory.length > 0) {
+          // Use frontend-provided history (instant, no Firestore read)
+          console.log(`[TutorFn] Using ${frontendHistory.length} messages from frontend`);
 
-        if (promptId === 'tutor_response_prompt') {
+          const conversationMessages = frontendHistory.map(m => {
+            // Normalize role names to OpenAI format
+            let role = m.role || 'user';
+            if (role === 'ai' || role === 'assistant') {
+              role = 'assistant';
+            } else if (role === 'student') {
+              role = 'user';
+            }
+            return { role, content: m.content || '' };
+          }).filter(m => m.content); // Remove empty messages
+
+          // Prepend conversation awareness instruction to the prompt
+          const contextAwarePrompt = `IMPORTANT: This is a continuation of an ongoing conversation. Reference and build upon what has already been discussed. Do not re-explain topics that were already covered. Acknowledge previous questions and answers.\n\n${finalPrompt}`;
+
+          messagesForLLM = [
+            ...conversationMessages,
+            { role: 'user', content: contextAwarePrompt }
+          ];
+        } else {
+          // Fallback: Fetch from Firestore (slower but works)
+          console.log(`[TutorFn] No frontend history, fetching from Firestore`);
           try {
             const historySnap = await messagesCol
               .orderBy('createdAt', 'desc')
-              .limit(20)
+              .limit(10)
               .get();
 
-            const history = [];
+            const conversationHistory = [];
             historySnap.forEach(doc => {
               const d = doc.data();
               const role = d.role || d.sender || 'user';
               const content = d.content || '';
-              // Include system messages (notes/OCR) and user/assistant chat
-              if (content && (role === 'system' || role === 'user' || role === 'assistant')) {
-                history.unshift({ role, content });
+
+              // Map roles to OpenAI format
+              let mappedRole = role;
+              if (role === 'ai' || role === 'assistant') {
+                mappedRole = 'assistant';
+              } else if (role === 'student' || role === 'user') {
+                mappedRole = 'user';
+              } else if (role === 'system') {
+                mappedRole = 'system';
+              }
+
+              // Only include conversation messages (user/assistant)
+              if (content && (mappedRole === 'user' || mappedRole === 'assistant')) {
+                conversationHistory.unshift({ role: mappedRole, content });
               }
             });
 
-            const systemContext = history
-              .filter(m => m.role === 'system')
-              .map(m => `[Context/Note]: ${m.content}`)
-              .join('\n\n');
+            if (conversationHistory.length > 0) {
+              const contextAwarePrompt = `IMPORTANT: This is a continuation of an ongoing conversation. Reference and build upon what has already been discussed. Do not re-explain topics that were already covered. Acknowledge previous questions and answers.\n\n${finalPrompt}`;
 
-            if (systemContext) {
-              // Inject notes into the prompt
-              const modifiedPrompt = `${finalPrompt}\n\n=== STUDY NOTES ===\n${systemContext}\n\n=== END NOTES ===\n(Answer based on the notes above)`;
-              messagesForLLM = [{ role: 'user', content: modifiedPrompt }];
+              messagesForLLM = [
+                ...conversationHistory,
+                { role: 'user', content: contextAwarePrompt }
+              ];
             }
           } catch (e) {
-            console.error('Error fetching history:', e);
+            console.error('Error fetching history from Firestore:', e);
+            // Continue with single message
           }
         }
 
-        const tLLMStart = Date.now();
-        // Enforce strict timeout for LLM call to avoid UI spinner ending without a message
-        llmText = await Promise.race([
-          callLLMProvider(modelCfg, messagesForLLM),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('LLM call timeout after 55000ms')), 55000)),
-        ]);
-        const tLLMDur = Date.now() - tLLMStart;
-        try {
-          await admin.firestore().collection('ai_logs').add({
+        console.log(`[TutorFn] Sending ${messagesForLLM.length} messages to LLM`);
+      }
+
+      const tLLMStart = Date.now();
+      // Enforce strict timeout for LLM call to avoid UI spinner ending without a message
+      llmText = await Promise.race([
+        callLLMProvider(modelCfg, messagesForLLM),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('LLM call timeout after 55000ms')), 55000)),
+      ]);
+      const tLLMDur = Date.now() - tLLMStart;
+      try {
+        await admin.firestore().collection('ai_logs').add({
+          function: 'generateTutorResponse',
+          step: 'LLM_call_duration',
+          duration_ms: tLLMDur,
+          provider: modelCfg?.provider || 'unknown',
+          model: modelCfg?.model || 'unknown',
+          prompt_id: promptId,
+          stage: currentStage,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (_) { }
+      try {
+        await admin
+          .firestore()
+          .collection('ai_logs')
+          .add({
             function: 'generateTutorResponse',
-            step: 'LLM_call_duration',
-            duration_ms: tLLMDur,
+            step: 'LLM_call_success',
             provider: modelCfg?.provider || 'unknown',
             model: modelCfg?.model || 'unknown',
             prompt_id: promptId,
             stage: currentStage,
             timestamp: new Date().toISOString(),
           });
-        } catch (_) { }
+      } catch (_) { }
+    } catch (e) {
+      // Fallback: try next provider if defined from tutor_ai settings
+      const fallbacks = tutorSettings?.fallbackProviderOrder || [];
+      const current = modelCfg.provider || 'openai';
+      const nextProviders = fallbacks.filter((p) => p !== current);
+      let success = false;
+      for (const pid of nextProviders) {
         try {
-          await admin
-            .firestore()
-            .collection('ai_logs')
-            .add({
-              function: 'generateTutorResponse',
-              step: 'LLM_call_success',
-              provider: modelCfg?.provider || 'unknown',
-              model: modelCfg?.model || 'unknown',
-              prompt_id: promptId,
-              stage: currentStage,
-              timestamp: new Date().toISOString(),
-            });
-        } catch (_) { }
-      } catch (e) {
-        // Fallback: try next provider if defined from tutor_ai settings
-        const fallbacks = tutorSettings?.fallbackProviderOrder || [];
-        const current = modelCfg.provider || 'openai';
-        const nextProviders = fallbacks.filter((p) => p !== current);
-        let success = false;
-        for (const pid of nextProviders) {
+          const altModelCfg = await loadTutorProviderConfig(pid);
+          llmText = await callLLMProvider(altModelCfg, finalPrompt);
+          success = true;
           try {
-            const altModelCfg = await loadTutorProviderConfig(pid);
-            llmText = await callLLMProvider(altModelCfg, finalPrompt);
-            success = true;
-            try {
-              await admin
-                .firestore()
-                .collection('ai_logs')
-                .add({
-                  function: 'generateTutorResponse',
-                  step: 'LLM_fallback_success',
-                  provider: altModelCfg?.provider || pid,
-                  model: altModelCfg?.model || 'unknown',
-                  error: e.message,
-                  timestamp: new Date().toISOString(),
-                });
-            } catch (_) { }
-            break;
-          } catch (_) {
-            // continue
-          }
-        }
-        if (!success) {
-          await db.collection('ai_logs').add({ function: 'generateTutorResponse', step: 'LLM', error: e.message, timestamp: new Date().toISOString() });
-          llmText = 'I’m having trouble generating a response right now. Please try again in a moment.';
-          hadError = true;
-        }
-      }
-
-      // Guard: return a friendly fallback when LLM result is empty
-      if (!llmText || !llmText.toString().trim()) {
-        try {
-          const errDoc = await getTutorAIPrompt('error_prompt');
-          const fallbackText = (errDoc?.content || '').trim();
-          llmText = fallbackText || 'Sorry, I could not load study areas right now. Please try again.';
+            await admin
+              .firestore()
+              .collection('ai_logs')
+              .add({
+                function: 'generateTutorResponse',
+                step: 'LLM_fallback_success',
+                provider: altModelCfg?.provider || pid,
+                model: altModelCfg?.model || 'unknown',
+                error: e.message,
+                timestamp: new Date().toISOString(),
+              });
+          } catch (_) { }
+          break;
         } catch (_) {
-          llmText = 'Sorry, I could not load study areas right now. Please try again.';
+          // continue
         }
+      }
+      if (!success) {
+        await db.collection('ai_logs').add({ function: 'generateTutorResponse', step: 'LLM', error: e.message, timestamp: new Date().toISOString() });
+        llmText = 'I’m having trouble generating a response right now. Please try again in a moment.';
         hadError = true;
-        try {
-          await admin.firestore().collection('ai_logs').add({
-            function: 'generateTutorResponse',
-            step: 'empty_llm_fallback',
-            stage: currentStage,
-            prompt_id: promptId,
-            timestamp: new Date().toISOString(),
-          });
-        } catch (_) { }
       }
+    }
 
-      // Enforce output format for 'init' stage per Firestore prompt without altering list content
-      if (currentStage === 'init' && typeof llmText === 'string') {
-        const introLine = 'For the topic you selected at your level, here are the key study areas you should focus on:';
-        const closingLine = 'Let me know if you want explanations for any of these areas.';
-
-        // Remove legacy guidance line if present
-        llmText = llmText.replace(/\s*Reply with the number or name of an area to start, or type a different area not listed\.?\s*/i, '').trim();
-
-        // Prepend intro if missing
-        const hasIntro = llmText.toLowerCase().includes(introLine.toLowerCase());
-        if (!hasIntro) {
-          llmText = `${introLine}\n\n${llmText}`.trim();
-        }
-
-        // Append closing if missing
-        const hasClosing = llmText.toLowerCase().includes(closingLine.toLowerCase());
-        if (!hasClosing) {
-          llmText = `${llmText}\n\n${closingLine}`.trim();
-        }
+    // Guard: return a friendly fallback when LLM result is empty
+    if (!llmText || !llmText.toString().trim()) {
+      try {
+        const errDoc = await getTutorAIPrompt('error_prompt');
+        const fallbackText = (errDoc?.content || '').trim();
+        llmText = fallbackText || 'Sorry, I could not load study areas right now. Please try again.';
+      } catch (_) {
+        llmText = 'Sorry, I could not load study areas right now. Please try again.';
       }
-
-      // Ensure the LLM output follows the Firestore prompt format exactly.
-      // Removed TTS generation from response path - now runs in background
-      // See background TTS generation below (after HTTP response)
-      const voiceUrl = null; // TTS will be generated in background, not blocking response
-
-      // OPTIMIZATION: Return HTTP response IMMEDIATELY, then save to Firestore in background
-      // This reduces latency by ~100-200ms (Firestore write time)
-      const tTotal = Date.now() - tStart;
-
-      // Send response to client first (HTTP only, no Firestore write to avoid duplicates)
-      // Frontend will echo this and write to Firestore, preventing double messages
-      res.status(200).json({ ok: true, reply: llmText, voice_url: voiceUrl });
-
-      // Background: Only cache and log (no Firestore message write)
-      Promise.all([
-        admin.firestore().collection('ai_logs').add({
+      hadError = true;
+      try {
+        await admin.firestore().collection('ai_logs').add({
           function: 'generateTutorResponse',
-          step: 'function_total_duration',
-          duration_ms: tTotal,
+          step: 'empty_llm_fallback',
           stage: currentStage,
           prompt_id: promptId,
           timestamp: new Date().toISOString(),
-        }).catch(() => { }),
-        // OPTIMIZATION: Cache the response for future queries
-        setCachedResponse(cacheKey, llmText, voiceUrl, currentStage),
-      ]).catch(err => {
-        console.error('Background cache/log error:', err);
-      });
-
-      // OPTIMIZATION 2 (Strategy 2): Background TTS Pre-generation
-      // Generate TTS in the background so it's ready when user clicks the speaker icon
-      // This makes TTS feel instant (0s wait time)
-      if (llmText && llmText.length > 10 && llmText.length < 5000) {
-        const https = require('https');
-        const ttsPayload = JSON.stringify({
-          uid,
-          sessionId,
-          text: llmText.substring(0, 4000), // Limit to 4000 chars
-          language: language || 'en-US'
         });
+      } catch (_) { }
+    }
 
-        const ttsOptions = {
-          hostname: 'us-central1-akeko-b7b96.cloudfunctions.net',
-          port: 443,
-          path: '/generateTTS',
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(ttsPayload)
-          }
-        };
+    // Enforce output format for 'init' stage per Firestore prompt without altering list content
+    if (currentStage === 'init' && typeof llmText === 'string') {
+      const introLine = 'For the topic you selected at your level, here are the key study areas you should focus on:';
+      const closingLine = 'Let me know if you want explanations for any of these areas.';
 
-        // Fire-and-forget TTS generation (don't wait for response)
-        const ttsReq = https.request(ttsOptions, () => { });
-        ttsReq.on('error', () => { }); // Silent fail
-        ttsReq.write(ttsPayload);
-        ttsReq.end();
-        console.log('[TutorResponse] Background TTS generation triggered');
+      // Remove legacy guidance line if present
+      llmText = llmText.replace(/\s*Reply with the number or name of an area to start, or type a different area not listed\.?\s*/i, '').trim();
+
+      // Prepend intro if missing
+      const hasIntro = llmText.toLowerCase().includes(introLine.toLowerCase());
+      if (!hasIntro) {
+        llmText = `${introLine}\n\n${llmText}`.trim();
       }
 
-      // Note: We don't return here because we already sent the response above
-    } catch (err) {
-      console.error('generateTutorResponse error:', err);
-      return res.status(500).json({ error: err.message || 'Internal error' });
+      // Append closing if missing
+      const hasClosing = llmText.toLowerCase().includes(closingLine.toLowerCase());
+      if (!hasClosing) {
+        llmText = `${llmText}\n\n${closingLine}`.trim();
+      }
     }
-  });
+
+    // Ensure the LLM output follows the Firestore prompt format exactly.
+    // Removed TTS generation from response path - now runs in background
+    // See background TTS generation below (after HTTP response)
+    const voiceUrl = null; // TTS will be generated in background, not blocking response
+
+    // OPTIMIZATION: Return HTTP response IMMEDIATELY, then save to Firestore in background
+    // This reduces latency by ~100-200ms (Firestore write time)
+    const tTotal = Date.now() - tStart;
+
+    // Send response to client first (HTTP only, no Firestore write to avoid duplicates)
+    // Frontend will echo this and write to Firestore, preventing double messages
+    res.status(200).json({ ok: true, reply: llmText, voice_url: voiceUrl });
+
+    // Background: Only cache and log (no Firestore message write)
+    Promise.all([
+      admin.firestore().collection('ai_logs').add({
+        function: 'generateTutorResponse',
+        step: 'function_total_duration',
+        duration_ms: tTotal,
+        stage: currentStage,
+        prompt_id: promptId,
+        timestamp: new Date().toISOString(),
+      }).catch(() => { }),
+      // OPTIMIZATION: Cache the response for future queries
+      setCachedResponse(cacheKey, llmText, voiceUrl, currentStage),
+    ]).catch(err => {
+      console.error('Background cache/log error:', err);
+    });
+
+    // OPTIMIZATION 2 (Strategy 2): Background TTS Pre-generation
+    // Generate TTS in the background so it's ready when user clicks the speaker icon
+    // This makes TTS feel instant (0s wait time)
+    if (llmText && llmText.length > 10 && llmText.length < 5000) {
+      const https = require('https');
+      const ttsPayload = JSON.stringify({
+        uid,
+        sessionId,
+        text: llmText.substring(0, 4000), // Limit to 4000 chars
+        language: language || 'en-US'
+      });
+
+      const ttsOptions = {
+        hostname: 'us-central1-akeko-b7b96.cloudfunctions.net',
+        port: 443,
+        path: '/generateTTS',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(ttsPayload)
+        }
+      };
+
+      // Fire-and-forget TTS generation (don't wait for response)
+      const ttsReq = https.request(ttsOptions, () => { });
+      ttsReq.on('error', () => { }); // Silent fail
+      ttsReq.write(ttsPayload);
+      ttsReq.end();
+      console.log('[TutorResponse] Background TTS generation triggered');
+    }
+
+    // Note: We don't return here because we already sent the response above
+  } catch (err) {
+    console.error('generateTutorResponse error:', err);
+    return res.status(500).json({ error: err.message || 'Internal error' });
+  }
+});

@@ -549,6 +549,38 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         _mode = 'study';
       } catch (_) {}
     }
+    
+    // OPTIMIZATION: Fetch recent conversation history for context
+    List<Map<String, String>> recentHistory = [];
+    try {
+      final historySnap = await _db
+        .collection('users')
+        .doc(user.uid)
+        .collection('tutor_sessions')
+        .doc(widget.sessionId)
+        .collection('messages')
+        .orderBy('createdAt', descending: true)
+        .limit(10) // Last 5 exchanges (10 messages)
+        .get();
+      
+      for (var doc in historySnap.docs) {
+        final data = doc.data();
+        final role = data['role'] ?? data['sender'] ?? 'user';
+        final content = data['content'] ?? '';
+        // Only include user and assistant messages for conversation context
+        if (content.isNotEmpty && (role == 'user' || role == 'assistant' || role == 'ai' || role == 'student')) {
+          recentHistory.insert(0, {
+            'role': role,
+            'content': content,
+          });
+        }
+      }
+      debugPrint('[TutorSend] Fetched ${recentHistory.length} messages for context');
+    } catch (e) {
+      debugPrint('[TutorSend] Failed to fetch history: $e');
+      // Continue without history - backend will fetch from Firestore as fallback
+    }
+    
     final payload = {
       'uid': user.uid,
       'sessionId': widget.sessionId,
@@ -558,6 +590,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       'text': text.trim(),
       'input_type': 'text',
       'stage': stage,
+      'conversation_history': recentHistory, // NEW: Send conversation context
       ...extra,
     };
     // Run without awaiting and with timeout
