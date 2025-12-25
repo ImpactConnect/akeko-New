@@ -34,6 +34,8 @@ if (EXAM_ONLY) {
     // Resume Enhancements
     exports.analyzeKeywords = require('./resumeEnhancements').analyzeKeywords;
     exports.generateCoverLetter = require('./resumeEnhancements').generateCoverLetter;
+    // Resume Optimizer
+    exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
     // Carousel seeder
     exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions

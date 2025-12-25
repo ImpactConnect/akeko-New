@@ -252,6 +252,8 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
             content: Text('❌ Failed to generate: ${e.toString().contains('SocketException') ? 'Network error' : e.toString()}'),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
           ),
         );
       }
@@ -396,6 +398,8 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
           content: Text('✅ Cover letter copied to clipboard!'),
           backgroundColor: Colors.green,
           duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.only(bottom: 100, left: 16, right: 16),
         ),
       );
     }
@@ -466,6 +470,8 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
             content: Text('✅ Saved to Downloads/$fileName'),
             backgroundColor: Colors.green,
             duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
             action: SnackBarAction(
               label: 'OK',
               textColor: Colors.white,
@@ -482,6 +488,8 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
             content: Text('❌ Export failed: ${e.toString().contains('permission') ? 'Storage permission denied' : 'Error saving file'}'),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
           ),
         );
       }

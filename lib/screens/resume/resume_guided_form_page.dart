@@ -78,8 +78,10 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
   }
 
   void _loadInitialData() {
-    final d = widget.initialData!;
+    final d = widget.initialData;
+    if (d == null) return;
     setState(() {
+      // Contact  info - safely handle null values
       _firstName.text = (d['contact']?['firstName'] ?? '').toString();
       _lastName.text = (d['contact']?['lastName'] ?? '').toString();
       _email.text = (d['contact']?['email'] ?? '').toString();
@@ -89,24 +91,70 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
       _github.text = (d['contact']?['github'] ?? '').toString();
       _portfolio.text = (d['contact']?['portfolio'] ?? '').toString();
       _summary.text = (d['summary'] ?? '').toString();
-      _profileImage = d['profilePicture'];
-
+      _profileImage = d['profilePicture']?.toString();
+      
+      // Education - safely convert with null checks
       if (d['education'] is List) {
-        _education = List<Map<String, String>>.from(
-            (d['education'] as List).map((e) => Map<String, String>.from(e)));
+        _education = (d['education'] as List).map((e) {
+          if (e is Map) {
+            // Convert all values to strings, handling nulls
+            return Map<String, String>.from(
+              e.map((key, value) => MapEntry(key.toString(), (value ?? '').toString()))
+            );
+          }
+          return <String, String>{};
+        }).toList();
       }
+      
+      // Experience - safely convert with null checks  
       if (d['experience'] is List) {
-        _experience = List<Map<String, String>>.from(
-            (d['experience'] as List).map((e) => Map<String, String>.from(e)));
+        _experience = (d['experience'] as List).map((e) {
+          if (e is Map) {
+            // Handle achievements array
+            Map<String, dynamic> expMap = Map<String, dynamic>.from(e);
+            if (expMap['achievements'] is List) {
+              expMap['achievements'] = (expMap['achievements'] as List)
+                  .map((a) => (a ?? '').toString())
+                  .join('\n');
+            }
+            // Convert all values to strings
+            return Map<String, String>.from(
+              expMap.map((key, value) => MapEntry(key.toString(), (value ?? '').toString()))
+            );
+          }
+          return <String, String>{};
+        }).toList();
       }
+      
+      // Skills - safely handle null arrays
       if (d['skills'] != null) {
-        _technicalSkills.addAll(List<String>.from(d['skills']['technical'] ?? []));
-        _softSkills.addAll(List<String>.from(d['skills']['soft'] ?? []));
-        _languages.addAll(List<String>.from(d['skills']['languages'] ?? []));
+        if (d['skills']['technical'] is List) {
+          _technicalSkills.addAll(
+            (d['skills']['technical'] as List).map((e) => (e ?? '').toString())
+          );
+        }
+        if (d['skills']['soft'] is List) {
+          _softSkills.addAll(
+            (d['skills']['soft'] as List).map((e) => (e ?? '').toString())
+          );
+        }
+        if (d['skills']['languages'] is List) {
+          _languages.addAll(
+            (d['skills']['languages'] as List).map((e) => (e ?? '').toString())
+          );
+        }
       }
+      
+      // Certifications - safely convert with null checks
       if (d['certifications'] is List) {
-        _certs = List<Map<String, String>>.from(
-            (d['certifications'] as List).map((e) => Map<String, String>.from(e)));
+        _certs = (d['certifications'] as List).map((e) {
+          if (e is Map) {
+            return Map<String, String>.from(
+              e.map((key, value) => MapEntry(key.toString(), (value ?? '').toString()))
+            );
+          }
+          return <String, String>{};
+        }).toList();
       }
       if (d['target'] != null) {
         _targetTitles.addAll(List<String>.from(d['target']['titles'] ?? []));
