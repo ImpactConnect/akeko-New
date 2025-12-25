@@ -46,6 +46,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
   final _technicalSkills = <String>[];
   final _softSkills = <String>[];
   final _languages = <String>[];
+  final _tools = <String>[]; // Separate tools field
 
   // Step 5: Certifications & Awards
   List<Map<String, String>> _certs = [];
@@ -143,6 +144,11 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
             (d['skills']['languages'] as List).map((e) => (e ?? '').toString())
           );
         }
+        if (d['skills']['tools'] is List) {
+          _tools.addAll(
+            (d['skills']['tools'] as List).map((e) => (e ?? '').toString())
+          );
+        }
       }
       
       // Certifications - safely convert with null checks
@@ -218,6 +224,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           'technical': _technicalSkills,
           'soft': _softSkills,
           'languages': _languages,
+          'tools': _tools,
         },
       };
 
@@ -696,6 +703,17 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
             onChanged: (tags) {
               setState(() {
                 _languages
+                  ..clear()
+                  ..addAll(tags);
+              });
+            }),
+        const SizedBox(height: 16),
+        _TagEditor(
+            label: 'Tools',
+            tags: _tools,
+            onChanged: (tags) {
+              setState(() {
+                _tools
                   ..clear()
                   ..addAll(tags);
               });

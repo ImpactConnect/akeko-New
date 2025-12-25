@@ -291,27 +291,30 @@ class _ResumeExistingOptimizePageState
               ),
             ],
             
-            // Extracted text preview
+            // Success indicator (no preview)
             if (_extractedText != null && _extractedText!.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Text(
-                'Extracted Text Preview',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
               Container(
-                height: 150,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey[300]!),
+                  color: Colors.green[50],
                   borderRadius: BorderRadius.circular(8),
-                  color: Colors.grey[50],
+                  border: Border.all(color: Colors.green[200]!),
                 ),
-                child: SingleChildScrollView(
-                  child: Text(
-                    _extractedText!,
-                    style: const TextStyle(fontSize: 12, height: 1.5),
-                  ),
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.green[700], size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Resume text extracted successfully - ${_extractedText!.split(' ').length} words',
+                        style: TextStyle(
+                          color: Colors.green[900],
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -410,29 +413,31 @@ class _ResumeExistingOptimizePageState
               },
             ),
             
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
             
-            // Template Selection
-            const Text(
-              'Select Resume Template',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: _template,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            // Info note about templates
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue[50],
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.blue[200]!),
               ),
-              items: const [
-                DropdownMenuItem(value: 'ATS', child: Text('ATS')),
-                DropdownMenuItem(value: 'Modern', child: Text('Modern')),
-                DropdownMenuItem(value: 'One-page', child: Text('One-page')),
-                DropdownMenuItem(value: 'Skill-based', child: Text('Skill-based')),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _template = v);
-              },
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: Colors.blue[700], size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'All 4 resume formats (ATS, Modern, One-page, Skill-based) will be generated',
+                      style: TextStyle(
+                        color: Colors.blue[900],
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             
             const SizedBox(height: 24),

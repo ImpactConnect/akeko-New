@@ -1377,6 +1377,7 @@ class _AtsLayout extends StatelessWidget {
     final education = _getList(data['education']);
     final experience = _getList(data['experience']);
     final skills = _getSkills(data['skills']);
+    final tools = _getTools(data['skills']);
 
     return Padding(
       padding: const EdgeInsets.all(48),
@@ -1423,11 +1424,27 @@ class _AtsLayout extends StatelessWidget {
           if (skills.isNotEmpty) ...[
             _SectionHeader(title: 'Skills'),
             Text(skills.join(' • '), style: const TextStyle(height: 1.5)),
+            if (tools.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('Tools: ${tools.join(' • ')}', 
+                   style: const TextStyle(height: 1.5, fontStyle: FontStyle.italic)),
+            ],
           ],
         ],
       ),
     );
   }
+}
+
+// Helper function to extract tools from skills
+List<String> _getTools(dynamic skillsData) {
+  if (skillsData is Map && skillsData['tools'] is List) {
+    return (skillsData['tools'] as List)
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+  return [];
 }
 
 class _ModernLayout extends StatelessWidget {
@@ -1447,6 +1464,7 @@ class _ModernLayout extends StatelessWidget {
     final education = _getList(data['education']);
     final experience = _getList(data['experience']);
     final skills = _getSkills(data['skills']);
+    final tools = _getTools(data['skills']);
 
     return IntrinsicHeight(
       child: Row(
@@ -1513,6 +1531,38 @@ class _ModernLayout extends StatelessWidget {
                           .toList(),
                     )
                   ]),
+                if (tools.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Tools',
+                            style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                fontStyle: FontStyle.italic,
+                                letterSpacing: 0.8)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: tools
+                              .map((s) => Chip(
+                                    label: Text(s,
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Color(0xFF2C3E50))),
+                                    backgroundColor: Colors.white70,
+                                    padding: EdgeInsets.zero,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ))
+                              .toList(),
+                        )
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 48),
                 if (education.isNotEmpty)
                   _ModernSidebarSection(title: 'Education', children: [
@@ -1643,6 +1693,7 @@ class _OnePageLayout extends StatelessWidget {
     final education = _getList(data['education']);
     final experience = _getList(data['experience']);
     final skills = _getSkills(data['skills']);
+    final tools = _getTools(data['skills']);
 
     return Padding(
       padding: const EdgeInsets.all(40),
@@ -1826,6 +1877,7 @@ class _SkillBasedLayout extends StatelessWidget {
     final education = _getList(data['education']);
     final experience = _getList(data['experience']);
     final skills = _getSkills(data['skills']);
+    final tools = _getTools(data['skills']);
 
     return Padding(
       padding: const EdgeInsets.all(40),
@@ -1864,6 +1916,23 @@ class _SkillBasedLayout extends StatelessWidget {
                       ))
                   .toList(),
             ),
+            if (tools.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('Tools', 
+                  style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: tools
+                    .map((s) => Chip(
+                          label: Text(s,
+                              style: const TextStyle(color: Colors.white, fontSize: 12)),
+                          backgroundColor: Colors.teal.shade300,
+                        ))
+                    .toList(),
+              ),
+            ],
             const SizedBox(height: 32),
           ],
 
