@@ -205,31 +205,32 @@ Focus on:
     };
 }
 
-// Helper: Generate cover letter content\nasync function generateCoverLetterContent(resumeData, jobTitle, company, industry, jobDescription, tone, companyAddress, candidateInfo) {
-const providerCfg = await getResumeProviderConfig();
+// Helper: Generate cover letter content
+async function generateCoverLetterContent(resumeData, jobTitle, company, industry, jobDescription, tone, companyAddress, candidateInfo) {
+    const providerCfg = await getResumeProviderConfig();
 
-const toneGuidance = {
-    formal: 'Use very formal, traditional business language. Address as "Dear Hiring Manager".',
-    professional: 'Use professional but warm language. Be conversational yet respectful.',
-    casual: 'Use friendly, approachable language while maintaining professionalism.'
-};
+    const toneGuidance = {
+        formal: 'Use very formal, traditional business language. Address as "Dear Hiring Manager".',
+        professional: 'Use professional but warm language. Be conversational yet respectful.',
+        casual: 'Use friendly, approachable language while maintaining professionalism.'
+    };
 
-// Extract key qualifications and skills
-const technicalSkills = (resumeData.skills?.technical || []).join(', ');
-const softSkills = (resumeData.skills?.soft || []).join(', ');
+    // Extract key qualifications and skills
+    const technicalSkills = (resumeData.skills?.technical || []).join(', ');
+    const softSkills = (resumeData.skills?.soft || []).join(', ');
 
-// Extract education highlights
-const education = resumeData.education || [];
-const highestDegree = education.length > 0 ? education[0].degree + ' in ' + education[0].field : '';
+    // Extract education highlights
+    const education = resumeData.education || [];
+    const highestDegree = education.length > 0 ? education[0].degree + ' in ' + education[0].field : '';
 
-// Extract top 3 experiences with achievements
-const experiences = (resumeData.experience || []).slice(0, 3).map(exp => ({
-    title: exp.title,
-    company: exp.company,
-    achievements: exp.achievements || exp.responsibilities
-}));
+    // Extract top 3 experiences with achievements
+    const experiences = (resumeData.experience || []).slice(0, 3).map(exp => ({
+        title: exp.title,
+        company: exp.company,
+        achievements: exp.achievements || exp.responsibilities
+    }));
 
-const prompt = `You are a professional cover letter writer. Create a compelling, tailored cover letter for this job application.
+    const prompt = `You are a professional cover letter writer. Create a compelling, tailored cover letter for this job application.
 
 CANDIDATE INFORMATION:
 Name: ${resumeData.fullName || resumeData.name || candidateInfo.name || '[Your Name]'}
@@ -263,31 +264,31 @@ CRITICAL: Extract and weave in specific metrics, technologies, and achievements 
 
 Return ONLY the letter body text (exclude addresses and dates - those will be added separately).`;
 
-const coverLetterText = await callLLMGeneric({
-    providerId: providerCfg.providerId,
-    apiBase: providerCfg.apiBase,
-    apiKey: providerCfg.apiKey,
-    model: providerCfg.model,
-    temperature: 0.7,
-    maxTokens: 1000,
-}, [{ role: 'user', content: prompt }]);
+    const coverLetterText = await callLLMGeneric({
+        providerId: providerCfg.providerId,
+        apiBase: providerCfg.apiBase,
+        apiKey: providerCfg.apiKey,
+        model: providerCfg.model,
+        temperature: 0.7,
+        maxTokens: 1000,
+    }, [{ role: 'user', content: prompt }]);
 
-// Parse into sections (simple split by paragraph)
-const paragraphs = coverLetterText.trim().split('\n\n').filter(p => p.trim());
+    // Parse into sections (simple split by paragraph)
+    const paragraphs = coverLetterText.trim().split('\n\n').filter(p => p.trim());
 
-return {
-    fullText: coverLetterText.trim(),
-    sections: {
-        introduction: paragraphs[0] || '',
-        body: paragraphs.slice(1, -1).join('\n\n') || '',
-        closing: paragraphs[paragraphs.length - 1] || ''
-    },
-    metadata: {
-        jobTitle,
-        company,
-        industry,
-        tone,
-        generatedAt: new Date().toISOString()
-    }
-};
+    return {
+        fullText: coverLetterText.trim(),
+        sections: {
+            introduction: paragraphs[0] || '',
+            body: paragraphs.slice(1, -1).join('\n\n') || '',
+            closing: paragraphs[paragraphs.length - 1] || ''
+        },
+        metadata: {
+            jobTitle,
+            company,
+            industry,
+            tone,
+            generatedAt: new Date().toISOString()
+        }
+    };
 }

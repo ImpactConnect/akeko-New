@@ -240,6 +240,12 @@ service cloud.firestore {
         allow read: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
         allow create, update, delete: if false;
       }
+      
+      // Cover Letters subcollection (owner-only)
+      match /coverLetters/{letterId} {
+        // Allow owner to read/write their cover letters
+        allow read, write: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
+      }
     }
 
     // Exam Prep — sessions stored under exam_prep/sessions/items/{sessionId}

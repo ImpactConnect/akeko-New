@@ -3,6 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:path_provider/path_provider.dart';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils/constants.dart';
 
 class CoverLetterBottomSheet extends StatefulWidget {
@@ -20,6 +25,8 @@ class CoverLetterBottomSheet extends StatefulWidget {
 }
 
 class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
+  final _db = FirebaseFirestore.instance;
+  
   // Job details
   final _jobTitleController = TextEditingController();
   final _companyController = TextEditingController();
@@ -48,7 +55,63 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
   @override
   void initState() {
     super.initState();
+    _loadCachedLetter();
+  }
+
+  Future<void> _loadCachedLetter() async {
+    // First, prefill from resume data
     _prefillFromResume();
+    
+    // Then, load any cached cover letter data
+    try {
+      final doc = await _db
+          .collection('resumes')
+          .doc(widget.resumeId)
+          .collection('coverLetters')
+          .doc('latest')
+          .get();
+
+      if (doc.exists && mounted) {
+        final data = doc.data()!;
+        
+        setState(() {
+          // Only override if we have cached data
+          if (data['jobTitle'] != null) {
+            _jobTitleController.text = data['jobTitle'] ?? '';
+          }
+          if (data['company'] != null) {
+            _companyController.text = data['company'] ?? '';
+          }
+          if (data['industry'] != null) {
+            _industryController.text = data['industry'] ?? '';
+          }
+          if (data['jobDescription'] != null) {
+            _jobDescriptionController.text = data['jobDescription'] ?? '';
+          }
+          if (data['companyAddress'] != null) {
+            _companyAddressController.text = data['companyAddress'] ?? '';
+          }
+          if (data['companyCity'] != null) {
+            _companyCityController.text = data['companyCity'] ?? '';
+          }
+          if (data['companyState'] != null) {
+            _companyStateController.text = data['companyState'] ?? '';
+          }
+          if (data['companyZip'] != null) {
+            _companyZipController.text = data['companyZip'] ?? '';
+          }
+          if (data['tone'] != null) {
+            _selectedTone = data['tone'] ?? 'professional';
+          }
+          if (data['generatedLetter'] != null && data['generatedLetter'].toString().isNotEmpty) {
+            _coverLetterController.text = data['generatedLetter'] ?? '';
+            _generated = true;
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading cached cover letter: $e');
+    }
   }
 
   void _prefillFromResume() {
@@ -175,14 +238,21 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
           _coverLetterController.text = formattedLetter;
           _generated = true;
         });
+        
+        // Save to Firestore for future sessions
+        await _saveCoverLetterToFirestore(formattedLetter);
       } else {
-        throw Exception('Failed: ${response.statusCode}');
+        throw Exception('Server returned: ${response.statusCode}');
       }
     } catch (e) {
       debugPrint('Error generating cover letter: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to generate: $e')),
+          SnackBar(
+            content: Text('❌ Failed to generate: ${e.toString().contains('SocketException') ? 'Network error' : e.toString()}'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
         );
       }
     } finally {
@@ -191,7 +261,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
   }
 
   String _formatCoverLetter(String content, String generatedAt) {
-    final date = DateFormat('MMMM d, yyyy').format(DateTime.parse(generatedAt));
+    final date = DateFormat('MMMM d, yyyy').format(DateTime.now());
     final candidateName = _candidateNameController.text.trim();
     final candidateAddress = _candidateAddressController.text.trim();
     final candidateCity = _candidateCityController.text.trim();
@@ -206,7 +276,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
     
     final buffer = StringBuffer();
     
-    // Candidate info
+    // Candidate info (only if data exists)
     if (candidateName.isNotEmpty) {
       buffer.writeln(candidateName);
     }
@@ -223,11 +293,14 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
       buffer.writeln(candidateEmail);
     }
     
-    buffer.writeln();
+    if (candidateName.isNotEmpty || candidateAddress.isNotEmpty) {
+      buffer.writeln();
+    }
+    
     buffer.writeln(date);
     buffer.writeln();
     
-    // Company info
+    // Company info (only if data exists)
     if (companyAddress.isNotEmpty || companyCity.isNotEmpty) {
       buffer.writeln('Hiring Manager');
       if (companyName.isNotEmpty) {
@@ -237,25 +310,182 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
         buffer.writeln(companyAddress);
       }
       if (companyCity.isNotEmpty || companyState.isNotEmpty) {
-        buffer.writeln('$companyCity, $companyState $companyZip'.trim());
+        final cityStateZip = [companyCity, companyState, companyZip]
+            .where((s) => s.isNotEmpty)
+            .join(' ')
+            .trim();
+        if (cityStateZip.isNotEmpty) {
+          buffer.writeln(cityStateZip);
+        }
       }
       buffer.writeln();
     }
     
-    // Letter content
-    buffer.writeln(content);
+    // Letter content (clean up placeholders, signatures, AND duplicate names)
+    String cleanContent = content
+        .replaceAll('[Your Name]', '')
+        .replaceAll('[Your Address]', '')
+        .replaceAll('[City, State, Zip]', '')
+        .replaceAll('[Email Address]', '')
+        .replaceAll('[Phone Number]', '')
+        .replaceAll('[Date]', '')
+        .replaceAll('[Company Address]', '')
+        .replaceAll('[Company Name]', '')
+        .replaceAll('[Hiring Manager]', '')
+        // Remove AI-generated signatures to prevent duplicates
+        .replaceAll(RegExp(r'Warm regards,?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'Best regards,?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'Sincerely,?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'Regards,?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n'); // Remove extra blank lines
+    
+    // Remove candidate name from end if AI added it
+    if (candidateName.isNotEmpty) {
+      cleanContent = cleanContent.replaceAll(
+        RegExp(r'\s*' + RegExp.escape(candidateName) + r'\s*$', caseSensitive: false),
+        '',
+      );
+    }
+    
+    buffer.writeln(cleanContent.trim());
+    buffer.writeln();
+    buffer.writeln();
+    
+    // Add our formatted closing with candidate name
+    buffer.writeln('Warm regards,');
+    buffer.writeln();
+    if (candidateName.isNotEmpty) {
+      buffer.writeln(candidateName);
+    }
     
     return buffer.toString();
   }
 
+  Future<void> _saveCoverLetterToFirestore(String generatedLetter) async {
+    try {
+      await _db
+          .collection('resumes')
+          .doc(widget.resumeId)
+          .collection('coverLetters')
+          .doc('latest')
+          .set({
+        'jobTitle': _jobTitleController.text.trim(),
+        'company': _companyController.text.trim(),
+        'industry': _industryController.text.trim(),
+        'jobDescription': _jobDescriptionController.text.trim(),
+        'companyAddress': _companyAddressController.text.trim(),
+        'companyCity': _companyCityController.text.trim(),
+        'companyState': _companyStateController.text.trim(),
+        'companyZip': _companyZipController.text.trim(),
+        'tone': _selectedTone,
+        'generatedLetter': generatedLetter,
+        'lastGenerated': FieldValue.serverTimestamp(),
+      });
+      
+      debugPrint('Cover letter saved to Firestore');
+    } catch (e) {
+      debugPrint('Error saving cover letter: $e');
+    }
+  }
+
   void _copyCoverLetter() {
     Clipboard.setData(ClipboardData(text: _coverLetterController.text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('✅ Cover letter copied to clipboard!'),
-        backgroundColor: Colors.green,
-      ),
-    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Cover letter copied to clipboard!'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportCoverLetterAsPdf() async {
+    if (_coverLetterController.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No cover letter to export')),
+      );
+      return;
+    }
+
+    try {
+      final pdf = pw.Document();
+      final text = _coverLetterController.text;
+
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(40),
+          build: (pw.Context context) {
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  text,
+                  style: pw.TextStyle(
+                    fontSize: 11,
+                    lineSpacing: 1.5,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      final bytes = await pdf.save();
+      
+      // Save to downloads (Android-specific path)
+      Directory? directory;
+      if (Platform.isAndroid) {
+        directory = Directory('/storage/emulated/0/Download');
+        if (!await directory.exists()) {
+          directory = await getExternalStorageDirectory();
+        }
+      } else {
+        directory = await getApplicationDocumentsDirectory();
+      }
+
+      if (directory == null) {
+        throw Exception('Could not access storage directory');
+      }
+
+      final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+      final companyName = _companyController.text.trim().replaceAll(' ', '_');
+      final fileName = companyName.isNotEmpty 
+          ? 'CoverLetter_${companyName}_$timestamp.pdf'
+          : 'CoverLetter_$timestamp.pdf';
+      final file = File('${directory.path}/$fileName');
+      
+      await file.writeAsBytes(bytes);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('✅ Saved to Downloads/$fileName'),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 3),
+            action: SnackBarAction(
+              label: 'OK',
+              textColor: Colors.white,
+              onPressed: () {},
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error exporting PDF: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Export failed: ${e.toString().contains('permission') ? 'Storage permission denied' : 'Error saving file'}'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -534,12 +764,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: FilledButton.icon(
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text('PDF export coming soon!')),
-                              );
-                            },
+                            onPressed: _exportCoverLetterAsPdf,
                             icon: const Icon(Icons.picture_as_pdf),
                             label: const Text('Export PDF'),
                           ),
