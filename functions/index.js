@@ -27,6 +27,13 @@ if (EXAM_ONLY) {
     exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
     exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
     exports.resumeChat = require('./resumeChat').resumeChat;
+    // Resume Auditor V2
+    exports.analyzeResumeVsJob = require('./resumeAuditor').analyzeResumeVsJob;
+    exports.optimizeResumeSection = require('./resumeAuditor').optimizeResumeSection;
+    exports.applyOptimization = require('./resumeAuditor').applyOptimization;
+    // Resume Enhancements
+    exports.analyzeKeywords = require('./resumeEnhancements').analyzeKeywords;
+    exports.generateCoverLetter = require('./resumeEnhancements').generateCoverLetter;
     // Carousel seeder
     exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions

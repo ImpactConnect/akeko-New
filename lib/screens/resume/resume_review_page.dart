@@ -13,6 +13,8 @@ import 'package:share_plus/share_plus.dart';
 import 'resume_auditor_page.dart';
 import '../../routes/app_routes.dart';
 import '../../services/resume_service.dart';
+import '../../widgets/resume_auditor_panel.dart';
+import '../../widgets/cover_letter_bottom_sheet.dart';
 
 class ResumeReviewPage extends StatefulWidget {
   final String resumeId;
@@ -1113,6 +1115,33 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     );
   }
 
+  void _showAuditorPanel() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ResumeAuditorPanel(
+        resumeId: widget.resumeId,
+        onApplied: () {
+          // Refresh resume data after optimization
+          _fetchData();
+        },
+      ),
+    );
+  }
+
+  void _showCoverLetterSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => CoverLetterBottomSheet(
+        resumeId: widget.resumeId,
+        resumeData: _resumeData,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final displayData = _generatedData ?? _resumeData ?? {};
@@ -1122,16 +1151,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
         title: const Text('Resume Review'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.analytics_outlined),
-            tooltip: 'Resume Auditor',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ResumeAuditorPage(resumeId: widget.resumeId),
-                ),
-              );
-            },
+            icon: const Icon(Icons.share),
+            tooltip: 'Share',
+            onPressed: _shareResume,
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Regenerate Resume',
+            onPressed: _busy ? null : _regenerateResume,
           ),
         ],
       ),
@@ -1147,8 +1174,9 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                         : Colors.grey[200],
                     child: InteractiveViewer(
                       transformationController: _transformController,
-                      minScale: 0.1,
+                      minScale: 0.3,
                       maxScale: 4.0,
+                      boundaryMargin: const EdgeInsets.all(double.infinity),
                       constrained: false,
                       child: Padding(
                         padding: const EdgeInsets.all(16),
@@ -1229,15 +1257,8 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
             ),
             _BottomBarButton(
               icon: Icons.analytics_outlined,
-              label: 'Auditor',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ResumeAuditorPage(resumeId: widget.resumeId),
-                  ),
-                );
-              },
+              label: 'AI Auditor',
+              onTap: _showAuditorPanel,
               isPrimary: true,
             ),
             _BottomBarButton(
@@ -1246,9 +1267,9 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
               onTap: _handleExport,
             ),
             _BottomBarButton(
-              icon: Icons.share,
-              label: 'Share',
-              onTap: _shareResume,
+              icon: Icons.description,
+              label: 'Cover Letter',
+              onTap: _showCoverLetterSheet,
             ),
           ],
         ),

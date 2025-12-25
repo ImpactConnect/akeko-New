@@ -44,4 +44,11 @@ class Constants {
   static const String optimizeResumeOnSubmitEndpoint =
       '/optimizeResumeOnSubmit';
   static const String resumeChatEndpoint = '/resumeChat';
+  // Resume Auditor V2
+  static const String analyzeResumeVsJobEndpoint = '/analyzeResumeVsJob';
+  static const String optimizeResumeSectionEndpoint = '/optimizeResumeSection';
+  static const String applyOptimizationEndpoint = '/applyOptimization';
+  // Resume Enhancements
+  static const String analyzeKeywordsEndpoint = '/analyzeKeywords';
+  static const String generateCoverLetterEndpoint = '/generateCoverLetter';
 }

@@ -52,8 +52,10 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
 
   // Step 6: Target Role & Preferences
   final _targetTitles = <String>[];
+  final _targetCompany = TextEditingController();
   final _industryKeywords = <String>[];
   final _roleRequirementsCtrl = TextEditingController();
+  final _jobDescriptionCtrl = TextEditingController();
   String _seniority = 'entry';
   String _template = 'ats';
   
@@ -110,11 +112,19 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         _targetTitles.addAll(List<String>.from(d['target']['titles'] ?? []));
         _industryKeywords
             .addAll(List<String>.from(d['target']['industryKeywords'] ?? []));
+        _targetCompany.text = d['target']['company'] ?? '';
         _seniority = d['target']['seniority'] ?? 'entry';
-        if (d['target']['requirements'] is List) {
-          _roleRequirementsCtrl.text =
-              (d['target']['requirements'] as List).join('\n');
+        
+        // Handle requirements - can be string or list
+        final requirements = d['target']['requirements'];
+        if (requirements is String) {
+          _roleRequirementsCtrl.text = requirements;
+        } else if (requirements is List) {
+          _roleRequirementsCtrl.text = requirements.join('\n');
         }
+        
+        // Load job description
+        _jobDescriptionCtrl.text = d['target']['jobDescription'] ?? '';
       }
       _template = d['template'] ?? 'ats';
     });
@@ -165,12 +175,10 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
 
       final targetJob = {
         'titles': _targetTitles,
+        'company': _targetCompany.text.trim(),
         'industryKeywords': _industryKeywords,
-        'requirements': _roleRequirementsCtrl.text
-            .split(RegExp(r'[\n;,]+'))
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList(),
+        'requirements': _roleRequirementsCtrl.text.trim(),
+        'jobDescription': _jobDescriptionCtrl.text.trim(),
         'seniority': _seniority,
       };
 
@@ -270,7 +278,9 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     _github.dispose();
     _portfolio.dispose();
     _summary.dispose();
+    _targetCompany.dispose();
     _roleRequirementsCtrl.dispose();
+    _jobDescriptionCtrl.dispose();
     super.dispose();
   }
 
@@ -742,6 +752,18 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           onChanged: (v) {
             if (v != null) setState(() => _seniority = v);
           },
+        ),
+        const SizedBox(height: 24),
+        const Text('Job Description (Optional)',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _jobDescriptionCtrl,
+          minLines: 4,
+          maxLines: 8,
+          decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: 'Paste the full job description here for better AI optimization and cover letter generation'),
         ),
         const SizedBox(height: 24),
         Card(
