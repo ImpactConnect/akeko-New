@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
-import 'resume_chat_page.dart';
+import 'resume_auditor_page.dart';
 import '../../routes/app_routes.dart';
 import '../../services/resume_service.dart';
 
@@ -420,17 +420,22 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(
-                        edu['school'] ?? '',
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text(
+                            edu['school'] ?? '',
+                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
+                          ),
+                          pw.Text(
+                            '${edu['start'] ?? ''} - ${edu['end'] ?? ''}',
+                            style: pw.TextStyle(color: PdfColors.grey700, fontSize: 10),
+                          ),
+                        ],
                       ),
                       pw.Text(
                         edu['degree'] ?? '',
                         style: const pw.TextStyle(fontSize: 11),
-                      ),
-                      pw.Text(
-                        '${edu['start'] ?? ''} - ${edu['end'] ?? ''}',
-                        style: pw.TextStyle(color: PdfColors.grey700, fontSize: 10),
                       ),
                     ],
                   ),
@@ -450,7 +455,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                   ),
                   pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
                   pw.Text(
-                    [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).join(' • '),
+                    [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).join(' | '),
                     style: const pw.TextStyle(height: 1.5, fontSize: 11),
                   ),
                 ],
@@ -1117,13 +1122,13 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
         title: const Text('Resume Review'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.chat_bubble_outline),
-            tooltip: 'Chat with AI Assistant',
+            icon: const Icon(Icons.analytics_outlined),
+            tooltip: 'Resume Auditor',
             onPressed: () {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => ResumeChatPage(resumeId: widget.resumeId),
+                  builder: (_) => ResumeAuditorPage(resumeId: widget.resumeId),
                 ),
               );
             },
@@ -1223,9 +1228,16 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
               onTap: _editResume,
             ),
             _BottomBarButton(
-              icon: Icons.auto_awesome,
-              label: 'Regenerate',
-              onTap: _busy ? null : _regenerateResume,
+              icon: Icons.analytics_outlined,
+              label: 'Auditor',
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ResumeAuditorPage(resumeId: widget.resumeId),
+                  ),
+                );
+              },
               isPrimary: true,
             ),
             _BottomBarButton(

@@ -226,6 +226,20 @@ service cloud.firestore {
         // Writes typically performed by Cloud Functions; block client writes for safety
         allow create, update, delete: if false;
       }
+
+      // Chat subcollection for resume assistance (owner-only)
+      match /chat/{messageId} {
+        // Check parent resume ownership
+        allow read: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
+        // Writes performed by Cloud Functions; block direct client writes
+        allow create, update, delete: if false;
+      }
+      
+      // V2 Audit Chat subcollection (owner-only)
+      match /audit_chat/{messageId} {
+        allow read: if isSignedIn() && get(/databases/$(database)/documents/resumes/$(resumeId)).data.userId == request.auth.uid;
+        allow create, update, delete: if false;
+      }
     }
 
     // Exam Prep — sessions stored under exam_prep/sessions/items/{sessionId}
