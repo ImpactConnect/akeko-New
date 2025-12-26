@@ -289,6 +289,8 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     final technicalSkills = (skills['technical'] as List?) ?? [];
     final softSkills = (skills['soft'] as List?) ?? [];
     final languages = (skills['languages'] as List?) ?? [];
+    final tools = (skills['tools'] as List?) ?? [];
+    final certs = _resumeData?['certifications'] as List? ?? [];
     
     // Define blueGrey color (matches preview)
     final blueGrey = PdfColor.fromInt(0xFF607D8B);
@@ -297,6 +299,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(48),
+        footer: (context) => pw.Container(
+          alignment: pw.Alignment.center,
+          margin: const pw.EdgeInsets.only(top: 10),
+          child: pw.Text(
+            'Page ${context.pageNumber} of ${context.pagesCount}',
+            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+          ),
+        ),
         build: (context) {
           return [
             // Centered Name and Contact
@@ -439,6 +449,48 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                         edu['degree'] ?? '',
                         style: const pw.TextStyle(fontSize: 11),
                       ),
+                      pw.SizedBox(height: 4),
+                    ],
+                  ),
+                );
+              }).toList(),
+              pw.SizedBox(height: 16),
+            ],
+            
+            // Certifications
+            if (certs.isNotEmpty) ...[
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'CERTIFICATIONS',
+                    style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blueGrey),
+                  ),
+                  pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
+                ],
+              ),
+              ...certs.map((cert) {
+                return pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 12),
+                  child: pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Expanded(
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text(cert['name'] ?? cert['title'] ?? '',
+                                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                            if ((cert['issuer']?.toString() ?? '').isNotEmpty)
+                              pw.Text(cert['issuer'].toString(),
+                                      style: const pw.TextStyle(fontSize: 10)),
+                          ],
+                        ),
+                      ),
+                      if ((cert['date']?.toString() ?? '').isNotEmpty || 
+                          (cert['year']?.toString() ?? '').isNotEmpty)
+                        pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
+                                style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
                     ],
                   ),
                 );
@@ -485,10 +537,12 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     final experience = _resumeData?['experience'] as List? ?? [];
     final education = _resumeData?['education'] as List? ?? [];
     final skills = _resumeData?['skills'] ?? {};
-    final technicalSkills = (skills['technical'] as List?) ?? [];
-    final softSkills = (skills['soft'] as List?) ?? [];
-    final languages = (skills['languages'] as List?) ?? [];
-    final allSkills = [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).toList();
+    final technical = (skills['technical'] as List?) ?? [];
+    final soft = (skills['soft'] as List?) ?? [];
+    final language = (skills['languages'] as List?) ?? [];
+    final tools = (skills['tools'] as List?) ?? [];
+    final allSkills = [...technical, ...soft, ...language, ...tools].where((s) => s.toString().isNotEmpty).toList();
+    final certs = _resumeData?['certifications'] as List? ?? [];
     
     final darkBlue = PdfColor.fromHex('#2C3E50');
     final sidebarWidth = 180.0;
@@ -516,6 +570,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: pw.EdgeInsets.zero,
+        footer: (context) => pw.Container(
+          alignment: pw.Alignment.center,
+          margin: const pw.EdgeInsets.only(top: 10, bottom: 20),
+          child: pw.Text(
+            'Page ${context.pageNumber} of ${context.pagesCount}',
+            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+          ),
+        ),
         build: (context) => [
           pw.FullPage(
             ignoreMargins: true,
@@ -630,6 +692,26 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                                 ],
                               ),
                             )).toList(),
+                            pw.SizedBox(height: 28),
+                          ],
+                          
+                          // Certifications
+                          if (certs.isNotEmpty) ...[
+                            pw.Text('CERTIFICATIONS', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                            pw.SizedBox(height: 12),
+                            ...certs.map((cert) => pw.Padding(
+                              padding: const pw.EdgeInsets.only(bottom: 16),
+                              child: pw.Column(
+                                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                children: [
+                                  pw.Text(cert['name'] ?? cert['title'] ?? '', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                                  if ((cert['issuer']?.toString() ?? '').isNotEmpty)
+                                    pw.Text(cert['issuer'].toString(), style: pw.TextStyle(color: PdfColor.fromInt(0xFFCCCCCC), fontSize: 10)),
+                                  if ((cert['date']?.toString() ?? '').isNotEmpty || (cert['year']?.toString() ?? '').isNotEmpty)
+                                    pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '', style: pw.TextStyle(color: PdfColor.fromInt(0xFFAAAAAA), fontSize: 9)),
+                                ],
+                              ),
+                            )),
                           ],
                         ],
                       ),
@@ -648,6 +730,69 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                               pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 11, height: 1.5)),
                               pw.SizedBox(height: 24),
                             ],
+                            if (certs.isNotEmpty)
+                              pw.Padding(
+                                padding: const pw.EdgeInsets.only(bottom: 32),
+                                child: pw.Column(
+                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                  children: [
+                                    pw.Row(
+                                      children: [
+                                        pw.Container(
+                                          width: 4,
+                                          height: 24,
+                                          color: PdfColor.fromHex('00897B'),
+                                        ),
+                                        pw.SizedBox(width: 12),
+                                        pw.Text('CERTIFICATIONS',
+                                            style: pw.TextStyle(
+                                                fontSize: 18,
+                                                fontWeight: pw.FontWeight.bold,
+                                                color: PdfColor.fromHex('00897B'))),
+                                      ],
+                                    ),
+                                    pw.SizedBox(height: 16),
+                                    ...certs.map((cert) => pw.Padding(
+                                          padding: const pw.EdgeInsets.only(bottom: 16),
+                                          child: pw.Column(
+                                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                            children: [
+                                              pw.Text(cert['name'] ?? cert['title'] ?? '',
+                                                  style: const pw.TextStyle(
+                                                      fontWeight: pw.FontWeight.bold,
+                                                      fontSize: 15)),
+                                              pw.SizedBox(height: 4),
+                                              pw.Row(
+                                                mainAxisAlignment:
+                                                    pw.MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  if ((cert['issuer']?.toString() ?? '')
+                                                      .isNotEmpty)
+                                                    pw.Expanded(
+                                                      child: pw.Text(cert['issuer'].toString(),
+                                                          style: const pw.TextStyle(
+                                                              fontStyle: pw.FontStyle.italic,
+                                                              fontSize: 13)),
+                                                    ),
+                                                  if ((cert['date']?.toString() ?? '')
+                                                          .isNotEmpty ||
+                                                      (cert['year']?.toString() ?? '')
+                                                          .isNotEmpty)
+                                                    pw.Text(
+                                                        cert['date']?.toString() ??
+                                                            cert['year']?.toString() ??
+                                                            '',
+                                                        style: const pw.TextStyle(
+                                                            color: PdfColors.grey, fontSize: 13)),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        )),
+                                  ],
+                                ),
+                              ),
+                            pw.SizedBox(height: 24), // Added to maintain spacing if certs are present
                             
                             if (experience.isNotEmpty) ...[
                               pw.Text('EXPERIENCE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
@@ -714,7 +859,9 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     final technicalSkills = (skills['technical'] as List?) ?? [];
     final softSkills = (skills['soft'] as List?) ?? [];
     final languages = (skills['languages'] as List?) ?? [];
-    final allSkills = [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).toList();
+    final tools = (skills['tools'] as List?) ?? [];
+    final certs = _resumeData?['certifications'] as List? ?? [];
+    final allSkills = [...technicalSkills, ...softSkills, ...languages, ...tools].where((s) => s.toString().isNotEmpty).toList();
     
     pdf.addPage(
       pw.Page(
@@ -808,6 +955,28 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
+                        if (certs.isNotEmpty) ...[ 
+                          pw.Text('CERTIFICATIONS', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          pw.Container(height: 2, width: 40, color: PdfColors.black, margin: const pw.EdgeInsets.only(top: 2, bottom: 6)),
+                          ...certs.map((cert) => pw.Padding(
+                            padding: const pw.EdgeInsets.only(bottom: 6),
+                            child: pw.Row(
+                              children: [
+                                pw.Expanded(
+                                  child: pw.Text(
+                                    '${cert['name'] ?? cert['title'] ?? ''} - ${cert['issuer']?.toString() ?? ''}',
+                                    style: const pw.TextStyle(fontSize: 9),
+                                  ),
+                                ),
+                                if ((cert['date']?.toString() ?? '').isNotEmpty || 
+                                    (cert['year']?.toString() ?? '').isNotEmpty)
+                                  pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
+                                          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                              ],
+                            ),
+                          )),
+                          pw.SizedBox(height: 16),
+                        ],
                         if (allSkills.isNotEmpty) ...[
                           pw.Text('SKILLS', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
                           pw.SizedBox(height: 6),
@@ -868,11 +1037,21 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     final technicalSkills = (skills['technical'] as List?) ?? [];
     final softSkills = (skills['soft'] as List?) ?? [];
     final languages = (skills['languages'] as List?) ?? [];
+    final tools = (skills['tools'] as List?) ?? [];
+    final certs = _resumeData?['certifications'] as List? ?? [];
     
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(28),
+        footer: (context) => pw.Container(
+          alignment: pw.Alignment.center,
+          margin: const pw.EdgeInsets.only(top: 10),
+          child: pw.Text(
+            'Page ${context.pageNumber} of ${context.pagesCount}',
+            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+          ),
+        ),
         build: (context) {
           return [
             // Header
@@ -941,8 +1120,50 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
             if (languages.isNotEmpty) ...[
               pw.Text('Languages', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
-              pw.Text(languages.join(', '), style: const pw.TextStyle(fontSize: 9)),
-              pw.SizedBox(height: 16),
+              pw.Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: languages.map((lang) => pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey600),
+                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+                  ),
+                  child: pw.Text(lang.toString(), style: const pw.TextStyle(fontSize: 9)),
+                )).toList(),
+              ),
+            ],
+            pw.SizedBox(height: 24),
+            
+            // Certifications
+            if (certs.isNotEmpty) ...[
+              pw.Text('CERTIFICATIONS',
+                      style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+              pw.Divider(thickness: 2),
+              pw.SizedBox(height: 8),
+              ...certs.map((cert) => pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 12),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(cert['name'] ?? cert['title'] ?? '',
+                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        if ((cert['issuer']?.toString() ?? '').isNotEmpty)
+                          pw.Expanded(child: pw.Text(cert['issuer'].toString(),
+                                  style: const pw.TextStyle(fontStyle: pw.FontStyle.italic, fontSize: 10))),
+                        if ((cert['date']?.toString() ?? '').isNotEmpty || 
+                            (cert['year']?.toString() ?? '').isNotEmpty)
+                          pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
+                                  style: const pw.TextStyle(color: PdfColors.grey700, fontSize: 10)),
+                      ],
+                    ),
+                  ],
+                ),
+              )).toList(),
+              pw.SizedBox(height: 12),
             ],
             
             // Experience
@@ -1421,6 +1642,33 @@ class _AtsLayout extends StatelessWidget {
             ...education.map((e) => _EducationItem(data: e)),
             const SizedBox(height: 16),
           ],
+          if (_getList(data['certifications']).isNotEmpty) ...[
+            _SectionHeader(title: 'Certifications'),
+            ..._getList(data['certifications']).map((cert) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(cert['name'] ?? cert['title'] ?? '',
+                             style: const TextStyle(fontWeight: FontWeight.bold)),
+                        if ((cert['issuer']?.toString() ?? '').isNotEmpty)
+                          Text(cert['issuer'].toString()),
+                      ],
+                    ),
+                  ),
+                  if ((cert['date']?.toString() ?? '').isNotEmpty || 
+                      (cert['year']?.toString() ?? '').isNotEmpty)
+                    Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
+                         style: const TextStyle(color: Colors.grey)),
+                ],
+              ),
+            )),
+            const SizedBox(height: 16),
+          ],
           if (skills.isNotEmpty) ...[
             _SectionHeader(title: 'Skills'),
             Text(skills.join(' • '), style: const TextStyle(height: 1.5)),
@@ -1531,38 +1779,26 @@ class _ModernLayout extends StatelessWidget {
                           .toList(),
                     )
                   ]),
+                const SizedBox(height: 28),
                 if (tools.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Tools',
-                            style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontStyle: FontStyle.italic,
-                                letterSpacing: 0.8)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: tools
-                              .map((s) => Chip(
-                                    label: Text(s,
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF2C3E50))),
-                                    backgroundColor: Colors.white70,
-                                    padding: EdgeInsets.zero,
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ))
-                              .toList(),
-                        )
-                      ],
-                    ),
-                  ),
+                  _ModernSidebarSection(title: 'Tools', children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: tools
+                          .map((s) => Chip(
+                                label: Text(s,
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF2C3E50))),
+                                backgroundColor: Colors.white70,
+                                padding: EdgeInsets.zero,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                              ))
+                          .toList(),
+                    )
+                  ]),
                 const SizedBox(height: 48),
                 if (education.isNotEmpty)
                   _ModernSidebarSection(title: 'Education', children: [
@@ -1584,7 +1820,32 @@ class _ModernLayout extends StatelessWidget {
                                       color: Colors.white54, fontSize: 12)),
                             ],
                           ),
-                        ))
+                        )),
+                  ]),
+                if (_getList(data['certifications']).isNotEmpty)
+                  _ModernSidebarSection(title: 'Certifications', children: [
+                    ..._getList(data['certifications']).map((cert) => Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(cert['name'] ?? cert['title'] ?? '',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14)),
+                              if ((cert['issuer']?.toString() ?? '').isNotEmpty)
+                                Text(cert['issuer'].toString(),
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 13)),
+                              if ((cert['date']?.toString() ?? '').isNotEmpty || 
+                                  (cert['year']?.toString() ?? '').isNotEmpty)
+                                Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
+                                    style: const TextStyle(
+                                        color: Colors.white54, fontSize: 12)),
+                            ],
+                          ),
+                        )),
                   ]),
               ],
             ),
@@ -1667,6 +1928,7 @@ class _ModernLayout extends StatelessWidget {
                           ),
                         )),
                   ],
+                  const SizedBox(height: 32),
                 ],
               ),
             ),
@@ -1846,6 +2108,26 @@ class _OnePageLayout extends StatelessWidget {
                                 Text('${e['start']} - ${e['end']}',
                                     style: TextStyle(
                                         fontSize: 11, color: Colors.grey[600])),
+                              ],
+                            ),
+                          )),
+                    ],
+                    if (_getList(data['certifications']).isNotEmpty) ...[
+                      _CompactSectionHeader(title: 'Certifications'),
+                      ..._getList(data['certifications']).map((cert) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${cert['name'] ?? cert['title'] ?? ''} - ${cert['issuer']?.toString() ?? ''}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                if ((cert['date']?.toString() ?? '').isNotEmpty || 
+                                    (cert['year']?.toString() ?? '').isNotEmpty)
+                                  Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
+                                       style: TextStyle(fontSize: 11, color: Colors.grey[600])),
                               ],
                             ),
                           )),
