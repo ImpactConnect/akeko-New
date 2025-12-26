@@ -545,7 +545,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     final certs = _resumeData?['certifications'] as List? ?? [];
     
     final darkBlue = PdfColor.fromHex('#2C3E50');
-    final sidebarWidth = 180.0;
+    final sidebarWidth = 160.0;
 
     // Load profile image if available
     pw.MemoryImage? profileImage;
@@ -579,24 +579,23 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
           ),
         ),
         build: (context) => [
-          // Content row with sidebar and main content
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
+          // Partitions for full-height sidebar
+          pw.Partitions(
             children: [
-              // Sidebar content with dark background - full height
-              pw.Expanded(
+              // Sidebar partition with dark background - full height
+              pw.Partition(
+                width: sidebarWidth,
                 child: pw.Container(
-                      width: sidebarWidth,
-                      color: darkBlue,
-                      padding: const pw.EdgeInsets.all(28),
+                  color: darkBlue,
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 16, vertical: 24),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          // Circular profile image
-                          pw.Center(
-                            child: pw.Container(
-                              width: 100,
-                              height: 100,
+                // Circular profile image
+                pw.Center(
+                  child: pw.Container(
+                    width: 80,
+                    height: 80,
                               decoration: pw.BoxDecoration(
                                 shape: pw.BoxShape.circle,
                                 border: pw.Border.all(color: PdfColors.white, width: 3),
@@ -701,13 +700,13 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                               ),
                             )),
                           ],  // Close certs if-block
-                        ],  // Close sidebar Column children (line 594)
-                      ),  // Close sidebar Column (line 592)
-                    ),  // Close sidebar Container (line 588)
-                  ),  // Close sidebar Expanded (line 587)
+                        ],  // Close sidebar Column children
+                      ),  // Close sidebar Column
+                    ),  // Close sidebar Container
+                  ),  // Close sidebar Partition
                   
-                  // Main content area
-                  pw.Expanded(
+                  // Main content partition
+                  pw.Partition(
                     child: pw.Padding(
                       padding: const pw.EdgeInsets.all(36),
                       child: pw.Column(
@@ -750,14 +749,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                             )).toList(),
                           ],
                         ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],  // Close build array (line 581)
-          ),  // Close MultiPage (line 570)
-        );  // Close addPage (line 569)
+                      ),  // Close main Column
+                    ),  // Close main Padding
+                  ),  // Close main Partition
+                ],  // Close Partitions children
+              ),  // Close Partitions
+            ],  // Close build array
+          ),  // Close MultiPage
+        );  // Close addPage
     return pdf;
   }
 
