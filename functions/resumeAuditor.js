@@ -127,11 +127,14 @@ exports.applyOptimization = functions.https.onRequest((req, res) => {
 });
 
 // Helper: Analyze resume and generate score + feedback
+// Helper: Analyze resume and generate score + feedback
 async function analyzeResume(resumeData) {
     let score = 100;
     const feedback = [];
     const target = resumeData.target || {};
     const targetRole = (target.titles || [])[0] || 'your target role';
+
+    // --- Hardcoded Basic Checks (Fast & Deterministic) ---
 
     // 1. Check Skills
     const skills = resumeData.skills || {};
@@ -227,15 +230,60 @@ async function analyzeResume(resumeData) {
         });
     }
 
-    // 5. Suggest keyword optimization
-    feedback.push({
-        id: 'keyword_optimization',
-        category: 'ATS',
-        title: 'Optimize for ATS keywords',
-        description: 'Use the Keyword Optimizer to analyze job descriptions and ensure your resume includes relevant keywords that ATS systems look for.',
-        priority: 'medium',
-        section: null
-    });
+    // --- AI Enhanced Analysis (ATS, Keywords, Recommendations) ---
+    let atsScore = 0;
+    let keywords = { found: [], missing: [] };
+    let recommendations = [];
+
+    try {
+        const providerCfg = await getResumeProviderConfig();
+        const prompt = `Analyze this resume for the role of "${targetRole}".
+        
+        Resume Data:
+        ${JSON.stringify({ skills: allSkills, experience: experience.map(e => e.title + ' at ' + e.company), summary }, null, 2)}
+
+        Provide a JSON response with:
+        1. "atsScore" (0-100 integer): Estimate ATS compatibility based on structure and keyword relevance.
+        2. "keywords": { "found": ["list of 3-5 detected relevant keywords"], "missing": ["list of 3-5 critical missing keywords for this role"] }
+        3. "recommendations": List of objects { "category": "ATS"|"Content"|"Skills"|"Format", "items": ["actionable tip 1", "actionable tip 2"] }
+        
+        Return ONLY valid JSON.`;
+
+        const aiResponse = await callLLMGeneric({
+            providerId: providerCfg.providerId,
+            apiBase: providerCfg.apiBase,
+            apiKey: providerCfg.apiKey,
+            model: providerCfg.model,
+            temperature: 0.3,
+            maxTokens: 800,
+        }, [{ role: 'user', content: prompt }]);
+
+        // Parse AI response
+        try {
+            // clean up markdown json if present
+            const cleanJson = aiResponse.replace(/```json/g, '').replace(/```/g, '').trim();
+            const aiData = JSON.parse(cleanJson);
+
+            atsScore = aiData.atsScore || 75;
+            keywords = aiData.keywords || { found: [], missing: [] };
+            recommendations = aiData.recommendations || [];
+
+            // Adjust overall score with AI insight (weighted average)
+            // Hardcoded checks account for 60%, AI score for 40% (implicitly via ATS score influence check)
+            // Or just keep them separate. Let's keep distinct scores as per UI plan.
+
+        } catch (e) {
+            console.error('Failed to parse AI analysis result:', e);
+            // Fallbacks
+            atsScore = score + 5; // correlation
+            keywords = { found: allSkills.slice(0, 5), missing: [] };
+        }
+
+    } catch (e) {
+        console.error('AI Analysis failed:', e);
+        // Fallback if AI fails
+        atsScore = score;
+    }
 
     // 6. Positive feedback if score is good
     if (score >= 80) {
@@ -251,7 +299,10 @@ async function analyzeResume(resumeData) {
 
     return {
         score: Math.max(0, score),
+        atsScore: Math.max(0, Math.min(100, atsScore)),
         feedback,
+        keywords,
+        recommendations,
         summary: `Your resume scored ${Math.max(0, score)}/100. ${feedback.length > 0 ? 'Focus on the areas below to improve your chances.' : 'Great job!'}`
     };
 }
