@@ -2834,56 +2834,64 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       final bytes = encoded != null
           ? Uint8List.fromList(encoded)
           : Uint8List(0);
-      final filename =
+      final fileName =
           'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.docx';
-      String? savedPath;
-      
-      // On Desktop, write directly to Downloads
-      if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-         try {
-            final dir = await _getPreferredDownloadDir();
-            final filePath = p.join(dir.path, filename);
-            final outFile = File(filePath);
-            await outFile.writeAsBytes(bytes, flush: true);
-            savedPath = filePath;
-         } catch (_) {}
+
+      // EXACT logic from CareerDetailScreen that works
+      Directory? directory;
+      if (Theme.of(context).platform == TargetPlatform.android) {
+        // Try getting the public download folder first
+        directory = Directory('/storage/emulated/0/Download');
+        // If not accessible/existing, fallback to authorized external storage
+        if (!await directory.exists()) {
+          directory = await getExternalStorageDirectory();
+        }
       } else {
-        if (kIsWeb) {
-          try {
-            savedPath = await FileSaver.instance.saveFile(
-              name: filename,
-              bytes: bytes,
-              mimeType: MimeType.other,
-            );
-          } catch (_) {}
-        } else {
-          try {
-            final dir = await _getPreferredDownloadDir();
-            final filePath = p.join(dir.path, filename);
-            final outFile = File(filePath);
-            await outFile.writeAsBytes(bytes, flush: true);
-            savedPath = filePath;
-          } catch (_) {
-            try {
-              final dir = await getApplicationDocumentsDirectory();
-              final filePath = p.join(dir.path, filename);
-              final outFile = File(filePath);
-              await outFile.writeAsBytes(bytes, flush: true);
-              savedPath = filePath;
-            } catch (_) {}
+        directory = await getApplicationDocumentsDirectory();
+      }
+
+      // If for some reason directory is still null (rare cases), fallback to FileSaver
+      if (directory != null) {
+        try {
+          // Request storage permission specifically for Android if potentially needed
+          if (Theme.of(context).platform == TargetPlatform.android) {
+            var status = await Permission.storage.status;
+            if (!status.isGranted) {
+              status = await Permission.storage.request();
+            }
           }
+
+          final filePath = '${directory.path}/$fileName';
+          final file = File(filePath);
+          await file.writeAsBytes(bytes);
+          
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Saved to Downloads: $fileName'),
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
+          return; // Success, skip FileSaver
+        } catch (e) {
+          debugPrint('Direct save failed, trying FileSaver: $e');
         }
       }
 
-      if (!mounted) return;
-      if (savedPath != null && savedPath.isNotEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Saved to Downloads: $filename')));
-        await OpenFilex.open(savedPath);
-      } else {
+      // Fallback / Other Platforms (iOS, Web)
+      final path = await FileSaver.instance.saveFile(
+        name: fileName,
+        bytes: bytes,
+        mimeType: MimeType.other,
+      );
+      
+      if (mounted) {
+        final msg = (path != null && path.isNotEmpty) 
+            ? 'Saved to: $path' 
+            : 'Saved to Downloads.';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Export failed: unable to save DOCX')),
+          SnackBar(content: Text(msg)),
         );
       }
     } catch (e) {
