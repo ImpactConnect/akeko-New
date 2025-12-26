@@ -579,27 +579,15 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
           ),
         ),
         build: (context) => [
-          pw.FullPage(
-            ignoreMargins: true,
-            child: pw.Stack(
-              children: [
-                // Full-height dark sidebar background
-                pw.Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: pw.Container(
-                    width: sidebarWidth,
-                    color: darkBlue,
-                  ),
-                ),
-                // Content row
-                pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    // Sidebar content
-                    pw.Container(
+          // Content row with sidebar and main content
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              // Sidebar content with dark background - full height
+              pw.Expanded(
+                child: pw.Container(
                       width: sidebarWidth,
+                      color: darkBlue,
                       padding: const pw.EdgeInsets.all(28),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -712,131 +700,64 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                                 ],
                               ),
                             )),
+                          ],  // Close certs if-block
+                        ],  // Close sidebar Column children (line 594)
+                      ),  // Close sidebar Column (line 592)
+                    ),  // Close sidebar Container (line 588)
+                  ),  // Close sidebar Expanded (line 587)
+                  
+                  // Main content area
+                  pw.Expanded(
+                    child: pw.Padding(
+                      padding: const pw.EdgeInsets.all(36),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          if (summary.toString().isNotEmpty) ...[
+                            pw.Text('PROFILE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
+                            pw.Container(height: 3, width: 60, color: darkBlue, margin: const pw.EdgeInsets.only(top: 4, bottom: 12)),
+                            pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 11, height: 1.5)),
+                            pw.SizedBox(height: 24),
+                          ],
+                          if (experience.isNotEmpty) ...[
+                            pw.Text('EXPERIENCE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
+                            pw.Container(height: 3, width: 60, color: darkBlue, margin: const pw.EdgeInsets.only(top: 4, bottom: 12)),
+                            ...experience.map((exp) => pw.Padding(
+                              padding: const pw.EdgeInsets.only(bottom: 18),
+                              child: pw.Column(
+                                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                children: [
+                                  pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+                                  pw.Text('${exp['company'] ?? ''} | ${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                                  pw.SizedBox(height: 6),
+                                  if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
+                                    pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                                    pw.SizedBox(height: 6),
+                                  ],
+                                  if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
+                                    pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                                    pw.SizedBox(height: 3),
+                                    pw.Text(exp['achievements'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                                    pw.SizedBox(height: 6),
+                                  ],
+                                  if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
+                                    pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                                    pw.SizedBox(height: 3),
+                                    pw.Text(exp['metrics'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                                  ],
+                                ],
+                              ),
+                            )).toList(),
                           ],
                         ],
                       ),
                     ),
-                    
-                    // Main content area
-                    pw.Expanded(
-                      child: pw.Padding(
-                        padding: const pw.EdgeInsets.all(36),
-                        child: pw.Column(
-                          crossAxisAlignment: pw.CrossAxisAlignment.start,
-                          children: [
-                            if (summary.toString().isNotEmpty) ...[
-                              pw.Text('PROFILE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
-                              pw.Container(height: 3, width: 60, color: darkBlue, margin: const pw.EdgeInsets.only(top: 4, bottom: 12)),
-                              pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 11, height: 1.5)),
-                              pw.SizedBox(height: 24),
-                            ],
-                            if (certs.isNotEmpty)
-                              pw.Padding(
-                                padding: const pw.EdgeInsets.only(bottom: 32),
-                                child: pw.Column(
-                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                                  children: [
-                                    pw.Row(
-                                      children: [
-                                        pw.Container(
-                                          width: 4,
-                                          height: 24,
-                                          color: PdfColor.fromHex('00897B'),
-                                        ),
-                                        pw.SizedBox(width: 12),
-                                        pw.Text('CERTIFICATIONS',
-                                            style: pw.TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: pw.FontWeight.bold,
-                                                color: PdfColor.fromHex('00897B'))),
-                                      ],
-                                    ),
-                                    pw.SizedBox(height: 16),
-                                    ...certs.map((cert) => pw.Padding(
-                                          padding: const pw.EdgeInsets.only(bottom: 16),
-                                          child: pw.Column(
-                                            crossAxisAlignment: pw.CrossAxisAlignment.start,
-                                            children: [
-                                              pw.Text(cert['name'] ?? cert['title'] ?? '',
-                                                  style: const pw.TextStyle(
-                                                      fontWeight: pw.FontWeight.bold,
-                                                      fontSize: 15)),
-                                              pw.SizedBox(height: 4),
-                                              pw.Row(
-                                                mainAxisAlignment:
-                                                    pw.MainAxisAlignment.spaceBetween,
-                                                children: [
-                                                  if ((cert['issuer']?.toString() ?? '')
-                                                      .isNotEmpty)
-                                                    pw.Expanded(
-                                                      child: pw.Text(cert['issuer'].toString(),
-                                                          style: const pw.TextStyle(
-                                                              fontStyle: pw.FontStyle.italic,
-                                                              fontSize: 13)),
-                                                    ),
-                                                  if ((cert['date']?.toString() ?? '')
-                                                          .isNotEmpty ||
-                                                      (cert['year']?.toString() ?? '')
-                                                          .isNotEmpty)
-                                                    pw.Text(
-                                                        cert['date']?.toString() ??
-                                                            cert['year']?.toString() ??
-                                                            '',
-                                                        style: const pw.TextStyle(
-                                                            color: PdfColors.grey, fontSize: 13)),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                        )),
-                                  ],
-                                ),
-                              ),
-                            pw.SizedBox(height: 24), // Added to maintain spacing if certs are present
-                            
-                            if (experience.isNotEmpty) ...[
-                              pw.Text('EXPERIENCE', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: darkBlue)),
-                              pw.Container(height: 3, width: 60, color: darkBlue, margin: const pw.EdgeInsets.only(top: 4, bottom: 12)),
-                              ...experience.map((exp) => pw.Padding(
-                                padding: const pw.EdgeInsets.only(bottom: 18),
-                                child: pw.Column(
-                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                                  children: [
-                                    pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-                                    pw.Text('${exp['company'] ?? ''} | ${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-                                    pw.SizedBox(height: 6),
-                                    if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
-                                      pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
-                                      pw.SizedBox(height: 6),
-                                    ],
-                                    if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
-                                      pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
-                                      pw.SizedBox(height: 3),
-                                      pw.Text(exp['achievements'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
-                                      pw.SizedBox(height: 6),
-                                    ],
-                                    if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
-                                      pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
-                                      pw.SizedBox(height: 3),
-                                      pw.Text(exp['metrics'].toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
-                                    ],
-                                  ],
-                                ),
-                              )).toList(),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    
+                  ),
+                ],
+              ),
+            ],  // Close build array (line 581)
+          ),  // Close MultiPage (line 570)
+        );  // Close addPage (line 569)
     return pdf;
   }
 
