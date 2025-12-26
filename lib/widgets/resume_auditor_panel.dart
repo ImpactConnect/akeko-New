@@ -394,7 +394,6 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
           ),
         ],
       ),
-      
     );
   }
 

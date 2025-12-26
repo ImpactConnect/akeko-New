@@ -15,6 +15,7 @@ import 'package:file_saver/file_saver.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:open_filex/open_filex.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
@@ -2588,6 +2589,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         return s
             .replaceAll('\u2022', '-')
             .replaceAll('•', '-')
+            .replaceAll('…', '...')
+            .replaceAll('—', '-')
+            .replaceAll('–', '-')
             .replaceAll('’', "'")
             .replaceAll('“', '"')
             .replaceAll('”', '"')
@@ -2614,13 +2618,15 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                 ),
                 pw.SizedBox(height: 6),
                 pw.Text(
-                  '${widget.subject} • ${widget.level}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}',
+                  '${widget.subject} - ${widget.level}${widget.topic.isNotEmpty ? ' - ${widget.topic}' : ''}',
                 ),
                 pw.SizedBox(height: 12),
                 pw.Divider(),
               ],
             );
-            final entries = msgs.map((m) {
+
+            final List<pw.Widget> entries = [];
+            for (final m in msgs) {
               final role =
                   (m['role'] as String?) ??
                   (m['sender'] as String?) ??
@@ -2631,80 +2637,114 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               final content =
                   (m['content'] as String?) ?? (m['message'] as String? ?? '');
               final text = _sanitize(content);
-              return pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
+              
+              // Add sender label
+              entries.add(
+                 pw.Text(
                     role == 'user'
                         ? 'You'
                         : role == 'system'
                         ? 'System'
                         : 'AI Tutor',
                     style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                  ),
-                  if (time.isNotEmpty)
-                    pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
-                  pw.SizedBox(height: 4),
-                  pw.Text(text),
-                  pw.SizedBox(height: 10),
-                ],
+                  )
               );
-            }).toList();
+              
+              if (time.isNotEmpty) {
+                entries.add(pw.Text(time, style: const pw.TextStyle(fontSize: 10)));
+              }
+              
+              entries.add(pw.SizedBox(height: 4));
+              
+              // Split content by lines to prevent oversized widgets
+              // Each line becomes its own pw.Text widget for proper pagination
+              final lines = text.split('\n');
+              for (final line in lines) {
+                if (line.trim().isEmpty) {
+                  entries.add(pw.SizedBox(height: 8)); // Blank line spacing
+                } else {
+                  entries.add(
+                    pw.Text(
+                      line,
+                      style: const pw.TextStyle(fontSize: 12),
+                    ),
+                  );
+                }
+              }
+              
+              entries.add(pw.SizedBox(height: 10));
+            }
+            
             return [header, ...entries];
           },
         ),
       );
 
       final bytes = await doc.save();
-      final filename =
-          'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
-      String? savedPath;
-      // Try cross-platform FileSaver first (supports Android/iOS/Web/macOS/Windows)
-      try {
-        savedPath = await FileSaver.instance.saveFile(
-          name: filename,
-          bytes: bytes,
-          mimeType: MimeType.pdf,
-        );
-      } catch (_) {
-        // Fallback to writing into a preferred local directory
+      final fileName = 'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
+
+      // EXACT logic from CareerDetailScreen that works
+      Directory? directory;
+      if (Theme.of(context).platform == TargetPlatform.android) {
+        // Try getting the public download folder first
+        directory = Directory('/storage/emulated/0/Download');
+        // If not accessible/existing, fallback to authorized external storage
+        if (!await directory.exists()) {
+          directory = await getExternalStorageDirectory();
+        }
+      } else {
+        directory = await getApplicationDocumentsDirectory();
+      }
+
+      // If for some reason directory is still null (rare cases), fallback to FileSaver
+      if (directory != null) {
         try {
-          final dir = await _getPreferredDownloadDir();
-          final filePath = p.join(dir.path, filename);
-          final outFile = File(filePath);
-          await outFile.writeAsBytes(bytes, flush: true);
-          savedPath = filePath;
-        } catch (_) {
-          try {
-            final dir = await getApplicationDocumentsDirectory();
-            final filePath = p.join(dir.path, filename);
-            final outFile = File(filePath);
-            await outFile.writeAsBytes(bytes, flush: true);
-            savedPath = filePath;
-          } catch (_) {}
+          // Request storage permission specifically for Android if potentially needed
+          if (Theme.of(context).platform == TargetPlatform.android) {
+            var status = await Permission.storage.status;
+            if (!status.isGranted) {
+              status = await Permission.storage.request();
+            }
+          }
+
+          final filePath = '${directory.path}/$fileName';
+          final file = File(filePath);
+          await file.writeAsBytes(bytes);
+          
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Saved to Downloads: $fileName'),
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
+          return; // Success, skip FileSaver
+        } catch (e) {
+          debugPrint('Direct save failed, trying FileSaver: $e');
         }
       }
 
-      if (!mounted) return;
-      if (savedPath != null && savedPath.isNotEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Saved: $filename')));
-        await OpenFilex.open(savedPath);
-      } else {
+      // Fallback / Other Platforms (iOS, Web)
+      final path = await FileSaver.instance.saveFile(
+        name: fileName,
+        bytes: bytes,
+        mimeType: MimeType.pdf,
+      );
+      
+      if (mounted) {
+        final msg = (path != null && path.isNotEmpty) 
+            ? 'Saved to: $path' 
+            : 'Saved to Downloads.';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Export failed: unable to save file')),
+          SnackBar(content: Text(msg)),
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Export failed: ${e is FirebaseException ? e.message ?? 'Firestore/Storage error' : 'Unexpected error'}',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('PDF export failed: $e')));
     }
   }
 
@@ -2722,68 +2762,41 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           .get();
       final msgs = qs.docs.map((d) => d.data()).toList();
 
-      String sanitize(String s) {
-        return s
-            .replaceAll('•', '-')
-            .replaceAll('\u2022', '-')
-            .replaceAll('’', "'")
-            .replaceAll('“', '"')
-            .replaceAll('”', '"')
-            .replaceAll('**', '')
-            .replaceAll(RegExp(r'^(#{1,6})\\s*'), '')
-            .replaceAll('\r', '');
-      }
-
-      final buffer = StringBuffer();
-      buffer.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-      buffer.writeln(
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
-      );
-      buffer.writeln('<w:body>');
-
-      // Header
-      buffer.writeln(
-        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Study Session</w:t></w:r></w:p>',
-      );
-      buffer.writeln(
-        '<w:p><w:r><w:t>${widget.subject} - ${widget.level}</w:t></w:r></w:p>',
-      );
-
-      for (final m in msgs) {
+      // Basic DOCX structure construction
+      final zip = arch.Archive();
+      
+      // Build document.xml
+      final String docXmlContent = msgs.map((m) {
         final role =
             (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
         final content =
             (m['content'] as String?) ?? (m['message'] as String? ?? '');
-        final text = sanitize(content);
-        final who = role == 'user'
-            ? 'You'
-            : (role == 'system' ? 'System' : 'AI Tutor');
-        buffer.writeln(
-          '<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>${who}</w:t></w:r></w:p>',
-        );
-        for (final line in text.split('\n')) {
-          final l = line.trim();
-          if (l.isEmpty) {
-            buffer.writeln('<w:p/>');
-            continue;
-          }
-          if (RegExp(r'^(?:-|\*)\s+').hasMatch(l)) {
-            final plain = l.replaceFirst(RegExp(r'^(?:-|\*)\s+'), '');
-            buffer.writeln(
-              '<w:p><w:r><w:t>- ${_escapeXml(plain)}</w:t></w:r></w:p>',
-            );
-          } else {
-            buffer.writeln('<w:p><w:r><w:t>${_escapeXml(l)}</w:t></w:r></w:p>');
-          }
-        }
-      }
+        // Simple XML escaping
+        final safeContent = _escapeXml(content);
+        final roleLabel = role == 'user' ? 'You' : 'AI Tutor';
+        
+        return '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>$roleLabel</w:t></w:r></w:p>'
+               '<w:p><w:r><w:t>$safeContent</w:t></w:r></w:p>'
+               '<w:p/>'; // Spacer
+      }).join('');
 
-      buffer.writeln('</w:body></w:document>');
+      final documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+          '<w:body>'
+          '<w:p><w:r><w:rPr><w:b/><w:sz w:val="48"/></w:rPr><w:t>Study Session: ${widget.subject}</w:t></w:r></w:p>'
+          '<w:p><w:r><w:t>${widget.level} • ${widget.topic}</w:t></w:r></w:p>'
+          '<w:p/>'
+          '$docXmlContent'
+          '<w:sectPr/>'
+          '</w:body>'
+          '</w:document>';
 
-      // Build minimal DOCX package
-      final zip = arch.Archive();
       zip.addFile(
-        arch.ArchiveFile('_rels/.rels', _relsXml.length, _relsXml.codeUnits),
+        arch.ArchiveFile(
+          'word/document.xml',
+          documentXml.length,
+          documentXml.codeUnits,
+        ),
       );
       zip.addFile(
         arch.ArchiveFile(
@@ -2794,9 +2807,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       );
       zip.addFile(
         arch.ArchiveFile(
-          'word/document.xml',
-          buffer.length,
-          buffer.toString().codeUnits,
+          '_rels/.rels',
+          _relsXml.length,
+          _relsXml.codeUnits,
         ),
       );
       zip.addFile(
@@ -2824,29 +2837,41 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       final filename =
           'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.docx';
       String? savedPath;
-      if (kIsWeb) {
-        try {
-          savedPath = await FileSaver.instance.saveFile(
-            name: filename,
-            bytes: bytes,
-            mimeType: MimeType.other,
-          );
-        } catch (_) {}
-      } else {
-        try {
-          final dir = await _getPreferredDownloadDir();
-          final filePath = p.join(dir.path, filename);
-          final outFile = File(filePath);
-          await outFile.writeAsBytes(bytes, flush: true);
-          savedPath = filePath;
-        } catch (_) {
-          try {
-            final dir = await getApplicationDocumentsDirectory();
+      
+      // On Desktop, write directly to Downloads
+      if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+         try {
+            final dir = await _getPreferredDownloadDir();
             final filePath = p.join(dir.path, filename);
             final outFile = File(filePath);
             await outFile.writeAsBytes(bytes, flush: true);
             savedPath = filePath;
+         } catch (_) {}
+      } else {
+        if (kIsWeb) {
+          try {
+            savedPath = await FileSaver.instance.saveFile(
+              name: filename,
+              bytes: bytes,
+              mimeType: MimeType.other,
+            );
           } catch (_) {}
+        } else {
+          try {
+            final dir = await _getPreferredDownloadDir();
+            final filePath = p.join(dir.path, filename);
+            final outFile = File(filePath);
+            await outFile.writeAsBytes(bytes, flush: true);
+            savedPath = filePath;
+          } catch (_) {
+            try {
+              final dir = await getApplicationDocumentsDirectory();
+              final filePath = p.join(dir.path, filename);
+              final outFile = File(filePath);
+              await outFile.writeAsBytes(bytes, flush: true);
+              savedPath = filePath;
+            } catch (_) {}
+          }
         }
       }
 
@@ -2854,7 +2879,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       if (savedPath != null && savedPath.isNotEmpty) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Saved: $filename')));
+        ).showSnackBar(SnackBar(content: Text('Saved to Downloads: $filename')));
         await OpenFilex.open(savedPath);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2905,7 +2930,22 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   String get _appXml =>
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+      '<Template>Normal.dotm</Template>'
+      '<TotalTime>1</TotalTime>'
+      '<Pages>1</Pages>'
+      '<Words>100</Words>'
+      '<Characters>600</Characters>'
       '<Application>Akeko</Application>'
+      '<DocSecurity>0</DocSecurity>'
+      '<ScaleCrop>false</ScaleCrop>'
+      '<HeadingPairs><vt:vector size="2" baseType="variant"><vt:variant><vt:lpstr>Title</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs>'
+      '<TitlesOfParts><vt:vector size="1" baseType="lpstr"><vt:lpstr>Akeko Session</vt:lpstr></vt:vector></TitlesOfParts>'
+      '<Company>ImpactConnect</Company>'
+      '<LinksUpToDate>false</LinksUpToDate>'
+      '<CharactersWithSpaces>700</CharactersWithSpaces>'
+      '<SharedDoc>false</SharedDoc>'
+      '<HyperlinksChanged>false</HyperlinksChanged>'
+      '<AppVersion>16.0300</AppVersion>'
       '</Properties>';
 
   String _escapeXml(String s) {
@@ -2938,9 +2978,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         // iOS does not expose Downloads; use app documents
         return await getApplicationDocumentsDirectory();
       }
-      // Windows/Mac/Linux: prefer Documents to meet user expectation
-      final docs = await getApplicationDocumentsDirectory();
-      if (docs != null) return docs;
+      // Windows/Mac/Linux: prefer Downloads to meet user expectation
       final d = await getDownloadsDirectory();
       if (d != null) return d;
       return await getApplicationDocumentsDirectory();
