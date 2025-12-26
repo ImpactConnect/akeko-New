@@ -567,26 +567,25 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
     final locationIcon = pw.SvgImage(svg: '<svg viewBox="0 0 24 24"><path fill="#ffffff" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>');
     
     pdf.addPage(
-      pw.MultiPage(
+      pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: pw.EdgeInsets.zero,
-        footer: (context) => pw.Container(
-          alignment: pw.Alignment.center,
-          margin: const pw.EdgeInsets.only(top: 10, bottom: 20),
-          child: pw.Text(
-            'Page ${context.pageNumber} of ${context.pagesCount}',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
-          ),
-        ),
-        build: (context) => [
-          // Partitions for full-height sidebar
-          pw.Partitions(
-            children: [
-              // Sidebar partition with dark background - full height
-              pw.Partition(
-                width: sidebarWidth,
-                child: pw.Container(
-                  color: darkBlue,
+        build: (context) => pw.Stack(
+          children: [
+            // Full-height sidebar background - positioned absolutely
+            pw.Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: pw.Container(width: sidebarWidth, color: darkBlue),
+            ),
+            // Content row
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                // Sidebar content (background already drawn above)
+                pw.Container(
+                  width: sidebarWidth,
                   padding: const pw.EdgeInsets.symmetric(horizontal: 16, vertical: 24),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -703,10 +702,9 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                         ],  // Close sidebar Column children
                       ),  // Close sidebar Column
                     ),  // Close sidebar Container
-                  ),  // Close sidebar Partition
                   
-                  // Main content partition
-                  pw.Partition(
+                  // Main content (flexible width)
+                  pw.Expanded(
                     child: pw.Padding(
                       padding: const pw.EdgeInsets.all(36),
                       child: pw.Column(
@@ -751,12 +749,13 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                         ],
                       ),  // Close main Column
                     ),  // Close main Padding
-                  ),  // Close main Partition
-                ],  // Close Partitions children
-              ),  // Close Partitions
-            ],  // Close build array
-          ),  // Close MultiPage
-        );  // Close addPage
+                  ),  // Close main Expanded
+                ],  // Close Row children
+              ),  // Close Row
+            ],  // Close Stack children
+          ),  // Close Stack
+        ),  // Close Page
+      );  // Close addPage
     return pdf;
   }
 
