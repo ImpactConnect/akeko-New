@@ -56,6 +56,7 @@ class AppRoutes {
   static const String aiTutorHome = '/tutor/home';
   static const String aiTutorChat = '/tutor/chat';
   static const String aiTutorNoteIntro = '/tutor/note_intro';
+  static const String aiTutorSummary = '/tutor/summary';
   // Exam Prep AI
   static const String examPrepIntro = '/exam_prep/intro';
   static const String examPrepModeSelect = '/exam_prep/mode_select';

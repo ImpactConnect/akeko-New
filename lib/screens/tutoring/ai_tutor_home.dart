@@ -227,12 +227,23 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                   itemBuilder: (ctx, i) {
                     final d = docs[i];
                     final data = d.data();
-                    final subject = data['subject'] ?? 'Subject';
+                    final studyMode = data['study_mode'] as String?;
+                    final sessionName = data['session_name'] as String?;
+                    final subject = sessionName ?? data['subject'] ?? 'Subject';
                     final level = data['level'] ?? 'Level';
                     final ts = (data['last_updated'] as Timestamp?)?.toDate();
                     final subtitle = ts == null
                         ? level
                         : '$level • ${ts.toLocal()}';
+                    
+                    // DEBUG: Log session data
+                    debugPrint('[AITutorHome] Session ${d.id}: study_mode=$studyMode, session_name=$sessionName');
+                    
+                    // Different icon for summary vs chat
+                    final icon = studyMode == 'summary' 
+                        ? Icons.auto_awesome_outlined 
+                        : Icons.menu_book_outlined;
+                    
                     return Dismissible(
                       key: ValueKey(d.id),
                       direction: DismissDirection.endToStart,
@@ -278,8 +289,8 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                         );
                       },
                       child: ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.menu_book_outlined),
+                        leading: CircleAvatar(
+                          child: Icon(icon),
                         ),
                         title: Text(
                           subject,
@@ -293,15 +304,33 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                         ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () {
-                          Navigator.pushNamed(
-                            context,
-                            AppRoutes.aiTutorChat,
-                            arguments: {
-                              'sessionId': d.id,
-                              'subject': subject,
-                              'level': level,
-                            },
-                          );
+                          // Navigate based on study_mode
+                          debugPrint('[AITutorHome] Tapped session ${d.id}: study_mode=$studyMode');
+                          if (studyMode == 'summary') {
+                            // Navigate to summary page
+                            debugPrint('[AITutorHome] Navigating to SUMMARY page');
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.aiTutorSummary,
+                              arguments: {
+                                'sessionId': d.id,
+                                'fileName': sessionName ?? 'Summary',
+                                'fileUrl': data['file_url'],
+                              },
+                            );
+                          } else {
+                            // Navigate to chat page
+                            debugPrint('[AITutorHome] Navigating to CHAT page (study_mode=$studyMode)');
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.aiTutorChat,
+                              arguments: {
+                                'sessionId': d.id,
+                                'subject': subject,
+                                'level': level,
+                              },
+                            );
+                          }
                         },
                       ),
                     );

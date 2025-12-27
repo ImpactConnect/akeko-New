@@ -37,10 +37,10 @@ import 'screens/assessment/career_chat_screen.dart';
 import 'package:provider/provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/settings/app_settings_screen.dart';
-// AI Tutor
 import 'screens/tutoring/ai_tutor_home.dart';
 import 'screens/tutoring/ai_tutor_chat_page.dart';
 import 'screens/tutoring/ai_tutor_note_intro.dart';
+import 'screens/tutoring/ai_tutor_summary_page.dart';
 // Exam Prep AI
 import 'screens/exam_prep/exam_intro_page.dart';
 import 'screens/exam_prep/exam_mode_selection_page.dart';
@@ -228,6 +228,19 @@ class MyApp extends StatelessWidget {
                     level: level ?? 'Level',
                     topic: topic ?? '',
                     fileName: fileName,
+                  ),
+                );
+              case AppRoutes.aiTutorSummary:
+                final sessionId = args?['sessionId'] as String?;
+                final noteText = args?['noteText'] as String?;
+                final fileName = args?['fileName'] as String?;
+                final fileUrl = args?['fileUrl'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => AITutorSummaryPage(
+                    sessionId: sessionId ?? '',
+                    noteText: noteText ?? '',
+                    fileName: fileName ?? 'Your Note',
+                    fileUrl: fileUrl,
                   ),
                 );
               case AppRoutes.careerAssessmentBasic:

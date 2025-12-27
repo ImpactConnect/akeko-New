@@ -1,0 +1,816 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:just_audio/just_audio.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:file_saver/file_saver.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import '../../routes/app_routes.dart';
+import '../../utils/constants.dart';
+
+class AITutorSummaryPage extends StatefulWidget {
+  final String sessionId;
+  final String noteText;
+  final String fileName;
+  final String? fileUrl;
+
+  const AITutorSummaryPage({
+    super.key,
+    required this.sessionId,
+    required this.noteText,
+    required this.fileName,
+    this.fileUrl,
+  });
+
+  @override
+  State<AITutorSummaryPage> createState() => _AITutorSummaryPageState();
+}
+
+class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
+  final _db = FirebaseFirestore.instance;
+  bool _isLoading = true;
+  String _summary = '';
+  List<String> _insights = [];
+  List<String> _focusAreas = [];
+  String? _error;
+  
+  // Audio player for TTS
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  bool _isPlayingAudio = false;
+  String? _currentAudioUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _generateSummary();
+    _audioPlayer.playerStateStream.listen((state) {
+      if (mounted) {
+        setState(() {
+          _isPlayingAudio = state.playing;
+        });
+      }
+    });
+  }
+  
+  @override
+  void dispose() {
+    _audioPlayer.dispose();
+    super.dispose();
+  }
+
+  Future<void> _generateSummary() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+
+    try {
+      // FIRST: Check if summary already exists in study_history
+      debugPrint('[Summary] Checking study_history for sessionId: ${widget.sessionId}');
+      final historyDoc = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('study_history')
+          .doc(widget.sessionId)
+          .get();
+      
+      if (historyDoc.exists) {
+        final data = historyDoc.data();
+        if (data != null && data['summary'] != null) {
+          debugPrint('[Summary] Found existing summary in study_history');
+          setState(() {
+            _summary = data['summary'] as String;
+            _insights = List<String>.from(data['insights'] ?? []);
+            _focusAreas = List<String>.from(data['focus_areas'] ?? []);
+            _isLoading = false;
+          });
+          return; // Use existing summary
+        }
+      }
+      debugPrint('[Summary] No existing summary found, generating new one');
+      
+      String textToSummarize = widget.noteText;
+      debugPrint('[Summary] Initial noteText length: ${textToSummarize.length}');
+      debugPrint('[Summary] SessionId: ${widget.sessionId}');
+      
+      // If noteText is empty (document upload), fetch/extract text
+      if (textToSummarize.isEmpty) {
+        debugPrint('[Summary] NoteText is empty, checking for file...');
+        
+        if (widget.fileUrl != null && widget.fileUrl!.isNotEmpty) {
+          // Have file URL - call backend to extract and summarize directly
+          debugPrint('[Summary] Using fileUrl for extraction: ${widget.fileUrl}');
+          
+          final extractResponse = await http.post(
+            Uri.parse('${Constants.functionsBaseUrl}${Constants.examSummarizeNotesEndpoint}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'file_url': widget.fileUrl,
+              'file_name': widget.fileName,
+            }),
+          ).timeout(const Duration(seconds: 60));
+          
+          if (extractResponse.statusCode == 200) {
+            final data = jsonDecode(extractResponse.body);
+            setState(() {
+              _summary = data['summary'] ?? 'No summary generated.';
+              _insights = List<String>.from(data['insights'] ?? []);
+              _focusAreas = List<String>.from(data['focus_areas'] ?? []);
+              _isLoading = false;
+            });
+            
+            // Save to study history
+            await _saveToHistory(user.uid);
+            return; // Done, exit early
+          } else {
+            throw Exception('Failed to extract and summarize: ${extractResponse.statusCode}');
+          }
+        }
+        
+        // Fallback: Try fetching from session metadata (for pasted notes)
+        debugPrint('[Summary] Checking session metadata...');
+        final sessionDoc = await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .get();
+        
+        if (sessionDoc.exists) {
+          final sessionData = sessionDoc.data();
+          textToSummarize = sessionData?['note_text'] ?? '';
+          debugPrint('[Summary] Found note_text in session: ${textToSummarize.length} chars');
+        }
+        
+        if (textToSummarize.isEmpty) {
+          throw Exception('No file URL or text found to summarize.');
+        }
+      }
+      
+      final response = await http.post(
+        Uri.parse('${Constants.functionsBaseUrl}${Constants.examSummarizeNotesEndpoint}'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'note_text': textToSummarize,  // Changed from 'text' to 'note_text'
+          'subject': 'General',
+        }),
+      ).timeout(const Duration(seconds: 60));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _summary = data['summary'] ?? 'No summary generated.';
+          _insights = List<String>.from(data['insights'] ?? []);
+          _focusAreas = List<String>.from(data['focus_areas'] ?? []);
+          _isLoading = false;
+        });
+        
+        // Save to study history
+        await _saveToHistory(user.uid);
+      } else {
+        throw Exception('Failed to generate summary: ${response.statusCode}');
+      }
+    } catch (e) {
+      setState(() {
+        _error = 'Failed to generate summary: $e';
+        _isLoading = false;
+      });
+    }
+  }
+  
+  Future<void> _saveToHistory(String uid) async {
+    try {
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('study_history')
+          .doc(widget.sessionId)
+          .set({
+        'type': 'note_summary',
+        'session_name': widget.fileName.replaceAll(RegExp(r'\.[^.]+$'), ''), // Remove file extension
+        'note_title': widget.fileName,
+        'summary': _summary,
+        'insights': _insights, // Save full array
+        'focus_areas': _focusAreas, // Save full array
+        'insights_count': _insights.length,
+        'focus_areas_count': _focusAreas.length,
+        'created_at': FieldValue.serverTimestamp(),
+        'last_accessed': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      debugPrint('[Summary] Saved to study history');
+    } catch (e) {
+      debugPrint('[Summary] Failed to save to history: $e');
+    }
+  }
+
+  void _copyToClipboard() {
+    Clipboard.setData(ClipboardData(text: _summary));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Summary copied to clipboard')),
+    );
+  }
+
+  void _startChatSession() {
+    Navigator.pushReplacementNamed(
+      context,
+      AppRoutes.aiTutorChat,
+      arguments: {
+        'sessionId': widget.sessionId,
+        'subject': 'Note Study',
+        'level': 'General',
+        'topic': '',
+        'fileName': widget.fileName,
+      },
+    );
+  }
+
+  Future<void> _explainLike10() async {
+    setState(() => _isLoading = true);
+    try {
+      final response = await http.post(
+        Uri.parse('${Constants.functionsBaseUrl}/examExplainLike10'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'text': _summary,
+        }),
+      ).timeout(const Duration(seconds: 60));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _summary = data['explanation'] ?? _summary;
+          _isLoading = false;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Simplified explanation generated!')),
+          );
+        }
+      } else {
+        throw Exception('Failed: ${response.statusCode}');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to simplify: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _translate(String targetLang) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    setState(() => _isLoading = true);
+    try {
+      final response = await http.post(
+        Uri.parse('${Constants.functionsBaseUrl}${Constants.translateTextEndpoint}'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'uid': user.uid,
+          'sessionId': widget.sessionId,
+          'text': _summary,
+          'target': targetLang,
+        }),
+      ).timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _summary = data['translated_text'] ?? _summary;
+          _isLoading = false;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Translation complete!')),
+          );
+        }
+      } else {
+        throw Exception('Failed: ${response.statusCode}');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Translation failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showTranslateMenu() {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Translate to:',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 16),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: const Text('Yoruba'),
+              onTap: () {
+                Navigator.pop(context);
+                _translate('yo');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: const Text('Hausa'),
+              onTap: () {
+                Navigator.pop(context);
+                _translate('ha');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: const Text('Igbo'),
+              onTap: () {
+                Navigator.pop(context);
+                _translate('ig');
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+  
+  Future<void> _readAloud() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    
+    if (_isPlayingAudio) {
+      await _audioPlayer.stop();
+      return;
+    }
+    
+    setState(() => _isLoading = true);
+    try {
+      final response = await http.post(
+        Uri.parse('${Constants.functionsBaseUrl}${Constants.generateTutorTtsEndpoint}'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'uid': user.uid,
+          'sessionId': widget.sessionId,
+          'text': _summary,
+          'lang': 'en-US', // Default to English
+        }),
+      ).timeout(const Duration(seconds: 30));
+      
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final audioUrl = data['audio_url'] as String?;
+        
+        if (audioUrl != null) {
+          setState(() => _currentAudioUrl = audioUrl);
+          await _audioPlayer.setUrl(audioUrl);
+          await _audioPlayer.play();
+        }
+      } else {
+        throw Exception('TTS failed: ${response.statusCode}');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Read aloud failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+  
+  Future<void> _exportAsPdf() async {
+    try {
+      final doc = pw.Document();
+      
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          build: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                'Note Summary',
+                style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                widget.fileName,
+                style: pw.TextStyle(fontSize: 12, color: PdfColors.grey700),
+              ),
+              pw.SizedBox(height: 24),
+              pw.Text(
+                _summary,
+                style: const pw.TextStyle(fontSize: 12, lineSpacing: 1.5),
+              ),
+            ],
+          ),
+        ),
+      );
+      
+      final bytes = await doc.save();
+      final fileName = 'Summary_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
+      
+      // Use same save logic as AI Tutor chat
+      Directory? directory;
+      if (Theme.of(context).platform == TargetPlatform.android) {
+        directory = Directory('/storage/emulated/0/Download');
+        if (!await directory.exists()) {
+          directory = await getExternalStorageDirectory();
+        }
+      } else {
+        directory = await getApplicationDocumentsDirectory();
+      }
+      
+      if (directory != null) {
+        try {
+          if (Theme.of(context).platform == TargetPlatform.android) {
+            var status = await Permission.storage.status;
+            if (!status.isGranted) {
+              status = await Permission.storage.request();
+            }
+          }
+          
+          final filePath = '${directory.path}/$fileName';
+          final file = File(filePath);
+          await file.writeAsBytes(bytes);
+          
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Saved to Downloads: $fileName'),
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
+          return;
+        } catch (e) {
+          debugPrint('Direct save failed: $e');
+        }
+      }
+      
+      // Fallback to FileSaver
+      await FileSaver.instance.saveFile(
+        name: fileName,
+        bytes: bytes,
+        mimeType: MimeType.pdf,
+      );
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PDF exported successfully')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export failed: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);return Scaffold(
+      appBar: AppBar(
+        title: const Text('Note Summary'),
+        elevation: 0,
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.error_outline, size: 64, color: Colors.red),
+                        const SizedBox(height: 16),
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                        const SizedBox(height: 24),
+                        ElevatedButton.icon(
+                          onPressed: _generateSummary,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    // Summary Content
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // File name badge
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: theme.primaryColor.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.description, size: 16, color: theme.primaryColor),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      widget.fileName,
+                                      style: TextStyle(
+                                        color: theme.primaryColor,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            
+                            // Summary content with sections
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Summary Section
+                                Text(
+                                  'Summary',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: theme.primaryColor,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.shade50,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: Colors.grey.shade200),
+                                  ),
+                                  child: SelectableText(
+                                    _summary,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      height: 1.6,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                                ),
+                                
+                                // Insights Section
+                                if (_insights.isNotEmpty) ...[
+                                  const SizedBox(height: 24),
+                                  Text(
+                                    '💡 Key Insights',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: theme.primaryColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ..._insights.map((insight) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('• ', style: TextStyle(color: theme.primaryColor, fontSize: 16)),
+                                        Expanded(
+                                          child: Text(
+                                            insight,
+                                            style: const TextStyle(fontSize: 14, height: 1.5),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )),
+                                ],
+                                
+                                // Focus Areas Section
+                                if (_focusAreas.isNotEmpty) ...[
+                                  const SizedBox(height: 24),
+                                  Text(
+                                    '🎯 Focus Areas',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: theme.primaryColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: _focusAreas.map((area) => Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: theme.primaryColor.withOpacity(0.1),
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(color: theme.primaryColor.withOpacity(0.3)),
+                                      ),
+                                      child: Text(
+                                        area,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                          color: theme.primaryColor,
+                                        ),
+                                      ),
+                                    )).toList(),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    
+                    // Action Buttons
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.05),
+                            blurRadius: 10,
+                            offset: const Offset(0, -2),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Row 1: TTS, Translate, ELI10
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ActionButton(
+                                  icon: _isPlayingAudio ? Icons.stop : Icons.volume_up,
+                                  label: _isPlayingAudio ? 'Stop' : 'Read Aloud',
+                                  onPressed: _readAloud
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _ActionButton(
+                                  icon: Icons.translate,
+                                  label: 'Translate',
+                                  onPressed: _showTranslateMenu,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _ActionButton(
+                                  icon: Icons.child_care,
+                                  label: 'ELI10',
+                                  onPressed: _explainLike10,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          // Row 2: Export, Copy, Chat
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ActionButton(
+                                  icon: Icons.file_download,
+                                  label: 'Export',
+                                  onPressed: _exportAsPdf
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _ActionButton(
+                                  icon: Icons.copy,
+                                  label: 'Copy',
+                                  onPressed: _copyToClipboard,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _ActionButton(
+                                  icon: Icons.chat,
+                                  label: 'Start Chat',
+                                  onPressed: _startChatSession,
+                                  isPrimary: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool isPrimary;
+
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.isPrimary = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDisabled = onPressed == null;
+
+    return InkWell(
+      onTap: onPressed,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: isDisabled
+              ? Colors.grey.shade100
+              : isPrimary
+                  ? theme.primaryColor
+                  : theme.primaryColor.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDisabled
+                ? Colors.grey.shade300
+                : isPrimary
+                    ? theme.primaryColor
+                    : theme.primaryColor.withOpacity(0.3),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: isDisabled
+                  ? Colors.grey
+                  : isPrimary
+                      ? Colors.white
+                      : theme.primaryColor,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: isDisabled
+                    ? Colors.grey
+                    : isPrimary
+                        ? Colors.white
+                        : theme.primaryColor,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

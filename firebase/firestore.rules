@@ -162,6 +162,12 @@ service cloud.firestore {
             );
         }
       }
+
+      // Study history for saving AI Tutor summary sessions
+      match /study_history/{historyId} {
+        // Owner can read and write their study history
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
     }
 
     // Public read-only collections used across the app
