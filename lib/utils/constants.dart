@@ -33,6 +33,8 @@ class Constants {
   static const String examGenerateFocusAreasEndpoint =
       '/examGenerateFocusAreas';
   static const String examSummarizeNotesEndpoint = '/examSummarizeNotes';
+  // AI Tutor Note Summary (2nd Gen Cloud Run function)
+  static const String noteSummaryUrl = 'https://summarizenote-3l5v3jaqqa-uc.a.run.app';
 
   // Resume Builder endpoints
   static const String generateResumeEndpoint = '/generateResume';

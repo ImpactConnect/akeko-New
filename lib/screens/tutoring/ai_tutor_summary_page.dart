@@ -11,6 +11,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:file_saver/file_saver.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../routes/app_routes.dart';
 import '../../utils/constants.dart';
 
@@ -109,15 +110,23 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
         if (widget.fileUrl != null && widget.fileUrl!.isNotEmpty) {
           // Have file URL - call backend to extract and summarize directly
           debugPrint('[Summary] Using fileUrl for extraction: ${widget.fileUrl}');
+          debugPrint('[Summary] Calling Cloud Run URL: ${Constants.noteSummaryUrl}');
+          
+          final requestBody = {
+            'file_url': widget.fileUrl,
+            'file_name': widget.fileName,
+          };
+          debugPrint('[Summary] Request body: ${jsonEncode(requestBody)}');
           
           final extractResponse = await http.post(
-            Uri.parse('${Constants.functionsBaseUrl}${Constants.examSummarizeNotesEndpoint}'),
+            Uri.parse(Constants.noteSummaryUrl),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'file_url': widget.fileUrl,
-              'file_name': widget.fileName,
-            }),
+            body: jsonEncode(requestBody),
           ).timeout(const Duration(seconds: 60));
+          
+          debugPrint('[Summary] Response status: ${extractResponse.statusCode}');
+          debugPrint('[Summary] Response headers: ${extractResponse.headers}');
+          debugPrint('[Summary] Response body (first 500 chars): ${extractResponse.body.substring(0, extractResponse.body.length > 500 ? 500 : extractResponse.body.length)}');
           
           if (extractResponse.statusCode == 200) {
             final data = jsonDecode(extractResponse.body);
@@ -582,12 +591,52 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(color: Colors.grey.shade200),
                                   ),
-                                  child: SelectableText(
-                                    _summary,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      height: 1.6,
-                                      color: Colors.black87,
+                                  child: MarkdownBody(
+                                    data: _summary,
+                                    selectable: true,
+                                    styleSheet: MarkdownStyleSheet(
+                                      p: const TextStyle(
+                                        fontSize: 14,
+                                        height: 1.6,
+                                        color: Colors.black87,
+                                      ),
+                                      h1: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.primaryColor,
+                                      ),
+                                      h2: TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.primaryColor,
+                                      ),
+                                      h3: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.black87,
+                                      ),
+                                      listBullet: const TextStyle(
+                                        fontSize: 14,
+                                        height: 1.6,
+                                      ),
+                                      code: TextStyle(
+                                        backgroundColor: Colors.grey.shade100,
+                                        fontFamily: 'monospace',
+                                        fontSize: 12,
+                                      ),
+                                      codeblockDecoration: BoxDecoration(
+                                        color: Colors.grey.shade100,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      blockquote: const TextStyle(
+                                        fontStyle: FontStyle.italic,
+                                        color: Colors.black54,
+                                      ),
+                                      tableBody: const TextStyle(fontSize: 14),
+                                      tableHead: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ),

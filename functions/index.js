@@ -46,6 +46,8 @@ if (EXAM_ONLY) {
     exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
     exports.generateTTS = require('./generateTTS').generateTTS;
     exports.translateText = require('./translateText').translateText;
+    // Note Summary (comprehensive, different from exam prep)
+    exports.summarizeNote = require('./summarizeNote').summarizeNote;
     // Tutor speech prompt/settings seeders
     exports.seedTutorSpeechPrompt = require('./seedTutorSpeechPrompt').seedTutorSpeechPrompt;
     exports.seedTutorSpeechSettings = require('./seedTutorSpeechSettings').seedTutorSpeechSettings;
