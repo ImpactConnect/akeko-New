@@ -117,6 +117,8 @@ exports.summarizeNote = functions.https.onRequest(async (req, res) => {
             // Use comprehensive fallback prompt
             promptTemplate = `You are an expert note summarizer. Create a comprehensive, well-structured summary in markdown format.
 
+CRITICAL: Output ONLY the markdown content directly. Do NOT wrap it in code blocks (no \`\`\`markdown).
+
 Use ## for main topics, ### for subtopics, bullet points for lists, and tables when comparing information.
 
 Cover all major sections comprehensively. Target 20-30% of original content length.
@@ -124,7 +126,7 @@ Cover all major sections comprehensively. Target 20-30% of original content leng
 DOCUMENT:
 {noteText}
 
-Create a comprehensive summary with proper markdown formatting:`;
+Create a comprehensive summary with proper markdown formatting (output markdown directly, no code blocks):`;
         }
 
         // Replace placeholder with actual note text

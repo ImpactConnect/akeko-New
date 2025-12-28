@@ -130,8 +130,21 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
           
           if (extractResponse.statusCode == 200) {
             final data = jsonDecode(extractResponse.body);
+            
+            // Clean the summary - remove markdown code block wrapper if present
+            String cleanedSummary = (data['summary'] ?? '').toString().trim();
+            if (cleanedSummary.startsWith('```markdown')) {
+              cleanedSummary = cleanedSummary.replaceFirst('```markdown', '').trim();
+            }
+            if (cleanedSummary.startsWith('```')) {
+              cleanedSummary = cleanedSummary.replaceFirst('```', '').trim();
+            }
+            if (cleanedSummary.endsWith('```')) {
+              cleanedSummary = cleanedSummary.substring(0, cleanedSummary.lastIndexOf('```')).trim();
+            }
+            
             setState(() {
-              _summary = data['summary'] ?? 'No summary generated.';
+              _summary = cleanedSummary.isEmpty ? 'No summary generated.' : cleanedSummary;
               _insights = List<String>.from(data['insights'] ?? []);
               _focusAreas = List<String>.from(data['focus_areas'] ?? []);
               _isLoading = false;
@@ -569,11 +582,11 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                             ),
                             const SizedBox(height: 24),
                             
-                            // Summary content with sections
+                            // Summary content - plain display like insights
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Summary Section
+                                // Summary Section - No Card
                                 Text(
                                   'Summary',
                                   style: TextStyle(
@@ -583,61 +596,106 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                                   ),
                                 ),
                                 const SizedBox(height: 12),
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.shade50,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.grey.shade200),
-                                  ),
-                                  child: MarkdownBody(
-                                    data: _summary,
-                                    selectable: true,
-                                    styleSheet: MarkdownStyleSheet(
-                                      p: const TextStyle(
-                                        fontSize: 14,
-                                        height: 1.6,
-                                        color: Colors.black87,
-                                      ),
-                                      h1: TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.primaryColor,
-                                      ),
-                                      h2: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.primaryColor,
-                                      ),
-                                      h3: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.black87,
-                                      ),
-                                      listBullet: const TextStyle(
-                                        fontSize: 14,
-                                        height: 1.6,
-                                      ),
-                                      code: TextStyle(
-                                        backgroundColor: Colors.grey.shade100,
-                                        fontFamily: 'monospace',
-                                        fontSize: 12,
-                                      ),
-                                      codeblockDecoration: BoxDecoration(
-                                        color: Colors.grey.shade100,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      blockquote: const TextStyle(
-                                        fontStyle: FontStyle.italic,
-                                        color: Colors.black54,
-                                      ),
-                                      tableBody: const TextStyle(fontSize: 14),
-                                      tableHead: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                
+                                // DEBUG: Print summary to check format
+                                Builder(
+                                  builder: (context) {
+                                    debugPrint('[Summary] Length: ${_summary.length}');
+                                    debugPrint('[Summary] First 200 chars: ${_summary.substring(0, _summary.length > 200 ? 200 : _summary.length)}');
+                                    debugPrint('[Summary] Contains ###: ${_summary.contains('###')}');
+                                    debugPrint('[Summary] Contains ##: ${_summary.contains('##')}');
+                                    return const SizedBox.shrink();
+                                  },
+                                ),
+                                
+                                // Markdown content - properly rendered
+                                MarkdownBody(
+                                  data: _summary,
+                                  selectable: true,
+                                  onTapLink: (text, href, title) {
+                                    debugPrint('[Markdown] Link tapped: $text');
+                                  },
+                                  styleSheet: MarkdownStyleSheet(
+                                    p: const TextStyle(
+                                      fontSize: 15,
+                                      height: 1.7,
+                                      color: Colors.black87,
+                                      letterSpacing: 0.2,
                                     ),
+                                    h1: TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.bold,
+                                      color: theme.primaryColor,
+                                      height: 1.3,
+                                    ),
+                                    h1Padding: const EdgeInsets.only(top: 20, bottom: 12),
+                                    h2: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w700,
+                                      color: theme.primaryColor,
+                                      height: 1.3,
+                                    ),
+                                    h2Padding: const EdgeInsets.only(top: 18, bottom: 10),
+                                    h3: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.black87,
+                                      height: 1.3,
+                                    ),
+                                    h3Padding: const EdgeInsets.only(top: 16, bottom: 8),
+                                    h4: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.black87,
+                                    ),
+                                    h4Padding: const EdgeInsets.only(top: 12, bottom: 6),
+                                    listBullet: TextStyle(
+                                      fontSize: 15,
+                                      height: 1.6,
+                                      color: theme.primaryColor,
+                                    ),
+                                    listIndent: 24,
+                                    code: TextStyle(
+                                      backgroundColor: theme.primaryColor.withOpacity(0.08),
+                                      color: theme.primaryColor,
+                                      fontFamily: 'monospace',
+                                      fontSize: 13,
+                                    ),
+                                    codeblockPadding: const EdgeInsets.all(12),
+                                    codeblockDecoration: BoxDecoration(
+                                      color: Colors.grey.shade100,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: Colors.grey.shade300),
+                                    ),
+                                    blockquote: TextStyle(
+                                      fontStyle: FontStyle.italic,
+                                      color: Colors.grey.shade700,
+                                      fontSize: 14,
+                                    ),
+                                    blockquotePadding: const EdgeInsets.all(12),
+                                    blockquoteDecoration: BoxDecoration(
+                                      border: Border(
+                                        left: BorderSide(
+                                          color: theme.primaryColor,
+                                          width: 4,
+                                        ),
+                                      ),
+                                      color: Colors.grey.shade50,
+                                    ),
+                                    tableBody: const TextStyle(
+                                      fontSize: 14,
+                                      height: 1.5,
+                                    ),
+                                    tableHead: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: theme.primaryColor,
+                                    ),
+                                    tableBorder: TableBorder.all(
+                                      color: Colors.grey.shade300,
+                                      width: 1,
+                                    ),
+                                    tableCellsPadding: const EdgeInsets.all(8),
                                   ),
                                 ),
                                 
@@ -710,79 +768,110 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                       ),
                     ),
                     
-                    // Action Buttons
+                    // Modern Action Buttons
                     Container(
-                      padding: const EdgeInsets.all(16),
+                      margin: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.05),
-                            blurRadius: 10,
-                            offset: const Offset(0, -2),
+                            color: Colors.black.withOpacity(0.08),
+                            blurRadius: 20,
+                            offset: const Offset(0, 4),
                           ),
                         ],
                       ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Row 1: TTS, Translate, ELI10
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: _isPlayingAudio ? Icons.stop : Icons.volume_up,
-                                  label: _isPlayingAudio ? 'Stop' : 'Read Aloud',
-                                  onPressed: _readAloud
+                          // Primary Actions
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                // Start Chat (Primary CTA)
+                                Expanded(
+                                  flex: 2,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      Navigator.pushReplacementNamed(
+                                        context,
+                                        AppRoutes.aiTutorChat,
+                                        arguments: {
+                                          'sessionId': widget.sessionId,
+                                          'initialContext': _summary,
+                                        },
+                                      );
+                                    },
+                                    icon: const Icon(Icons.chat_bubble_outline),
+                                    label: const Text('Start Chat'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: theme.primaryColor,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      elevation: 0,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _ActionButton(
+                                const SizedBox(width: 12),
+                                // Read Aloud
+                                Expanded(
+                                  child: _ModernActionButton(
+                                    icon: _isPlayingAudio ? Icons.stop : Icons.volume_up_outlined,
+                                    label: _isPlayingAudio ? 'Stop' : 'Listen',
+                                    onPressed: _readAloud,
+                                    color: theme.primaryColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          
+                          const Divider(height: 1),
+                          
+                          // Secondary Actions
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                _IconAction(
                                   icon: Icons.translate,
                                   label: 'Translate',
                                   onPressed: _showTranslateMenu,
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: Icons.child_care,
-                                  label: 'ELI10',
+                                _IconAction(
+                                  icon: Icons.lightbulb_outline,
+                                  label: 'Simplify',
                                   onPressed: _explainLike10,
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          // Row 2: Export, Copy, Chat
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: Icons.file_download,
+                                _IconAction(
+                                  icon: Icons.file_download_outlined,
                                   label: 'Export',
-                                  onPressed: _exportAsPdf
+                                  onPressed: _exportAsPdf,
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: Icons.copy,
+                                _IconAction(
+                                  icon: Icons.content_copy,
                                   label: 'Copy',
-                                  onPressed: _copyToClipboard,
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: _summary));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: const Text('Summary copied!'),
+                                        behavior: SnackBarBehavior.floating,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: Icons.chat,
-                                  label: 'Start Chat',
-                                  onPressed: _startChatSession,
-                                  isPrimary: true,
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -793,67 +882,74 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
   }
 }
 
-class _ActionButton extends StatelessWidget {
+// Modern Action Button Widget
+class _ModernActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
-  final bool isPrimary;
+  final Color color;
 
-  const _ActionButton({
+  const _ModernActionButton({
     required this.icon,
     required this.label,
     required this.onPressed,
-    this.isPrimary = false,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: color,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        side: BorderSide(color: color.withOpacity(0.3)),
+      ),
+    );
+  }
+}
+
+// Icon Action Widget  
+class _IconAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  const _IconAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDisabled = onPressed == null;
-
+    
     return InkWell(
       onTap: onPressed,
       borderRadius: BorderRadius.circular(12),
-      child: Container(
+      child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: isDisabled
-              ? Colors.grey.shade100
-              : isPrimary
-                  ? theme.primaryColor
-                  : theme.primaryColor.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDisabled
-                ? Colors.grey.shade300
-                : isPrimary
-                    ? theme.primaryColor
-                    : theme.primaryColor.withOpacity(0.3),
-          ),
-        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               icon,
-              size: 20,
-              color: isDisabled
-                  ? Colors.grey
-                  : isPrimary
-                      ? Colors.white
-                      : theme.primaryColor,
+              size: 24,
+              color: theme.primaryColor,
             ),
             const SizedBox(height: 4),
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: isDisabled
-                    ? Colors.grey
-                    : isPrimary
-                        ? Colors.white
-                        : theme.primaryColor,
+                fontSize: 12,
+                color: Colors.grey.shade700,
+                fontWeight: FontWeight.w500,
               ),
               textAlign: TextAlign.center,
             ),
