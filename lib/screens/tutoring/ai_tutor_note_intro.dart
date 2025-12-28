@@ -55,6 +55,9 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
   
   // NEW: Paste text section expansion
   bool _showPasteField = false;
+  
+  // NEW: Image analysis loading state
+  bool _isAnalyzingImage = false;
 
   @override
   void initState() {
@@ -341,127 +344,173 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
   }
 
   Future<void> _captureImage() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _sessionId == null) return;
-    try {
-      final xFile = await _imagePicker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 80,
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null || _sessionId == null) return;
+  
+  // Show loading AFTER image is captured
+  // Moved snackbar after image capture success
+  
+  try {
+    final xFile = await _imagePicker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 80,
+    );
+    if (xFile == null) return;
+    
+    // Show loading after image is captured
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Uploading and analyzing image...'),
+          duration: Duration(seconds: 5),
+        ),
       );
-      if (xFile == null) return;
-      final name = '${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final uploadRef = _storage.ref().child(
-        'users/${user.uid}/tutor_sessions/${_sessionId}/images/$name',
-      );
-      await uploadRef.putFile(File(xFile.path));
-      final url = await uploadRef.getDownloadURL();
-      setState(() {
-        _attachments.add(
-          _Attachment(type: 'image', label: 'Image', url: url, ext: 'jpg'),
+    }
+    
+    final name = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final uploadRef = _storage.ref().child(
+      'users/${user.uid}/tutor_sessions/${_sessionId}/images/$name',
+    );
+    await uploadRef.putFile(File(xFile.path));
+    final url = await uploadRef.getDownloadURL();
+    
+    // Update session with image
+    await _db
+        .collection('users')
+        .doc(user.uid)
+        .collection('tutor_sessions')
+        .doc(_sessionId)
+        .update({
+          'last_updated': FieldValue.serverTimestamp(),
+          'file_name': 'Captured Image',
+          'file_url': url,
+          'file_type': 'image',
+        });
+    
+    // Process AI analysis
+    debugPrint('[TutorNoteIntro] Analyzing image content...');
+    setState(() => _isAnalyzingImage = true);
+    final extractedText = await _processImageOcrAndGetText(user.uid, url);
+    
+    if (extractedText != null && extractedText.isNotEmpty) {
+      // Navigate to chat with extracted text
+      if (mounted) {
+        Navigator.pushReplacementNamed(
+          context,
+          AppRoutes.aiTutorChat,
+          arguments: {
+            'sessionId': _sessionId,
+            'imageUrl': url,
+            'extractedText': extractedText,
+            'mode': 'image_analysis',
+          },
         );
-      });
-      await _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('tutor_sessions')
-          .doc(_sessionId)
-          .collection('messages')
-          .add({
-            'role': 'user',
-            'type': 'image',
-            'content': 'Image',
-            'url': url,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-      await _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('tutor_sessions')
-          .doc(_sessionId)
-          .update({'last_updated': FieldValue.serverTimestamp()});
-      
-      final success = await _notifyImageOcr(user.uid, url);
-      if (!success && mounted) {
-         setState(() {
-            final index = _attachments.indexWhere((a) => a.url == url);
-            if (index >= 0) {
-              _attachments[index] = _attachments[index].copyWith(
-                status: 'error',
-                errorMessage: 'Processing failed. Check internet.',
-              );
-            }
-          });
       }
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to capture image: $e')));
+    } else {
+      setState(() => _isAnalyzingImage = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not analyze image content. Please try again.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  } catch (e) {
+    setState(() => _isAnalyzingImage = false);
+    debugPrint('[TutorNoteIntro] Camera capture error: $e');
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to capture image: $e')),
+      );
     }
   }
+}
 
   Future<void> _pickImageFromGallery() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _sessionId == null) return;
-    try {
-      final xFile = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 80,
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null || _sessionId == null) return;
+  
+  // Snackbar moved to after image selection
+  
+  try {
+    final xFile = await _imagePicker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (xFile == null) return;
+    
+    // Show loading after image is picked
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Uploading and analyzing image...'),
+          duration: Duration(seconds: 5),
+        ),
       );
-      if (xFile == null) return;
-      final name = '${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final uploadRef = _storage.ref().child(
-        'users/${user.uid}/tutor_sessions/${_sessionId}/images/$name',
-      );
-      await uploadRef.putFile(File(xFile.path));
-      final url = await uploadRef.getDownloadURL();
-      setState(() {
-        _attachments.add(
-          _Attachment(type: 'image', label: 'Image', url: url, ext: 'jpg'),
+    }
+    
+    final name = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final uploadRef = _storage.ref().child(
+      'users/${user.uid}/tutor_sessions/${_sessionId}/images/$name',
+    );
+    await uploadRef.putFile(File(xFile.path));
+    final url = await uploadRef.getDownloadURL();
+    
+    // Update session with image
+    await _db
+        .collection('users')
+        .doc(user.uid)
+        .collection('tutor_sessions')
+        .doc(_sessionId)
+        .update({
+          'last_updated': FieldValue.serverTimestamp(),
+          'file_name': 'Gallery Image',
+          'file_url': url,
+          'file_type': 'image',
+        });
+    
+    // Process AI analysis
+    debugPrint('[TutorNoteIntro] Analyzing gallery image...');
+    setState(() => _isAnalyzingImage = true);
+    final extractedText = await _processImageOcrAndGetText(user.uid, url);
+    
+    if (extractedText != null && extractedText.isNotEmpty) {
+      // Navigate to chat with extracted text
+      if (mounted) {
+        Navigator.pushReplacementNamed(
+          context,
+          AppRoutes.aiTutorChat,
+          arguments: {
+            'sessionId': _sessionId,
+            'imageUrl': url,
+            'extractedText': extractedText,
+            'mode': 'image_analysis',
+          },
         );
-      });
-      await _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('tutor_sessions')
-          .doc(_sessionId)
-          .collection('messages')
-          .add({
-            'role': 'user',
-            'type': 'image',
-            'content': 'Image',
-            'url': url,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-      await _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('tutor_sessions')
-          .doc(_sessionId)
-          .update({
-            'last_updated': FieldValue.serverTimestamp(),
-            'file_name': 'Captured Image', // Save metadata for history
-            'file_url': url,
-            'file_type': 'image',
-          });
-      
-      final success = await _notifyImageOcr(user.uid, url);
-      if (!success && mounted) {
-         setState(() {
-            final index = _attachments.indexWhere((a) => a.url == url);
-            if (index >= 0) {
-              _attachments[index] = _attachments[index].copyWith(
-                status: 'error',
-                errorMessage: 'Processing failed. Check internet.',
-              );
-            }
-          });
       }
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
+    } else {
+      setState(() => _isAnalyzingImage = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not extract text from image. Please try again.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  } catch (e) {
+    setState(() => _isAnalyzingImage = false);
+    debugPrint('[TutorNoteIntro] Gallery pick error: $e');
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to pick image: $e')),
+      );
     }
   }
+}
 
   Future<bool> _notifyDocumentProcessor(
     String uid,
@@ -536,6 +585,36 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     } catch (e) {
       debugPrint('[TutorNoteIntro][OCR] Error: $e');
       return false;
+    }
+  }
+  
+  // New helper to get extracted text from OCR
+  Future<String?> _processImageOcrAndGetText(String uid, String url) async {
+    try {
+      debugPrint('[TutorNoteIntro][OCR] Processing image and extracting text...');
+      
+      // Force token refresh
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+      
+      final callable = FirebaseFunctions.instance.httpsCallable('processImageForOCR');
+      final result = await callable.call({
+        'uid': uid,
+        'sessionId': _sessionId,
+        'image_url': url,
+      });
+
+      debugPrint('[TutorNoteIntro][OCR] Result: ${result.data}');
+      
+      // Extract text from result
+      final data = result.data as Map<String, dynamic>?;
+      final extractedText = data?['cleanedText'] as String?;
+      
+      debugPrint('[TutorNoteIntro][OCR] Extracted text length: ${extractedText?.length ?? 0}');
+      
+      return extractedText;
+    } catch (e) {
+      debugPrint('[TutorNoteIntro][OCR] Error: $e');
+      return null;
     }
   }
 
@@ -809,21 +888,23 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     final theme = Theme.of(context);
     final primaryColor = theme.primaryColor;
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('Study from your note'),
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        titleTextStyle: theme.textTheme.titleLarge?.copyWith(
-          fontWeight: FontWeight.bold,
-          color: Colors.black87,
-        ),
-        iconTheme: const IconThemeData(color: Colors.black87),
-      ),
-      body: _creatingSession
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: theme.scaffoldBackgroundColor,
+          appBar: AppBar(
+            title: const Text('Study from your note'),
+            elevation: 0,
+            backgroundColor: Colors.transparent,
+            titleTextStyle: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
+            iconTheme: const IconThemeData(color: Colors.black87),
+          ),
+          body: _creatingSession
+              ? const Center(child: CircularProgressIndicator())
+              : SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1516,6 +1597,63 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                 ],
               ),
             ),
+        ),
+        // Loading Overlay for Image Analysis
+        if (_isAnalyzingImage)
+          Container(
+            color: Colors.black.withOpacity(0.7),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.2),
+                          blurRadius: 20,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 60,
+                          height: 60,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 4,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              theme.primaryColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          'Analyzing Image...',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'AI is studying your content',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

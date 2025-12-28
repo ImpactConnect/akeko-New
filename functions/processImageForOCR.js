@@ -1,33 +1,34 @@
-const functions = require('firebase-functions');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin');
 const crypto = require('crypto'); // OPTIMIZATION: For cache keys
 const { getTutorSettings, getTutorAIPrompt, loadTutorProviderConfig, callLLMProvider, visionExtractText, fillTemplateLoose } = require('./utils/aiHandler');
 
-// REFACTOR: Switched to onCall for automatic auth handling
-exports.processImageForOCR = functions.https.onCall(async (data, context) => {
+// REFACTOR: Upgraded to Gen 2 onCall
+exports.processImageForOCR = onCall({ cors: true }, async (request) => {
   // Auth check
-  if (!context.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'The function must be called while authenticated.');
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'The function must be called while authenticated.');
   }
 
   let statusRef;
   try {
-    const { uid, sessionId, image_url } = data;
+    const { uid, sessionId, image_url } = request.data;
+    const authUid = request.auth.uid;
 
     // Verify user matches auth token
-    if (uid !== context.auth.uid) {
-      throw new functions.https.HttpsError('permission-denied', 'User ID mismatch.');
+    if (uid !== authUid) {
+      throw new HttpsError('permission-denied', 'User ID mismatch.');
     }
 
     if (!uid || !sessionId || !image_url) {
-      throw new functions.https.HttpsError('invalid-argument', 'uid, sessionId, image_url are required');
+      throw new HttpsError('invalid-argument', 'uid, sessionId, image_url are required');
     }
 
     const db = admin.firestore();
     const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc(sessionId);
     const sessionSnap = await sessionRef.get();
     if (!sessionSnap.exists) {
-      throw new functions.https.HttpsError('not-found', 'Session not found');
+      throw new HttpsError('not-found', 'Session not found');
     }
     const messagesCol = sessionRef.collection('messages');
 
@@ -82,51 +83,66 @@ exports.processImageForOCR = functions.https.onCall(async (data, context) => {
       started_at: admin.firestore.FieldValue.serverTimestamp()
     });
 
-    // Extract raw text via Vision API
+    // REFACTOR: Use Multimodal AI instead of raw OCR
+    console.log(`[processImageForOCR] analyzing image via Multimodal AI: ${image_url}`);
     const modelCfg = await loadTutorProviderConfig();
-    const OCR_KEY = process.env.GOOGLE_VISION_API_KEY || process.env.GOOGLE_API_KEY || '';
-    const extracted = await visionExtractText(image_url, OCR_KEY);
 
-    // Clean/normalize extracted text via LLM using app_config prompt
-    let cleanedText = extracted;
+    // Construct multimodal prompt
+    let systemPrompt = "You are an expert AI Tutor vision assistant. Analyze the image provided.";
     try {
-      const ocrPrompt = await getTutorAIPrompt('ocr_cleaner_prompt');
-      const combined = `${ocrPrompt?.content || ''}\n\n${extracted}`;
-      cleanedText = await callLLMProvider(modelCfg, combined);
-    } catch (e) {
-      await db.collection('ai_logs').add({ function: 'processImageForOCR', step: 'LLM-clean', error: e.message, timestamp: new Date().toISOString() });
+      // Try to load custom prompt from Firestore
+      const p = await getTutorAIPrompt('image_analysis_prompt');
+      if (p && p.content) systemPrompt = p.content;
+    } catch (_) {
+      // Fallback
+      systemPrompt = `You are an expert AI Tutor vision assistant. 
+      
+      Analyze the image provided. 
+      - If it contains text, transcribe it accurately (preserving markdown formatting where applicable).
+      - If it contains math problems, transcribe the equation clearly (using LaTeX or standard notation).
+      - If it contains diagrams or charts, describe them in detail so they can be explained later.
+      - Ignore irrelevant background details.
+      
+      Return ONLY the analyzed content in clean format.`;
     }
 
-    // Append system message with cleaned OCR text into messages subcollection
+    // Construct the multimodal message payload
+    // Note: callLLMGeneric (via callLLMProvider) now supports array content for multimodal inputs
+    const analysisMessages = [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Please analyze this image and extract all relevant content.' },
+          { type: 'image_url', image_url: { url: image_url } }
+        ]
+      }
+    ];
+
+    let cleanedText = '';
+    try {
+      cleanedText = await callLLMProvider(modelCfg, analysisMessages);
+    } catch (e) {
+      console.error('[processImageForOCR] Multimodal analysis failed:', e);
+      // Fallback to legacy OCR if AI fails? No, simpler to just error or return empty.
+      // Or we could try visionExtractText as a backup if we kept the import. 
+      // For now, let's assume the AI provider is configured correctly.
+      throw new Error(`AI Analysis failed: ${e.message}`);
+    }
+
+    if (!cleanedText) cleanedText = '[No content analyzed from image]';
+
+    // Append system message with analysis result
     const sysMsg = {
       role: 'system',
-      type: 'ocr',
+      type: 'ocr', // Keeping type 'ocr' for frontend compatibility, though it's 'ai_analysis'
       content: cleanedText,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     };
     await messagesCol.add(sysMsg);
 
-    // OPTIMIZATION: Generate Study Plan
-    let studyPlan = '';
-    try {
-      const promptDoc = await getTutorAIPrompt('note_study_plan_prompt');
-      const planPrompt = fillTemplateLoose(promptDoc.content || '', {
-        content: cleanedText.substring(0, 5000)
-      });
-
-      studyPlan = await callLLMProvider(modelCfg, planPrompt);
-
-      if (studyPlan) {
-        await messagesCol.add({
-          role: 'assistant',
-          type: 'text',
-          content: studyPlan,
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
-      }
-    } catch (e) {
-      console.error('Study plan generation failed:', e);
-    }
+    // NOTE: Study plan generation removed - Flutter app handles the intro message
+    // The cleanedText is stored in the 'system' message above and will be used as context
 
     await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
 
@@ -140,8 +156,7 @@ exports.processImageForOCR = functions.https.onCall(async (data, context) => {
     await cacheRef.set({
       cleanedText,
       fileUrl: image_url,
-      type: 'ocr',
-      studyPlan, // OPTIMIZATION: Cache the study plan
+      type: 'ai_vision',
       createdAt: admin.firestore.FieldValue.serverTimestamp()
     });
 
@@ -162,6 +177,6 @@ exports.processImageForOCR = functions.https.onCall(async (data, context) => {
       }
     }
 
-    throw new functions.https.HttpsError('internal', e.message || 'Internal error');
+    throw new HttpsError('internal', e.message || 'Internal error');
   }
 });

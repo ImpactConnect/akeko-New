@@ -190,10 +190,13 @@ exports.generateTutorResponse = functions.https.onRequest({
               .get();
 
             const conversationHistory = [];
+            let imageAnalysisContext = ''; // Store OCR/image analysis content
+
             historySnap.forEach(doc => {
               const d = doc.data();
               const role = d.role || d.sender || 'user';
               const content = d.content || '';
+              const msgType = d.type || '';
 
               // Map roles to OpenAI format
               let mappedRole = role;
@@ -205,11 +208,24 @@ exports.generateTutorResponse = functions.https.onRequest({
                 mappedRole = 'system';
               }
 
+              // Include system messages with OCR content as context
+              if (mappedRole === 'system' && msgType === 'ocr' && content) {
+                imageAnalysisContext = content; // Store for context injection
+              }
+
               // Only include conversation messages (user/assistant)
               if (content && (mappedRole === 'user' || mappedRole === 'assistant')) {
                 conversationHistory.unshift({ role: mappedRole, content });
               }
             });
+
+            // If we have image analysis context, prepend it as a system message
+            if (imageAnalysisContext) {
+              conversationHistory.unshift({
+                role: 'system',
+                content: `The student has uploaded an image. Here is the analyzed content from the image that you should use as the basis for all your responses:\n\n${imageAnalysisContext}\n\nIMPORTANT: Only explain concepts that are present in the above image content. Do not make up or add topics that are not in the image.`
+              });
+            }
 
             if (conversationHistory.length > 0) {
               const contextAwarePrompt = `IMPORTANT: This is a continuation of an ongoing conversation. Reference and build upon what has already been discussed. Do not re-explain topics that were already covered. Acknowledge previous questions and answers.\n\n${finalPrompt}`;

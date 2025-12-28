@@ -514,7 +514,20 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);return Scaffold(
+    final theme = Theme.of(context);
+    
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (bool didPop) {
+        if (didPop) return;
+        // Navigate to intro page instead of going back to upload
+        Navigator.pushReplacementNamed(
+          context,
+          AppRoutes.aiTutorNoteIntro,
+          arguments: {'sessionId': widget.sessionId},
+        );
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('Note Summary'),
         elevation: 0,
@@ -878,7 +891,8 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                     ),
                   ],
                 ),
-    );
+      ), // Close PopScope child (Scaffold)
+    ); // Close PopScope
   }
 }
 

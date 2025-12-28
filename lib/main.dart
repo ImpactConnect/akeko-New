@@ -221,6 +221,10 @@ class MyApp extends StatelessWidget {
                 final level = args?['level'] as String?;
                 final topic = args?['topic'] as String?;
                 final fileName = args?['fileName'] as String?;
+                // Image analysis mode parameters
+                final imageUrl = args?['imageUrl'] as String?;
+                final extractedText = args?['extractedText'] as String?;
+                final mode = args?['mode'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => AITutorChatPage(
                     sessionId: sessionId ?? '',
@@ -228,6 +232,9 @@ class MyApp extends StatelessWidget {
                     level: level ?? 'Level',
                     topic: topic ?? '',
                     fileName: fileName,
+                    imageUrl: imageUrl,
+                    extractedText: extractedText,
+                    mode: mode,
                   ),
                 );
               case AppRoutes.aiTutorSummary:

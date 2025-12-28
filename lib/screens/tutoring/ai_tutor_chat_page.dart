@@ -34,7 +34,11 @@ class AITutorChatPage extends StatefulWidget {
   final String subject;
   final String level;
   final String topic;
-  final String? fileName; // Added fileName
+  final String? fileName;
+  final String? imageUrl; // For image analysis
+  final String? extractedText; // OCR extracted text
+  final String? mode; // 'image_analysis' or null
+  
   const AITutorChatPage({
     super.key,
     required this.sessionId,
@@ -42,6 +46,9 @@ class AITutorChatPage extends StatefulWidget {
     required this.level,
     required this.topic,
     this.fileName,
+    this.imageUrl,
+    this.extractedText,
+    this.mode,
   });
 
   @override
@@ -115,6 +122,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         } catch (_) {}
       });
     });
+    
+    // Handle image analysis mode
+    if (widget.mode == 'image_analysis' && widget.extractedText != null) {
+      // Delay to ensure UI is built
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (mounted) {
+          _sendImageAnalysisIntro();
+        }
+      });
+    }
   }
 
   @override
@@ -683,6 +700,54 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     });
     setState(() => _isSending = false);
     return true;
+  }
+  
+  // Send initial image analysis message from AI
+  Future<void> _sendImageAnalysisIntro() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    
+    try {
+      debugPrint('[AITutorChat] Sending image analysis intro...');
+      
+      // Create the AI's initial message
+      final aiMessage = """I've analyzed the image you shared! Here's what I found:
+
+${widget.extractedText}
+
+---
+
+What would you like to do with this content?
+
+• **Explain the concepts** - I can break down and explain any topics
+
+• **Solve problems** - If there are exercises, I can help solve them
+
+• **Answer questions** - Ask me anything about this content
+
+• **Study guide** - Create a study plan or summary
+
+Just let me know how I can help!""";
+      
+      // Add AI message to Firestore
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .add({
+            'role': 'assistant',
+            'content': aiMessage,
+            'type': 'text',
+            'createdAt': FieldValue.serverTimestamp(),
+            'image_url': widget.imageUrl, // Reference the image
+          });
+      
+      debugPrint('[AITutorChat] Image analysis intro sent successfully');
+    } catch (e) {
+      debugPrint('[AITutorChat] Error sending image analysis intro: $e');
+    }
   }
 
   @override

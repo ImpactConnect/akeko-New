@@ -242,18 +242,63 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
     const contents = [];
     for (const m of messages || []) {
       const role = (m.role || 'user').toLowerCase();
+
+      // Helper to process content (string or array)
+      const parts = [];
+      if (typeof m.content === 'string') {
+        if (m.content) parts.push({ text: m.content });
+      } else if (Array.isArray(m.content)) {
+        for (const item of m.content) {
+          if (item.type === 'text') {
+            parts.push({ text: item.text || '' });
+          } else if (item.type === 'image_url') {
+            const url = item.image_url?.url || item.image_url;
+            if (url) {
+              try {
+                // Fetch image for inline data (Gemini prefers base64)
+                const imgResp = await fetch(url);
+                if (imgResp.ok) {
+                  const buf = await imgResp.buffer();
+                  const b64 = buf.toString('base64');
+                  const mime = imgResp.headers.get('content-type') || 'image/jpeg';
+                  parts.push({ inlineData: { mimeType: mime, data: b64 } });
+                } else {
+                  console.error(`[LLMGeneric] Failed to fetch image for Gemini: ${imgResp.status}`);
+                  parts.push({ text: `[Image Error: ${url}]` });
+                }
+              } catch (e) {
+                console.error(`[LLMGeneric] Image fetch error: ${e.message}`);
+                parts.push({ text: `[Image Error: ${e.message}]` });
+              }
+            }
+          }
+        }
+      }
+
       if (role === 'system') {
-        systemText += `${m.content || ''}\n`;
+        // System message: append text parts to systemText buffer
+        const textPart = parts.map(p => p.text).join('\n');
+        systemText += `${textPart}\n`;
         continue;
       }
+
       if (role === 'user') {
-        const text = systemText ? `${systemText.trim()}\n\n${m.content || ''}` : (m.content || '');
-        systemText = '';
-        contents.push({ role: 'user', parts: [{ text }] });
+        // Prepend accumulated system text to the first user text part
+        if (systemText) {
+          const firstTextIdx = parts.findIndex(p => p.text);
+          if (firstTextIdx >= 0) {
+            parts[firstTextIdx].text = `${systemText.trim()}\n\n${parts[firstTextIdx].text}`;
+          } else {
+            // No text part? Prepend a new one
+            parts.unshift({ text: systemText.trim() });
+          }
+          systemText = '';
+        }
+        contents.push({ role: 'user', parts });
       } else if (role === 'assistant') {
-        contents.push({ role: 'model', parts: [{ text: m.content || '' }] });
+        contents.push({ role: 'model', parts });
       } else {
-        contents.push({ role: 'user', parts: [{ text: m.content || '' }] });
+        contents.push({ role: 'user', parts });
       }
     }
     if (contents.length === 0) {
