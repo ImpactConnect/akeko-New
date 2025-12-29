@@ -173,6 +173,34 @@ exports.generateTutorResponse = functions.https.onRequest({
             return { role, content: m.content || '' };
           }).filter(m => m.content); // Remove empty messages
 
+          // CONTEXT COHERENCE: Extract study areas from first assistant message
+          let studyAreasContext = '';
+          for (const msg of conversationMessages) {
+            if (msg.role === 'assistant' && msg.content) {
+              studyAreasContext = msg.content;
+              break;
+            }
+          }
+
+          // Inject study areas as system instruction
+          if (studyAreasContext) {
+            conversationMessages.unshift({
+              role: 'system',
+              content: `STUDY SESSION CONTEXT:
+You are an AI Tutor continuing a study session. At the start of this session, you listed these study areas for the student:
+
+${studyAreasContext}
+
+IMPORTANT RULES FOR THIS CONVERSATION:
+1. Only teach and discuss topics from the study areas you listed above
+2. When the student finishes studying one area, suggest the NEXT uncovered area from your list
+3. Do NOT introduce new topics that weren't in your original list
+4. Keep track of which areas have been discussed based on the conversation
+5. If all areas have been covered, congratulate the student and offer to go deeper into any area
+6. Always be helpful, encouraging, and stay focused on the listed topics`
+            });
+          }
+
           // Prepend conversation awareness instruction to the prompt
           const contextAwarePrompt = `IMPORTANT: This is a continuation of an ongoing conversation. Reference and build upon what has already been discussed. Do not re-explain topics that were already covered. Acknowledge previous questions and answers.\n\n${finalPrompt}`;
 
@@ -224,6 +252,37 @@ exports.generateTutorResponse = functions.https.onRequest({
               conversationHistory.unshift({
                 role: 'system',
                 content: `The student has uploaded an image. Here is the analyzed content from the image that you should use as the basis for all your responses:\n\n${imageAnalysisContext}\n\nIMPORTANT: Only explain concepts that are present in the above image content. Do not make up or add topics that are not in the image.`
+              });
+            }
+
+            // CONTEXT COHERENCE: Extract study areas from first assistant message
+            // This ensures AI sticks to the original study areas listed
+            let studyAreasContext = '';
+            for (const msg of conversationHistory) {
+              if (msg.role === 'assistant' && msg.content) {
+                // First assistant message typically contains the study areas list
+                studyAreasContext = msg.content;
+                break;
+              }
+            }
+
+            // Inject study areas as system instruction (not just history)
+            if (studyAreasContext && !imageAnalysisContext) {
+              // Only inject for subject/note study (not image analysis which has its own context)
+              conversationHistory.unshift({
+                role: 'system',
+                content: `STUDY SESSION CONTEXT:
+You are an AI Tutor continuing a study session. At the start of this session, you listed these study areas for the student:
+
+${studyAreasContext}
+
+IMPORTANT RULES FOR THIS CONVERSATION:
+1. Only teach and discuss topics from the study areas you listed above
+2. When the student finishes studying one area, suggest the NEXT uncovered area from your list
+3. Do NOT introduce new topics that weren't in your original list
+4. Keep track of which areas have been discussed based on the conversation
+5. If all areas have been covered, congratulate the student and offer to go deeper into any area
+6. Always be helpful, encouraging, and stay focused on the listed topics`
               });
             }
 

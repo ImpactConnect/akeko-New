@@ -70,6 +70,7 @@ dependencies:
   archive: ^4.0.7
   syncfusion_flutter_pdf: ^31.1.19
   flutter_markdown: ^0.7.3+2
+  flutter_math_fork: ^0.7.2  # LaTeX math equation rendering
   just_audio: ^0.10.5
   permission_handler: ^12.0.1
   image: ^4.0.17  # For profile picture compression

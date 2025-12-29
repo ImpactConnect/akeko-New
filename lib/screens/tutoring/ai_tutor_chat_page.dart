@@ -21,6 +21,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import '../../widgets/math_markdown_body.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:archive/archive.dart' as arch;
@@ -1196,7 +1197,7 @@ Just let me know how I can help!""";
                                                       ?.isNotEmpty ??
                                                   false)) ...[
                                             if (!isUser && !isSystem)
-                                              MarkdownBody(
+                                              MathMarkdownBody(
                                                 data:
                                                     (m['content'] as String?) ??
                                                     (m['message'] as String?) ??

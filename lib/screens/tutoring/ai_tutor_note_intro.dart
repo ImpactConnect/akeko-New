@@ -385,6 +385,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
           'file_name': 'Captured Image',
           'file_url': url,
           'file_type': 'image',
+          'session_name': 'Image Explore',
         });
     
     // Process AI analysis
@@ -469,6 +470,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
           'file_name': 'Gallery Image',
           'file_url': url,
           'file_type': 'image',
+          'session_name': 'Image Explore',
         });
     
     // Process AI analysis
