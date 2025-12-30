@@ -22,6 +22,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../widgets/math_markdown_body.dart';
+import '../../widgets/voice_recorder_sheet.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:archive/archive.dart' as arch;
@@ -1187,6 +1188,34 @@ Just let me know how I can help!""";
                                             ),
                                             const SizedBox(height: 4),
                                           ],
+                                          if (m['type'] == 'audio' && (m['url'] as String?) != null) ...[
+                                            Row(
+                                              children: [
+                                                IconButton(
+                                                  icon: const Icon(Icons.play_circle_filled, size: 32),
+                                                  color: contentColor,
+                                                  onPressed: () => _playStickyAudio(m['url'] as String),
+                                                ),
+                                                if ((m['transcript'] as String?) == null) ...[
+                                                   const SizedBox(width: 8),
+                                                   SizedBox(
+                                                     width: 16, 
+                                                     height: 16, 
+                                                     child: CircularProgressIndicator(strokeWidth: 2, color: contentColor)
+                                                   ),
+                                                   const SizedBox(width: 8),
+                                                   Text(
+                                                     'Synthesizing...',
+                                                     style: theme.textTheme.bodySmall?.copyWith(
+                                                        fontStyle: FontStyle.italic,
+                                                        color: contentColor.withOpacity(0.7)
+                                                     ),
+                                                   ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                          ],
                                           if (((m['content'] as String?)
                                                       ?.isNotEmpty ??
                                                   false) ||
@@ -1513,10 +1542,11 @@ Just let me know how I can help!""";
                                 const SizedBox(width: 8),
                                 const SizedBox(width: 8),
                                 IconButton(
-                                  icon: const Icon(Icons.add),
+                                  icon: const Icon(Icons.mic_none),
+                                  tooltip: 'Voice input',
                                   onPressed: (showThinking || _isSending)
                                       ? null
-                                      : _showInputOptions,
+                                      : _startVoiceNote,
                                 ),
                                 const SizedBox(width: 8),
                                 ElevatedButton(
@@ -2393,21 +2423,23 @@ Just let me know how I can help!""";
     }
   }
 
-  Future<void> _addAttachmentMessage({
+  Future<String?> _addAttachmentMessage({
     required String type,
     required String message,
     required String url,
     Map<String, dynamic>? extra,
   }) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null) return null;
     final doc = _db
         .collection('users')
         .doc(user.uid)
         .collection('tutor_sessions')
         .doc(widget.sessionId);
+        
+    DocumentReference? newMsgRef;
     try {
-      await doc.collection('messages').add({
+      newMsgRef = await doc.collection('messages').add({
         'role': 'user',
         'type': type,
         'content': message,
@@ -2416,199 +2448,172 @@ Just let me know how I can help!""";
         'createdAt': FieldValue.serverTimestamp(),
       });
       await doc.update({'last_updated': FieldValue.serverTimestamp()});
-
-      // Notify backend to process attachment if supported
-      try {
-        final payload = {
-          'uid': user.uid,
-          'sessionId': widget.sessionId,
-          'subject': widget.subject,
-          'level': widget.level,
-          'input_type': type,
-          if (type == 'image') 'image_url': url,
-          if (type == 'file') 'file_url': url,
-        };
-        // Fire-and-forget; do not await
-        Future(() async {
-          try {
-            // Obtain App Check token if enforcement is enabled on HTTP functions
-            String? appCheckToken;
-            try {
-              appCheckToken = await FirebaseAppCheck.instance.getToken();
-            } catch (_) {
-              appCheckToken = null;
-            }
-            final commonHeaders = {
-              'Content-Type': 'application/json',
-              if (appCheckToken != null && appCheckToken.isNotEmpty)
-                'X-Firebase-AppCheck': appCheckToken,
-            };
-            if (type == 'image') {
-              await http
-                  .post(
-                    Uri.parse(
-                      '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}',
-                    ),
-                    headers: commonHeaders,
-                    body: jsonEncode({
-                      'uid': user.uid,
-                      'sessionId': widget.sessionId,
-                      'image_url': url,
-                    }),
-                  )
-                  .timeout(const Duration(seconds: 10));
-            } else if (type == 'audio') {
-              await http
-                  .post(
-                    Uri.parse(
-                      '${Constants.functionsBaseUrl}${Constants.processAudioForSttEndpoint}',
-                    ),
-                    headers: commonHeaders,
-                    body: jsonEncode({
-                      'uid': user.uid,
-                      'sessionId': widget.sessionId,
-                      'audio_url': url,
-                    }),
-                  )
-                  .timeout(const Duration(seconds: 10));
-            } else if (type == 'file') {
-              debugPrint(
-                '[TutorDoc] Posting document for study :: ' +
-                    jsonEncode({
-                      'endpoint':
-                          '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
-                      'url': url,
-                      'ext': (extra != null ? (extra['extension'] ?? '') : ''),
-                    }),
-              );
-              try {
-                final respDoc = await http
-                    .post(
-                      Uri.parse(
-                        '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
-                      ),
-                      headers: commonHeaders,
-                      body: jsonEncode({
-                        'uid': user.uid,
-                        'sessionId': widget.sessionId,
-                        'file_url': url,
-                        'file_type': (extra != null
-                            ? (extra['extension'] ?? '')
-                            : ''),
-                      }),
-                    )
-                    .timeout(const Duration(seconds: 10));
-                debugPrint(
-                  '[TutorDoc] Document response status=${respDoc.statusCode} body=' +
-                      (respDoc.body.length > 300
-                          ? respDoc.body.substring(0, 300)
-                          : respDoc.body),
-                );
-              } catch (e) {
-                debugPrint(
-                  '[TutorDoc] Document request error: ${e.toString()}',
-                );
-              }
-              // After the document is processed, trigger area list suggestions (init)
-              final effectiveTopic = (_sessionTopic ?? widget.topic).trim();
-              if (effectiveTopic.isNotEmpty) {
-                Future(() async {
-                  try {
-                    await Future.delayed(const Duration(seconds: 2));
-                    debugPrint(
-                      '[TutorDoc] Triggering init after doc :: ' +
-                          jsonEncode({
-                            'topic': effectiveTopic,
-                            'endpoint':
-                                '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
-                          }),
-                    );
-                    final respInit = await http
-                        .post(
-                          Uri.parse(
-                            '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
-                          ),
-                          headers: commonHeaders,
-                          body: jsonEncode({
-                            'uid': user.uid,
-                            'sessionId': widget.sessionId,
-                            'subject': widget.subject,
-                            'level': widget.level,
-                            'topic': effectiveTopic,
-                            'stage': 'init',
-                            'input_type': 'init',
-                            'text': '',
-                          }),
-                        )
-                        .timeout(const Duration(seconds: 10));
-                    debugPrint(
-                      '[TutorDoc] Init-after-doc response status=${respInit.statusCode} body=' +
-                          (respInit.body.length > 300
-                              ? respInit.body.substring(0, 300)
-                              : respInit.body),
-                    );
-                  } catch (_) {}
-                });
-              }
-            }
-          } catch (_) {}
-        });
-      } catch (_) {}
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to save attachment: $e')));
+       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to save attachment: $e')));
+       return null;
     }
+    
+    final messageId = newMsgRef.id;
+
+    // Notify backend to process attachment if supported
+    try {
+      final payload = {
+        'uid': user.uid,
+        'sessionId': widget.sessionId,
+        'subject': widget.subject,
+        'level': widget.level,
+        'input_type': type,
+        if (type == 'image') 'image_url': url,
+        if (type == 'file') 'file_url': url,
+      };
+      // Fire-and-forget; do not await
+      Future(() async {
+        try {
+          // Obtain App Check token if enforcement is enabled on HTTP functions
+          String? appCheckToken;
+          try {
+            appCheckToken = await FirebaseAppCheck.instance.getToken();
+          } catch (_) {
+            appCheckToken = null;
+          }
+          final commonHeaders = {
+            'Content-Type': 'application/json',
+            if (appCheckToken != null && appCheckToken.isNotEmpty)
+              'X-Firebase-AppCheck': appCheckToken,
+          };
+          if (type == 'image') {
+            await http
+                .post(
+                  Uri.parse(
+                    '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}',
+                  ),
+                  headers: commonHeaders,
+                  body: jsonEncode({
+                    'uid': user.uid,
+                    'sessionId': widget.sessionId,
+                    'image_url': url,
+                  }),
+                )
+                .timeout(const Duration(seconds: 10));
+          } else if (type == 'audio') {
+            await http
+                .post(
+                  Uri.parse(
+                    '${Constants.functionsBaseUrl}${Constants.processAudioForSttEndpoint}',
+                  ),
+                  headers: commonHeaders,
+                  body: jsonEncode({
+                    'uid': user.uid,
+                    'sessionId': widget.sessionId,
+                    'audio_url': url,
+                    'messageId': messageId, // Pass ID to update original message
+                  }),
+                )
+                .timeout(const Duration(seconds: 10));
+          } else if (type == 'file') {
+            debugPrint(
+              '[TutorDoc] Posting document for study :: ' +
+                  jsonEncode({
+                    'endpoint':
+                        '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
+                    'url': url,
+                    'ext': (extra != null ? (extra['extension'] ?? '') : ''),
+                  }),
+            );
+            try {
+              final respDoc = await http
+                  .post(
+                    Uri.parse(
+                      '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
+                    ),
+                    headers: commonHeaders,
+                    body: jsonEncode({
+                      'uid': user.uid,
+                      'sessionId': widget.sessionId,
+                      'file_url': url,
+                      'file_type': (extra != null
+                          ? (extra['extension'] ?? '')
+                          : ''),
+                    }),
+                  )
+                  .timeout(const Duration(seconds: 10));
+              debugPrint(
+                '[TutorDoc] Document response status=${respDoc.statusCode} body=' +
+                    (respDoc.body.length > 300
+                        ? respDoc.body.substring(0, 300)
+                        : respDoc.body),
+              );
+            } catch (e) {
+              debugPrint(
+                '[TutorDoc] Document request error: ${e.toString()}',
+              );
+            }
+            // After the document is processed, trigger area list suggestions (init)
+            final effectiveTopic = (_sessionTopic ?? widget.topic).trim();
+            if (effectiveTopic.isNotEmpty) {
+              Future(() async {
+                try {
+                  await Future.delayed(const Duration(seconds: 2));
+                  debugPrint(
+                    '[TutorDoc] Triggering init after doc :: ' +
+                        jsonEncode({
+                          'topic': effectiveTopic,
+                          'endpoint':
+                              '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                        }),
+                  );
+                  final respInit = await http
+                      .post(
+                        Uri.parse(
+                          '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                        ),
+                        headers: commonHeaders,
+                        body: jsonEncode({
+                          'uid': user.uid,
+                          'sessionId': widget.sessionId,
+                          'subject': widget.subject,
+                          'level': widget.level,
+                          'topic': effectiveTopic,
+                          'stage': 'init',
+                          'input_type': 'init',
+                          'text': '',
+                        }),
+                      )
+                      .timeout(const Duration(seconds: 10));
+                  debugPrint(
+                    '[TutorDoc] Init-after-doc response status=${respInit.statusCode} body=' +
+                        (respInit.body.length > 300
+                            ? respInit.body.substring(0, 300)
+                            : respInit.body),
+                  );
+                } catch (_) {}
+              });
+            }
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
+    
+    return messageId;
   }
 
   Future<void> _startVoiceNote() async {
-    if (!await _audioRecorder.hasPermission()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Microphone permission denied')),
-      );
-      return;
-    }
-    try {
-      final tmpDir = await getTemporaryDirectory();
-      final filePath = p.join(
-        tmpDir.path,
-        'voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
-      );
-      await _audioRecorder.start(
-        const RecordConfig(
-          encoder: AudioEncoder.aacLc,
-          bitRate: 128000,
-          sampleRate: 44100,
-        ),
-        path: filePath,
-      );
-      if (!mounted) return;
-      await showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
-          return AlertDialog(
-            title: const Text('Recording Voice Note'),
-            content: const Text('Speak now, then tap Stop to send.'),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  final path = await _audioRecorder.stop();
-                  Navigator.pop(ctx);
-                  if (path == null) return;
-                  await _uploadAudio(path);
-                },
-                child: const Text('Stop'),
-              ),
-            ],
-          );
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Voice Chat coming soon!')),
+    );
+     // Placeholder for future implementation
+    /*
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => VoiceRecorderSheet(
+        onSend: (path) async {
+          await _uploadAudio(path);
         },
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Voice note error: $e')));
-    }
+      ),
+    );
+    */
   }
 
   Future<void> _uploadAudio(String path) async {

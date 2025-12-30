@@ -41,14 +41,24 @@ exports.processAudioForSTT = functions.https.onRequest(async (req, res) => {
       await db.collection('ai_logs').add({ function: 'processAudioForSTT', step: 'LLM-clean', error: e.message, timestamp: new Date().toISOString() });
     }
 
-    // Append system message into messages subcollection
-    const sysMsg = {
-      role: 'system',
-      type: 'audio',
-      content: cleanedTranscript,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    };
-    await messagesCol.add(sysMsg);
+    // Update the ORIGINAL user message with the transcript
+    if (data.messageId) {
+      await messagesCol.doc(data.messageId).update({
+        transcript: cleanedTranscript,
+        content: cleanedTranscript, // Also update content so AI sees it naturally
+        last_updated: admin.firestore.FieldValue.serverTimestamp()
+      });
+    } else {
+      // Fallback: Append system message if no messageId provided
+      const sysMsg = {
+        role: 'system',
+        type: 'audio',
+        content: cleanedTranscript,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      await messagesCol.add(sysMsg);
+    }
+
     await sessionRef.update({ last_updated: admin.firestore.FieldValue.serverTimestamp() });
 
     return res.status(200).json({ ok: true, transcript: cleanedTranscript });

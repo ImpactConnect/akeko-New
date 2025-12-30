@@ -62,6 +62,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
   Future<void> _fetchQuestions() async {
     setState(() => _isLoading = true);
+    debugPrint('[ExamQuestion] Fetching questions...');
+    debugPrint('[ExamQuestion] exam: ${widget.exam}, subject: ${widget.subject}, year: ${widget.year}, limit: ${widget.questionCount}');
+    
     try {
       final result = await _service.fetchExamQuestions(
         examType: widget.exam,
@@ -69,6 +72,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         year: widget.year,
         limit: widget.questionCount,
       );
+      debugPrint('[ExamQuestion] Result: $result');
+      debugPrint('[ExamQuestion] Questions count: ${(result['questions'] as List?)?.length ?? 0}');
+      
       final list = result['questions'] as List;
       if (mounted) {
         setState(() {
@@ -77,7 +83,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         });
         _resumeIfNeeded();
       }
-    } catch (e) {
+    } catch (e, stack) {
+      debugPrint('[ExamQuestion] ERROR: $e');
+      debugPrint('[ExamQuestion] Stack: $stack');
       if (mounted) {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -218,7 +226,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
-                        (current['question'] ?? current['q'] ?? '').toString(),
+                        (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString(),
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),

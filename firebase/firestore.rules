@@ -538,5 +538,25 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow write: if isSignedIn();
     }
+
+    // ==================== EXAM PREP CONFIG ====================
+    
+    // Exam Config - For managing exam types and subjects dynamically
+    match /exam_config/{examType} {
+      // Anyone can read exam config (subjects list for each exam)
+      allow read: if true;
+      
+      // Only admins can create/update/delete exam types and subjects
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Past Questions - Questions ingested from PDFs (read by app, written by Cloud Functions)
+    match /past_questions/{examType}/{subject}/{questionId} {
+      // Authenticated users can read questions
+      allow read: if isSignedIn();
+      
+      // Only Cloud Functions (Admin SDK) can write questions
+      allow create, update, delete: if false;
+    }
   }
 }

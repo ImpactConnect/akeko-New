@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'dart:typed_data';
+import '../../services/exam_prep_service.dart';
 import 'manage_questions_view.dart';
 
 class ExamPrepDashboard extends StatefulWidget {
@@ -18,7 +18,7 @@ class _ExamPrepDashboardState extends State<ExamPrepDashboard> with SingleTicker
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -45,6 +45,7 @@ class _ExamPrepDashboardState extends State<ExamPrepDashboard> with SingleTicker
                 controller: _tabController,
                 isScrollable: true,
                 tabs: const [
+                  Tab(text: 'Manage Subjects'),
                   Tab(text: 'Bulk Upload (PDF)'),
                   Tab(text: 'Manage Questions'),
                 ],
@@ -57,6 +58,7 @@ class _ExamPrepDashboardState extends State<ExamPrepDashboard> with SingleTicker
           child: TabBarView(
             controller: _tabController,
             children: const [
+              ManageSubjectsView(),
               BulkUploadView(),
               ManageQuestionsView(),
             ],
@@ -67,6 +69,265 @@ class _ExamPrepDashboardState extends State<ExamPrepDashboard> with SingleTicker
   }
 }
 
+// ============= Manage Subjects View =============
+
+class ManageSubjectsView extends StatefulWidget {
+  const ManageSubjectsView({super.key});
+
+  @override
+  State<ManageSubjectsView> createState() => _ManageSubjectsViewState();
+}
+
+class _ManageSubjectsViewState extends State<ManageSubjectsView> {
+  final _service = ExamPrepService();
+  List<String> _examTypes = [];
+  String? _selectedExamType;
+  List<String> _subjects = [];
+  bool _loading = true;
+  final _subjectController = TextEditingController();
+  final _newExamController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadExamTypes();
+  }
+
+  @override
+  void dispose() {
+    _subjectController.dispose();
+    _newExamController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadExamTypes() async {
+    setState(() => _loading = true);
+    final types = await _service.getExamTypes();
+    setState(() {
+      _examTypes = types;
+      _loading = false;
+      if (types.isNotEmpty && _selectedExamType == null) {
+        _selectedExamType = types.first;
+        _loadSubjects();
+      }
+    });
+  }
+
+  Future<void> _loadSubjects() async {
+    if (_selectedExamType == null) return;
+    final subs = await _service.getSubjectsForExam(_selectedExamType!);
+    setState(() => _subjects = subs);
+  }
+
+  Future<void> _addSubject() async {
+    final name = _subjectController.text.trim();
+    if (name.isEmpty || _selectedExamType == null) return;
+    
+    await _service.addSubject(_selectedExamType!, name);
+    _subjectController.clear();
+    await _loadSubjects();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added "$name" to $_selectedExamType')),
+      );
+    }
+  }
+
+  Future<void> _deleteSubject(String subject) async {
+    if (_selectedExamType == null) return;
+    
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Subject?'),
+        content: Text('Are you sure you want to delete "$subject"?\nThis will NOT delete existing questions.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    
+    if (confirm == true) {
+      await _service.deleteSubject(_selectedExamType!, subject);
+      await _loadSubjects();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Deleted "$subject"')),
+        );
+      }
+    }
+  }
+
+  Future<void> _createExamType() async {
+    final name = _newExamController.text.trim().toUpperCase();
+    if (name.isEmpty) return;
+    
+    await _service.createExamType(name);
+    _newExamController.clear();
+    await _loadExamTypes();
+    setState(() => _selectedExamType = name);
+    await _loadSubjects();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Created exam type "$name"')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(32.0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Left: Exam Types
+          SizedBox(
+            width: 280,
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Exam Types', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 16),
+                    ...(_examTypes.map((exam) => ListTile(
+                      title: Text(exam),
+                      selected: exam == _selectedExamType,
+                      selectedTileColor: Colors.blue.shade50,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      onTap: () {
+                        setState(() => _selectedExamType = exam);
+                        _loadSubjects();
+                      },
+                    ))),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _newExamController,
+                      decoration: const InputDecoration(
+                        labelText: 'New Exam Type',
+                        hintText: 'e.g., GCE',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _createExamType,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create Exam Type'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          
+          const SizedBox(width: 32),
+          
+          // Right: Subjects for selected exam
+          Expanded(
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Subjects for ${_selectedExamType ?? "..."}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        const Spacer(),
+                        Text('${_subjects.length} subject(s)', style: TextStyle(color: Colors.grey.shade600)),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    
+                    // Add subject form
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _subjectController,
+                            decoration: const InputDecoration(
+                              labelText: 'New Subject',
+                              hintText: 'e.g., English Language',
+                              border: OutlineInputBorder(),
+                            ),
+                            onSubmitted: (_) => _addSubject(),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        FilledButton.icon(
+                          onPressed: _addSubject,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Subject'),
+                        ),
+                      ],
+                    ),
+                    
+                    const SizedBox(height: 24),
+                    const Divider(),
+                    
+                    // Subject list
+                    Expanded(
+                      child: _subjects.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.subject, size: 64, color: Colors.grey.shade300),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'No subjects configured for $_selectedExamType',
+                                    style: TextStyle(color: Colors.grey.shade600),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  const Text('Add subjects above to get started'),
+                                ],
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: _subjects.length,
+                              itemBuilder: (ctx, i) {
+                                final subject = _subjects[i];
+                                return ListTile(
+                                  leading: const Icon(Icons.menu_book),
+                                  title: Text(subject),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                    onPressed: () => _deleteSubject(subject),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============= Bulk Upload View =============
+
 class BulkUploadView extends StatefulWidget {
   const BulkUploadView({super.key});
 
@@ -75,17 +336,40 @@ class BulkUploadView extends StatefulWidget {
 }
 
 class _BulkUploadViewState extends State<BulkUploadView> {
+  final _service = ExamPrepService();
   String? _selectedExamType;
   String? _selectedSubject;
   PlatformFile? _selectedFile;
   bool _uploading = false;
   String? _statusMessage;
 
-  // Hardcoded for MVP, should be fetched from Firestore
-  final List<String> _examTypes = ['JAMB', 'WAEC', 'NECO', 'POST-UTME'];
-  final List<String> _subjects = [
-    'Mathematics', 'English', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Government'
-  ];
+  List<String> _examTypes = [];
+  List<String> _subjects = [];
+  bool _loadingConfig = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadExamTypes();
+  }
+
+  Future<void> _loadExamTypes() async {
+    setState(() => _loadingConfig = true);
+    final types = await _service.getExamTypes();
+    setState(() {
+      _examTypes = types;
+      _loadingConfig = false;
+    });
+  }
+
+  Future<void> _loadSubjects() async {
+    if (_selectedExamType == null) return;
+    final subs = await _service.getSubjectsForExam(_selectedExamType!);
+    setState(() {
+      _subjects = subs;
+      _selectedSubject = null; // Reset selection
+    });
+  }
 
   Future<void> _pickFile() async {
     FilePickerResult? result = await FilePicker.platform.pickFiles(
@@ -109,37 +393,59 @@ class _BulkUploadViewState extends State<BulkUploadView> {
       _statusMessage = 'Uploading PDF...';
     });
 
+    debugPrint('[ExamUpload] Starting upload...');
+    debugPrint('[ExamUpload] File: ${_selectedFile!.name}, Size: ${_selectedFile!.size} bytes');
+    debugPrint('[ExamUpload] Exam Type: $_selectedExamType, Subject: $_selectedSubject');
+
     try {
-      // 1. Upload to Firebase Storage
+      debugPrint('[ExamUpload] Step 1: Uploading to Firebase Storage...');
       final storageRef = FirebaseStorage.instance
           .ref()
           .child('exam_uploads/${DateTime.now().millisecondsSinceEpoch}_${_selectedFile!.name}');
       
-      // Handle bytes for web/desktop
       if (_selectedFile!.bytes != null) {
+        debugPrint('[ExamUpload] Uploading ${_selectedFile!.bytes!.length} bytes...');
         await storageRef.putData(_selectedFile!.bytes!);
+        debugPrint('[ExamUpload] Upload to Storage complete');
       } else {
         throw Exception('File bytes not found. Ensure you are picking files correctly on Desktop.');
       }
 
       final downloadUrl = await storageRef.getDownloadURL();
+      debugPrint('[ExamUpload] Download URL: $downloadUrl');
 
-      setState(() => _statusMessage = 'Processing with AI (this may take a minute)...');
+      setState(() => _statusMessage = 'Processing with AI (this may take 2-3 minutes)...');
 
-      // 2. Call Cloud Function
-      final result = await FirebaseFunctions.instance.httpsCallable('ingestExamPdf').call({
+      debugPrint('[ExamUpload] Step 2: Calling ingestExamPdf Cloud Function...');
+      final result = await FirebaseFunctions.instance.httpsCallable(
+        'ingestExamPdf',
+        options: HttpsCallableOptions(timeout: const Duration(minutes: 9)),
+      ).call({
         'file_url': downloadUrl,
         'exam_type': _selectedExamType,
         'subject': _selectedSubject,
       });
 
+      debugPrint('[ExamUpload] Cloud Function returned successfully');
+      debugPrint('[ExamUpload] Result data: ${result.data}');
+
       final data = result.data as Map<String, dynamic>;
+      debugPrint('[ExamUpload] SUCCESS! Processed ${data['count']} questions');
+      
       setState(() {
         _statusMessage = 'Success! Processed ${data['count']} questions.';
         _selectedFile = null;
       });
 
-    } catch (e) {
+    } on FirebaseFunctionsException catch (e) {
+      debugPrint('[ExamUpload] FirebaseFunctionsException!');
+      debugPrint('[ExamUpload] Code: ${e.code}');
+      debugPrint('[ExamUpload] Message: ${e.message}');
+      debugPrint('[ExamUpload] Details: ${e.details}');
+      setState(() => _statusMessage = 'Error [${e.code}]: ${e.message}');
+    } catch (e, stackTrace) {
+      debugPrint('[ExamUpload] ERROR: $e');
+      debugPrint('[ExamUpload] Stack trace: $stackTrace');
       setState(() => _statusMessage = 'Error: $e');
     } finally {
       setState(() => _uploading = false);
@@ -148,7 +454,11 @@ class _BulkUploadViewState extends State<BulkUploadView> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    if (_loadingConfig) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(32.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -174,15 +484,21 @@ class _BulkUploadViewState extends State<BulkUploadView> {
                   ),
                   value: _selectedExamType,
                   items: _examTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                  onChanged: (v) => setState(() => _selectedExamType = v),
+                  onChanged: (v) {
+                    setState(() => _selectedExamType = v);
+                    _loadSubjects();
+                  },
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Subject',
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
+                    helperText: _subjects.isEmpty && _selectedExamType != null 
+                        ? 'No subjects configured. Add in "Manage Subjects" tab.'
+                        : null,
                   ),
                   value: _selectedSubject,
                   items: _subjects.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),

@@ -34,7 +34,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     });
 
     try {
+      debugPrint('[AdminLogin] Starting admin setup...');
       await AdminUserSetup.setupDefaultAdmin();
+      debugPrint('[AdminLogin] Admin setup completed successfully');
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -45,7 +47,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           ),
         );
       }
-    } catch (e) {
+    } on FirebaseAuthException catch (e) {
+      debugPrint('[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}');
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Setup failed [${e.code}]: ${e.message}';
+        });
+      }
+    } catch (e, stackTrace) {
+      debugPrint('[AdminLogin] Unexpected error: $e');
+      debugPrint('[AdminLogin] Stack trace: $stackTrace');
       if (mounted) {
         setState(() {
           _errorMessage = 'Setup failed: $e';
@@ -58,6 +69,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     }
   }
 
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -66,12 +78,18 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       _errorMessage = null;
     });
 
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    debugPrint('[AdminLogin] Attempting login with email: $email');
+
     try {
       // Sign in with email and password
+      debugPrint('[AdminLogin] Calling signInWithEmailAndPassword...');
       final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
+        email: email,
+        password: password,
       );
+      debugPrint('[AdminLogin] Login successful, UID: ${credential.user?.uid}');
 
       // Verify user has admin role
       final userDoc = await FirebaseFirestore.instance
@@ -80,6 +98,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           .get();
 
       final role = userDoc.data()?['role'] as String?;
+      debugPrint('[AdminLogin] User role: $role');
 
       if (role != 'admin') {
         // Not an admin - sign out and show error
@@ -98,6 +117,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         );
       }
     } on FirebaseAuthException catch (e) {
+      debugPrint('[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}');
       setState(() {
         _isLoading = false;
         switch (e.code) {
@@ -113,14 +133,19 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           case 'user-disabled':
             _errorMessage = 'This account has been disabled.';
             break;
+          case 'invalid-credential':
+            _errorMessage = 'Invalid credentials. User may not exist or password is wrong.';
+            break;
           default:
-            _errorMessage = 'Login failed: ${e.message}';
+            _errorMessage = 'Login failed [${e.code}]: ${e.message}';
         }
       });
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('[AdminLogin] Unexpected error: $e');
+      debugPrint('[AdminLogin] Stack trace: $stackTrace');
       setState(() {
         _isLoading = false;
-        _errorMessage = 'An unexpected error occurred: $e';
+        _errorMessage = 'Login failed: $e';
       });
     }
   }

@@ -368,4 +368,91 @@ class ExamPrepService {
       throw Exception('Failed to fetch questions: $e');
     }
   }
+
+  // ============= Subject & Exam Config Management =============
+
+  /// Get all configured exam types (e.g., JAMB, WAEC, NECO)
+  Future<List<String>> getExamTypes() async {
+    try {
+      final snapshot = await _db.collection('exam_config').get();
+      return snapshot.docs.map((doc) => doc.id).toList()..sort();
+    } catch (e) {
+      // Return defaults if no config exists yet
+      return ['JAMB', 'WAEC', 'NECO', 'POST-UTME'];
+    }
+  }
+
+  /// Get subjects for a specific exam type
+  Future<List<String>> getSubjectsForExam(String examType) async {
+    try {
+      final doc = await _db.collection('exam_config').doc(examType).get();
+      if (!doc.exists) return [];
+      final data = doc.data();
+      if (data == null || data['subjects'] == null) return [];
+      final subjects = data['subjects'];
+      if (subjects is List) {
+        return subjects.map((s) => s.toString()).toList()..sort();
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /// Add a new subject for an exam type
+  Future<void> addSubject(String examType, String subject) async {
+    final docRef = _db.collection('exam_config').doc(examType);
+    final doc = await docRef.get();
+    
+    List<String> subjects = [];
+    if (doc.exists && doc.data() != null) {
+      final existing = doc.data()!['subjects'];
+      if (existing is List) {
+        subjects = existing.map((s) => s.toString()).toList();
+      }
+    }
+    
+    // Add if not already exists
+    if (!subjects.contains(subject)) {
+      subjects.add(subject);
+      subjects.sort();
+    }
+    
+    await docRef.set({
+      'subjects': subjects,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Delete a subject from an exam type
+  Future<void> deleteSubject(String examType, String subject) async {
+    final docRef = _db.collection('exam_config').doc(examType);
+    final doc = await docRef.get();
+    
+    if (!doc.exists || doc.data() == null) return;
+    
+    final existing = doc.data()!['subjects'];
+    if (existing is! List) return;
+    
+    final subjects = existing.map((s) => s.toString()).toList();
+    subjects.remove(subject);
+    
+    await docRef.update({
+      'subjects': subjects,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Create a new exam type
+  Future<void> createExamType(String examType) async {
+    final docRef = _db.collection('exam_config').doc(examType);
+    final doc = await docRef.get();
+    if (doc.exists) return; // Already exists
+    
+    await docRef.set({
+      'subjects': [],
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
 }

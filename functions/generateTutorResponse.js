@@ -202,7 +202,16 @@ IMPORTANT RULES FOR THIS CONVERSATION:
           }
 
           // Prepend conversation awareness instruction to the prompt
-          const contextAwarePrompt = `IMPORTANT: This is a continuation of an ongoing conversation. Reference and build upon what has already been discussed. Do not re-explain topics that were already covered. Acknowledge previous questions and answers.\n\n${finalPrompt}`;
+          const contextAwarePrompt = `CONVERSATION CONTINUITY INSTRUCTIONS:
+This is a continuation of an ongoing conversation. You MUST:
+1. Make SPECIFIC references to previous points - say things like "Remember when I explained [specific concept from chat history]? Let me expand on that..." or "Earlier I mentioned [X], now here's why that matters..."
+2. Quote or paraphrase specific things you said before, not just generic transitions
+3. Avoid generic phrases like "Building on what we covered..." - instead be specific about WHAT was covered
+4. If the student asked something before, reference it: "You asked about [topic] earlier - let me connect that here..."
+5. Show deep understanding of the conversation flow by recalling key points naturally
+6. Do NOT re-explain concepts already covered unless the student asks for clarification
+
+${finalPrompt}`;
 
           messagesForLLM = [
             ...conversationMessages,
@@ -287,7 +296,16 @@ IMPORTANT RULES FOR THIS CONVERSATION:
             }
 
             if (conversationHistory.length > 0) {
-              const contextAwarePrompt = `IMPORTANT: This is a continuation of an ongoing conversation. Reference and build upon what has already been discussed. Do not re-explain topics that were already covered. Acknowledge previous questions and answers.\n\n${finalPrompt}`;
+              const contextAwarePrompt = `CONVERSATION CONTINUITY INSTRUCTIONS:
+This is a continuation of an ongoing conversation. You MUST:
+1. Make SPECIFIC references to previous points - say things like "Remember when I explained [specific concept from chat history]? Let me expand on that..." or "Earlier I mentioned [X], now here's why that matters..."
+2. Quote or paraphrase specific things you said before, not just generic transitions
+3. Avoid generic phrases like "Building on what we covered..." - instead be specific about WHAT was covered
+4. If the student asked something before, reference it: "You asked about [topic] earlier - let me connect that here..."
+5. Show deep understanding of the conversation flow by recalling key points naturally
+6. Do NOT re-explain concepts already covered unless the student asks for clarification
+
+${finalPrompt}`;
 
               messagesForLLM = [
                 ...conversationHistory,

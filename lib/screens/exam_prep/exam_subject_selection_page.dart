@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
-import '../../widgets/common/toolkits_sheet.dart';
+import '../../services/exam_prep_service.dart';
 
 class ExamPrepSubjectSelectionPage extends StatefulWidget {
   final String exam;
@@ -13,56 +13,38 @@ class ExamPrepSubjectSelectionPage extends StatefulWidget {
 
 class _ExamPrepSubjectSelectionPageState
     extends State<ExamPrepSubjectSelectionPage> {
-  final List<String> subjects = [
-    'Mathematics',
-    'English Language',
-    'Biology',
-    'Chemistry',
-    'Physics',
-    'Economics',
-    'Government',
-    'Literature in English',
-    'Civic Education',
-    'Christian Religious Studies (CRS)',
-    'Islamic Religious Studies (IRS)',
-    'Agricultural Science',
-    'Geography',
-    'History',
-    'Commerce',
-    'Financial Accounting',
-    'Further Mathematics',
-    'Computer Studies',
-    'Data Processing',
-    'Technical Drawing',
-    'French',
-    'Yoruba',
-    'Igbo',
-    'Hausa',
-    'Music',
-    'Visual Arts',
-    'Physical Education',
-    'Health Education',
-    'Home Management',
-    'Foods and Nutrition',
-    'Marketing',
-    'Insurance',
-    'Office Practice',
-    'Store Management',
-    'Bookkeeping',
-    'Animal Husbandry',
-    'Fisheries',
-    'Dyeing & Bleaching',
-    'Photography',
-    'Tourism',
-  ]..sort();
+  final _service = ExamPrepService();
+  List<String> _subjects = [];
+  bool _loading = true;
   String? selected;
   String query = '';
 
   @override
+  void initState() {
+    super.initState();
+    _loadSubjects();
+  }
+
+  Future<void> _loadSubjects() async {
+    setState(() => _loading = true);
+    try {
+      final subjects = await _service.getSubjectsForExam(widget.exam);
+      setState(() {
+        _subjects = subjects;
+        _loading = false;
+      });
+    } catch (e) {
+      debugPrint('[SubjectSelection] Error loading subjects: $e');
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final filtered = subjects
+    final filtered = _subjects
         .where((s) => s.toLowerCase().contains(query.toLowerCase()))
         .toList();
+        
     return Scaffold(
       appBar: AppBar(title: Text('Select Subject — ${widget.exam}')),
       body: Padding(
@@ -78,18 +60,46 @@ class _ExamPrepSubjectSelectionPageState
             ),
             const SizedBox(height: 12),
             Expanded(
-              child: ListView.builder(
-                itemCount: filtered.length,
-                itemBuilder: (context, i) {
-                  final s = filtered[i];
-                  return RadioListTile<String>(
-                    title: Text(s),
-                    value: s,
-                    groupValue: selected,
-                    onChanged: (v) => setState(() => selected = v),
-                  );
-                },
-              ),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _subjects.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.subject, size: 64, color: Colors.grey.shade300),
+                              const SizedBox(height: 16),
+                              Text(
+                                'No subjects available for ${widget.exam}',
+                                style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Contact admin to add subjects',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                            ],
+                          ),
+                        )
+                      : filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No subjects match "$query"',
+                                style: TextStyle(color: Colors.grey.shade600),
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: filtered.length,
+                              itemBuilder: (context, i) {
+                                final s = filtered[i];
+                                return RadioListTile<String>(
+                                  title: Text(s),
+                                  value: s,
+                                  groupValue: selected,
+                                  onChanged: (v) => setState(() => selected = v),
+                                );
+                              },
+                            ),
             ),
             SizedBox(
               width: double.infinity,
@@ -109,7 +119,6 @@ class _ExamPrepSubjectSelectionPageState
           ],
         ),
       ),
-      // No global bottom bar on this screen
     );
   }
 }

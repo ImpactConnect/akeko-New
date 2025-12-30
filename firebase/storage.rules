@@ -54,5 +54,13 @@ service firebase.storage {
         && request.auth.uid == userId
         && request.resource.size < 20 * 1024 * 1024; // 20MB limit (increased for images)
     }
+
+    // Exam uploads folder - for admin uploaded past question PDFs
+    // Any authenticated user can upload (admin role check is done at app level)
+    match /exam_uploads/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && request.resource.size < 50 * 1024 * 1024; // 50MB limit for PDFs
+    }
   }
 }
