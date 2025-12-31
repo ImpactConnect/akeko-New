@@ -117,9 +117,9 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                     : () {
                         final maxCount = questions.length;
                         String qType = 'MCQ';
-                        // Allow selecting up to 20 questions; cap by available count
+                        // Allow selecting up to 50 questions; cap by available count
                         double sliderVal = 1;
-                        final effectiveMax = (maxCount >= 20 ? 20 : maxCount).toDouble();
+                        final effectiveMax = (maxCount >= 50 ? 50 : maxCount).toDouble();
                         final textController = TextEditingController(text: '1');
 
                         showModalBottomSheet(

@@ -13,7 +13,15 @@ class ExamPrepService {
 
   Map<String, String> _mapSessionDoc(Map<String, dynamic> s) {
     final mode = s['mode']?.toString() ?? 'Exam';
-    final subject = s['subject']?.toString() ?? 'Unknown Subject';
+    
+    // Use focus_areas for a more descriptive subject name if available
+    String subject = s['subject']?.toString() ?? 'Unknown Subject';
+    final focusAreas = s['focus_areas'];
+    if (focusAreas is List && focusAreas.isNotEmpty) {
+      // Use first focus area as topic, truncate if too long
+      final topic = focusAreas.first.toString();
+      subject = topic.length > 30 ? '${topic.substring(0, 27)}...' : topic;
+    }
 
     final createdAt = s['created_at'];
     String dateStr;
