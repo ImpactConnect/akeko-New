@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../../services/exam_prep_service.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
@@ -24,6 +25,36 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   String mode = 'Practice';
   String? selectedYear;
   final _service = ExamPrepService();
+  List<String> _availableYears = [];
+  bool _loadingYears = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchAvailableYears();
+  }
+
+  Future<void> _fetchAvailableYears() async {
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('getAvailableYears');
+      final result = await callable.call({
+        'exam_type': widget.exam,
+        'subject': widget.subject,
+      });
+      final years = List<String>.from(result.data['years'] ?? []);
+      if (mounted) {
+        setState(() {
+          _availableYears = years;
+          _loadingYears = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('[SessionSetup] Failed to fetch years: $e');
+      if (mounted) {
+        setState(() => _loadingYears = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,22 +80,23 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
             const SizedBox(height: 12),
             const Text('Year (Optional)'),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              ),
-              hint: const Text('All Years'),
-              value: selectedYear,
-              items: [
-                const DropdownMenuItem(value: null, child: Text('All Years')),
-                ...List.generate(16, (index) {
-                  final year = (2025 - index).toString();
-                  return DropdownMenuItem(value: year, child: Text(year));
-                }),
-              ],
-              onChanged: (v) => setState(() => selectedYear = v),
-            ),
+            _loadingYears
+                ? const Center(child: CircularProgressIndicator())
+                : DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    ),
+                    hint: const Text('All Years'),
+                    value: selectedYear,
+                    items: [
+                      const DropdownMenuItem(value: null, child: Text('All Years')),
+                      ..._availableYears.map((year) =>
+                        DropdownMenuItem(value: year, child: Text(year)),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => selectedYear = v),
+                  ),
             const SizedBox(height: 12),
             const Text('Mode'),
             RadioListTile<String>(

@@ -202,15 +202,26 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                       const Divider(height: 0),
                                   itemBuilder: (ctx, i) {
                                     final s = recentSessions[i];
+                                    final isCompleted = s['status'] == 'completed';
+                                    
                                     return ListTile(
-                                      leading: const Icon(Icons.history),
+                                      leading: Icon(
+                                        isCompleted 
+                                            ? Icons.check_circle 
+                                            : Icons.pause_circle_filled,
+                                        color: isCompleted 
+                                            ? Colors.green 
+                                            : Colors.amber,
+                                      ),
                                       title: Text(
                                         '${s['exam']} • ${s['subject']}',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       subtitle: Text(
-                                        'Progress: ${s['progress']} • ${s['date']}',
+                                        isCompleted 
+                                            ? 'Completed • ${s['date']}'
+                                            : 'In Progress: ${s['progress']} • ${s['date']}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -289,11 +300,12 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                           }
                                         },
                                       ),
-                                      onTap: () {
+                                      onTap: () async {
                                         final status = s['status'];
                                         final sessionId = s['sessionId'];
                                         if (status == 'completed' &&
                                             sessionId != null) {
+                                          // Navigate to summary for completed sessions
                                           Navigator.pushNamed(
                                             context,
                                             AppRoutes.examPrepSummary,
@@ -303,15 +315,30 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                               'subject': s['subject'],
                                             },
                                           );
-                                        } else {
-                                          Navigator.pushNamed(
-                                            context,
-                                            AppRoutes.examPrepSessionSetup,
-                                            arguments: {
-                                              'exam': s['exam'],
-                                              'subject': s['subject'],
-                                            },
-                                          );
+                                        } else if (sessionId != null) {
+                                          // Resume in-progress session
+                                          final sessionData = await _service.getSession(sessionId: sessionId);
+                                          if (sessionData != null) {
+                                            final questions = List<Map<String, dynamic>>.from(
+                                              (sessionData['questions'] as List?) ?? const [],
+                                            );
+                                            final savedAnswers = sessionData['answers'] as List?;
+                                            final currentIndex = (sessionData['current_index'] as num?)?.toInt() ?? 0;
+                                            
+                                            if (questions.isNotEmpty && mounted) {
+                                              Navigator.pushNamed(
+                                                context,
+                                                AppRoutes.examPrepNoteQuestions,
+                                                arguments: {
+                                                  'questions': questions,
+                                                  'subject': s['subject'],
+                                                  'sessionId': sessionId,
+                                                  'startIndex': currentIndex,
+                                                  'savedAnswers': savedAnswers,
+                                                },
+                                              );
+                                            }
+                                          }
                                         }
                                       },
                                     );

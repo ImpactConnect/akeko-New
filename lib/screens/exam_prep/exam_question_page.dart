@@ -135,11 +135,13 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
   /// Renders text with optional LaTeX support and Markdown bolding
   Widget _buildRichContent(String content, {TextStyle? style}) {
-    // Regex to split by LaTeX delimiters
-    // $$...$$ for block math
-    // \(...\) for inline math
-    // \[...\] for block math
-    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))');
+    // Regex to split by LaTeX delimiters:
+    // $$...$$ for block math (must match first - greedy)
+    // $...$ for inline math (single dollar signs)
+    // \\(...\\) for inline math
+    // \\[...\\] for block math
+    // Note: Match $$ before $ to avoid partial matches
+    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|\\\\[\[\]][\s\S]*?\\\\[\[\]]|\\\\[\(\)][\s\S]*?\\\\[\(\)])');
     final parts = content.split(regex);
     final matches = regex.allMatches(content).map((e) => e.group(0)!).toList();
     
@@ -158,15 +160,27 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         String math = matches[i];
         bool isBlock = math.startsWith(r'$$') || math.startsWith(r'\[');
         // Strip delimiters
-        if (math.startsWith(r'$$')) math = math.substring(2, math.length - 2);
-        else if (math.startsWith(r'\[')) math = math.substring(2, math.length - 2);
-        else if (math.startsWith(r'\(')) math = math.substring(2, math.length - 2);
+        if (math.startsWith(r'$$')) {
+          math = math.substring(2, math.length - 2);
+        } else if (math.startsWith(r'$')) {
+          // Single $ delimiter
+          math = math.substring(1, math.length - 1);
+        } else if (math.startsWith(r'\[')) {
+          math = math.substring(2, math.length - 2);
+        } else if (math.startsWith(r'\(')) {
+          math = math.substring(2, math.length - 2);
+        }
 
-        children.add(Math.tex(
-          math,
-          textStyle: style ?? Theme.of(context).textTheme.bodyMedium,
-          mathStyle: MathStyle.text, // or display for block?
-        ));
+        try {
+          children.add(Math.tex(
+            math,
+            textStyle: style ?? Theme.of(context).textTheme.bodyMedium,
+            mathStyle: isBlock ? MathStyle.display : MathStyle.text,
+          ));
+        } catch (e) {
+          // Fallback to plain text if math parsing fails
+          children.add(Text(math, style: style ?? Theme.of(context).textTheme.bodyMedium));
+        }
       }
     }
 
@@ -309,6 +323,33 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       ),
                     ),
                   ),
+                  
+                  // Hints button (before options, visible only in non-exam mode)
+                  if (!isExamMode)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 8),
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          setState(() => _busy = true);
+                          final questionText = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
+                          final text = await _ai.explainQuestion(
+                            question: questionText,
+                            subject: widget.subject,
+                            options: opts,
+                            passage: current['passage'] as String?,
+                          );
+                          if (mounted) setState(() => _busy = false);
+                          if (!mounted) return;
+                          _showMarkdownDialog(
+                            context: context,
+                            title: 'Hints',
+                            text: text,
+                          );
+                        },
+                        icon: const Icon(Icons.tips_and_updates),
+                        label: const Text('Hints'),
+                      ),
+                    ),
                   const SizedBox(height: 16),
                   
                   // Options
@@ -347,34 +388,6 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                     ),
                   ),
                   
-                  const SizedBox(height: 16),
-                  // Quick action: Hints (Visible only in non-exam mode)
-                  if (!isExamMode)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          setState(() => _busy = true);
-                          final text = await _ai.explainQuestion(
-                            question:
-                                (current['question'] ?? current['q'] ?? '')
-                                    .toString(),
-                            subject: widget.subject,
-                            options: opts,
-                            passage: current['passage'] as String?,
-                          );
-                          if (mounted) setState(() => _busy = false);
-                          if (!mounted) return;
-                          _showMarkdownDialog(
-                            context: context,
-                            title: 'Hints',
-                            text: text,
-                          );
-                        },
-                        icon: const Icon(Icons.tips_and_updates),
-                        label: const Text('Hints'),
-                      ),
-                    ),
                   const SizedBox(height: 24),
                   Row(
                     children: [
@@ -412,7 +425,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 uid: uid,
                                 sessionId: sessionId,
                                 question:
-                                    (current['question'] ?? current['q'] ?? '')
+                                    (current['question'] ?? current['question_text'] ?? current['q'] ?? '')
                                         .toString(),
                                 options: opts,
                                 correctOption: currentAns,

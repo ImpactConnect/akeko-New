@@ -99,6 +99,7 @@ exports.examEvaluate = require('./examAIHelpers').examEvaluate;
 // Ensure these are exported for Admin features, regardless of EXAM_ONLY flag
 exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
 exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
+exports.getAvailableYears = require('./getAvailableYears').getAvailableYears;
 exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
 exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
 

@@ -52,26 +52,29 @@ exports.examHint = onCall(
         const openai = new OpenAI({ apiKey: openaiApiKey.value() });
 
         // Try to load prompt from Firestore
-        let systemPrompt = await getPrompt("question_hint");
+        let firestorePrompt = await getPrompt("question_hint");
+        let systemPrompt = "You are Akeko+, a helpful exam tutor. Give hints that guide students WITHOUT revealing the answer directly. Be concise.";
         let userPrompt = "";
 
-        if (systemPrompt) {
-            // Use Firestore prompt with template variables
-            userPrompt = fillTemplate(systemPrompt, {
+        if (firestorePrompt) {
+            // Use Firestore template filled with variables as the user prompt
+            userPrompt = fillTemplate(firestorePrompt, {
                 subject: subject || "exam",
                 question: question,
-                options: options?.join("\n") || "",
+                options: options?.join("\n") || "(No options provided)",
                 passage: passage || "",
             });
         } else {
             // Fallback to hardcoded prompt
-            systemPrompt = "You are Akeko+, a helpful exam tutor. Give hints that guide students without revealing answers.";
             userPrompt = `Give a concise hint for this ${subject || "exam"} question WITHOUT revealing the answer.\n\n`;
             if (passage) userPrompt += `Passage:\n${passage}\n\n`;
             userPrompt += `Question: ${question}`;
             if (options?.length) userPrompt += `\n\nOptions:\n${options.join("\n")}`;
             userPrompt += `\n\nProvide a helpful hint in 2-3 sentences that guides the student toward the answer without directly stating it.`;
         }
+
+        console.log("[examHint] Question:", question?.substring(0, 100));
+        console.log("[examHint] Options count:", options?.length || 0);
 
         try {
             const completion = await openai.chat.completions.create({
@@ -146,11 +149,12 @@ exports.examEvaluate = onCall(
         const openai = new OpenAI({ apiKey: openaiApiKey.value() });
 
         // Try to load prompt from Firestore
-        let systemPrompt = await getPrompt("answer_evaluation");
+        let firestorePrompt = await getPrompt("answer_evaluation");
+        let systemPrompt = "You are Akeko+, a helpful exam tutor. Evaluate answers and provide clear, educational feedback.";
         let userPrompt = "";
 
-        if (systemPrompt) {
-            userPrompt = fillTemplate(systemPrompt, {
+        if (firestorePrompt) {
+            userPrompt = fillTemplate(firestorePrompt, {
                 subject: subject || "exam",
                 question: question,
                 options: options?.join("\n") || "",
@@ -160,15 +164,14 @@ exports.examEvaluate = onCall(
                 correct_answer: correctAnswer || "unknown",
             });
         } else {
-            // Fallback prompt - ask for JSON response for structured parsing
-            systemPrompt = "You are Akeko+, a helpful exam tutor. Evaluate answers and return JSON.";
+            // Fallback prompt - ask for plain text feedback (not JSON)
             userPrompt = `Evaluate this ${subject || "exam"} answer.\n\n`;
             if (passage) userPrompt += `Passage:\n${passage}\n\n`;
             userPrompt += `Question: ${question}`;
             if (options?.length) userPrompt += `\nOptions:\n${options.join("\n")}`;
             userPrompt += `\n\nStudent's Answer: ${studentAnswer}`;
             if (correctAnswer) userPrompt += `\nCorrect Answer: ${correctAnswer}`;
-            userPrompt += `\n\nReturn ONLY valid JSON:\n{"is_correct": true/false, "feedback": "explanation of why the answer is correct or incorrect", "tip": "helpful study tip"}`;
+            userPrompt += `\n\nProvide clear, helpful feedback in 2-3 sentences. If incorrect, explain why and give a hint. Do NOT return JSON format, just plain text.`;
         }
 
         try {

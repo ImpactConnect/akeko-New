@@ -36,8 +36,12 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             query = query.where("type", "==", qType);
         }
 
-        // Order by createdAt for consistent pagination
-        query = query.orderBy("createdAt", "desc").limit(limit);
+        // Note: orderBy with where on different fields requires composite index
+        // Only orderBy if not filtering by year, otherwise just limit
+        if (!year || year === "all") {
+            query = query.orderBy("createdAt", "desc");
+        }
+        query = query.limit(limit);
 
         console.log("[FetchQuestions] Executing query...");
         const snapshot = await query.get();

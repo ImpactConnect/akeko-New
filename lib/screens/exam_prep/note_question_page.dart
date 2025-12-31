@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
@@ -27,6 +28,31 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
   final TextEditingController _theoryController = TextEditingController();
   bool _initialized = false;
   String? _sessionId;
+  bool _isResuming = false;
+
+  /// Save current progress to allow resuming later
+  Future<void> _saveProgress() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || _sessionId == null) return;
+    
+    try {
+      await _service.updateProgress(
+        sessionId: _sessionId!,
+        uid: uid,
+        currentIndex: index,
+        questionCount: questions.length,
+      );
+      // Also save answers so far
+      await _service.saveSessionData(
+        sessionId: _sessionId!,
+        uid: uid,
+        answers: _answers,
+      );
+      debugPrint('[NoteQuestion] Progress saved: index=$index, answers=${_answers.length}');
+    } catch (e) {
+      debugPrint('[NoteQuestion] Failed to save progress: $e');
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -41,6 +67,21 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
         ? args!['subject'].toString().trim()
         : 'Notes';
     _sessionId = args?['sessionId']?.toString();
+    
+    // Check for resume: startIndex and previous answers
+    final startIndex = args?['startIndex'] as int?;
+    final savedAnswers = args?['savedAnswers'] as List?;
+    if (startIndex != null && startIndex > 0) {
+      index = startIndex.clamp(0, questions.length - 1);
+      _isResuming = true;
+      debugPrint('[NoteQuestion] Resuming from index $index');
+    }
+    if (savedAnswers != null) {
+      _answers.addAll(savedAnswers.map((a) => Map<String, dynamic>.from(a as Map)));
+      correctCount = _answers.where((a) => a['isCorrect'] == true).length;
+      debugPrint('[NoteQuestion] Restored ${_answers.length} previous answers, correctCount=$correctCount');
+    }
+    
     // If session isn't provided, start one so summary and recent sessions work
     if (_sessionId == null) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -84,8 +125,68 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
     );
     final isTheory = opts.isEmpty;
 
-    return Scaffold(
-      appBar: AppBar(title: Text('From Notes — Q${index + 1}')),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        // Show confirmation dialog
+        final shouldPause = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Pause Session?'),
+            content: const Text('Your progress will be saved. You can resume later from Recent Sessions.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Pause & Exit'),
+              ),
+            ],
+          ),
+        ) ?? false;
+        
+        if (shouldPause && mounted) {
+          await _saveProgress();
+          if (mounted) Navigator.pop(context);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('From Notes — Q${index + 1}'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.pause_circle_outline),
+              tooltip: 'Pause Session',
+              onPressed: () async {
+                final shouldPause = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Pause Session?'),
+                    content: const Text('Your progress will be saved. You can resume later from Recent Sessions.'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Pause & Exit'),
+                      ),
+                    ],
+                  ),
+                ) ?? false;
+                
+                if (shouldPause && mounted) {
+                  await _saveProgress();
+                  if (mounted) Navigator.pop(context);
+                }
+              },
+            ),
+          ],
+        ),
       body: Stack(
         children: [
           SingleChildScrollView(
@@ -105,9 +206,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text(
-                      current['question']?.toString().trim() ??
-                          'Question unavailable',
+                    child: _buildRichContent(
+                      (current['question'] ?? current['question_text'] ?? 'Question unavailable').toString().trim(),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
@@ -149,7 +249,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                         if (!isTheory)
                           ...opts.map(
                             (o) => RadioListTile<String>(
-                              title: Text(o),
+                              title: _buildRichContent(o),
                               value: o,
                               groupValue: selectedOption,
                               onChanged: (v) =>
@@ -208,7 +308,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               selectedOption = null;
                             });
                             _theoryController.clear();
-                            _saveProgress(index);
+                            _saveProgress();
                           }
                         : null,
                     child: const Text('Back'),
@@ -453,7 +553,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                 selectedOption = null;
                               });
                               _theoryController.clear();
-                              _saveProgress(index);
+                              _saveProgress();
                             }
                           },
                     child: Text(index + 1 >= totalCount ? 'Finish' : 'Next'),
@@ -464,6 +564,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
           },
         ),
       ),
+      ),
     );
   }
 
@@ -473,14 +574,41 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
     super.dispose();
   }
 
-  Future<void> _saveProgress(int idx) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null || _sessionId == null) return;
-    await _service.updateProgress(
-      sessionId: _sessionId!,
-      uid: uid,
-      currentIndex: idx,
-      questionCount: questions.length,
+
+  /// Renders text with LaTeX support ($...$ and $$...$$)
+  Widget _buildRichContent(String content, {TextStyle? style}) {
+    // Regex to match LaTeX: $$...$$ (block) and $...$ (inline)
+    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$)');
+    final parts = content.split(regex);
+    final matches = regex.allMatches(content).map((e) => e.group(0)!).toList();
+    
+    final children = <Widget>[];
+    final baseStyle = style ?? Theme.of(context).textTheme.bodyMedium!;
+
+    for (int i = 0; i < parts.length; i++) {
+      if (parts[i].isNotEmpty) {
+        children.add(Text(parts[i], style: baseStyle));
+      }
+      if (i < matches.length) {
+        String math = matches[i];
+        if (math.startsWith(r'$$')) {
+          math = math.substring(2, math.length - 2);
+        } else if (math.startsWith(r'$')) {
+          math = math.substring(1, math.length - 1);
+        }
+        try {
+          children.add(Math.tex(math, textStyle: baseStyle, mathStyle: MathStyle.text));
+        } catch (e) {
+          children.add(Text(math, style: baseStyle));
+        }
+      }
+    }
+
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      runSpacing: 4,
+      children: children,
     );
   }
 
