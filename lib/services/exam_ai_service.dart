@@ -56,7 +56,7 @@ class ExamAIService {
         
         return {
           'is_correct': isCorrect,
-          'explanation': feedback,
+          'explanation': _cleanResponse(feedback),
           'improvement': 'Review the explanation above.',
         };
       }
@@ -195,7 +195,7 @@ class ExamAIService {
       });
       final data = result.data as Map<String, dynamic>?;
       final text = data?['text']?.toString() ?? '';
-      if (text.isNotEmpty) return text;
+      if (text.isNotEmpty) return _cleanResponse(text);
     } catch (e) {
       debugPrint('[ExamAI] examHint callable failed: $e');
     }
@@ -413,4 +413,56 @@ class ExamAIService {
     'then',
     'than',
   };
+
+  /// Helper to clean AI response: parses JSON/markdown if present and extracts feedback text.
+  String _cleanResponse(dynamic input) {
+    if (input == null) return '';
+    String text = input.toString();
+
+    // Direct Map check
+    if (input is Map) {
+      return input['feedback'] ?? input['explanation'] ?? input['text'] ?? text;
+    }
+
+    try {
+      // Check for markdown code blocks wrapping JSON
+      final jsonBlockRegex = RegExp(r'```(?:json)?\s*(\{[\s\S]*?\})\s*```');
+      final match = jsonBlockRegex.firstMatch(text);
+      if (match != null) {
+        text = match.group(1)!;
+      }
+
+      // Check if it looks like JSON
+      final trimmed = text.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          // Attempt to parse
+          final Map<String, dynamic> data = jsonDecode(trimmed);
+          // If parsed successfully, return the relevant text field
+          return data['feedback'] ?? data['explanation'] ?? data['text'] ?? text;
+        } catch (_) {
+          // JSON decode failed (likely backslashes in LaTeX e.g. \frac).
+          // Fallback: Use Regex to find "explanation": "..." or "feedback": "..."
+          final feedbackRegex = RegExp(r'"(?:explanation|feedback|text)"\s*:\s*"((?:[^"\\]|\\.)*)"');
+          final match = feedbackRegex.firstMatch(trimmed);
+          if (match != null) {
+            // Unescape the string (simple version)
+            String val = match.group(1)!;
+             // JSON strings use \\ for \, so we might need to unescape slightly, but 
+             // for display we can often keep it. Let's return the captured group.
+             // Ideally we'd use a json string decoder, but this is a fallback.
+             // We can replace \\" with " and \\n with \n
+             val = val.replaceAll(r'\"', '"').replaceAll(r'\n', '\n');
+             // Be careful with \\ (backslash). In JSON \\ becomes \. 
+             // If we have LaTeX \\frac, in JSON it is \\\\frac.
+             val = val.replaceAll(r'\\', r'\'); 
+             return val;
+          }
+        }
+      }
+    } catch (_) {
+      // If parsing fails (e.g. malformed JSON or plain text with curly braces), return original text
+    }
+    return text;
+  }
 }

@@ -221,7 +221,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                         : () async {
                             setState(() => _busy = true);
                             final text = await _ai.explainQuestion(
-                              question: (current['question'] ?? '').toString(),
+                              question: (current['question'] ?? current['question_text'] ?? '').toString(),
                               subject: subject,
                             );
                             if (mounted) setState(() => _busy = false);
@@ -331,7 +331,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                     FirebaseAuth.instance.currentUser?.uid ??
                                     '',
                                 sessionId: '',
-                                question: (current['question'] ?? '')
+                                question: (current['question'] ?? current['question_text'] ?? '')
                                     .toString(),
                                 options: opts,
                                 correctOption: correctOption,
@@ -351,7 +351,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               } else {
                                 // Pre-create entry with AI result
                                 _answers.add({
-                                  'question': (current['question'] ?? '').toString(),
+                                  'question': (current['question'] ?? current['question_text'] ?? '').toString(),
                                   'ai_feedback': feedback,
                                   'isCorrect': isCorrect,
                                 });
@@ -367,14 +367,15 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                     isCorrect ? 'Correct' : 'Incorrect',
                                   ),
                                   content: SingleChildScrollView(
-                                    child: Text(
+                                    child: _buildRichContent(
                                       [
                                         if (feedback['explanation'] != null)
                                           feedback['explanation'].toString(),
                                         if (!isCorrect &&
                                             feedback['improvement'] != null)
-                                          '\n\nHint: ${feedback['improvement']}',
+                                          '\n\n**Hint:** ${feedback['improvement']}',
                                       ].join('\n'),
+                                      style: Theme.of(context).textTheme.bodyMedium,
                                     ),
                                   ),
                                   actions: [
@@ -408,7 +409,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                     FirebaseAuth.instance.currentUser?.uid ??
                                     '',
                                 sessionId: _sessionId ?? '',
-                                question: (current['question'] ?? '')
+                                question: (current['question'] ?? current['question_text'] ?? '')
                                     .toString(),
                                 options: const [],
                                 correctOption: null,
@@ -428,14 +429,15 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                     isCorrectTheory ? 'Correct' : 'Incorrect',
                                   ),
                                   content: SingleChildScrollView(
-                                    child: Text(
+                                    child: _buildRichContent(
                                       [
                                         if (feedback['explanation'] != null)
                                           feedback['explanation'].toString(),
                                         if (!isCorrectTheory &&
                                             feedback['improvement'] != null)
-                                          '\n\nHint: ${feedback['improvement']}',
+                                          '\n\n**Hint:** ${feedback['improvement']}',
                                       ].join('\n'),
+                                      style: Theme.of(context).textTheme.bodyMedium,
                                     ),
                                   ),
                                   actions: [
@@ -575,10 +577,15 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
   }
 
 
-  /// Renders text with LaTeX support ($...$ and $$...$$)
+  /// Renders text with optional LaTeX support and Markdown bolding
   Widget _buildRichContent(String content, {TextStyle? style}) {
-    // Regex to match LaTeX: $$...$$ (block) and $...$ (inline)
-    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$)');
+    // Regex to split by LaTeX delimiters:
+    // $$...$$ for block math (must match first - greedy)
+    // $...$ for inline math (single dollar signs)
+    // \\(...\\) for inline math
+    // \\[...\\] for block math
+    // Note: Match $$ before $ to avoid partial matches
+    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|\\\\[\[\]][\s\S]*?\\\\[\[\]]|\\\\[\(\)][\s\S]*?\\\\[\(\)])');
     final parts = content.split(regex);
     final matches = regex.allMatches(content).map((e) => e.group(0)!).toList();
     
@@ -586,19 +593,37 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
     final baseStyle = style ?? Theme.of(context).textTheme.bodyMedium!;
 
     for (int i = 0; i < parts.length; i++) {
+      // Add text part (handling markdown bold)
       if (parts[i].isNotEmpty) {
-        children.add(Text(parts[i], style: baseStyle));
+        children.add(Text.rich(
+          _boldSpans(parts[i], baseStyle),
+        ));
       }
+
+      // Add math part if available
       if (i < matches.length) {
         String math = matches[i];
+        bool isBlock = math.startsWith(r'$$') || math.startsWith(r'\[');
+        // Strip delimiters
         if (math.startsWith(r'$$')) {
           math = math.substring(2, math.length - 2);
         } else if (math.startsWith(r'$')) {
+          // Single $ delimiter
           math = math.substring(1, math.length - 1);
+        } else if (math.startsWith(r'\[')) {
+          math = math.substring(2, math.length - 2);
+        } else if (math.startsWith(r'\(')) {
+          math = math.substring(2, math.length - 2);
         }
+
         try {
-          children.add(Math.tex(math, textStyle: baseStyle, mathStyle: MathStyle.text));
+          children.add(Math.tex(
+            math,
+            textStyle: baseStyle,
+            mathStyle: isBlock ? MathStyle.display : MathStyle.text,
+          ));
         } catch (e) {
+          // Fallback to plain text if math parsing fails
           children.add(Text(math, style: baseStyle));
         }
       }
@@ -663,7 +688,12 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       }
       TextStyle style = Theme.of(context).textTheme.bodyMedium!;
       String content = line;
-      if (line.startsWith('### ')) {
+      if (line.startsWith('#### ')) {
+        style = Theme.of(
+          context,
+        ).textTheme.titleSmall!.copyWith(fontWeight: FontWeight.bold);
+        content = line.substring(5);
+      } else if (line.startsWith('### ')) {
         style = Theme.of(
           context,
         ).textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600);
@@ -681,7 +711,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       } else if (line.startsWith('- ')) {
         content = '• ${line.substring(2)}';
       }
-      children.add(SelectableText.rich(_boldSpans(content, style)));
+      children.add(_buildRichContent(content, style: style));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

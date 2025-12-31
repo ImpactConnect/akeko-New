@@ -73,8 +73,11 @@ exports.examHint = onCall(
             userPrompt += `\n\nProvide a helpful hint in 2-3 sentences that guides the student toward the answer without directly stating it.`;
         }
 
-        console.log("[examHint] Question:", question?.substring(0, 100));
-        console.log("[examHint] Options count:", options?.length || 0);
+        // FORCE plain text instruction
+        userPrompt += `\n\nIMPORTANT: Provide the response in PLAIN TEXT. Do NOT use JSON format. Use LaTeX with $ delimiters for math.`;
+
+        console.log("[examHint] systemPrompt:", systemPrompt);
+        console.log("[examHint] userPrompt:", userPrompt);
 
         try {
             const completion = await openai.chat.completions.create({
@@ -171,8 +174,13 @@ exports.examEvaluate = onCall(
             if (options?.length) userPrompt += `\nOptions:\n${options.join("\n")}`;
             userPrompt += `\n\nStudent's Answer: ${studentAnswer}`;
             if (correctAnswer) userPrompt += `\nCorrect Answer: ${correctAnswer}`;
-            userPrompt += `\n\nProvide clear, helpful feedback in 2-3 sentences. If incorrect, explain why and give a hint. Do NOT return JSON format, just plain text.`;
         }
+
+        // FORCE plain text instruction to override any Firestore prompt settings
+        userPrompt += `\n\nIMPORTANT: Provide the response in PLAIN TEXT. Do NOT use JSON format. Do not use markdown code blocks. Use LaTeX with $ delimiters for math.`;
+
+        console.log("[examEvaluate] systemPrompt:", systemPrompt);
+        console.log("[examEvaluate] userPrompt:", userPrompt);
 
         try {
             const completion = await openai.chat.completions.create({
@@ -181,11 +189,12 @@ exports.examEvaluate = onCall(
                     { role: "system", content: systemPrompt },
                     { role: "user", content: userPrompt },
                 ],
-                max_tokens: 400,
+                max_tokens: 500,
                 temperature: 0.5,
             });
 
             const responseText = completion.choices[0]?.message?.content || "";
+            console.log("[examEvaluate] Raw AI Response:", responseText);
 
             // Try to parse JSON response
             let parsed = null;
