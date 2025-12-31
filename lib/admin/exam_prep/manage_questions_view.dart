@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:typed_data';
 
 class ManageQuestionsView extends StatefulWidget {
   const ManageQuestionsView({super.key});
@@ -64,7 +67,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
               Expanded(
                 child: TextField(
                   decoration: const InputDecoration(
-                    labelText: 'Year (optional)',
+                    labelText: 'Filter Year (optional)',
                     border: OutlineInputBorder(),
                   ),
                   onChanged: (v) => setState(() => _selectedYear = v.isEmpty ? null : v),
@@ -112,11 +115,16 @@ class _QuestionsList extends StatelessWidget {
         .collection('past_questions')
         .doc(examType)
         .collection(subject)
-        .orderBy('year', descending: true)
+        .orderBy('createdAt', descending: true) // Changed to createdAt for stability
         .limit(50);
-
+    
+    // Note: Filtering by year requires index if combined with orderBy createdAt.
+    // For now we do client side filtering logic or composite query if index exists.
+    // Simplest approach: Just rely on collection group + where?
+    // Using simple query for now.
+    
     if (year != null && year!.isNotEmpty) {
-      query = query.where('year', isEqualTo: int.tryParse(year!) ?? year);
+      query = query.where('year', isEqualTo: year);
     }
 
     return StreamBuilder<QuerySnapshot>(
@@ -223,6 +231,8 @@ class _QuestionCard extends StatelessWidget {
     final correctAnswer = data['correct_answer'] ?? '';
     final year = data['year']?.toString() ?? 'Unknown';
     final topic = data['topic'] ?? '';
+    final type = data['type'] ?? 'MCQ';
+    final mediaUrl = data['media_url'] as String?;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
@@ -234,6 +244,8 @@ class _QuestionCard extends StatelessWidget {
             Row(
               children: [
                 Chip(label: Text('Year: $year')),
+                const SizedBox(width: 8),
+                Chip(label: Text(type)),
                 if (topic.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Chip(label: Text(topic)),
@@ -250,24 +262,38 @@ class _QuestionCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
+            if (mediaUrl != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SizedBox(
+                  height: 150,
+                  child: Image.network(mediaUrl, fit: BoxFit.contain),
+                ),
+              ),
             Text(
               questionText,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
             ),
             const SizedBox(height: 12),
-            ...options.asMap().entries.map((entry) {
-              final isCorrect = entry.value.startsWith(correctAnswer);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  entry.value,
-                  style: TextStyle(
-                    color: isCorrect ? Colors.green : Colors.black87,
-                    fontWeight: isCorrect ? FontWeight.bold : FontWeight.normal,
+            if (type == 'MCQ')
+              ...options.asMap().entries.map((entry) {
+                final isCorrect = entry.value.startsWith(correctAnswer);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    entry.value,
+                    style: TextStyle(
+                      color: isCorrect ? Colors.green : Colors.black87,
+                      fontWeight: isCorrect ? FontWeight.bold : FontWeight.normal,
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              })
+            else
+              Text(
+                "Theory/Open Answer (Correct: $correctAnswer)",
+                style: const TextStyle(fontStyle: FontStyle.italic, color: Colors.grey),
+              ),
           ],
         ),
       ),
@@ -299,7 +325,12 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   late TextEditingController _optionCController;
   late TextEditingController _optionDController;
   late TextEditingController _explanationController;
+  late TextEditingController _yearController;
   String _correctAnswer = 'A';
+  String _questionType = 'MCQ';
+  String? _mediaUrl;
+  Uint8List? _newImageBytes;
+  bool _isUploading = false;
 
   @override
   void initState() {
@@ -313,7 +344,10 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
     _optionDController = TextEditingController(text: options.length > 3 ? options[3] : '');
     
     _explanationController = TextEditingController(text: widget.data['explanation']);
+    _yearController = TextEditingController(text: widget.data['year']?.toString() ?? '');
     _correctAnswer = widget.data['correct_answer'] ?? 'A';
+    _questionType = widget.data['type'] ?? 'MCQ';
+    _mediaUrl = widget.data['media_url'];
   }
 
   @override
@@ -324,32 +358,73 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
     _optionCController.dispose();
     _optionDController.dispose();
     _explanationController.dispose();
+    _yearController.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    await FirebaseFirestore.instance
-        .collection('past_questions')
-        .doc(widget.examType)
-        .collection(widget.subject)
-        .doc(widget.docId)
-        .update({
-      'question_text': _questionController.text,
-      'options': [
-        _optionAController.text,
-        _optionBController.text,
-        _optionCController.text,
-        _optionDController.text,
-      ],
-      'correct_answer': _correctAnswer,
-      'explanation': _explanationController.text,
-    });
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.gallery);
+    if (picked != null) {
+      final bytes = await picked.readAsBytes(); // Web compatible
+      setState(() {
+        _newImageBytes = bytes;
+      });
+    }
+  }
 
-    if (mounted) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Question updated')),
-      );
+  Future<void> _save() async {
+    if (_isUploading) return;
+    setState(() => _isUploading = true);
+
+    try {
+      String? finalMediaUrl = _mediaUrl;
+
+      // Upload image if new one selected
+      if (_newImageBytes != null) {
+        final ref = FirebaseStorage.instance
+            .ref()
+            .child('past_questions_media')
+            .child('${widget.docId}_${DateTime.now().millisecondsSinceEpoch}.png');
+        
+        await ref.putData(_newImageBytes!, SettableMetadata(contentType: 'image/png'));
+        finalMediaUrl = await ref.getDownloadURL();
+      }
+
+      await FirebaseFirestore.instance
+          .collection('past_questions')
+          .doc(widget.examType)
+          .collection(widget.subject)
+          .doc(widget.docId)
+          .update({
+        'question_text': _questionController.text,
+        'options': _questionType == 'MCQ' ? [
+          _optionAController.text,
+          _optionBController.text,
+          _optionCController.text,
+          _optionDController.text,
+        ] : [], // Empty options for Theory
+        'correct_answer': _correctAnswer,
+        'explanation': _explanationController.text,
+        'year': _yearController.text.trim().isNotEmpty ? _yearController.text.trim() : "Unknown",
+        'type': _questionType,
+        'media_url': finalMediaUrl,
+      });
+
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Question updated successfully')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error updating: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
     }
   }
 
@@ -357,53 +432,131 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   Widget build(BuildContext context) {
     return Dialog(
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 700),
+        constraints: const BoxConstraints(maxWidth: 800, maxHeight: 900),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Edit Question', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 16),
+            if (_isUploading) const LinearProgressIndicator(),
+            const SizedBox(height: 16),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Metadata Row
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _yearController,
+                            decoration: const InputDecoration(labelText: 'Year', border: OutlineInputBorder()),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
+                            value: _questionType,
+                            items: ['MCQ', 'Theory'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                            onChanged: (v) => setState(() => _questionType = v!),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    
+                    // Image Section
+                    const Text('Diagram / Image (Optional)', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 150,
+                          height: 150,
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: _newImageBytes != null
+                              ? Image.memory(_newImageBytes!, fit: BoxFit.contain)
+                              : (_mediaUrl != null
+                                  ? Image.network(_mediaUrl!, fit: BoxFit.contain)
+                                  : const Center(child: Icon(Icons.image_not_supported, color: Colors.grey))),
+                        ),
+                        const SizedBox(width: 16),
+                        Column(
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _pickImage,
+                              icon: const Icon(Icons.upload),
+                              label: const Text('Upload Image'),
+                            ),
+                            if (_mediaUrl != null || _newImageBytes != null)
+                              TextButton(
+                                onPressed: () => setState(() {
+                                  _mediaUrl = null;
+                                  _newImageBytes = null;
+                                }),
+                                child: const Text('Remove Image', style: TextStyle(color: Colors.red)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
                     TextField(
                       controller: _questionController,
                       decoration: const InputDecoration(labelText: 'Question Text', border: OutlineInputBorder()),
                       maxLines: 3,
                     ),
                     const SizedBox(height: 16),
-                    TextField(
-                      controller: _optionAController,
-                      decoration: const InputDecoration(labelText: 'Option A', border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _optionBController,
-                      decoration: const InputDecoration(labelText: 'Option B', border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _optionCController,
-                      decoration: const InputDecoration(labelText: 'Option C', border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _optionDController,
-                      decoration: const InputDecoration(labelText: 'Option D', border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(labelText: 'Correct Answer', border: OutlineInputBorder()),
-                      value: _correctAnswer,
-                      items: ['A', 'B', 'C', 'D'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                      onChanged: (v) => setState(() => _correctAnswer = v!),
-                    ),
+                    
+                    if (_questionType == 'MCQ') ...[
+                      const Text('Options', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _optionAController,
+                        decoration: const InputDecoration(labelText: 'Option A', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _optionBController,
+                        decoration: const InputDecoration(labelText: 'Option B', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _optionCController,
+                        decoration: const InputDecoration(labelText: 'Option C', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _optionDController,
+                        decoration: const InputDecoration(labelText: 'Option D', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(labelText: 'Correct Answer (MCQ)', border: OutlineInputBorder()),
+                        value: _correctAnswer,
+                        items: ['A', 'B', 'C', 'D'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                        onChanged: (v) => setState(() => _correctAnswer = v!),
+                      ),
+                    ] else ...[
+                       const Text('Theory Answer', style: TextStyle(fontWeight: FontWeight.bold)),
+                       const Text('For Theory questions, provide keywords or a model answer in the "Explanation" or just basic notes.', style: TextStyle(color: Colors.grey)),
+                       // Theory typically doesn't have options or A/B/C/D. 
+                       // Could repurpose Correct Answer field for "Key Points"?
+                       // For now, we rely on Explanation.
+                    ],
+                    
                     const SizedBox(height: 16),
                     TextField(
                       controller: _explanationController,
-                      decoration: const InputDecoration(labelText: 'Explanation', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Explanation / Model Answer', border: OutlineInputBorder()),
                       maxLines: 3,
                     ),
                   ],
@@ -420,8 +573,8 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
-                  onPressed: _save,
-                  child: const Text('Save'),
+                  onPressed: _isUploading ? null : _save,
+                  child: Text(_isUploading ? 'Saving...' : 'Save'),
                 ),
               ],
             ),

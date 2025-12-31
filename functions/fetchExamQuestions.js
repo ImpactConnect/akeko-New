@@ -30,6 +30,12 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             query = query.where("year", "==", year);
         }
 
+        if (request.data.type && request.data.type !== "all") {
+            const qType = request.data.type;
+            console.log("[FetchQuestions] Filtering by type:", qType);
+            query = query.where("type", "==", qType);
+        }
+
         // Order by createdAt for consistent pagination
         query = query.orderBy("createdAt", "desc").limit(limit);
 

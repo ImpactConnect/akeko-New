@@ -47,163 +47,200 @@ exports.ingestExamPdf = onCall({
     memory: "1GiB",
     secrets: [openaiApiKey]
 }, async (request) => {
-    console.log("[IngestPDF] Function invoked");
-    console.log("[IngestPDF] Request data:", JSON.stringify(request.data));
+    console.log("[IngestExam] Function invoked");
+    console.log("[IngestExam] Request data:", JSON.stringify(request.data));
 
-    const { file_url, exam_type, subject } = request.data;
+    const { file_url, exam_type, subject, year, question_type } = request.data;
+    // Default question_type is 'MCQ' if not provided
+    const qType = question_type || 'MCQ';
+    const qYear = year; // Optional override
 
     if (!file_url || !exam_type || !subject) {
-        console.error("[IngestPDF] Missing required fields");
+        console.error("[IngestExam] Missing required fields");
         throw new Error("Missing required fields: file_url, exam_type, subject");
     }
 
-    console.log("[IngestPDF] Params - exam_type:", exam_type, "subject:", subject);
-    console.log("[IngestPDF] File URL:", file_url);
+    console.log("[IngestExam] Params - type:", exam_type, "subject:", subject, "year:", qYear, "qType:", qType);
+    console.log("[IngestExam] File URL:", file_url);
 
     try {
-        // 1. Download PDF
-        console.log("[IngestPDF] Step 1: Downloading PDF...");
+        // 1. Download File (PDF or JSON)
+        console.log("[IngestExam] Step 1: Downloading File...");
         const response = await fetch(file_url);
-        console.log("[IngestPDF] Fetch response status:", response.status, response.statusText);
 
         if (!response.ok) {
-            console.error("[IngestPDF] Failed to fetch PDF:", response.statusText);
-            throw new Error(`Failed to fetch PDF: ${response.statusText}`);
+            throw new Error(`Failed to fetch file: ${response.statusText}`);
         }
+
+        // Determine if JSON based on URL or Content-Type (rough check)
+        const isJson = file_url.toLowerCase().endsWith('.json') ||
+            (response.headers.get('content-type') || '').includes('json');
+
         const buffer = await response.buffer();
-        console.log("[IngestPDF] PDF downloaded, buffer size:", buffer.length, "bytes");
+        let allQuestions = [];
 
-        // 2. Extract Text
-        console.log("[IngestPDF] Step 2: Extracting text from PDF...");
-        const data = await pdf(buffer);
-        const text = data.text;
-        console.log("[IngestPDF] Text extracted, length:", text.length, "chars");
+        if (isJson) {
+            console.log("[IngestExam] Detected JSON file. Parsing directly...");
+            try {
+                const jsonText = buffer.toString('utf-8');
+                const rawData = JSON.parse(jsonText);
+                if (Array.isArray(rawData)) {
+                    allQuestions = rawData.map(q => ({
+                        // Map JSON fields to schema
+                        question_text: q.question,
+                        options: q.options || [],
+                        correct_answer: q.answer || null, // Optional for AI evaluation
+                        explanation: q.explanation || null,
+                        media_url: q.media_url || null, // Diagram support
+                        year: qYear || q.year || "Unknown",
+                        topic: q.topic || "General",
+                        passage: q.passage || null,
+                        passage_id: q.passage_id || (q.passage ? `passage_${Date.now()}` : null),
+                        type: qType // Force type from selection
+                    }));
+                } else {
+                    throw new Error("JSON must be an array of questions.");
+                }
+                console.log(`[IngestExam] Parsed ${allQuestions.length} questions from JSON.`);
+            } catch (e) {
+                throw new Error(`Invalid JSON format: ${e.message}`);
+            }
+        } else {
+            // Assume PDF
+            console.log("[IngestExam] PDF mode. Extracting text...");
+            const pdfData = await pdf(buffer);
+            const text = pdfData.text;
 
-        // 3. Split into chunks if needed
-        const chunks = splitTextIntoChunks(text);
-        console.log("[IngestPDF] Split into", chunks.length, "chunks");
+            const chunks = splitTextIntoChunks(text);
+            console.log("[IngestExam] Split into", chunks.length, "chunks");
 
-        // 4. Process each chunk with OpenAI
-        console.log("[IngestPDF] Step 3: Processing with OpenAI...");
-        console.log("[IngestPDF] OpenAI API key present:", !!openaiApiKey.value());
+            const openai = new OpenAI({ apiKey: openaiApiKey.value() });
 
-        const openai = new OpenAI({ apiKey: openaiApiKey.value() });
-        const allQuestions = [];
+            for (let i = 0; i < chunks.length; i++) {
+                const chunk = chunks[i];
+                console.log(`[IngestExam] Processing chunk ${i + 1}/${chunks.length}`);
 
-        for (let i = 0; i < chunks.length; i++) {
-            const chunk = chunks[i];
-            console.log(`[IngestPDF] Processing chunk ${i + 1}/${chunks.length} (${chunk.length} chars)`);
-
-            const prompt = `You are an expert exam question extractor.
-I will provide you with part of a past question paper (e.g., JAMB, WAEC).
+                const prompt = `You are an expert exam question extractor.
+I will provide you with part of a ${exam_type} (${subject}) past question paper.
 Your task is to extract all the questions into a structured JSON format.
 
-The document may contain questions from multiple years (e.g., 2010, 2011, 2012).
-You must identify the year for each question based on headers like "2010 Paper" or "Year 2010".
-If you cannot find a specific year for a section, use "Unknown" or the most likely year based on context.
+CONTEXT:
+- The Year is: ${qYear || "Unknown (extract from text if possible)"}.
+- The Question Type is: ${qType} (e.g. MCQ or Theory).
 
-Extract the following fields for each question:
-- question_text: The full text of the question.
-- options: An array of options (e.g., ["A. ...", "B. ..."]).
-- correct_answer: The correct option letter (e.g., "A", "B", "C", "D"). If the answer key is not present in the document, YOU MUST SOLVE THE QUESTION and provide the correct option based on your knowledge.
-- explanation: A brief explanation of why the answer is correct (generate this if not present).
-- year: The year of the question (e.g., 2010).
-- topic: The topic this question belongs to (e.g., "Comprehension", "Sentence Structure", etc.).
+IMPORTANT RULES:
+1. COMPREHENSION PASSAGES:
+   - If a passage is present, extract it completely into the "passage" field for EACH question referencing it.
+   - Assign a "passage_id".
 
-Output strictly valid JSON as a list of objects. Do not include any markdown code blocks or extra text, just the raw JSON array.
-If this chunk doesn't contain any complete questions, return an empty array: []
+2. YEAR:
+   - Use the provided year "${qYear}" if available. Otherwise extract from header "2010 Paper".
 
-Input Text (chunk ${i + 1} of ${chunks.length}):
+3. TYPE:
+   - If Type is MCQ: Look for options A-D.
+   - If Type is Theory: Options will be empty (null). Correct Answer might be keywords or model answer.
+
+4. DIAGRAMS:
+   - If referenced ("Figure 1"), set "has_diagram": true and "diagram_description": "Description...".
+
+Extract fields:
+- question_text: The full text.
+- options: Array of strings (MCQ) or [] (Theory).
+- correct_answer: The option letter (MCQ) or null (Theory/Unsolved).
+- explanation: Brief explanation/solving.
+- year: ${qYear ? "Force to '" + qYear + "'" : "Extracted year"}.
+- topic: The topic.
+- passage: (Optional) Full text.
+- passage_id: (Optional).
+- has_diagram: (Boolean).
+- diagram_description: (String).
+- media_url: (Always null for PDF - handled via admin update).
+
+Output strictly valid JSON array.
+If no questions, return [].
+
+Input Text:
 ${chunk}`;
 
-            try {
-                const completion = await openai.chat.completions.create({
-                    model: "gpt-4o-mini",
-                    messages: [
-                        {
-                            role: "system",
-                            content: "You are an expert exam question extractor. Always respond with valid JSON arrays only, no markdown formatting. If no complete questions are found, return []."
-                        },
-                        {
-                            role: "user",
-                            content: prompt
-                        }
-                    ],
-                    max_tokens: 16000,
-                    temperature: 0.3,
-                });
-
-                const responseText = completion.choices[0].message.content;
-                console.log(`[IngestPDF] Chunk ${i + 1} response length:`, responseText.length);
-
-                // Clean up markdown code blocks if present
-                const jsonString = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
-
+                // ... Call OpenAI ...
                 try {
+                    const completion = await openai.chat.completions.create({
+                        model: "gpt-4o-mini",
+                        messages: [
+                            { role: "system", content: "You are a JSON extractor. Output valid JSON array only." },
+                            { role: "user", content: prompt }
+                        ],
+                        max_tokens: 16000,
+                        temperature: 0.3,
+                    });
+
+                    const responseText = completion.choices[0].message.content;
+                    const jsonString = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
                     const questions = JSON.parse(jsonString);
                     if (Array.isArray(questions)) {
-                        allQuestions.push(...questions);
-                        console.log(`[IngestPDF] Chunk ${i + 1} extracted ${questions.length} questions (total: ${allQuestions.length})`);
+                        // Post-process to ensure correct type/year
+                        const processed = questions.map(q => ({
+                            ...q,
+                            year: qYear || q.year || "Unknown",
+                            type: qType
+                        }));
+                        allQuestions.push(...processed);
                     }
-                } catch (parseError) {
-                    console.error(`[IngestPDF] Chunk ${i + 1} JSON parse error:`, parseError.message);
-                    console.error(`[IngestPDF] Failed JSON (first 500 chars):`, jsonString.substring(0, 500));
-                    // Continue with other chunks even if one fails
+                } catch (err) {
+                    console.error(`[IngestExam] Chunk ${i + 1} failed: ${err.message}`);
                 }
-            } catch (chunkError) {
-                console.error(`[IngestPDF] Chunk ${i + 1} processing error:`, chunkError.message);
-                // Continue with other chunks even if one fails
             }
         }
 
-        console.log("[IngestPDF] Total questions extracted:", allQuestions.length);
+        console.log("[IngestExam] Total extracted:", allQuestions.length);
+        if (allQuestions.length === 0) throw new Error("No questions extracted.");
 
-        if (allQuestions.length === 0) {
-            throw new Error("No questions could be extracted from the PDF. Please check the PDF format.");
-        }
-
-        // 5. Batch Write to Firestore
-        console.log("[IngestPDF] Step 4: Writing to Firestore...");
+        // Write to Firestore with new schema
+        console.log("[IngestExam] Writing to Firestore...");
         let batch = db.batch();
         let count = 0;
         let totalWritten = 0;
 
         for (const q of allQuestions) {
-            const year = q.year || "Unknown";
+            const yearVal = q.year || "Unknown";
+            const typeVal = q.type || "MCQ";
+            // Store under year/type subcollection? Or just fields?
+            // Existing app queries collection group or where(subject)?
+            // We'll keep usage of 'past_questions/{exam_type}/{subject}/{docId}' structure
+            // But add 'year' and 'type' fields for filtering.
+
             const docRef = db.collection("past_questions")
                 .doc(exam_type)
                 .collection(subject)
-                .doc(); // Auto-ID
+                .doc();
 
             batch.set(docRef, {
                 ...q,
                 exam_type,
                 subject,
+                year: yearVal.toString(),
+                type: typeVal, // 'MCQ' or 'Theory'
+                media_url: q.media_url || null,
                 createdAt: admin.firestore.FieldValue.serverTimestamp(),
             });
 
             count++;
-            if (count >= 400) { // Firestore batch limit is 500
-                console.log("[IngestPDF] Committing batch of", count, "documents...");
+            if (count >= 400) {
                 await batch.commit();
                 totalWritten += count;
-                batch = db.batch(); // Create new batch
+                batch = db.batch();
                 count = 0;
             }
         }
-
         if (count > 0) {
-            console.log("[IngestPDF] Committing final batch of", count, "documents...");
             await batch.commit();
             totalWritten += count;
         }
 
-        console.log("[IngestPDF] SUCCESS! Total questions written:", totalWritten);
-        return { success: true, count: allQuestions.length };
+        return { success: true, count: totalWritten };
 
     } catch (error) {
-        console.error("[IngestPDF] ERROR:", error.message);
-        console.error("[IngestPDF] Stack trace:", error.stack);
+        console.error("[IngestExam] ERROR:", error);
         throw new Error(`Ingestion failed: ${error.message}`);
     }
 });

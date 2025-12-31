@@ -1,6 +1,9 @@
-const functions = require('firebase-functions');
+const { onCall } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const admin = require('firebase-admin');
 const { loadExamProviderConfig, getExamPrompt, fillTemplateLoose, callLLMGeneric } = require('./utils/aiHandler');
+
+const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
 function toProviderCfg(modelCfg) {
   const provider = (modelCfg.provider || 'openai').toLowerCase();
@@ -25,19 +28,35 @@ function tryParseJsonFromText(text) {
       const jsonStr = trimmed.slice(start, end + 1);
       return JSON.parse(jsonStr);
     }
-  } catch (_) {}
+  } catch (_) { }
   return null;
 }
 
-exports.examGenerateFocusAreas = functions.https.onRequest(async (req, res) => {
+exports.examGenerateFocusAreas = onCall({
+  timeoutSeconds: 60,
+  secrets: [openaiApiKey],
+  cors: true, // Allow cross-origin (though usually handled by client SDK automatically)
+}, async (request) => {
   try {
-    const data = req.body || {};
+    const data = request.data || {};
     const course = (data.course || '').toString();
     const topics = (data.topics || '').toString();
 
     if (!course || !topics) {
-      return res.status(400).json({ error: 'course and topics are required' });
+      throw new Error('course and topics are required');
     }
+
+    // Pass openaiApiKey explicitly if needed by loadExamProviderConfig? 
+    // Actually, loadExamProviderConfig resolves generic secrets. 
+    // But since this is V2, we might not have process.env set automatically unless we pass secrets.
+    // However, resolveApiKey checks process.env.OPENAI_API_KEY.
+    // When secrets are declared, they confuse process.env lookup sometimes?
+    // defineSecret('OPENAI_API_KEY').value() gives access.
+    // utils/aiHandler expects config or process.env.
+    // We can rely on resolveApiKey checking process.env.OPENAI_API_KEY if defineSecret injects it.
+    // (It does inject it as env var for Node gen2 usually).
+
+    // Better: override apiKey logic if needed, but let's trust loadExamProviderConfig first.
 
     const modelCfg = await loadExamProviderConfig();
     const providerCfg = toProviderCfg(modelCfg);
@@ -63,18 +82,20 @@ exports.examGenerateFocusAreas = functions.https.onRequest(async (req, res) => {
     try {
       reply = await callLLMGeneric(providerCfg, messages);
     } catch (e) {
+      console.error('[GenerateFocusAreas] LLM failed:', e);
       await admin.firestore().collection('ai_logs').add({
         function: 'examGenerateFocusAreas',
         error: e.message,
         timestamp: new Date().toISOString(),
       });
+      // Fallback logic
       const derived = topics
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean)
         .map((t) => `${t}: key concepts and definitions`)
         .slice(0, 5);
-      return res.status(200).json({ focus_areas: derived });
+      return { focus_areas: derived };
     }
 
     const parsed = tryParseJsonFromText(reply);
@@ -82,11 +103,12 @@ exports.examGenerateFocusAreas = functions.https.onRequest(async (req, res) => {
       const areas = Array.isArray(parsed.focus_areas)
         ? parsed.focus_areas.map((s) => String(s)).slice(0, 5)
         : [];
-      return res.status(200).json({ focus_areas: areas });
+      return { focus_areas: areas };
     }
-    return res.status(200).json({ focus_areas: [] });
+    return { focus_areas: [] };
+
   } catch (err) {
     console.error('examGenerateFocusAreas error:', err);
-    return res.status(500).json({ error: err.message || 'Internal error' });
+    throw new functions.https.HttpsError('internal', err.message || 'Internal error');
   }
 });

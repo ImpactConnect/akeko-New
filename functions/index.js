@@ -9,6 +9,8 @@ if (EXAM_ONLY) {
     exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
     exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
     exports.examSummarizeNotes = require('./examSummarizeNotes').examSummarizeNotes;
+    exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
+    exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
 } else if (TUTOR_TRANSLATE_ONLY) {
     // Export ONLY translateText to avoid prompts for other secrets during targeted deploy
     exports.translateText = require('./translateText').translateText;
@@ -17,42 +19,43 @@ if (EXAM_ONLY) {
     exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
     exports.chatCareerFollowup = require('./chatCareerFollowup').chatCareerFollowup;
     exports.exportCareerReportPdf = require('./exportCareerReportPdf').exportCareerReportPdf;
-    // Resume Builder functions
-    exports.generateResume = require('./generateResume').generateResume;
-    exports.calculateAtsScore = require('./calculateAtsScore').calculateAtsScore;
-    exports.exportResume = require('./exportResume').exportResume;
-    exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
-    exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
-    exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume;
-    exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
-    exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
-    exports.resumeChat = require('./resumeChat').resumeChat;
-    // Resume Auditor V2
-    exports.analyzeResumeVsJob = require('./resumeAuditor').analyzeResumeVsJob;
-    exports.optimizeResumeSection = require('./resumeAuditor').optimizeResumeSection;
-    exports.applyOptimization = require('./resumeAuditor').applyOptimization;
-    // Resume Enhancements
-    exports.analyzeKeywords = require('./resumeEnhancements').analyzeKeywords;
-    exports.generateCoverLetter = require('./resumeEnhancements').generateCoverLetter;
-    // Resume Optimizer
-    exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
-    // Carousel seeder
-    exports.seedCarouselData = require('./seed_data').seedCarouselData;
+    // Resume Builder functions - TEMPORARILY DISABLED TO SAVE QUOTA
+    // exports.generateResume = require('./generateResume').generateResume;
+    // exports.calculateAtsScore = require('./calculateAtsScore').calculateAtsScore;
+    // exports.exportResume = require('./exportResume').exportResume;
+    // exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
+    // exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
+    // exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume;
+    // exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
+    // exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
+    // exports.resumeChat = require('./resumeChat').resumeChat;
+    // // Resume Auditor V2
+    // exports.analyzeResumeVsJob = require('./resumeAuditor').analyzeResumeVsJob;
+    // exports.optimizeResumeSection = require('./resumeAuditor').optimizeResumeSection;
+    // exports.applyOptimization = require('./resumeAuditor').applyOptimization;
+    // // Resume Enhancements
+    // exports.analyzeKeywords = require('./resumeEnhancements').analyzeKeywords;
+    // exports.generateCoverLetter = require('./resumeEnhancements').generateCoverLetter;
+    // // Resume Optimizer
+    // exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
+    // // Carousel seeder
+    // exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
-    exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
-    exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
-    exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
-    exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
-    exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
-    exports.generateTTS = require('./generateTTS').generateTTS;
-    exports.translateText = require('./translateText').translateText;
-    // Note Summary (comprehensive, different from exam prep)
-    exports.summarizeNote = require('./summarizeNote').summarizeNote;
-    // Tutor speech prompt/settings seeders
-    exports.seedTutorSpeechPrompt = require('./seedTutorSpeechPrompt').seedTutorSpeechPrompt;
-    exports.seedTutorSpeechSettings = require('./seedTutorSpeechSettings').seedTutorSpeechSettings;
-    exports.seedTutorTTSProviders = require('./seedTutorTTSProviders').seedTutorTTSProviders;
-    exports.seedNoteStudyPrompt = require('./seedNoteStudyPrompt').seedNoteStudyPrompt;
+    // AI Tutor functions
+    // exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
+    // exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
+    // exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
+    // exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
+    // exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
+    // exports.generateTTS = require('./generateTTS').generateTTS;
+    // exports.translateText = require('./translateText').translateText;
+    // // Note Summary (comprehensive, different from exam prep)
+    // exports.summarizeNote = require('./summarizeNote').summarizeNote;
+    // // Tutor speech prompt/settings seeders
+    // exports.seedTutorSpeechPrompt = require('./seedTutorSpeechPrompt').seedTutorSpeechPrompt;
+    // exports.seedTutorSpeechSettings = require('./seedTutorSpeechSettings').seedTutorSpeechSettings;
+    // exports.seedTutorTTSProviders = require('./seedTutorTTSProviders').seedTutorTTSProviders;
+    // exports.seedNoteStudyPrompt = require('./seedNoteStudyPrompt').seedNoteStudyPrompt;
     // Exam Prep AI functions
     exports.examAnswerEvaluate = require('./generateExamAnswerEvaluation').examAnswerEvaluate;
     exports.examExplainLike10 = require('./generateExamExplainLike10').examExplainLike10;
@@ -73,19 +76,29 @@ if (EXAM_ONLY) {
 }
 
 // Mentorship Notifications (V4+ API)
-const mentorshipNotifications = require('./mentorshipNotifications');
-exports.onMentorshipRequestCreated = mentorshipNotifications.onMentorshipRequestCreated;
-exports.onMentorshipRequestApproved = mentorshipNotifications.onMentorshipRequestApproved;
-exports.onNewChatMessage = mentorshipNotifications.onNewChatMessage;
-exports.onNewReview = mentorshipNotifications.onNewReview;
+// const mentorshipNotifications = require('./mentorshipNotifications');
+// exports.onMentorshipRequestCreated = mentorshipNotifications.onMentorshipRequestCreated;
+// exports.onMentorshipRequestApproved = mentorshipNotifications.onMentorshipRequestApproved;
+// exports.onNewChatMessage = mentorshipNotifications.onNewChatMessage;
+// exports.onNewReview = mentorshipNotifications.onNewReview;
 
 // Session & Enhanced Mentorship Notifications
-const sessionNotifications = require('./sendMentorshipNotification');
-exports.onSessionCreated = sessionNotifications.onSessionCreated;
-exports.onMentorshipRequestUpdated = sessionNotifications.onMentorshipRequestUpdated;
-exports.sessionReminder = sessionNotifications.sessionReminder;
+// const sessionNotifications = require('./sendMentorshipNotification');
+// exports.onSessionCreated = sessionNotifications.onSessionCreated;
+// exports.onMentorshipRequestUpdated = sessionNotifications.onMentorshipRequestUpdated;
+// exports.sessionReminder = sessionNotifications.sessionReminder;
 
 // Agora Token Generation
-const { generateAgoraToken } = require('./generateAgoraToken');
-exports.generateAgoraToken = generateAgoraToken;
+// const { generateAgoraToken } = require('./generateAgoraToken');
+// exports.generateAgoraToken = generateAgoraToken;
+
+// Simpler exam AI helpers (callable, use OPENAI_API_KEY)
+exports.examHint = require('./examAIHelpers').examHint;
+exports.examEvaluate = require('./examAIHelpers').examEvaluate;
+
+// Ensure these are exported for Admin features, regardless of EXAM_ONLY flag
+exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
+exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
+exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
+exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
 

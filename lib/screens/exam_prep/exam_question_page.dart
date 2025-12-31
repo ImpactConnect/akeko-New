@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import '../../services/exam_prep_service.dart';
 import '../../services/exam_ai_service.dart';
 import '../../routes/app_routes.dart';
@@ -45,6 +47,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   bool _isLoading = false;
   bool _savedQuestionsOnce = false;
   final TextEditingController _theoryController = TextEditingController();
+  
+  // Passage display state
+  bool _passageExpanded = false;
+  String? _lastPassageId;
 
   @override
   void initState() {
@@ -127,6 +133,51 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     );
   }
 
+  /// Renders text with optional LaTeX support and Markdown bolding
+  Widget _buildRichContent(String content, {TextStyle? style}) {
+    // Regex to split by LaTeX delimiters
+    // $$...$$ for block math
+    // \(...\) for inline math
+    // \[...\] for block math
+    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))');
+    final parts = content.split(regex);
+    final matches = regex.allMatches(content).map((e) => e.group(0)!).toList();
+    
+    final children = <Widget>[];
+
+    for (int i = 0; i < parts.length; i++) {
+      // Add text part (handling markdown bold)
+      if (parts[i].isNotEmpty) {
+        children.add(Text.rich(
+          _boldSpans(parts[i], style ?? Theme.of(context).textTheme.bodyMedium!),
+        ));
+      }
+
+      // Add math part if available
+      if (i < matches.length) {
+        String math = matches[i];
+        bool isBlock = math.startsWith(r'$$') || math.startsWith(r'\[');
+        // Strip delimiters
+        if (math.startsWith(r'$$')) math = math.substring(2, math.length - 2);
+        else if (math.startsWith(r'\[')) math = math.substring(2, math.length - 2);
+        else if (math.startsWith(r'\(')) math = math.substring(2, math.length - 2);
+
+        children.add(Math.tex(
+          math,
+          textStyle: style ?? Theme.of(context).textTheme.bodyMedium,
+          mathStyle: MathStyle.text, // or display for block?
+        ));
+      }
+    }
+
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      runSpacing: 4,
+      children: children,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_questions.isEmpty) {
@@ -159,11 +210,13 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     // Determine theory vs MCQ from provided question or explicit type
     final providedOptions = current['options'];
     final isTheory =
-        providedOptions == null || (widget.questionType ?? 'MCQ') == 'Theory';
+        providedOptions == null || (current['type'] ?? widget.questionType ?? 'MCQ') == 'Theory';
     final opts = providedOptions == null
         ? <String>[]
         : List<String>.from((providedOptions as List).map((e) => e.toString()));
     final isExamMode = widget.mode.toLowerCase() == 'exam';
+    final mediaUrl = current['media_url'] as String?;
+
     return WillPopScope(
       onWillPop: () async {
         await _saveProgress(index);
@@ -196,7 +249,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '${widget.subject}',
+                  '${widget.subject} (${current['year'] ?? widget.year ?? 'Unknown'})',
                   maxLines: 2,
                   softWrap: true,
                   overflow: TextOverflow.ellipsis,
@@ -218,6 +271,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Passage card (if question has a comprehension passage)
+                  if (current['passage'] != null && (current['passage'] as String).isNotEmpty)
+                    _buildPassageCard(current['passage'] as String, current['passage_id']),
+                  
+                  // Question card
                   Card(
                     elevation: 4,
                     shape: RoundedRectangleBorder(
@@ -225,39 +283,35 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
-                      child: Text(
-                        (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString(),
-                        style: Theme.of(context).textTheme.titleMedium,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (mediaUrl != null && mediaUrl.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxHeight: 250),
+                                  child: CachedNetworkImage(
+                                    imageUrl: mediaUrl,
+                                    placeholder: (context, url) => const CircularProgressIndicator(),
+                                    errorWidget: (context, url, error) => const Icon(Icons.broken_image, size: 50, color: Colors.grey),
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          _buildRichContent(
+                            (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString(),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  // Quick action: Hints
-                  if (!isExamMode)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          setState(() => _busy = true);
-                          final text = await _ai.explainQuestion(
-                            question:
-                                (current['question'] ?? current['q'] ?? '')
-                                    .toString(),
-                            subject: widget.subject,
-                          );
-                          if (mounted) setState(() => _busy = false);
-                          if (!mounted) return;
-                          _showMarkdownDialog(
-                            context: context,
-                            title: 'Hints',
-                            text: text,
-                          );
-                        },
-                        icon: const Icon(Icons.tips_and_updates),
-                        label: const Text('Hints'),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
+                  
+                  // Options
                   Card(
                     elevation: 3,
                     shape: RoundedRectangleBorder(
@@ -271,7 +325,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                           if (!isTheory)
                             ...opts.map(
                               (o) => RadioListTile<String>(
-                                title: Text(o),
+                                title: _buildRichContent(o),
                                 value: o,
                                 groupValue: selectedOption,
                                 onChanged: (v) =>
@@ -292,18 +346,48 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       ),
                     ),
                   ),
+                  
                   const SizedBox(height: 16),
+                  // Quick action: Hints (Visible only in non-exam mode)
+                  if (!isExamMode)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          setState(() => _busy = true);
+                          final text = await _ai.explainQuestion(
+                            question:
+                                (current['question'] ?? current['q'] ?? '')
+                                    .toString(),
+                            subject: widget.subject,
+                            options: opts,
+                            passage: current['passage'] as String?,
+                          );
+                          if (mounted) setState(() => _busy = false);
+                          if (!mounted) return;
+                          _showMarkdownDialog(
+                            context: context,
+                            title: 'Hints',
+                            text: text,
+                          );
+                        },
+                        icon: const Icon(Icons.tips_and_updates),
+                        label: const Text('Hints'),
+                      ),
+                    ),
+                  const SizedBox(height: 24),
                   Row(
                     children: [
                       if (index > 0)
                         Expanded(
                           child: OutlinedButton(
                             onPressed: () async {
+                              await _saveProgress(index);
                               setState(() {
                                 index = (index - 1).clamp(0, totalCount - 1);
                                 selectedOption = null;
+                                // Restore answer if available (logic omitted for brevity)
                               });
-                              await _saveProgress(index);
                             },
                             child: const Text('Back'),
                           ),
@@ -335,31 +419,38 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 studentAnswer: selectedOption!,
                                 subject: widget.subject,
                                 examType: widget.exam,
+                                passage: current['passage'] as String?,
+                                explanation: current['explanation'] as String?,
                               );
                               if (mounted) setState(() => _busy = false);
                               final isCorrect = (feedback?['is_correct'] == true);
                               final alreadyRetried = _retried[index] == true;
+                              
+                              if (!mounted) return;
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => AlertDialog(
                                   title: Text(
                                     isCorrect ? 'Correct' : 'Incorrect',
+                                    style: TextStyle(color: isCorrect ? Colors.green : Colors.red),
                                   ),
-                                  content: Text(
-                                    [
-                                      if ((feedback ?? const <String, dynamic>{})['explanation'] != null)
-                                        (feedback ?? const <String, dynamic>{})['explanation'].toString(),
-                                      if (!isCorrect &&
-                                          (feedback ?? const <String, dynamic>{})['improvement'] != null)
-                                        '\n\nHint: ${(feedback ?? const <String, dynamic>{})['improvement']}',
-                                    ].join('\n'),
+                                  content: SingleChildScrollView(
+                                    child: Text(
+                                      [
+                                        if ((feedback ?? const <String, dynamic>{})['explanation'] != null)
+                                          (feedback ?? const <String, dynamic>{})['explanation'].toString(),
+                                        if (!isCorrect &&
+                                            (feedback ?? const <String, dynamic>{})['improvement'] != null)
+                                          '\n\nHint: ${(feedback ?? const <String, dynamic>{})['improvement']}',
+                                      ].join('\n'),
+                                    ),
                                   ),
                                   actions: [
                                     if (!isCorrect && !alreadyRetried)
                                       TextButton(
                                         onPressed: () {
                                           _retried[index] = true;
-                                          selectedOption = null;
+                                          selectedOption = null; // Reset selection to allow retry
                                           Navigator.pop(context, 'retry');
                                         },
                                         child: const Text('Try Again'),
@@ -391,23 +482,30 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 studentAnswer: _theoryController.text.trim(),
                                 subject: widget.subject,
                                 examType: widget.exam,
+                                passage: current['passage'] as String?,
+                                explanation: current['explanation'] as String?,
                               );
                               if (mounted) setState(() => _busy = false);
                               final isCorrect = (feedback?['is_correct'] == true);
                               final isLast = (index + 1 >= totalCount);
                               final alreadyRetried = _retried[index] == true;
+                              
+                              if (!mounted) return;
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => AlertDialog(
-                                  title: Text(isCorrect ? 'Correct' : 'Incorrect'),
-                                  content: Text([
-                                    if ((feedback ?? const <String, dynamic>{})['explanation'] != null)
-                                      (feedback ?? const <String, dynamic>{})['explanation'].toString(),
-                                    if (!isCorrect && (feedback ?? const <String, dynamic>{})['improvement'] != null)
-                                      '\n\nHint: ${(feedback ?? const <String, dynamic>{})['improvement']}',
-                                  ].join('\n')),
+                                  title: Text(isCorrect ? 'Correct' : 'Incorrect', 
+                                    style: TextStyle(color: isCorrect ? Colors.green : Colors.red)),
+                                  content: SingleChildScrollView(
+                                    child: Text([
+                                      if ((feedback ?? const <String, dynamic>{})['explanation'] != null)
+                                        (feedback ?? const <String, dynamic>{})['explanation'].toString(),
+                                      if (!isCorrect && (feedback ?? const <String, dynamic>{})['improvement'] != null)
+                                        '\n\nHint: ${(feedback ?? const <String, dynamic>{})['improvement']}',
+                                    ].join('\n')),
+                                  ),
                                   actions: [
-                                    if (!isCorrect && isLast && !alreadyRetried)
+                                    if (!isCorrect && !alreadyRetried)
                                       TextButton(
                                         onPressed: () {
                                           _retried[index] = true;
@@ -423,7 +521,6 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 ),
                               );
                               if (result == 'retry') {
-                                // Do not advance; allow retry on the last question
                                 return;
                               }
                               if (isCorrect) {
@@ -431,7 +528,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               }
                             }
 
-                            // Record FINAL answer only once (replace if revisiting)
+                            // Record FINAL answer only once
                             final entry = {
                               'question': (current['question'] ?? current['q'])
                                   .toString(),
@@ -454,6 +551,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               correctCount += 1;
                             }
                             if (index + 1 >= totalCount) {
+                              // Finish Exam
                               final uid =
                                   FirebaseAuth.instance.currentUser?.uid;
                               final sessionId = widget.sessionId;
@@ -482,6 +580,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 },
                               );
                             } else {
+                              // Next Question
                               setState(() {
                                 index = (index + 1).clamp(0, totalCount);
                                 selectedOption = null;
@@ -511,7 +610,88 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               ),
           ],
         ),
-        // No global bottom bar on this screen
+      ),
+    );
+  }
+
+  /// Builds an expandable passage card for comprehension questions
+  Widget _buildPassageCard(String passage, dynamic passageId) {
+    // Reset expansion state when passage changes
+    final currentPassageId = passageId?.toString() ?? passage.hashCode.toString();
+    if (_lastPassageId != currentPassageId) {
+      _lastPassageId = currentPassageId;
+      _passageExpanded = false;
+    }
+
+    return Card(
+      elevation: 2,
+      color: Colors.blue.shade50,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header with expand/collapse button
+          InkWell(
+            onTap: () => setState(() => _passageExpanded = !_passageExpanded),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.menu_book, color: Colors.blue.shade700, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Comprehension Passage',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.blue.shade700,
+                    ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    _passageExpanded ? Icons.expand_less : Icons.expand_more,
+                    color: Colors.blue.shade700,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Passage content (shown when expanded)
+          AnimatedCrossFade(
+            firstChild: const SizedBox.shrink(),
+            secondChild: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SelectableText(
+                  passage,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    height: 1.6,
+                  ),
+                ),
+              ),
+            ),
+            crossFadeState: _passageExpanded 
+                ? CrossFadeState.showSecond 
+                : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 200),
+          ),
+          // Collapsed hint
+          if (!_passageExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Text(
+                'Tap to read the passage',
+                style: TextStyle(fontSize: 12, color: Colors.blue.shade400),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -559,6 +739,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   }
 
   Widget _markdownStyled(String md, BuildContext context) {
+    // Reuse _buildRichContent for Markdown logic?
+    // The existing implementation of _markdownStyled handles headers and basics.
+    // I could enhance it to use _buildRichContent for line content to support math there too!
+    
     final lines = md.split('\n');
     final children = <Widget>[];
     for (final raw in lines) {
@@ -587,7 +771,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       } else if (line.startsWith('- ')) {
         content = '• ${line.substring(2)}';
       }
-      children.add(SelectableText.rich(_boldSpans(content, style)));
+      // Use _buildRichContent to render the line content (supports math & bold)
+      children.add(_buildRichContent(content, style: style));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

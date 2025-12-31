@@ -343,6 +343,9 @@ class _BulkUploadViewState extends State<BulkUploadView> {
   bool _uploading = false;
   String? _statusMessage;
 
+  final _yearController = TextEditingController();
+  String _questionType = 'MCQ';
+
   List<String> _examTypes = [];
   List<String> _subjects = [];
   bool _loadingConfig = true;
@@ -351,6 +354,12 @@ class _BulkUploadViewState extends State<BulkUploadView> {
   void initState() {
     super.initState();
     _loadExamTypes();
+  }
+
+  @override
+  void dispose() {
+    _yearController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadExamTypes() async {
@@ -374,7 +383,7 @@ class _BulkUploadViewState extends State<BulkUploadView> {
   Future<void> _pickFile() async {
     FilePickerResult? result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['pdf'],
+      allowedExtensions: ['pdf', 'json'],
     );
 
     if (result != null) {
@@ -387,15 +396,16 @@ class _BulkUploadViewState extends State<BulkUploadView> {
 
   Future<void> _uploadAndProcess() async {
     if (_selectedFile == null || _selectedExamType == null || _selectedSubject == null) return;
+    final year = _yearController.text.trim();
 
     setState(() {
       _uploading = true;
-      _statusMessage = 'Uploading PDF...';
+      _statusMessage = 'Uploading ${_selectedFile!.extension?.toUpperCase() ?? "File"}...';
     });
 
     debugPrint('[ExamUpload] Starting upload...');
     debugPrint('[ExamUpload] File: ${_selectedFile!.name}, Size: ${_selectedFile!.size} bytes');
-    debugPrint('[ExamUpload] Exam Type: $_selectedExamType, Subject: $_selectedSubject');
+    debugPrint('[ExamUpload] Exam Type: $_selectedExamType, Subject: $_selectedSubject, Year: $year, Type: $_questionType');
 
     try {
       debugPrint('[ExamUpload] Step 1: Uploading to Firebase Storage...');
@@ -405,7 +415,11 @@ class _BulkUploadViewState extends State<BulkUploadView> {
       
       if (_selectedFile!.bytes != null) {
         debugPrint('[ExamUpload] Uploading ${_selectedFile!.bytes!.length} bytes...');
-        await storageRef.putData(_selectedFile!.bytes!);
+        // Correct content type
+        final metadata = SettableMetadata(
+          contentType: _selectedFile!.extension == 'json' ? 'application/json' : 'application/pdf',
+        );
+        await storageRef.putData(_selectedFile!.bytes!, metadata);
         debugPrint('[ExamUpload] Upload to Storage complete');
       } else {
         throw Exception('File bytes not found. Ensure you are picking files correctly on Desktop.');
@@ -424,6 +438,8 @@ class _BulkUploadViewState extends State<BulkUploadView> {
         'file_url': downloadUrl,
         'exam_type': _selectedExamType,
         'subject': _selectedSubject,
+        'year': year.isNotEmpty ? year : null,
+        'question_type': _questionType,
       });
 
       debugPrint('[ExamUpload] Cloud Function returned successfully');
@@ -464,12 +480,12 @@ class _BulkUploadViewState extends State<BulkUploadView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Upload Past Questions PDF',
+            'Upload Past Questions',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           const Text(
-            'Upload a PDF containing past questions. AI will extract questions, options, and answers automatically.\nIf answers are missing, AI will solve the questions.',
+            'Upload a PDF or JSON file containing past questions.\nPDF: AI will extract questions automatically.\nJSON: Must follow standard format (see docs).',
             style: TextStyle(color: Colors.grey),
           ),
           const SizedBox(height: 32),
@@ -507,6 +523,35 @@ class _BulkUploadViewState extends State<BulkUploadView> {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          // New Row for Year and Type
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _yearController,
+                  decoration: const InputDecoration(
+                    labelText: 'Year (e.g. 2014)',
+                    border: OutlineInputBorder(),
+                    hintText: 'Leave blank to auto-detect from PDF',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  decoration: const InputDecoration(
+                    labelText: 'Question Type',
+                    border: OutlineInputBorder(),
+                  ),
+                  value: _questionType,
+                  items: ['MCQ', 'Theory'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  onChanged: (v) => setState(() => _questionType = v!),
+                ),
+              ),
+            ],
+          ),
+
           const SizedBox(height: 24),
           
           Container(
@@ -520,7 +565,11 @@ class _BulkUploadViewState extends State<BulkUploadView> {
             child: Column(
               children: [
                 if (_selectedFile != null) ...[
-                  Icon(Icons.description, size: 48, color: Theme.of(context).primaryColor),
+                  Icon(
+                    _selectedFile!.extension == 'json' ? Icons.data_object : Icons.picture_as_pdf, 
+                    size: 48, 
+                    color: Theme.of(context).primaryColor
+                  ),
                   const SizedBox(height: 8),
                   Text(_selectedFile!.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                   Text('${(_selectedFile!.size / 1024).toStringAsFixed(1)} KB'),
@@ -533,11 +582,11 @@ class _BulkUploadViewState extends State<BulkUploadView> {
                 ] else ...[
                   const Icon(Icons.cloud_upload_outlined, size: 48, color: Colors.grey),
                   const SizedBox(height: 8),
-                  const Text('Drag & drop PDF here or click to browse'),
+                  const Text('Drag & drop PDF/JSON here or click to browse'),
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: _pickFile,
-                    child: const Text('Select PDF'),
+                    child: const Text('Select File'),
                   ),
                 ],
               ],

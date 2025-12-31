@@ -242,6 +242,23 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               if (mounted) setState(() => _busy = false);
 
                               final isCorrect = feedback['is_correct'] == true;
+                              
+                              // Store AI feedback and isCorrect for this question
+                              // This will be used when creating the answer entry below
+                              if (_answers.length > index) {
+                                _answers[index]['ai_feedback'] = feedback;
+                                _answers[index]['isCorrect'] = isCorrect;
+                              } else {
+                                // Pre-create entry with AI result
+                                _answers.add({
+                                  'question': (current['question'] ?? '').toString(),
+                                  'ai_feedback': feedback,
+                                  'isCorrect': isCorrect,
+                                });
+                              }
+                              
+                              if (isCorrect) correctCount += 1;
+                              
                               final isLast = (index + 1 >= totalCount);
                               final result = await showDialog<String>(
                                 context: context,
@@ -276,7 +293,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                 ),
                               );
                               if (result == 'retry') {
-                                // Do not advance; allow retry
+                                // Undo the correctCount increment if retrying
+                                if (isCorrect) correctCount -= 1;
                                 return;
                               }
                             }
@@ -340,10 +358,18 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                 return;
                               }
                               if (isCorrectTheory) correctCount += 1;
-                              // Attach feedback into answers entry below
+                              
+                              // Store AI feedback and isCorrect for this theory question
                               if (_answers.length > index) {
                                 (_answers[index])['ai_feedback'] = feedback;
                                 (_answers[index])['isCorrect'] = isCorrectTheory;
+                              } else {
+                                // Pre-create entry with AI result for theory
+                                _answers.add({
+                                  'question': (current['question'] ?? '').toString(),
+                                  'ai_feedback': feedback,
+                                  'isCorrect': isCorrectTheory,
+                                });
                               }
                             }
 
@@ -357,6 +383,12 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               }
                             }
 
+                            // Get AI's isCorrect if we already have an entry for this question
+                            bool aiIsCorrect = false;
+                            if (_answers.length > index) {
+                              aiIsCorrect = _answers[index]['isCorrect'] == true;
+                            }
+
                             final entry = {
                               'question': (current['question'] ?? '').toString(),
                               'options': opts,
@@ -364,19 +396,19 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               'student_answer': isTheory
                                   ? _theoryController.text.trim()
                                   : studentAnswerForSave,
-                              'isCorrect': !isTheory &&
-                                  studentAnswerForSave != null &&
-                                  correctOption != null &&
-                                  studentAnswerForSave.toUpperCase() == correctOption.toUpperCase(),
+                              // Trust AI's verdict if available, otherwise fall back to local comparison
+                              'isCorrect': _answers.length > index
+                                  ? aiIsCorrect
+                                  : (!isTheory &&
+                                      studentAnswerForSave != null &&
+                                      correctOption != null &&
+                                      studentAnswerForSave.toUpperCase() == correctOption.toUpperCase()),
                             };
                             if (_answers.length > index) {
-                              // Preserve existing feedback/isCorrect if updating
+                              // Preserve existing feedback if updating
                               final existing = _answers[index];
                               if (existing.containsKey('ai_feedback')) {
                                 entry['ai_feedback'] = existing['ai_feedback'];
-                              }
-                              if (existing.containsKey('isCorrect')) {
-                                entry['isCorrect'] = existing['isCorrect'];
                               }
                               _answers[index] = entry;
                             } else {

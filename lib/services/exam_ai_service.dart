@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../utils/constants.dart';
 
@@ -14,34 +16,64 @@ class ExamAIService {
     required String studentAnswer,
     String? subject,
     String? examType,
+    String? passage,
+    String? explanation,
   }) async {
-    final url = Uri.parse(_base + Constants.examAnswerEvaluateEndpoint);
-    final payload = {
-      'uid': uid,
-      'sessionId': sessionId,
-      'question': question,
-      'options': options,
-      'correct_option': correctOption,
-      'student_answer': studentAnswer,
-      'subject': subject,
-      'exam_type': examType,
-    };
+    // Debug: Log input parameters
+    debugPrint('[ExamAI] ===== evaluateAnswer START =====');
+    debugPrint('[ExamAI] Question: $question');
+    debugPrint('[ExamAI] Options: $options');
+    debugPrint('[ExamAI] correctOption: $correctOption');
+    debugPrint('[ExamAI] studentAnswer: $studentAnswer');
+    debugPrint('[ExamAI] subject: $subject');
+    debugPrint('[ExamAI] explanation: ${explanation?.substring(0, explanation.length > 50 ? 50 : explanation.length) ?? "null"}...');
+    
+    // Try the new callable function first
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map<String, dynamic>) return data;
+      final callable = FirebaseFunctions.instance.httpsCallable('examEvaluate');
+      final payload = {
+        'question': question,
+        'options': options,
+        'correctAnswer': correctOption,
+        'studentAnswer': studentAnswer,
+        'subject': subject,
+        'passage': passage,
+        'explanation': explanation,
+      };
+      debugPrint('[ExamAI] Calling examEvaluate with payload: ${payload.keys}');
+      
+      final result = await callable.call(payload);
+      final data = result.data as Map<String, dynamic>?;
+      
+      debugPrint('[ExamAI] Response data: $data');
+      
+      if (data != null) {
+        final isCorrect = data['isCorrect'];
+        final feedback = data['feedback'] ?? data['explanation'];
+        debugPrint('[ExamAI] isCorrect from server: $isCorrect (type: ${isCorrect.runtimeType})');
+        debugPrint('[ExamAI] feedback: ${feedback?.toString().substring(0, feedback.toString().length > 100 ? 100 : feedback.toString().length)}...');
+        debugPrint('[ExamAI] ===== evaluateAnswer END (SUCCESS) =====');
+        
+        return {
+          'is_correct': isCorrect,
+          'explanation': feedback,
+          'improvement': 'Review the explanation above.',
+        };
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      debugPrint('[ExamAI] examEvaluate callable failed: $e');
+      debugPrint('[ExamAI] Stack: $stack');
+    }
+
+    // Fallback: Local check
+    debugPrint('[ExamAI] Using LOCAL fallback check');
+    final isCorrect = correctOption != null && studentAnswer == correctOption;
+    debugPrint('[ExamAI] Local isCorrect: $isCorrect (correctOption=$correctOption, studentAnswer=$studentAnswer)');
+    debugPrint('[ExamAI] ===== evaluateAnswer END (FALLBACK) =====');
+    
     return {
-      'is_correct': correctOption == null
-          ? null
-          : (studentAnswer == correctOption),
-      'explanation': 'No AI feedback available right now.',
+      'is_correct': isCorrect,
+      'explanation': explanation ?? (isCorrect ? 'Correct!' : 'Incorrect.'),
       'improvement': 'Try reviewing the concept and attempt again.',
     };
   }
@@ -149,7 +181,26 @@ class ExamAIService {
     required String question,
     required String subject,
     String? topic,
+    List<String>? options,
+    String? passage,
   }) async {
+    // Try the new callable function first
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('examHint');
+      final result = await callable.call({
+        'question': question,
+        'subject': subject,
+        'options': options,
+        'passage': passage,
+      });
+      final data = result.data as Map<String, dynamic>?;
+      final text = data?['text']?.toString() ?? '';
+      if (text.isNotEmpty) return text;
+    } catch (e) {
+      debugPrint('[ExamAI] examHint callable failed: $e');
+    }
+
+    // Fallback to HTTP endpoint
     final url = Uri.parse(_base + Constants.examExplainQuestionEndpoint);
     final payload = {'question': question, 'subject': subject, 'topic': topic};
     try {
@@ -166,7 +217,7 @@ class ExamAIService {
         if (text.isNotEmpty) return text;
       }
     } catch (_) {}
-    return 'This question explanation will be available once AI services are connected.';
+    return 'Think about the key concepts related to this question. Consider what makes each option distinct.';
   }
 
   Future<Map<String, dynamic>> generateFocusQuestions({
@@ -175,24 +226,27 @@ class ExamAIService {
     required int questionCount,
     required String questionType,
   }) async {
-    final url = Uri.parse(_base + Constants.examGenerateQuestionsEndpoint);
-    final payload = {
-      'course': course,
-      'topics': topics,
-      'question_count': questionCount,
-      'question_type': questionType,
-    };
+    // Migrated to Callable V2 to fix Authentication/V2 issues
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map<String, dynamic>) return data;
+      debugPrint('[ExamAI] Generating questions via Callable for $course ($topics)...');
+      final callable = FirebaseFunctions.instance.httpsCallable('examGenerateQuestions');
+      final result = await callable.call({
+        'course': course,
+        'topics': topics,
+        'question_count': questionCount,
+        'question_type': questionType,
+      });
+      final data = result.data;
+      if (data is Map) {
+        debugPrint('[ExamAI] Questions generated successfully.');
+        return Map<String, dynamic>.from(data);
+      } else {
+         debugPrint('[ExamAI] Unexpected response format: $data');
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      debugPrint('[ExamAI] examGenerateQuestions failed: $e');
+      debugPrint('[ExamAI] Stack trace: $stack');
+    }
     return {'focus_areas': const [], 'questions': const []};
   }
 
@@ -200,22 +254,22 @@ class ExamAIService {
     required String course,
     required String topics,
   }) async {
-    final url = Uri.parse(_base + Constants.examGenerateFocusAreasEndpoint);
-    final payload = {'course': course, 'topics': topics};
+    // Migrated to Callable V2 to fix V1 quota/secret issues
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final areas = (data is Map<String, dynamic>)
-            ? (data['focus_areas'] as List?)?.map((e) => e.toString()).toList()
-            : null;
-        return List<String>.from(areas ?? const []);
+      final callable = FirebaseFunctions.instance.httpsCallable('examGenerateFocusAreas');
+      final result = await callable.call({
+        'course': course,
+        'topics': topics,
+      });
+      final data = result.data;
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        final areas = (map['focus_areas'] as List?)?.map((e) => e.toString()).toList();
+        return areas ?? [];
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[ExamAI] examGenerateFocusAreas failed: $e');
+    }
     return const [];
   }
 
