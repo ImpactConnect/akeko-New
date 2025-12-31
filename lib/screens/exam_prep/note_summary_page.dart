@@ -252,9 +252,11 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                                                     sessionId: newSessionId!,
                                                     uid: uid,
                                                     questions: trimmed,
+                                                    focusAreas: focusAreas,
                                                     extra: {
                                                       'question_type': qType,
                                                       'source_type': source.isNotEmpty ? source : 'typed',
+                                                      'summary': summary,
                                                     },
                                                   );
                                                 } catch (_) {}

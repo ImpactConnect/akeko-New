@@ -533,31 +533,27 @@ Return JSON:
   }
 
   void _showPracticeAgainSheet(BuildContext pageContext) async {
-    // Fetch questions from session
+    // Fetch session data to get source material (focus_areas, subject)
     final sessionData = await _service.getSession(sessionId: _sessionId!);
-    final allQuestions = List<Map<String, dynamic>>.from(
-      (sessionData?['questions'] as List?) ?? const [],
+    
+    // Get focus areas from session - these are the original topics
+    final focusAreas = List<String>.from(
+      (sessionData?['focus_areas'] as List?) ?? const [],
     );
-
-    if (allQuestions.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(pageContext).showSnackBar(
-        const SnackBar(content: Text('No questions available for retry')),
-      );
-      return;
-    }
-
-    // Shuffle questions to provide variety
-    allQuestions.shuffle();
+    
+    // If no focus areas, fall back to subject as topic
+    final topics = focusAreas.isNotEmpty 
+        ? focusAreas.join(', ')
+        : _subject;
 
     String qType = 'MCQ';
-    // Allow up to 20 questions OR total available, whichever is smaller
-    final maxAvailable = allQuestions.length;
-    final defaultCount = maxAvailable >= 5 ? 5 : maxAvailable;
-    final effectiveMax = (maxAvailable >= 20 ? 20 : maxAvailable).toDouble();
+    // Fixed max of 20 questions - not limited by previous session
+    const int maxQuestionCount = 20;
+    const int defaultCount = 5;
     
     double sliderVal = defaultCount.toDouble();
     final textController = TextEditingController(text: sliderVal.round().toString());
+    bool isLoading = false;
 
     if (!mounted) return;
     
@@ -587,6 +583,13 @@ Return JSON:
                       'Practice Again',
                       style: Theme.of(pageContext).textTheme.titleLarge,
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Generate new questions from: $topics',
+                      style: Theme.of(pageContext).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(pageContext).hintColor,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       'Question type',
@@ -597,17 +600,17 @@ Return JSON:
                       title: const Text('Multiple Choice (MCQ)'),
                       value: 'MCQ',
                       groupValue: qType,
-                      onChanged: (v) => setSheet(() => qType = v ?? 'MCQ'),
+                      onChanged: isLoading ? null : (v) => setSheet(() => qType = v ?? 'MCQ'),
                     ),
                     RadioListTile<String>(
                       title: const Text('Theory / Open Answer'),
                       value: 'Theory',
                       groupValue: qType,
-                      onChanged: (v) => setSheet(() => qType = v ?? 'Theory'),
+                      onChanged: isLoading ? null : (v) => setSheet(() => qType = v ?? 'Theory'),
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Number of questions (Max: ${effectiveMax.toInt()})',
+                      'Number of questions (Max: $maxQuestionCount)',
                       style: Theme.of(pageContext).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
@@ -623,10 +626,10 @@ Return JSON:
                             child: Slider(
                               value: sliderVal,
                               min: 1,
-                              max: effectiveMax,
-                              divisions: (effectiveMax > 1 ? effectiveMax.toInt() - 1 : 1),
+                              max: maxQuestionCount.toDouble(),
+                              divisions: maxQuestionCount - 1,
                               label: sliderVal.round().toString(),
-                              onChanged: (v) {
+                              onChanged: isLoading ? null : (v) {
                                 setSheet(() {
                                   sliderVal = v;
                                   textController.text = v.round().toString();
@@ -643,13 +646,14 @@ Return JSON:
                             keyboardType: TextInputType.number,
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             textAlign: TextAlign.center,
+                            enabled: !isLoading,
                             decoration: const InputDecoration(
                               border: OutlineInputBorder(),
                               contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 4),
                             ),
                             onChanged: (val) {
                               final n = int.tryParse(val);
-                              if (n != null && n >= 1 && n <= effectiveMax) {
+                              if (n != null && n >= 1 && n <= maxQuestionCount) {
                                 setSheet(() => sliderVal = n.toDouble());
                               }
                             },
@@ -661,34 +665,42 @@ Return JSON:
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () async {
+                        onPressed: isLoading ? null : () async {
                           debugPrint('[PracticeAgain] Start button pressed');
+                          setSheet(() => isLoading = true);
                           
-                          // Filter by question type
-                          List<Map<String, dynamic>> filtered;
-                          if (qType == 'MCQ') {
-                            filtered = allQuestions
-                                .where((q) => ((q['options'] as List?)?.isNotEmpty ?? false))
-                                .toList();
-                            if (filtered.isEmpty) filtered = allQuestions; // fallback
-                          } else {
-                            filtered = allQuestions.map((q) {
-                              final m = Map<String, dynamic>.from(q);
-                              m['options'] = const [];
-                              return m;
-                            }).toList();
+                          final questionCount = sliderVal.round();
+                          
+                          debugPrint('[PracticeAgain] Generating $questionCount $qType questions for: $topics');
+                          
+                          // Generate NEW questions using AI
+                          final result = await _ai.generateFocusQuestions(
+                            course: _subject,
+                            topics: topics,
+                            questionCount: questionCount,
+                            questionType: qType,
+                          );
+                          
+                          final generatedQuestions = ((result['questions'] as List?) ?? const [])
+                              .map((q) => Map<String, dynamic>.from(q as Map))
+                              .toList();
+                          
+                          debugPrint('[PracticeAgain] Generated ${generatedQuestions.length} questions');
+                          
+                          if (generatedQuestions.isEmpty) {
+                            if (!mounted) return;
+                            setSheet(() => isLoading = false);
+                            ScaffoldMessenger.of(pageContext).showSnackBar(
+                              const SnackBar(content: Text('Failed to generate questions. Please try again.')),
+                            );
+                            return;
                           }
-
-                          final count = sliderVal.round().clamp(1, filtered.length);
-                          final selectedQuestions = filtered.take(count).toList();
-                          
-                          debugPrint('[PracticeAgain] Selected ${selectedQuestions.length} questions of type $qType');
 
                           // Close the bottom sheet first
                           Navigator.pop(ctx);
                           debugPrint('[PracticeAgain] Bottom sheet closed');
 
-                          // Create new session for retry (with timeout to prevent blocking)
+                          // Create new session for the practice
                           final uid = FirebaseAuth.instance.currentUser?.uid;
                           String? newSessionId;
                           
@@ -700,7 +712,7 @@ Return JSON:
                                 uid: uid,
                                 exam: _mode,
                                 subject: _subject,
-                                questionCount: selectedQuestions.length,
+                                questionCount: generatedQuestions.length,
                               ).timeout(
                                 const Duration(seconds: 3),
                                 onTimeout: () {
@@ -714,10 +726,12 @@ Return JSON:
                                 await _service.saveSessionData(
                                   sessionId: newSessionId,
                                   uid: uid,
-                                  questions: selectedQuestions,
+                                  questions: generatedQuestions,
+                                  focusAreas: focusAreas,
                                   extra: {
                                     'question_type': qType,
                                     'retry_of': _sessionId,
+                                    'regenerated': true,
                                   },
                                 ).timeout(
                                   const Duration(seconds: 3),
@@ -728,26 +742,26 @@ Return JSON:
                                 debugPrint('[PracticeAgain] Session data saved');
                               }
                             } catch (e) {
-                              debugPrint('[PracticeAgain] Error creating retry session: $e');
+                              debugPrint('[PracticeAgain] Error creating session: $e');
                               newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
                             }
                           }
 
-                          // Navigate using the page context (not the bottom sheet context)
+                          // Navigate to question page with NEW questions
                           if (!mounted) {
                             debugPrint('[PracticeAgain] Widget not mounted, aborting navigation');
                             return;
                           }
                           
                           debugPrint('[PracticeAgain] Navigating to: ${AppRoutes.examPrepNoteQuestions}');
-                          debugPrint('[PracticeAgain] With args: questions=${selectedQuestions.length}, subject=$_subject, sessionId=$newSessionId');
+                          debugPrint('[PracticeAgain] With args: questions=${generatedQuestions.length}, subject=$_subject, sessionId=$newSessionId');
                           
                           try {
                             await Navigator.pushNamed(
                               pageContext,
                               AppRoutes.examPrepNoteQuestions,
                               arguments: {
-                                'questions': selectedQuestions,
+                                'questions': generatedQuestions,
                                 'subject': _subject,
                                 'sessionId': newSessionId,
                               },
@@ -757,7 +771,13 @@ Return JSON:
                             debugPrint('[PracticeAgain] Navigation error: $e');
                           }
                         },
-                        child: const Text('Start Practice'),
+                        child: isLoading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Text('Generate & Start'),
                       ),
                     ),
                   ],
