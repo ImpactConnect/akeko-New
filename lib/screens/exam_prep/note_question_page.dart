@@ -351,7 +351,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               } else {
                                 // Pre-create entry with AI result
                                 _answers.add({
-                                  'question': (current['question'] ?? current['question_text'] ?? '').toString(),
+                                  'question': (current['question'] ?? '').toString(),
                                   'ai_feedback': feedback,
                                   'isCorrect': isCorrect,
                                 });
@@ -373,9 +373,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                           feedback['explanation'].toString(),
                                         if (!isCorrect &&
                                             feedback['improvement'] != null)
-                                          '\n\n**Hint:** ${feedback['improvement']}',
+                                          '\n\nHint: ${feedback['improvement']}',
                                       ].join('\n'),
-                                      style: Theme.of(context).textTheme.bodyMedium,
                                     ),
                                   ),
                                   actions: [
@@ -435,9 +434,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                           feedback['explanation'].toString(),
                                         if (!isCorrectTheory &&
                                             feedback['improvement'] != null)
-                                          '\n\n**Hint:** ${feedback['improvement']}',
+                                          '\n\nHint: ${feedback['improvement']}',
                                       ].join('\n'),
-                                      style: Theme.of(context).textTheme.bodyMedium,
                                     ),
                                   ),
                                   actions: [
@@ -688,12 +686,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       }
       TextStyle style = Theme.of(context).textTheme.bodyMedium!;
       String content = line;
-      if (line.startsWith('#### ')) {
-        style = Theme.of(
-          context,
-        ).textTheme.titleSmall!.copyWith(fontWeight: FontWeight.bold);
-        content = line.substring(5);
-      } else if (line.startsWith('### ')) {
+      if (line.startsWith('### ')) {
         style = Theme.of(
           context,
         ).textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600);

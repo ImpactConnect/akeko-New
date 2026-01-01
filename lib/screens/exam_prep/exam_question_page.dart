@@ -448,7 +448,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                     style: TextStyle(color: isCorrect ? Colors.green : Colors.red),
                                   ),
                                   content: SingleChildScrollView(
-                                    child: Text(
+                                    child: _buildRichContent(
                                       [
                                         if ((feedback ?? const <String, dynamic>{})['explanation'] != null)
                                           (feedback ?? const <String, dynamic>{})['explanation'].toString(),
