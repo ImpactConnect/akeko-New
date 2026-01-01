@@ -1,0 +1,482 @@
+[
+    {
+        "question": "[See Diagram] In the diagram, O is the center of the circle and $\\angle SQR$...",
+        "options": [
+            "A. $56^{\\circ}$",
+            "B. $28^{\\circ}$",
+            "C. $76^{\\circ}$",
+            "D. $62^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Solve $1+\\sqrt[3]{x-3}=4$.",
+        "options": [
+            "A. 30",
+            "B. 6",
+            "C. 12",
+            "D. 66"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The angle of a sector of a circle of radius 3.4 cm is $115^{\\circ}$. Find the area of the sector. (Take $\\pi=\\frac{22}{7}$)",
+        "options": [
+            "A. 11.6 $cm^{2}$",
+            "B. 12.7 $cm^{2}$",
+            "C. 10.2 $cm^{2}$",
+            "D. 9.4 $cm^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Mr Manu is 4 times as old as his son. Adu: 7 years ago the sum of their ages was 76. How old is Adu?",
+        "options": [
+            "A. 22 years",
+            "B. 12 years",
+            "C. 18 years",
+            "D. 15 years"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The angle of elevation of the top of a building from a point Z on the ground is $50^{\\circ}$. If the height of the building is 124 m, find the distance from Z to the foot of the building.",
+        "options": [
+            "A. 147.78 m",
+            "B. 104.05 m",
+            "C. 161.87 m",
+            "D. 192.91 m"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "One-third of the sum of two numbers is 12, twice their difference is 12. Find the numbers.",
+        "options": [
+            "A. 22 and 14",
+            "B. 20 and 16",
+            "C. 21 and 15",
+            "D. 23 and 13"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram above, M, N, R are points on the circle centre O; $\\angle ORN=48^{\\circ}$ and $\\angle RNM=124^{\\circ}$. Find $\\angle OMN$.",
+        "options": [
+            "A. $58^{\\circ}$",
+            "B. $64^{\\circ}$",
+            "C. $48^{\\circ}$",
+            "D. $76^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Simplify $3\\sqrt{12}+10\\sqrt{3}-\\frac{6}{\\sqrt{3}}$",
+        "options": [
+            "A. $10\\sqrt{3}$",
+            "B. $18\\sqrt{3}$",
+            "C. $14\\sqrt{3}$",
+            "D. $7\\sqrt{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "For what value of x is $\\frac{x^{2}+2}{10x^{2}-13x-3}$ undefined?",
+        "options": [
+            "A. $-\\frac{1}{5}, \\frac{3}{2}$",
+            "B. [Option obscured]",
+            "C. [Option obscured]",
+            "D. $-\\frac{3}{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Express $413_{7}$ to base 5",
+        "options": [
+            "A. $2311_{5}$",
+            "B. $1131_{5}$",
+            "C. $1311_{5}$",
+            "D. $2132_{5}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Evaluate, correct to three decimal place $4.314 \\times 0.000056$.",
+        "options": [
+            "A. 0.037",
+            "B. 0.004",
+            "C. 0.361",
+            "D. 0.036"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The interior angle of a regular polygon is 6 times its exterior angle, find the number of sides of the polygon.",
+        "options": [
+            "A. 12",
+            "B. 15",
+            "C. 10",
+            "D. 14"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $\\log_{a}3=m$ and $\\log_{a}5=p$ find $\\log_{a} 75$.",
+        "options": [
+            "A. $m^{2}+p$",
+            "B. $2m+p$",
+            "C. $m+2p$",
+            "D. $m+p^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the roots of the equations: $3m^{2}-2m-65=0.$",
+        "options": [
+            "A. $(-5,\\frac{-13}{3})$",
+            "B. $(5,\\frac{-13}{3})$",
+            "C. $(5,\\frac{13}{3})$",
+            "D. $(-5,\\frac{13}{3})$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A student measured the height of a pole as 5.98 m which is less than the actual height. If the percentage error is 5%, find correct to two decimal places the actual height of the pole.",
+        "options": [
+            "A. 6.29 m",
+            "B. 7.67 m",
+            "C. 7.18 m",
+            "D. 6.65 m"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The radius and height of a solid cylinder is 8 cm and 14 cm respectively. Find, correct to two decimal places the total surface area. (Take $\\pi=\\frac{22}{7}$)",
+        "options": [
+            "A. $1,106.29~cm^{2}$",
+            "B. $1,016.29~cm^{2}$",
+            "C. $1,106.89~cm^{2}$",
+            "D. $1,206.27~cm^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the value of a in the equation: $\\cos(a+14)^{\\circ}=\\sin(4a+6)^{\\circ}$.",
+        "options": [
+            "A. 15",
+            "B. 17",
+            "C. 14",
+            "D. 21"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The radius of a sphere is 3 cm. Find, in terms of $\\pi$, its volume.",
+        "options": [
+            "A. $30\\pi~cm^{3}$",
+            "B. $108\\pi~cm^{3}$",
+            "C. $27\\pi~cm^{3}$",
+            "D. $36\\pi~cm^{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $m:n=2\\frac{1}{3}:1\\frac{1}{5}$ and $n:q=1\\frac{1}{2}:1\\frac{1}{3}$, find $q:m$.",
+        "options": [
+            "A. 35:18",
+            "B. 16:35",
+            "C. 18:35",
+            "D. 35:16"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Make x the subject of the relation $y=\\frac{ax^{3}-b}{3z}$",
+        "options": [
+            "A. $x=\\sqrt[3]{\\frac{3yz+b}{a}}$",
+            "B. $x=\\sqrt[3]{\\frac{ax^{3}-b}{3z}}$",
+            "C. $x=\\sqrt[3]{\\frac{3yz-b}{a}}$",
+            "D. $x=\\sqrt[3]{\\frac{3yzb}{a}}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "An empty cylindrical tank is 140 cm in diameter. If 200 litres of water was poured into the tank. Calculate, correct to the nearest centimeter, the height of the water in the tank. (Take $\\pi=\\frac{22}{7}$)",
+        "options": [
+            "A. 91 cm",
+            "B. 7 cm",
+            "C. 13 cm",
+            "D. 57 cm"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Arrange the following in ascending order of magnitude $110_{two}$, $31_{eight}$, $42_{five}$",
+        "options": [
+            "A. $110_{two}, 31_{eight}, 42_{five}$",
+            "B. $42_{five}, 110_{two}, 31_{eight}$",
+            "C. $42_{five}, 31_{eight}, 110_{two}$",
+            "D. $110_{two}, 42_{five}, 31_{eight}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A number is chosen at random from 40 and 50 inclusive. Find the probability that the number is prime.",
+        "options": [
+            "A. $\\frac{8}{11}$",
+            "B. $\\frac{3}{11}$",
+            "C. $\\frac{4}{11}$",
+            "D. $\\frac{5}{11}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "John was facing $S35^{\\circ}E$. If he turned $90^{\\circ}$ in the anticlockwise direction, find his new direction.",
+        "options": [
+            "A. $S55^{\\circ}E$",
+            "B. $S35^{\\circ}W$",
+            "C. $N55^{\\circ}E$",
+            "D. $N35^{\\circ}W$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A line L passing through the point (6,13) is parallel to the line which passes through (7,4) and (-3,9). Find the equation of the line L.",
+        "options": [
+            "A. $y=\\frac{1}{2}x-10$",
+            "B. $y=\\frac{-1}{2}x+10$",
+            "C. $y=\\frac{-1}{2}x-10$",
+            "D. $y=\\frac{1}{2}x+10$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A bag contains 4 white marbles and 3 blue marbles. Another bag contains 5 red marbles and 6 blue marbles. If a marble is picked at random from each bag, find the probability that they are of the same colour.",
+        "options": [
+            "A. $\\frac{9}{11}$",
+            "B. $\\frac{18}{77}$",
+            "C. $\\frac{1}{2}$",
+            "D. $\\frac{11}{12}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The truth set of $8+2x-x^{2}=0$ is {p,q}. Evaluate $p+q.$",
+        "options": [
+            "A. 4",
+            "B. 2",
+            "C. -6",
+            "D. -2"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The bar chart below represents the distribution of marks scored by students in an economics examination. If the failed mark was 4, what is the probability that a student selected at random passed?",
+        "options": [
+            "A. 0.36",
+            "B. 0.74",
+            "C. 0.52",
+            "D. 0.64"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "What percentage of the students scored at most 5 marks? See the bar chart below.",
+        "options": [
+            "A. 58.5%",
+            "B. 63.2%",
+            "C. 38.3%",
+            "D. 41.5%"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "How many students scored at least 3 marks? See the bar chart below.",
+        "options": [
+            "A. 44",
+            "B. 52",
+            "C. 38",
+            "D. 18"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Factorize completely: $x^{2}-(y+z)^{2}$.",
+        "options": [
+            "A. $(x+y+z)(x-y-z)$",
+            "B. $(x+y+z)(x-y-z)$",
+            "C. $(x+y+z)(x+y-z)$",
+            "D. $(x+y-z)(x-y+z)$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "An equilateral triangle has a side of 2 cm. Calculate in cm the height of the triangle.",
+        "options": [
+            "A. 5",
+            "B. $\\sqrt{5}$",
+            "C. 3",
+            "D. $\\sqrt{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Mrs Kebeh stands at a distance of 110 m away from a building of vertical height 58 m. If Kebeh is 2 m tall, find the angle of elevation of the top of the building from her eye.",
+        "options": [
+            "A. $27^{\\circ}$",
+            "B. $28^{\\circ}$",
+            "C. $20^{\\circ}$",
+            "D. $26^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Consider the statements: p: Siah is from Foya. q: Foya is in Lofa. Write in symbolic for the statement: If Siah is from Foya, then Foya is in Lofa.",
+        "options": [
+            "A. $\\sim q \\Leftrightarrow p$",
+            "B. $q \\Rightarrow p$",
+            "C. $p \\Rightarrow q$",
+            "D. $p \\Leftrightarrow q$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Write the name of a triangle with the vertices (1,3), (6, 2) and (0,4).",
+        "options": [
+            "A. Scalene triangle",
+            "B. Isosceles triangle",
+            "C. Right-angle triangle",
+            "D. Equilateral triangle"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The price of a shoe was decreased by 22%. If the new price is $27.3. What is the original price?",
+        "options": [
+            "A. $62.30",
+            "B. $42.30",
+            "C. $72.00",
+            "D. $35.00"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram, NR is a diameter, $\\angle MNR = x^{\\circ}$ and $\\angle SRN = (5x+20)^{\\circ}$. Find the value of $2x^{\\circ}$.",
+        "options": [
+            "A. $42^{\\circ}$",
+            "B. $35^{\\circ}$",
+            "C. $20^{\\circ}$",
+            "D. $90^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Solve: $\\log_{3}x+\\log_{3}(x-8)=2.$",
+        "options": [
+            "A. 8",
+            "B. 6",
+            "C. 9",
+            "D. 7"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the quadratic equation whose roots are $\\frac{2}{3}$ and $\\frac{-3}{4}$.",
+        "options": [
+            "A. $12y^{2}-y-6=0$",
+            "B. $12y^{2}-y+6=0$",
+            "C. $12y^{2}+y-6=0$",
+            "D. $y^{2}+y-6=0$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The length of the diagonal of a square is 12 cm. Calculate the area of the square.",
+        "options": [
+            "A. 36 $cm^{2}$",
+            "B. 48 $cm^{2}$",
+            "C. 72 $cm^{2}$",
+            "D. 18 $cm^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram above, O is the centre of a circle; $|NT|=|ST|$ and $\\angle NTS=36^{\\circ}.$ Find the measure of the angle marked t.",
+        "options": [
+            "A. $72^{\\circ}$",
+            "B. $54^{\\circ}$",
+            "C. $36^{\\circ}$",
+            "D. $108^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] Find the value of m in the diagram below.",
+        "options": [
+            "A. $40^{\\circ}$",
+            "B. $50^{\\circ}$",
+            "C. $130^{\\circ}$",
+            "D. $140^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the gradient of the line passing through the points $(\\frac{1}{2},-\\frac{1}{3})$ and $(3,\\frac{2}{3})$.",
+        "options": [
+            "A. $\\frac{2}{5}$",
+            "B. $\\frac{5}{2}$",
+            "C. $\\frac{2}{7}$",
+            "D. $\\frac{7}{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A notebook of length 15 cm was measured to be 16.8 cm, calculate, correct to two decimal places, the percentage error in the measurement.",
+        "options": [
+            "A. 12.00%",
+            "B. 11.71%",
+            "C. 10.71%",
+            "D. 11.21%"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $2x-3y=-11$ and $3x+2y=3$ evaluate $(y-x)^{2}$.",
+        "options": [
+            "A. 16",
+            "B. 25",
+            "C. 9",
+            "D. 4"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The diagonals of a rhombus are 16 cm and 12 cm, find the length of the side.",
+        "options": [
+            "A. 20 cm",
+            "B. 8 cm",
+            "C. 14 cm",
+            "D. 10 cm"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "M varies jointly as the square of n and square root of q. If $M=24$ when $n=2$ and $q=4$ find M when $n=5, q=9$.",
+        "options": [
+            "A. 288",
+            "B. 400",
+            "C. 300",
+            "D. 225"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the mean deviation of numbers: 14, 15, 16, 17, 18, 19.",
+        "options": [
+            "A. 2.5",
+            "B. 1.7",
+            "C. 1.5",
+            "D. 3.5"
+        ],
+        "media_url": null
+    }
+]

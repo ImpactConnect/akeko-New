@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:typed_data';
+import '../../services/exam_prep_service.dart';
 
 class ManageQuestionsView extends StatefulWidget {
   const ManageQuestionsView({super.key});
@@ -15,11 +16,101 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
   String? _selectedExamType;
   String? _selectedSubject;
   String? _selectedYear;
+  String? _selectedQuestionType;
 
-  final List<String> _examTypes = ['JAMB', 'WAEC', 'NECO', 'POST-UTME'];
-  final List<String> _subjects = [
-    'Mathematics', 'English', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Government'
-  ];
+  List<String> _examTypes = [];
+  List<String> _subjects = [];
+  List<String> _years = [];
+  bool _loadingExams = true;
+  bool _loadingSubjects = false;
+  bool _loadingYears = false;
+
+  final List<String> _questionTypes = ['MCQ', 'Theory'];
+  final _service = ExamPrepService();
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchExamTypes();
+  }
+
+  Future<void> _fetchExamTypes() async {
+    try {
+      // Use the same service method as Manage Subjects tab for consistency
+      final types = await _service.getExamTypes();
+      
+      if (mounted) {
+        setState(() {
+          _examTypes = types;
+          _loadingExams = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('[ManageQuestions] Error fetching exam types: $e');
+      if (mounted) setState(() => _loadingExams = false);
+    }
+  }
+
+  Future<void> _fetchSubjects(String examType) async {
+    setState(() {
+      _loadingSubjects = true;
+      _subjects = [];
+      _selectedSubject = null;
+      _years = [];
+      _selectedYear = null;
+    });
+
+    try {
+      // Use the same service method as Manage Subjects tab
+      final subjects = await _service.getSubjectsForExam(examType);
+      
+      if (mounted) {
+        setState(() {
+          _subjects = subjects;
+          _loadingSubjects = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('[ManageQuestions] Error fetching subjects: $e');
+      if (mounted) setState(() => _loadingSubjects = false);
+    }
+  }
+
+  Future<void> _fetchYears(String examType, String subject) async {
+    setState(() {
+      _loadingYears = true;
+      _years = [];
+      _selectedYear = null;
+    });
+
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('past_questions')
+          .doc(examType)
+          .collection(subject)
+          .get();
+      
+      final yearsSet = <String>{};
+      for (final doc in snapshot.docs) {
+        final year = doc.data()['year'];
+        if (year != null) {
+          yearsSet.add(year.toString());
+        }
+      }
+      
+      final yearsList = yearsSet.toList()..sort((a, b) => b.compareTo(a)); // Descending
+      
+      if (mounted) {
+        setState(() {
+          _years = yearsList;
+          _loadingYears = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('[ManageQuestions] Error fetching years: $e');
+      if (mounted) setState(() => _loadingYears = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,43 +125,96 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
           ),
           const SizedBox(height: 24),
           
-          // Filters
+          // Filters Row 1: Exam Type & Subject
           Row(
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(
-                    labelText: 'Exam Type',
-                    border: OutlineInputBorder(),
-                  ),
-                  value: _selectedExamType,
-                  items: _examTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                  onChanged: (v) => setState(() {
-                    _selectedExamType = v;
-                    _selectedSubject = null;
-                  }),
-                ),
+                child: _loadingExams
+                    ? const LinearProgressIndicator()
+                    : DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(
+                          labelText: 'Exam Type',
+                          border: OutlineInputBorder(),
+                        ),
+                        value: _selectedExamType,
+                        hint: Text(_examTypes.isEmpty ? 'No exam types found' : 'Select Exam Type'),
+                        items: _examTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                        onChanged: (v) {
+                          setState(() {
+                            _selectedExamType = v;
+                            _selectedSubject = null;
+                            _selectedYear = null;
+                          });
+                          if (v != null) _fetchSubjects(v);
+                        },
+                      ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _loadingSubjects
+                    ? const LinearProgressIndicator()
+                    : DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(
+                          labelText: 'Subject',
+                          border: OutlineInputBorder(),
+                        ),
+                        value: _selectedSubject,
+                        hint: Text(_selectedExamType == null 
+                            ? 'Select Exam Type first' 
+                            : (_subjects.isEmpty ? 'No subjects found' : 'Select Subject')),
+                        items: _subjects.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                        onChanged: _selectedExamType == null ? null : (v) {
+                          setState(() {
+                            _selectedSubject = v;
+                            _selectedYear = null;
+                          });
+                          if (v != null && _selectedExamType != null) {
+                            _fetchYears(_selectedExamType!, v);
+                          }
+                        },
+                      ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          
+          // Filters Row 2: Year & Question Type
+          Row(
+            children: [
+              Expanded(
+                child: _loadingYears
+                    ? const LinearProgressIndicator()
+                    : DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(
+                          labelText: 'Year',
+                          border: OutlineInputBorder(),
+                        ),
+                        value: _selectedYear,
+                        hint: Text(_selectedSubject == null 
+                            ? 'Select Subject first' 
+                            : (_years.isEmpty ? 'No years found' : 'All Years')),
+                        items: [
+                          const DropdownMenuItem(value: null, child: Text('All Years')),
+                          ..._years.map((e) => DropdownMenuItem(value: e, child: Text(e))),
+                        ],
+                        onChanged: _selectedSubject == null ? null : (v) {
+                          setState(() => _selectedYear = v);
+                        },
+                      ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: DropdownButtonFormField<String>(
                   decoration: const InputDecoration(
-                    labelText: 'Subject',
+                    labelText: 'Question Type',
                     border: OutlineInputBorder(),
                   ),
-                  value: _selectedSubject,
-                  items: _subjects.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                  onChanged: (v) => setState(() => _selectedSubject = v),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: TextField(
-                  decoration: const InputDecoration(
-                    labelText: 'Filter Year (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (v) => setState(() => _selectedYear = v.isEmpty ? null : v),
+                  value: _selectedQuestionType,
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('All Types')),
+                    ..._questionTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))),
+                  ],
+                  onChanged: (v) => setState(() => _selectedQuestionType = v),
                 ),
               ),
             ],
@@ -87,6 +231,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                     examType: _selectedExamType!,
                     subject: _selectedSubject!,
                     year: _selectedYear,
+                    questionType: _selectedQuestionType,
                   )
                 : const Center(
                     child: Text('Select Exam Type and Subject to view questions'),
@@ -102,11 +247,13 @@ class _QuestionsList extends StatelessWidget {
   final String examType;
   final String subject;
   final String? year;
+  final String? questionType;
 
   const _QuestionsList({
     required this.examType,
     required this.subject,
     this.year,
+    this.questionType,
   });
 
   @override
@@ -115,16 +262,15 @@ class _QuestionsList extends StatelessWidget {
         .collection('past_questions')
         .doc(examType)
         .collection(subject)
-        .orderBy('createdAt', descending: true) // Changed to createdAt for stability
-        .limit(50);
+        .limit(100); // Increased limit for admin view
     
-    // Note: Filtering by year requires index if combined with orderBy createdAt.
-    // For now we do client side filtering logic or composite query if index exists.
-    // Simplest approach: Just rely on collection group + where?
-    // Using simple query for now.
-    
+    // Apply filters
     if (year != null && year!.isNotEmpty) {
       query = query.where('year', isEqualTo: year);
+    }
+    
+    if (questionType != null && questionType!.isNotEmpty) {
+      query = query.where('type', isEqualTo: questionType);
     }
 
     return StreamBuilder<QuerySnapshot>(

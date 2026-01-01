@@ -70,13 +70,14 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   Future<void> _fetchQuestions() async {
     setState(() => _isLoading = true);
     debugPrint('[ExamQuestion] Fetching questions...');
-    debugPrint('[ExamQuestion] exam: ${widget.exam}, subject: ${widget.subject}, year: ${widget.year}, limit: ${widget.questionCount}');
+    debugPrint('[ExamQuestion] exam: ${widget.exam}, subject: ${widget.subject}, year: ${widget.year}, questionType: ${widget.questionType}, limit: ${widget.questionCount}');
     
     try {
       final result = await _service.fetchExamQuestions(
         examType: widget.exam,
         subject: widget.subject,
         year: widget.year,
+        questionType: widget.questionType,
         limit: widget.questionCount,
       );
       debugPrint('[ExamQuestion] Result: $result');
@@ -84,6 +85,12 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       
       final list = result['questions'] as List;
       if (mounted) {
+        if (list.isEmpty) {
+          // Show feedback and navigate back
+          setState(() => _isLoading = false);
+          _showNoQuestionsDialog();
+          return;
+        }
         setState(() {
           _questions = list.map((e) => Map<String, dynamic>.from(e)).toList();
           _isLoading = false;
@@ -120,6 +127,70 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         _savedQuestionsOnce = true;
       }
     }
+  }
+
+  void _showNoQuestionsDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.info_outline, size: 48, color: Colors.orange),
+        title: const Text('No Questions Available'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'There are no questions matching your selected options.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey[100],
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                children: [
+                  _buildInfoRow('Exam', widget.exam),
+                  _buildInfoRow('Subject', widget.subject),
+                  if (widget.year != null) _buildInfoRow('Year', widget.year!),
+                  _buildInfoRow('Type', widget.questionType ?? 'All'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Please try different options or check back later.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pop(context); // Go back to setup
+            },
+            child: const Text('Go Back'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+        ],
+      ),
+    );
   }
 
   Future<void> _saveProgress(int idx) async {

@@ -4,7 +4,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../services/exam_prep_service.dart';
 import '../../routes/app_routes.dart';
-import '../../widgets/common/toolkits_sheet.dart';
 
 class ExamPrepSessionSetupPage extends StatefulWidget {
   final String exam;
@@ -23,10 +22,12 @@ class ExamPrepSessionSetupPage extends StatefulWidget {
 class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   int questionCount = 10;
   String mode = 'Practice';
+  String questionType = 'MCQ'; // MCQ or Theory
   String? selectedYear;
   final _service = ExamPrepService();
   List<String> _availableYears = [];
   bool _loadingYears = true;
+  bool _starting = false;
 
   @override
   void initState() {
@@ -58,133 +59,502 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     return Scaffold(
-      appBar: AppBar(title: Text('Setup — ${widget.subject}')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
+      backgroundColor: isDark ? colorScheme.surface : Colors.grey[50],
+      appBar: AppBar(
+        title: Text('Session Setup'),
+        centerTitle: true,
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        foregroundColor: colorScheme.onSurface,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Exam: ${widget.exam}'),
-            Text('Subject: ${widget.subject}'),
-            const SizedBox(height: 16),
-            const Text('Number of questions'),
-            Slider(
-              value: questionCount.toDouble(),
-              min: 5,
-              max: 50,
-              divisions: 9,
-              label: '$questionCount',
-              onChanged: (v) => setState(() => questionCount = v.round()),
-            ),
+            // Header Card with Exam Info
+            _buildHeaderCard(colorScheme, isDark),
+            const SizedBox(height: 24),
+
+            // Question Type Selector
+            _buildSectionTitle('Question Type', Icons.format_list_bulleted),
             const SizedBox(height: 12),
-            const Text('Year (Optional)'),
-            const SizedBox(height: 8),
-            _loadingYears
-                ? const Center(child: CircularProgressIndicator())
-                : DropdownButtonFormField<String>(
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
-                    hint: const Text('All Years'),
-                    value: selectedYear,
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('All Years')),
-                      ..._availableYears.map((year) =>
-                        DropdownMenuItem(value: year, child: Text(year)),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() => selectedYear = v),
+            _buildQuestionTypeSelector(colorScheme, isDark),
+            const SizedBox(height: 24),
+
+            // Number of Questions
+            _buildSectionTitle('Number of Questions', Icons.numbers),
+            const SizedBox(height: 12),
+            _buildQuestionCountCard(colorScheme, isDark),
+            const SizedBox(height: 24),
+
+            // Year Selection
+            _buildSectionTitle('Year', Icons.calendar_today),
+            const SizedBox(height: 12),
+            _buildYearDropdown(colorScheme, isDark),
+            const SizedBox(height: 24),
+
+            // Mode Selector
+            _buildSectionTitle('Mode', Icons.speed),
+            const SizedBox(height: 12),
+            _buildModeSelector(colorScheme, isDark),
+            const SizedBox(height: 32),
+
+            // Start Button
+            _buildStartButton(colorScheme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderCard(ColorScheme colorScheme, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            colorScheme.primary.withOpacity(0.15),
+            colorScheme.primary.withOpacity(0.05),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.primary.withOpacity(0.2)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colorScheme.primary.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.school, color: colorScheme.primary, size: 28),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.subject,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.onSurface,
                   ),
-            const SizedBox(height: 12),
-            const Text('Mode'),
-            RadioListTile<String>(
-              title: const Text('Practice'),
-              value: 'Practice',
-              groupValue: mode,
-              onChanged: (v) => setState(() => mode = v!),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    widget.exam,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            RadioListTile<String>(
-              title: const Text('Exam Simulation'),
-              value: 'Exam',
-              groupValue: mode,
-              onChanged: (v) => setState(() => mode = v!),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title, IconData icon) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 8),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuestionTypeSelector(ColorScheme colorScheme, bool isDark) {
+    return Row(
+      children: [
+        Expanded(
+          child: _buildTypeCard(
+            title: 'Objectives (MCQ)',
+            icon: Icons.check_circle_outline,
+            isSelected: questionType == 'MCQ',
+            onTap: () => setState(() => questionType = 'MCQ'),
+            colorScheme: colorScheme,
+            isDark: isDark,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildTypeCard(
+            title: 'Theory',
+            icon: Icons.edit_note,
+            isSelected: questionType == 'Theory',
+            onTap: () => setState(() => questionType = 'Theory'),
+            colorScheme: colorScheme,
+            isDark: isDark,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTypeCard({
+    required String title,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+    required ColorScheme colorScheme,
+    required bool isDark,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? colorScheme.primary.withOpacity(0.15)
+              : isDark ? Colors.grey[850] : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? colorScheme.primary : Colors.grey.withOpacity(0.3),
+            width: isSelected ? 2 : 1,
+          ),
+          boxShadow: isSelected
+              ? [BoxShadow(color: colorScheme.primary.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 2))]
+              : null,
+        ),
+        child: Column(
+          children: [
+            Icon(
+              icon,
+              size: 28,
+              color: isSelected ? colorScheme.primary : Colors.grey,
             ),
-            const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () async {
-                  final uid = FirebaseAuth.instance.currentUser?.uid;
-                  if (uid == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Please sign in to start a session.'),
-                      ),
-                    );
-                    return;
-                  }
-                  try {
-                    final sessionId = await _service.startSession(
-                      uid: uid,
-                      exam: widget.exam,
-                      subject: widget.subject,
-                      questionCount: questionCount,
-                      mode: mode,
-                      year: selectedYear,
-                    );
-                    if (!mounted) return;
-                    
-                    // If mode is Practice, we might want to go to the new Chat-based practice
-                    // But for now, let's stick to the existing flow and update it later if needed.
-                    // Actually, the plan is to use AITutorChatPage for 'past_question_practice'.
-                    // So if it's a past question session (which this is), we should navigate there?
-                    // But wait, 'Practice' vs 'Exam Simulation' are modes within this context.
-                    // Let's assume for now we use the existing ExamQuestionPage but updated to fetch questions.
-                    // OR we navigate to AITutorChatPage if it's a "Practice" mode?
-                    // The user wants "Practice logic follows the same with the custom exam practice... only that the system will fetch from past questions".
-                    // Custom exam practice uses `note_question_page.dart` or `exam_question_page.dart`.
-                    // Let's keep using `exam_question_page.dart` but update IT to fetch from backend if needed.
-                    // OR, better yet, fetch questions HERE and pass them?
-                    // No, fetching should happen in the next screen or service.
-                    
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.examPrepQuestion,
-                      arguments: {
-                        'exam': widget.exam,
-                        'subject': widget.subject,
-                        'questionCount': questionCount,
-                        'mode': mode,
-                        'sessionId': sessionId,
-                        'year': selectedYear,
-                      },
-                    );
-                  } on FirebaseException catch (e) {
-                    final isPermDenied = e.code == 'permission-denied';
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          isPermDenied
-                              ? 'You do not have permission to create exam sessions. Please sign in and ensure Firestore rules allow writes to exam_prep/sessions/items.'
-                              : 'Failed to start session: ${e.message ?? e.code}',
-                        ),
-                      ),
-                    );
-                  } catch (e) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Failed to start session: $e')),
-                    );
-                  }
-                },
-                child: const Text('Start'),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                color: isSelected ? colorScheme.primary : colorScheme.onSurface,
               ),
             ),
           ],
         ),
       ),
-      // No global bottom bar on this screen
     );
+  }
+
+  Widget _buildQuestionCountCard(ColorScheme colorScheme, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.grey[850] : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                decoration: BoxDecoration(
+                  color: colorScheme.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                child: Text(
+                  '$questionCount',
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text('questions', style: TextStyle(fontSize: 16)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: colorScheme.primary,
+              inactiveTrackColor: colorScheme.primary.withOpacity(0.2),
+              thumbColor: colorScheme.primary,
+              overlayColor: colorScheme.primary.withOpacity(0.1),
+              trackHeight: 6,
+            ),
+            child: Slider(
+              value: questionCount.toDouble(),
+              min: 5,
+              max: 50,
+              divisions: 9,
+              onChanged: (v) => setState(() => questionCount = v.round()),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('5', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+              Text('50', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildYearDropdown(ColorScheme colorScheme, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.grey[850] : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: _loadingYears
+          ? const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2))),
+            )
+          : DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: selectedYear,
+                hint: const Text('All Years'),
+                icon: Icon(Icons.keyboard_arrow_down, color: colorScheme.primary),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('All Years')),
+                  ..._availableYears.map((year) =>
+                    DropdownMenuItem(value: year, child: Text(year)),
+                  ),
+                ],
+                onChanged: (v) => setState(() => selectedYear = v),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildModeSelector(ColorScheme colorScheme, bool isDark) {
+    return Column(
+      children: [
+        _buildModeOption(
+          title: 'Practice Mode',
+          subtitle: 'Get instant feedback after each question',
+          icon: Icons.psychology,
+          value: 'Practice',
+          colorScheme: colorScheme,
+          isDark: isDark,
+        ),
+        const SizedBox(height: 10),
+        _buildModeOption(
+          title: 'Exam Simulation',
+          subtitle: 'Timed session with results at the end',
+          icon: Icons.timer,
+          value: 'Exam',
+          colorScheme: colorScheme,
+          isDark: isDark,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModeOption({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required String value,
+    required ColorScheme colorScheme,
+    required bool isDark,
+  }) {
+    final isSelected = mode == value;
+    return GestureDetector(
+      onTap: () => setState(() => mode = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? colorScheme.primary.withOpacity(0.1)
+              : isDark ? Colors.grey[850] : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? colorScheme.primary : Colors.grey.withOpacity(0.3),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? colorScheme.primary.withOpacity(0.2)
+                    : Colors.grey.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                color: isSelected ? colorScheme.primary : Colors.grey,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey[600],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Radio<String>(
+              value: value,
+              groupValue: mode,
+              onChanged: (v) => setState(() => mode = v!),
+              activeColor: colorScheme.primary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStartButton(ColorScheme colorScheme) {
+    return SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: ElevatedButton(
+        onPressed: _starting ? null : _handleStart,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: colorScheme.primary,
+          foregroundColor: colorScheme.onPrimary,
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        child: _starting
+            ? const SizedBox(
+                height: 24,
+                width: 24,
+                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: const [
+                  Icon(Icons.play_arrow, size: 24),
+                  SizedBox(width: 8),
+                  Text(
+                    'Start Session',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Future<void> _handleStart() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in to start a session.')),
+      );
+      return;
+    }
+
+    setState(() => _starting = true);
+
+    try {
+      final sessionId = await _service.startSession(
+        uid: uid,
+        exam: widget.exam,
+        subject: widget.subject,
+        questionCount: questionCount,
+        mode: mode,
+        year: selectedYear,
+        questionType: questionType, // Pass question type
+      );
+      if (!mounted) return;
+
+      Navigator.pushNamed(
+        context,
+        AppRoutes.examPrepQuestion,
+        arguments: {
+          'exam': widget.exam,
+          'subject': widget.subject,
+          'questionCount': questionCount,
+          'mode': mode,
+          'sessionId': sessionId,
+          'year': selectedYear,
+          'questionType': questionType,
+        },
+      );
+    } on FirebaseException catch (e) {
+      final isPermDenied = e.code == 'permission-denied';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isPermDenied
+                ? 'You do not have permission to create exam sessions.'
+                : 'Failed to start session: ${e.message ?? e.code}',
+          ),
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to start session: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
   }
 }

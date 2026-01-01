@@ -1,0 +1,442 @@
+[
+    {
+        "question": "Evaluate, correct to four significant figures, $573.06 \\times 184.25$.",
+        "options": [
+            "A. 105600.00",
+            "B. 105622.00",
+            "C. 105500.00",
+            "D. 105632.00"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Change $432_{five}$ to a number in base three.",
+        "options": [
+            "A. $10100_{three}$",
+            "B. $11100_{three}$",
+            "C. $11101_{three}$",
+            "D. $10110_{three}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Given that A and B are sets such that $n(A)=8$, $n(B)=12$ and $n(A \\cap B)=3$, find $n(A \\cup B)$.",
+        "options": [
+            "A. 15",
+            "B. 17",
+            "C. 20",
+            "D. 23"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $\\sqrt{24}+\\sqrt{96}-\\sqrt{600}=y\\sqrt{6}$, find the value of y.",
+        "options": [
+            "A. 4",
+            "B. 2",
+            "C. -2",
+            "D. -4"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Evaluate $23 \\times 54 \\pmod 7$",
+        "options": [
+            "A. 2",
+            "B. 3",
+            "C. 5",
+            "D. 6"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $4^{3x}=16^{x+1}$ find the value of x.",
+        "options": [
+            "A. 2",
+            "B. 3",
+            "C. 4",
+            "D. 5"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A weaver bought a bundle of grass for $50.00 from which he made 8 mats. If each mat was sold for $15.00, find the percentage profit.",
+        "options": [
+            "A. 240%",
+            "B. 140%",
+            "C. 120%",
+            "D. 40%"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the 17th term of the arithmetic progression, given that first three terms are -6, -1, 4.",
+        "options": [
+            "A. -91",
+            "B. 86",
+            "C. 74",
+            "D. 79"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "M varies directly as n and inversely as the square of p. If $M=3$ when $n=2$ and $p=1$, find M in terms of n and p.",
+        "options": [
+            "A. $\\frac{3n}{2p^{2}}$",
+            "B. $\\frac{2n}{3p^{2}}$",
+            "C. $\\frac{2n}{3p}$",
+            "D. $\\frac{3n^{2}}{2p^{2}}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $a=3$ and $b=-7$, find the value of $\\frac{5a+b}{a-b}$ (Note: Expression inferred from standard problem type as text was missing/garbled).",
+        "options": [
+            "A. 0.51",
+            "B. 0.91",
+            "C. -0.19",
+            "D. -0.51"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Three boys shared D 10,500.00 in the ratio 6:7:8. Find the largest share.",
+        "options": [
+            "A. 4000",
+            "B. 5000",
+            "C. 4500",
+            "D. 3500"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The length of a piece of stick is 1.75 m. A boy measured it as 1.80 m. Find the percentage error.",
+        "options": [
+            "A. $4\\frac{4}{7}\\%$",
+            "B. $2\\frac{6}{7}\\%$",
+            "C. $2\\frac{7}{9}\\%$",
+            "D. $4\\frac{7}{9}\\%$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $5x+3y=4$ and $5x-3y=2$ what is the value of $(25x^{2}-9y^{2})$?",
+        "options": [
+            "A. 20",
+            "B. 16",
+            "C. 2",
+            "D. 8"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Mary has $3.00 more than Ben but $5.00 less than Jane. If Mary has $x, how much does Jane and Ben have altogether?",
+        "options": [
+            "A. $(2x-8)$",
+            "B. $(2x+8)$",
+            "C. $(2x-2)$",
+            "D. $(2x+2)$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Consider the statements: p: Stephen is intelligent, q: Stephen is good at Mathematics. If $p \\Rightarrow q,$ which of the following is a valid conclusion?",
+        "options": [
+            "A. If Stephen is good at Mathematics, then he is intelligent",
+            "B. If Stephen is not good at Mathematics, then he is not intelligent",
+            "C. If Stephen is not intelligent, then he is not good at Mathematics",
+            "D. If Stephen is not good at Mathematics, then he is intelligent"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "What value of p will make $(x^{2}-4x+p)$ a perfect square?",
+        "options": [
+            "A. -2",
+            "B. 16",
+            "C. 4",
+            "D. -8"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the value of x such that $\\frac{1}{x}+\\frac{4}{3x}-\\frac{5}{6x}+1=0$.",
+        "options": [
+            "A. $\\frac{1}{6}$",
+            "B. $\\frac{1}{4}$",
+            "C. $-\\frac{3}{2}$",
+            "D. $-\\frac{2}{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Make t the subject of $k=m\\sqrt{\\frac{t-p}{r}}.$",
+        "options": [
+            "A. $\\frac{k^{2}r+p}{m^{2}}$",
+            "B. $\\frac{k^{2}r+p^{2}}{m^{2}}$",
+            "C. $\\frac{k^{2}r-p}{m^{2}}$",
+            "D. $\\frac{k^{2}r+pm^{2}}{m^{2}}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "An exterior angle of a regular polygon is $22.5^{\\circ}$. Find the number of sides.",
+        "options": [
+            "A. 13",
+            "B. 14",
+            "C. 15",
+            "D. 16"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram, $\\angle POQ=150^{\\circ}$ and the radius of the circle PSQR is 4.2 cm. What is the length of the minor arc? [Take $\\pi=\\frac{22}{7}$]",
+        "options": [
+            "A. 11 cm",
+            "B. 15.4 cm",
+            "C. 17.64 cm",
+            "D. 23.10 cm"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] Find the area of the sector OPSQ.",
+        "options": [
+            "A. $15.40~cm^{2}$",
+            "B. $17.64~cm^{2}$",
+            "C. $23.10~cm^{2}$",
+            "D. $32.34~cm^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A ladder 6 m long leans against a vertical wall at an angle $53^{\\circ}$ to the horizontal. How high up the wall does the ladder reach?",
+        "options": [
+            "A. 3.611 m",
+            "B. 4.521 m",
+            "C. 4.792 m",
+            "D. 3.962 m"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A cylinder, opened at one end, has a radius of 3.5 cm and height 8 cm. Calculate the total surface area.",
+        "options": [
+            "A. $126.5~cm^{2}$",
+            "B. $165.0~cm^{2}$",
+            "C. $212.0~cm^{2}$",
+            "D. $214.5~cm^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram below $\\angle WZY$ and $\\angle WYX$ are right angles. Find the perimeter of WXYZ.",
+        "options": [
+            "A. 30 cm",
+            "B. 32 cm",
+            "C. 35 cm",
+            "D. 37 cm"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The length of a rectangle is 10 cm. If its perimeter is 28 cm, find the area.",
+        "options": [
+            "A. $30~cm^{2}$",
+            "B. $40~cm^{2}$",
+            "C. $60~cm^{2}$",
+            "D. $80~cm^{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A boy 1.4 m tall, stood 10 m away from a tree of height 12 m. Calculate, correct to the nearest degree, the angle of elevation of the top of the tree from the boy's eyes.",
+        "options": [
+            "A. $70^{\\circ}$",
+            "B. $47^{\\circ}$",
+            "C. $19^{\\circ}$",
+            "D. $8^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Given that $\\sin(5x-28)^{\\circ}=\\cos(3x-50)^{\\circ}, 0^{\\circ} \\le x \\le 90^{\\circ}$ find the value of x.",
+        "options": [
+            "A. 39",
+            "B. 32",
+            "C. 21",
+            "D. 14"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram, MNR is a tangent to the circle at N and $\\angle NOS=108^{\\circ}$. Find $\\angle OSN$.",
+        "options": [
+            "A. $72^{\\circ}$",
+            "B. $32^{\\circ}$",
+            "C. $36^{\\circ}$",
+            "D. $18^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Mrs Gabriel is pregnant. The probability that she will give birth to a girl is $\\frac{1}{2}$ and with blue eyes is $\\frac{1}{4}$. What is the probability that she will give birth to a girl with blue eyes?",
+        "options": [
+            "A. 1",
+            "B. $\\frac{3}{4}$",
+            "C. $\\frac{1}{8}$",
+            "D. $\\frac{1}{4}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Simplify $\\frac{2-18m^{2}}{1+3m}.$",
+        "options": [
+            "A. $2(1+3m)$",
+            "B. $2(1-3m)$",
+            "C. $2(1-3m^{2})$",
+            "D. $2(1+3m^{2})$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "[See Diagram] In the diagram, triangle MNR is inscribed in the circle, and line PQ is a straight line; $\\angle MRN=41^{\\circ}$ and $\\angle RMP=141^{\\circ}$, find $\\angle QNR$.",
+        "options": [
+            "A. $39^{\\circ}$",
+            "B. $80^{\\circ}$",
+            "C. $110^{\\circ}$",
+            "D. $141^{\\circ}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Solve $\\frac{y+2}{4}-\\frac{y-1}{3}>1.$",
+        "options": [
+            "A. $y<-10$",
+            "B. $y<-2$",
+            "C. $y<2$",
+            "D. $y<10$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The age in years of some members in a singing group are: 12, 47, 49, 15, 43, 41, 13, 39, 43, 41 and 36. Find the lower quartile.",
+        "options": [
+            "A. 12",
+            "B. 13",
+            "C. 15",
+            "D. 20"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The age in years of some members in a singing group are: 12, 47, 49, 15, 43, 41, 13, 39, 43, 41 and 36. Find the mean.",
+        "options": [
+            "A. 33.35",
+            "B. 35.54",
+            "C. 34.45",
+            "D. 36.44"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find, correct to two decimal places, the volume of a sphere whose radius is 3 cm. [Take $\\pi=\\frac{22}{7}$]",
+        "options": [
+            "A. 72.57 $cm^{3}$",
+            "B. 88.12 $cm^{3}$",
+            "C. 105.29 $cm^{3}$",
+            "D. 113.14 $cm^{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The lengths of the parallel sides of a trapezium are 9 cm and 12 cm. If the area of the trapezium is 105 $cm^{2}$, find the perpendicular distance between the parallel sides.",
+        "options": [
+            "A. 5 cm",
+            "B. 7 cm",
+            "C. 10 cm",
+            "D. 15 cm"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Find the volume of a cone of radius 3.5 cm and vertical height 12 cm. [Take $\\pi=\\frac{22}{7}$]",
+        "options": [
+            "A. 15.5 $cm^{3}$",
+            "B. 21.0 $cm^{3}$",
+            "C. 142 $cm^{3}$",
+            "D. 154 $cm^{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A local community has two newspapers: the Morning Times and the Evening Dispatch. The Morning Times is read by 45% of the households. The Evening Dispatch is read by 60% of the households. Twenty percent of the households read both papers. What is the probability that a particular household reads at least one paper?",
+        "options": [
+            "A. 0.45",
+            "B. 0.65",
+            "C. 0.85",
+            "D. 0.95"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A rectangle with width $\\frac{3}{4}$ cm and area $3\\frac{3}{8} cm^{2}$. Find the length of the rectangle.",
+        "options": [
+            "A. 6 cm",
+            "B. $4\\frac{1}{2}$ cm",
+            "C. $2\\frac{5}{8}$ cm",
+            "D. 12 cm"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The mean of two numbers x and y is 4. Find the mean of four numbers 1, 2, x and y.",
+        "options": [
+            "A. 2",
+            "B. 4",
+            "C. 6",
+            "D. 8"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If the equations $x^{2}-5x+6=0$ and $x^{2}+px+6=0$ have the same roots, find the value of p.",
+        "options": [
+            "A. 5",
+            "B. 6",
+            "C. -5",
+            "D. 6"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A trader made a loss of 15% when an article was sold. Find the ratio (selling price) : (cost price).",
+        "options": [
+            "A. 3:20",
+            "B. 3:17",
+            "C. 17:20",
+            "D. 20:23"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Given that $\\log_{3}27=2x+1$, find the value of x.",
+        "options": [
+            "A. 0",
+            "B. 1",
+            "C. 2",
+            "D. 3"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Solve $6x^{2}=5x-1$.",
+        "options": [
+            "A. $x=2, 3$",
+            "B. $x=0, 3$",
+            "C. $x=\\frac{1}{2}, \\frac{1}{3}$",
+            "D. $x=\\frac{1}{2}, -\\frac{1}{3}$"
+        ],
+        "media_url": null
+    }
+]

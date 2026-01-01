@@ -115,6 +115,7 @@ class ExamPrepService {
     required int questionCount,
     String mode = 'Practice',
     String? year,
+    String questionType = 'MCQ', // MCQ or Theory
   }) async {
     final doc = _sessionsCol.doc();
     final payload = {
@@ -124,6 +125,7 @@ class ExamPrepService {
       'mode': exam,
       'subject': subject,
       'question_count': questionCount,
+      'question_type': questionType,
       'status': 'in_progress',
       'progress_percent': 0,
       'current_index': 0,
@@ -361,6 +363,7 @@ class ExamPrepService {
     required String examType,
     required String subject,
     String? year,
+    String? questionType, // 'MCQ' or 'Theory'
     int limit = 20,
   }) async {
     try {
@@ -369,6 +372,7 @@ class ExamPrepService {
         'exam_type': examType,
         'subject': subject,
         'year': year,
+        'type': questionType, // Pass to Cloud Function
         'limit': limit,
       });
       return Map<String, dynamic>.from(result.data);

@@ -30,6 +30,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
   bool _initialized = false;
   String? _sessionId;
   bool _isResuming = false;
+  final Map<int, bool> _retried = {}; // Track retries per question
 
   /// Save current progress to allow resuming later
   Future<void> _saveProgress() async {
@@ -156,7 +157,40 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text('From Notes — Q${index + 1}'),
+          automaticallyImplyLeading: index == 0,
+          toolbarHeight: 64,
+          titleSpacing: 8,
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Q${index + 1}',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  subject,
+                  maxLines: 2,
+                  softWrap: true,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+            ],
+          ),
           actions: [
             IconButton(
               icon: const Icon(Icons.pause_circle_outline),
@@ -369,11 +403,14 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               if (isCorrect) correctCount += 1;
                               
                               final isLast = (index + 1 >= totalCount);
+                              final alreadyRetried = _retried[index] == true;
+                              
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => AlertDialog(
                                   title: Text(
                                     isCorrect ? 'Correct' : 'Incorrect',
+                                    style: TextStyle(color: isCorrect ? Colors.green : Colors.red),
                                   ),
                                   content: SingleChildScrollView(
                                     child: _buildRichContent(
@@ -387,10 +424,13 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                     ),
                                   ),
                                   actions: [
-                                    if (!isCorrect && isLast)
+                                    if (!isCorrect && !alreadyRetried)
                                       TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, 'retry'),
+                                        onPressed: () {
+                                          _retried[index] = true;
+                                          selectedOption = null; // Reset selection for retry
+                                          Navigator.pop(context, 'retry');
+                                        },
                                         child: const Text('Try Again'),
                                       ),
                                     TextButton(
@@ -404,6 +444,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               if (result == 'retry') {
                                 // Undo the correctCount increment if retrying
                                 if (isCorrect) correctCount -= 1;
+                                setState(() {}); // Refresh UI to clear selection
                                 return;
                               }
                             }
@@ -430,11 +471,14 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               final isCorrectTheory =
                                   feedback['is_correct'] == true;
                               final isLast = (index + 1 >= totalCount);
+                              final alreadyRetriedTheory = _retried[index] == true;
+                              
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => AlertDialog(
                                   title: Text(
                                     isCorrectTheory ? 'Correct' : 'Incorrect',
+                                    style: TextStyle(color: isCorrectTheory ? Colors.green : Colors.red),
                                   ),
                                   content: SingleChildScrollView(
                                     child: _buildRichContent(
@@ -448,10 +492,13 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                     ),
                                   ),
                                   actions: [
-                                    if (!isCorrectTheory && isLast)
+                                    if (!isCorrectTheory && !alreadyRetriedTheory)
                                       TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, 'retry'),
+                                        onPressed: () {
+                                          _retried[index] = true;
+                                          _theoryController.clear(); // Reset for retry
+                                          Navigator.pop(context, 'retry');
+                                        },
                                         child: const Text('Try Again'),
                                       ),
                                     TextButton(
@@ -463,7 +510,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                 ),
                               );
                               if (result == 'retry') {
-                                // Do not advance; allow retry on the last question
+                                // Do not advance; allow retry
+                                setState(() {});
                                 return;
                               }
                               if (isCorrectTheory) correctCount += 1;

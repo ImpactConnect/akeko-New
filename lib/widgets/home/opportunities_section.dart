@@ -1,8 +1,101 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-class OpportunitiesSection extends StatelessWidget {
+class OpportunitiesSection extends StatefulWidget {
   const OpportunitiesSection({super.key});
+
+  @override
+  State<OpportunitiesSection> createState() => _OpportunitiesSectionState();
+}
+
+class _OpportunitiesSectionState extends State<OpportunitiesSection> {
+  List<String> _userInterests = []; // From lookingFor (Scholarship, Internship, etc.)
+  List<String> _userFields = []; // From opportunityPreferences.field
+  List<String> _userCountries = []; // From opportunityPreferences.country
+  bool _prefsLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserPreferences();
+  }
+
+  Future<void> _loadUserPreferences() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      setState(() => _prefsLoaded = true);
+      return;
+    }
+
+    try {
+      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (doc.exists && mounted) {
+        final data = doc.data() ?? {};
+        
+        // Extract 'lookingFor' - opportunity types user is interested in
+        final lookingFor = data['lookingFor'];
+        if (lookingFor is List) {
+          _userInterests = lookingFor.map((e) => e.toString().toLowerCase()).toList();
+        }
+        
+        // Extract opportunity preferences
+        final prefs = data['opportunityPreferences'];
+        if (prefs is Map) {
+          final fields = prefs['field'];
+          if (fields is List) {
+            _userFields = fields.map((e) => e.toString().toLowerCase()).toList();
+          }
+          final countries = prefs['country'];
+          if (countries is List) {
+            _userCountries = countries.map((e) => e.toString().toLowerCase()).toList();
+          }
+        }
+        
+        setState(() => _prefsLoaded = true);
+      } else {
+        setState(() => _prefsLoaded = true);
+      }
+    } catch (e) {
+      debugPrint('[OpportunitiesSection] Error loading preferences: $e');
+      setState(() => _prefsLoaded = true);
+    }
+  }
+
+  /// Check if an opportunity matches user preferences
+  bool _matchesUserPreferences(Map<String, dynamic> data) {
+    // If user has no preferences set, show all opportunities
+    if (_userInterests.isEmpty && _userFields.isEmpty && _userCountries.isEmpty) {
+      return true;
+    }
+
+    // Get opportunity tags
+    final category = (data['category'] ?? '').toString().toLowerCase();
+    final type = (data['type'] ?? '').toString().toLowerCase();
+    final country = (data['country'] ?? '').toString().toLowerCase();
+    final fields = (data['fields'] as List?)?.map((e) => e.toString().toLowerCase()).toList() ?? [];
+    final tags = (data['tags'] as List?)?.map((e) => e.toString().toLowerCase()).toList() ?? [];
+
+    // Match by type (lookingFor: Scholarship, Internship, Fellowship, etc.)
+    bool typeMatch = _userInterests.isEmpty ||
+        _userInterests.contains(type) ||
+        _userInterests.any((interest) => tags.contains(interest)) ||
+        _userInterests.any((interest) => category.contains(interest));
+
+    // Match by field of interest
+    bool fieldMatch = _userFields.isEmpty ||
+        _userFields.contains(category) ||
+        _userFields.any((f) => fields.contains(f)) ||
+        _userFields.any((f) => tags.contains(f));
+
+    // Match by country
+    bool countryMatch = _userCountries.isEmpty ||
+        _userCountries.contains(country) ||
+        _userCountries.any((c) => tags.contains(c));
+
+    // Return true if any match condition is satisfied
+    return typeMatch || fieldMatch || countryMatch;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,7 +108,7 @@ class OpportunitiesSection extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Opportunities',
+                'Opportunities for You',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -32,69 +125,85 @@ class OpportunitiesSection extends StatelessWidget {
         ),
         SizedBox(
           height: 240,
-          child: StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('opportunities')
-                .orderBy('createdAt', descending: true)
-                .limit(5)
-                .snapshots(),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      'No opportunities available',
-                      style: TextStyle(color: Colors.grey[600]),
-                    ),
-                  ),
-                );
-              }
-
-              final opportunities = snapshot.data!.docs;
-
-              return ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: opportunities.length,
-                itemBuilder: (context, index) {
-                  final data = opportunities[index].data() as Map<String, dynamic>;
-                  
-                  // Parse deadline - handle both String and Timestamp
-                  Timestamp? deadlineTimestamp;
-                  final deadlineData = data['deadline'];
-                  if (deadlineData is Timestamp) {
-                    deadlineTimestamp = deadlineData;
-                  } else if (deadlineData is String) {
-                    try {
-                      deadlineTimestamp = Timestamp.fromDate(DateTime.parse(deadlineData));
-                    } catch (e) {
-                      deadlineTimestamp = null;
-                    }
-                  }
-                  
-                  return _OpportunityCard(
-                    title: data['title'] ?? 'Untitled',
-                    organization: data['organization'] ?? '',
-                    deadline: deadlineTimestamp,
-                    imageUrl: data['thumbnailUrl'],
-                    onTap: () {
-                      Navigator.pushNamed(
-                        context,
-                        '/scholarship/detail',
-                        arguments: {
-                          'id': opportunities[index].id,
-                          'data': data,
-                        },
+          child: !_prefsLoaded
+              ? const Center(child: CircularProgressIndicator())
+              : StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('opportunities')
+                      .orderBy('createdAt', descending: true)
+                      .limit(20) // Fetch more to filter client-side
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Text(
+                            'No opportunities available',
+                            style: TextStyle(color: Colors.grey[600]),
+                          ),
+                        ),
                       );
-                    },
-                  );
-                },
-              );
-            },
-          ),
+                    }
+
+                    // Filter opportunities by user preferences
+                    final filteredOpportunities = snapshot.data!.docs.where((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      return _matchesUserPreferences(data);
+                    }).take(5).toList(); // Show max 5 matching ones
+
+                    if (filteredOpportunities.isEmpty) {
+                      // Show all if no matches
+                      final allOpportunities = snapshot.data!.docs.take(5).toList();
+                      return _buildOpportunitiesList(allOpportunities);
+                    }
+
+                    return _buildOpportunitiesList(filteredOpportunities);
+                  },
+                ),
         ),
       ],
+    );
+  }
+
+  Widget _buildOpportunitiesList(List<QueryDocumentSnapshot> opportunities) {
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      scrollDirection: Axis.horizontal,
+      itemCount: opportunities.length,
+      itemBuilder: (context, index) {
+        final data = opportunities[index].data() as Map<String, dynamic>;
+
+        // Parse deadline - handle both String and Timestamp
+        Timestamp? deadlineTimestamp;
+        final deadlineData = data['deadline'];
+        if (deadlineData is Timestamp) {
+          deadlineTimestamp = deadlineData;
+        } else if (deadlineData is String) {
+          try {
+            deadlineTimestamp = Timestamp.fromDate(DateTime.parse(deadlineData));
+          } catch (e) {
+            deadlineTimestamp = null;
+          }
+        }
+
+        return _OpportunityCard(
+          title: data['title'] ?? 'Untitled',
+          organization: data['organization'] ?? '',
+          deadline: deadlineTimestamp,
+          imageUrl: data['thumbnailUrl'],
+          onTap: () {
+            Navigator.pushNamed(
+              context,
+              '/scholarship/detail',
+              arguments: {
+                'id': opportunities[index].id,
+                'data': data,
+              },
+            );
+          },
+        );
+      },
     );
   }
 }
