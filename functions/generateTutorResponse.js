@@ -83,7 +83,37 @@ exports.generateTutorResponse = functions.https.onRequest({
     let promptId = 'tutor_response_prompt';
     let variables = { subject: subj, level: lvl };
     const currentStage = (stage || '').toString();
-    if (currentStage === 'init') {
+
+    // Check if this session came from exam practice - if so, teach the specific question
+    const sessionSource = (session.source || '').toString();
+    const sourceQuestion = (session.source_question || '').toString();
+    const sourceOptions = session.source_options || [];
+
+    if (currentStage === 'init' && (sessionSource === 'exam_practice' || sessionSource === 'notes_practice') && sourceQuestion) {
+      // SPECIAL HANDLING: Exam Practice Question Teaching
+      // Instead of showing study areas, directly teach the student about the specific question
+      promptId = 'tutor_question_teach_prompt';
+      variables = {
+        subject: subj,
+        level: lvl,
+        topic: tpc,
+        question: sourceQuestion,
+        options: sourceOptions.join('\n')
+      };
+
+      // Log this special path
+      try {
+        await admin.firestore().collection('ai_logs').add({
+          function: 'generateTutorResponse',
+          step: 'exam_practice_question_teach',
+          sessionId,
+          topic: tpc,
+          questionLength: sourceQuestion.length,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (_) { }
+    } else if (currentStage === 'init') {
+      // Normal topic/note flow - show study areas
       promptId = 'tutor_area_list_prompt';
       variables = { subject: subj, level: lvl, topic: tpc };
     } else if (currentStage === 'area_content') {
@@ -98,9 +128,44 @@ exports.generateTutorResponse = functions.https.onRequest({
       variables = { subject: subj, level: lvl, question: (text || '').toString().trim(), topic: tpc };
     }
 
-    console.log(`[TutorFn] stage=${currentStage} prompt_id=${promptId}`);
-    const promptDoc = await getTutorAIPrompt(promptId);
-    const template = typeof promptDoc?.content === 'string' ? promptDoc.content : '';
+    console.log(`[TutorFn] stage=${currentStage} prompt_id=${promptId} source=${sessionSource}`);
+
+    let template = '';
+    try {
+      const promptDoc = await getTutorAIPrompt(promptId);
+      template = typeof promptDoc?.content === 'string' ? promptDoc.content : '';
+    } catch (e) {
+      // Fallback templates for prompts that might not exist in Firestore yet
+      if (promptId === 'tutor_question_teach_prompt') {
+        template = `You are a friendly and expert tutor helping a student understand a specific exam question they are struggling with.
+
+**Subject:** {{subject}}
+**Topic:** {{topic}}
+**Level:** {{level}}
+
+**The Question:**
+{{question}}
+
+**Answer Options:**
+{{options}}
+
+**Your Task:**
+The student clicked "Teach Me This Concept" because they need help understanding this question. Please:
+
+1. First, acknowledge the specific question they're working on
+2. Identify what concept or skill this question is testing
+3. Break down the solution step-by-step, explaining the reasoning at each step
+4. Highlight common mistakes students make on this type of question
+5. Provide a similar example problem with solution for practice
+6. End by asking if they want more practice or have any questions
+
+Be encouraging and patient. Use clear, simple language appropriate for the student's level.`;
+        console.log(`[TutorFn] Using fallback template for ${promptId}`);
+      } else {
+        throw e; // Re-throw for other prompts that should exist
+      }
+    }
+
     const finalPrompt = fillTemplateLoose(template, variables);
     console.log(`[TutorFn] template_len=${template.length} preview=${finalPrompt.slice(0, 200).replace(/\n/g, ' ')}`);
 
