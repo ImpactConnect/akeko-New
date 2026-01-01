@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import '../../services/exam_prep_service.dart';
@@ -324,30 +325,40 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                     ),
                   ),
                   
-                  // Hints button (before options, visible only in non-exam mode)
+                  // Hints and Teach Me This buttons (before options, visible only in non-exam mode)
                   if (!isExamMode)
                     Padding(
                       padding: const EdgeInsets.only(top: 12, bottom: 8),
-                      child: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          setState(() => _busy = true);
-                          final questionText = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
-                          final text = await _ai.explainQuestion(
-                            question: questionText,
-                            subject: widget.subject,
-                            options: opts,
-                            passage: current['passage'] as String?,
-                          );
-                          if (mounted) setState(() => _busy = false);
-                          if (!mounted) return;
-                          _showMarkdownDialog(
-                            context: context,
-                            title: 'Hints',
-                            text: text,
-                          );
-                        },
-                        icon: const Icon(Icons.tips_and_updates),
-                        label: const Text('Hints'),
+                      child: Row(
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: () async {
+                              setState(() => _busy = true);
+                              final questionText = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
+                              final text = await _ai.explainQuestion(
+                                question: questionText,
+                                subject: widget.subject,
+                                options: opts,
+                                passage: current['passage'] as String?,
+                              );
+                              if (mounted) setState(() => _busy = false);
+                              if (!mounted) return;
+                              _showMarkdownDialog(
+                                context: context,
+                                title: 'Hints',
+                                text: text,
+                              );
+                            },
+                            icon: const Icon(Icons.tips_and_updates),
+                            label: const Text('Hints'),
+                          ),
+                          const SizedBox(width: 12),
+                          FilledButton.tonalIcon(
+                            onPressed: _busy ? null : () => _showTeachMeDialog(current, opts),
+                            icon: const Icon(Icons.school),
+                            label: const Text('Teach Me This'),
+                          ),
+                        ],
                       ),
                     ),
                   const SizedBox(height: 16),
@@ -713,6 +724,200 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   void dispose() {
     _theoryController.dispose();
     super.dispose();
+  }
+
+  /// Show "Teach Me This Concept" dialog with topic detection
+  Future<void> _showTeachMeDialog(Map<String, dynamic> current, List<String> opts) async {
+    final questionText = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
+    final totalCount = _questions.length;
+    
+    // Show dialog immediately with loading state
+    String? detectedTopic;
+    bool isLoading = true;
+    bool showMiniExplanation = false;
+    String? miniExplanation;
+    
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          // Trigger topic detection on first build
+          if (isLoading && detectedTopic == null) {
+            _ai.detectTopic(
+              question: questionText,
+              subject: widget.subject,
+              options: opts,
+            ).then((topic) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  detectedTopic = topic;
+                  isLoading = false;
+                });
+              }
+            });
+          }
+          
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                Icon(Icons.school, color: Theme.of(ctx).colorScheme.primary),
+                const SizedBox(width: 8),
+                const Text('Learn This Concept'),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                          SizedBox(width: 12),
+                          Text('Detecting topic...'),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      "I'll take you to the AI Tutor to teach you about:",
+                      style: Theme.of(ctx).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        detectedTopic ?? 'This Concept',
+                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(ctx).colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  // Progress info
+                  Row(
+                    children: [
+                      Icon(Icons.bar_chart, size: 18, color: Theme.of(ctx).colorScheme.secondary),
+                      const SizedBox(width: 8),
+                      Text('Progress: ${index + 1}/$totalCount questions'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(Icons.save, size: 18, color: Theme.of(ctx).colorScheme.secondary),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Your session will be saved.')),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(Icons.history, size: 18, color: Theme.of(ctx).colorScheme.secondary),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Resume anytime from Recent Sessions.')),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: isLoading ? null : () async {
+                  Navigator.pop(ctx);
+                  await _navigateToTutor(questionText, detectedTopic ?? widget.subject, opts);
+                },
+                icon: const Icon(Icons.rocket_launch, size: 18),
+                label: const Text('Start Learning'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Navigate to AI Tutor with context
+  Future<void> _navigateToTutor(String questionText, String topic, List<String> opts) async {
+    // Save progress before leaving
+    await _saveProgress(index);
+    
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    
+    // Track help request for analytics
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('help_requests')
+          .add({
+        'topic': topic,
+        'subject': widget.subject,
+        'question': questionText,
+        'source': 'exam_practice',
+        'source_session_id': widget.sessionId,
+        'source_question_index': index,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+    
+    // Create tutor session with context
+    final sessionDoc = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('tutor_sessions')
+        .doc();
+    
+    try {
+      await sessionDoc.set({
+        'subject': widget.subject,
+        'topic': topic,
+        'level': 'Exam Prep',
+        'mode': 'area_selection',
+        'source': 'exam_practice',
+        'source_question': questionText,
+        'source_options': opts,
+        'source_session_id': widget.sessionId,
+        'source_question_index': index,
+        'created_at': FieldValue.serverTimestamp(),
+        'last_updated': FieldValue.serverTimestamp(),
+        'messages': [],
+      });
+      
+      if (!mounted) return;
+      Navigator.pushNamed(
+        context,
+        AppRoutes.aiTutorChat,
+        arguments: {
+          'sessionId': sessionDoc.id,
+          'subject': widget.subject,
+          'level': 'Exam Prep',
+          'topic': topic,
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start tutor session: $e')),
+      );
+    }
   }
 
   void _showMarkdownDialog({

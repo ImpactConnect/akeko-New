@@ -42,7 +42,7 @@ if (EXAM_ONLY) {
     // exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
     // AI Tutor functions
-    // exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
+    exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
     // exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
     // exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
     // exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
@@ -102,4 +102,4 @@ exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
 exports.getAvailableYears = require('./getAvailableYears').getAvailableYears;
 exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
 exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
-
+exports.detectQuestionTopic = require('./detectQuestionTopic').detectQuestionTopic;

@@ -78,6 +78,28 @@ class ExamAIService {
     };
   }
 
+  /// Detect the topic of a question using AI
+  Future<String> detectTopic({
+    required String question,
+    String? subject,
+    List<String>? options,
+  }) async {
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('detectQuestionTopic');
+      final result = await callable.call({
+        'question': question,
+        'subject': subject,
+        'options': options,
+      });
+      final data = result.data as Map<String, dynamic>?;
+      return data?['topic']?.toString() ?? subject ?? 'General Concepts';
+    } catch (e) {
+      debugPrint('[ExamAI] detectTopic failed: $e');
+      // Fallback: return subject-based topic
+      return subject != null ? '$subject Concepts' : 'General Concepts';
+    }
+  }
+
   Future<String> explainLike10({
     required String topic,
     required String question,
