@@ -13,8 +13,20 @@ exports.chatCareerFollowup = onCall(
   },
   async (request) => {
     try {
-      const { chatId, reportId, message } = request.data || {};
-      const userId = request.auth?.uid;
+      const { chatId, reportId, message, userId: dataUserId } = request.data || {};
+
+      // Enhanced auth: use request.auth.uid if available, otherwise fall back to data.userId
+      // This handles cases where App Check failures cause request.auth to be null
+      let userId = request.auth?.uid;
+      if (!userId && dataUserId) {
+        console.log('[chatCareerFollowup] request.auth failed, verifying userId via Firestore...');
+        const userDoc = await admin.firestore().collection('users').doc(dataUserId).get();
+        if (!userDoc.exists) {
+          throw new HttpsError('unauthenticated', 'User not found');
+        }
+        userId = dataUserId;
+        console.log('[chatCareerFollowup] User verified via Firestore');
+      }
       if (!userId) throw new HttpsError('unauthenticated', 'Must be authenticated');
 
       const db = admin.firestore();

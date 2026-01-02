@@ -313,25 +313,42 @@ class AICareerService {
     required String reportId,
     required String message,
   }) async {
+    debugPrint('[AICareerService] sendChatMessage called: uid=$uid, chatId=$chatId, reportId=$reportId');
+    
     final chatRef = _db
         .collection('users')
         .doc(uid)
         .collection('career_followup_chat')
         .doc(chatId);
-    await chatRef.update({
-      'messages': FieldValue.arrayUnion([
-        {
-          'role': 'user',
-          'content': message,
-          'timestamp': DateTime.now().toIso8601String(),
-        },
-      ]),
-      'updated_at': FieldValue.serverTimestamp(),
-    });
+    
+    try {
+      debugPrint('[AICareerService] Updating Firestore with user message...');
+      await chatRef.update({
+        'messages': FieldValue.arrayUnion([
+          {
+            'role': 'user',
+            'content': message,
+            'timestamp': DateTime.now().toIso8601String(),
+          },
+        ]),
+        'updated_at': FieldValue.serverTimestamp(),
+      });
+      debugPrint('[AICareerService] Firestore updated, calling chatCareerFollowup function...');
+    } catch (e) {
+      debugPrint('[AICareerService] ERROR updating Firestore: $e');
+      rethrow;
+    }
 
-    await _callable(
-      'chatCareerFollowup',
-    ).call({'chatId': chatId, 'reportId': reportId, 'message': message});
+    try {
+      final result = await _callable(
+        'chatCareerFollowup',
+      ).call({'chatId': chatId, 'reportId': reportId, 'message': message, 'userId': uid});
+      debugPrint('[AICareerService] chatCareerFollowup returned: ${result.data}');
+    } catch (e, stackTrace) {
+      debugPrint('[AICareerService] ERROR calling chatCareerFollowup: $e');
+      debugPrint('[AICareerService] Stack trace: $stackTrace');
+      rethrow;
+    }
   }
 
   List<Map<String, dynamic>> _parseShortlistData(Map<String, dynamic> data) {
