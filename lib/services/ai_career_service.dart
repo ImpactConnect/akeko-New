@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 
 import '../utils/constants.dart';
 
@@ -28,6 +29,8 @@ class AICareerService {
     required String assessmentId,
     bool force = false,
   }) async {
+    debugPrint('[AICareerService] fetchShortlist called: uid=$uid, assessmentId=$assessmentId, force=$force');
+    
     // Prefer session-specific shortlist under the assessment
     final sessionsCol = _db
         .collection('users')
@@ -38,6 +41,7 @@ class AICareerService {
     bool hadSession = false;
     if (!force) {
       try {
+        debugPrint('[AICareerService] Checking for existing session...');
         final qs = await sessionsCol
             .orderBy('generated_at', descending: true)
             .limit(1)
@@ -45,35 +49,52 @@ class AICareerService {
         if (qs.docs.isNotEmpty) {
           hadSession = true;
           final data = qs.docs.first.data();
+          debugPrint('[AICareerService] Found existing session, parsing data...');
           final parsed = _parseShortlistData(data);
-          if (parsed.isNotEmpty) return parsed;
+          if (parsed.isNotEmpty) {
+            debugPrint('[AICareerService] Returning cached shortlist with ${parsed.length} items');
+            return parsed;
+          }
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[AICareerService] Error checking session: $e');
         // Ignore and proceed to generate/fallback
       }
     }
 
     // Call Callable Function to generate shortlist (include assessmentId)
-    await _callable('generateShortlist').call({
-      'userId': uid,
-      'assessmentId': assessmentId,
-      'force': force || !hadSession,
-    });
+    debugPrint('[AICareerService] Calling generateShortlist Cloud Function...');
+    try {
+      final result = await _callable('generateShortlist').call({
+        'userId': uid,
+        'assessmentId': assessmentId,
+        'force': force || !hadSession,
+      });
+      debugPrint('[AICareerService] generateShortlist returned: ${result.data}');
+    } catch (e, stackTrace) {
+      debugPrint('[AICareerService] ERROR calling generateShortlist: $e');
+      debugPrint('[AICareerService] Stack trace: $stackTrace');
+      // Continue to try reading from cache even if function fails
+    }
 
     // Read shortlist from session collection first
     try {
+      debugPrint('[AICareerService] Reading from session collection...');
       final qs = await sessionsCol
           .orderBy('generated_at', descending: true)
           .limit(1)
           .get();
       if (qs.docs.isNotEmpty) {
+        debugPrint('[AICareerService] Found session doc, parsing...');
         return _parseShortlistData(qs.docs.first.data());
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[AICareerService] Error reading session: $e');
       // Fall through to global cache
     }
     // Fallback to global doc (used only if session read fails or none created)
     try {
+      debugPrint('[AICareerService] Falling back to global cache...');
       final ref = _db
           .collection('users')
           .doc(uid)
@@ -81,8 +102,10 @@ class AICareerService {
           .doc('shortlist');
       final snap = await ref.get();
       final data = snap.data() ?? {};
+      debugPrint('[AICareerService] Global cache data exists: ${snap.exists}');
       return _parseShortlistData(data);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[AICareerService] Error reading global cache: $e');
       return [];
     }
   }
@@ -93,6 +116,8 @@ class AICareerService {
     required String careerTitle,
     bool force = false,
   }) async {
+    debugPrint('[AICareerService] fetchCareerDetail called: uid=$uid, careerTitle=$careerTitle, force=$force');
+    
     // Cache check: latest report with this careerTitle
     final reports = _db
         .collection('users')
@@ -109,7 +134,8 @@ class AICareerService {
     Future<QuerySnapshot<Map<String, dynamic>>> _tryGet() async {
       try {
         return await q.get();
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[AICareerService] Query with orderBy failed: $e, trying without...');
         return await reports
             .where('career_title', isEqualTo: careerTitle)
             .limit(1)
@@ -121,39 +147,53 @@ class AICareerService {
     String? cachedId;
     if (!force) {
       try {
+        debugPrint('[AICareerService] Checking cache for careerTitle: $careerTitle');
         final qs = await _tryGet();
         if (qs.docs.isNotEmpty) {
           cached = qs.docs.first.data();
           cachedId = qs.docs.first.id;
+          debugPrint('[AICareerService] Found cached report: $cachedId');
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[AICareerService] Error reading cache: $e');
         // ignore cache read errors; proceed to generation
       }
     }
     if (cached != null &&
         (cached['detail_json'] is Map || cached['detail_text'] is String)) {
+      debugPrint('[AICareerService] Returning cached report');
       final out = _normalizeReport(cachedId, cached);
       return out;
     }
 
     // Call Callable Function to generate detail
+    debugPrint('[AICareerService] Calling generateCareerDetail Cloud Function...');
     try {
-      await _callable('generateCareerDetail').call({
+      final result = await _callable('generateCareerDetail').call({
         'userId': uid,
         'careerTitle': careerTitle,
         'assessmentId': assessmentId,
       });
-    } catch (_) {
+      debugPrint('[AICareerService] generateCareerDetail returned: ${result.data}');
+    } catch (e, stackTrace) {
+      debugPrint('[AICareerService] ERROR calling generateCareerDetail: $e');
+      debugPrint('[AICareerService] Stack trace: $stackTrace');
       // If generation fails (e.g., offline/AppCheck), continue to try reading any cached doc
     }
 
     // Read newly generated/cached report
     try {
+      debugPrint('[AICareerService] Reading report after generation...');
       final qs = await _tryGet();
-      if (qs.docs.isEmpty) return null;
+      if (qs.docs.isEmpty) {
+        debugPrint('[AICareerService] No report found after generation');
+        return null;
+      }
       final doc = qs.docs.first;
+      debugPrint('[AICareerService] Found report: ${doc.id}');
       return _normalizeReport(doc.id, doc.data());
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[AICareerService] Error reading report: $e');
       return null;
     }
   }

@@ -19,27 +19,31 @@ if (EXAM_ONLY) {
     exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
     exports.chatCareerFollowup = require('./chatCareerFollowup').chatCareerFollowup;
     exports.exportCareerReportPdf = require('./exportCareerReportPdf').exportCareerReportPdf;
-    // Resume Builder functions - TEMPORARILY DISABLED TO SAVE QUOTA
-    // exports.generateResume = require('./generateResume').generateResume;
-    // exports.calculateAtsScore = require('./calculateAtsScore').calculateAtsScore;
-    // exports.exportResume = require('./exportResume').exportResume;
-    // exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
-    // exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
-    // exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume;
-    // exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
-    // exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
-    // exports.resumeChat = require('./resumeChat').resumeChat;
-    // // Resume Auditor V2
-    // exports.analyzeResumeVsJob = require('./resumeAuditor').analyzeResumeVsJob;
-    // exports.optimizeResumeSection = require('./resumeAuditor').optimizeResumeSection;
-    // exports.applyOptimization = require('./resumeAuditor').applyOptimization;
-    // // Resume Enhancements
-    // exports.analyzeKeywords = require('./resumeEnhancements').analyzeKeywords;
-    // exports.generateCoverLetter = require('./resumeEnhancements').generateCoverLetter;
-    // // Resume Optimizer
-    // exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
-    // // Carousel seeder
-    // exports.seedCarouselData = require('./seed_data').seedCarouselData;
+    // Resume Builder functions - RESTORED
+    exports.generateResume = require('./generateResume').generateResume;
+    exports.calculateAtsScore = require('./calculateAtsScore').calculateAtsScore;
+    exports.exportResume = require('./exportResume').exportResume;
+    exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
+    exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
+    // exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume; // Using V2 below
+    exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
+    exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
+    exports.resumeChat = require('./resumeChat').resumeChat;
+
+    // Resume Auditor V2
+    exports.analyzeResumeVsJob = require('./resumeAuditor').analyzeResumeVsJob;
+    exports.optimizeResumeSection = require('./resumeAuditor').optimizeResumeSection;
+    exports.applyOptimization = require('./resumeAuditor').applyOptimization;
+
+    // Resume Enhancements
+    exports.analyzeKeywords = require('./resumeEnhancements').analyzeKeywords;
+    exports.generateCoverLetter = require('./resumeEnhancements').generateCoverLetter;
+
+    // Resume Optimizer
+    exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
+
+    // Carousel seeder
+    exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
     // AI Tutor functions
     exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;

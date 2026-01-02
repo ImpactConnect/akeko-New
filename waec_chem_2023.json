@@ -1,0 +1,502 @@
+[
+    {
+        "question": "Which of the following laws or theory cannot be explained by the application of the kinetic theory of gases?",
+        "options": [
+            "A. Dalton's atomic theory",
+            "B. Charles' law",
+            "C. Gay-lussac's law",
+            "D. Boyle's law"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The primary component of natural gas is",
+        "options": [
+            "A. Butane",
+            "B. Ethane",
+            "C. Methane",
+            "D. Propane"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Thermal cracking of alkanes usually",
+        "options": [
+            "A. Involves decomposition",
+            "B. Is an exothermic process",
+            "C. Produces only small alkanes",
+            "D. Requires hydrogen"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Carbon is deposited in the exhaust pipes of cars because of",
+        "options": [
+            "A. Contamination of petrol with diesel",
+            "B. Presence of carbon petrol",
+            "C. Presence of additives in petrol",
+            "D. Incomplete combustion of petrol"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "How many moles of copper would be deposited by passing 1 Faraday of electricity through a $CuCl_{2}$ solution?",
+        "options": [
+            "A. 2",
+            "B. 1",
+            "C. 0.5",
+            "D. 0.25"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Alkenes can be manufactured by",
+        "options": [
+            "A. Addition of hydrogen to unsaturated vegetable oils",
+            "B. The cracking of hydrocarbons",
+            "C. Polymerization reactions",
+            "D. The combustion of alkanes"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Petrochemistry is an example of",
+        "options": [
+            "A. Pure chemistry",
+            "B. Applied chemistry",
+            "C. Biochemistry",
+            "D. Environmental chemistry"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Species that occur in a reaction pathway but not in the overall reaction are known as",
+        "options": [
+            "A. Products",
+            "B. Inhibitors",
+            "C. Reactants",
+            "D. Intermediates"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following statements is correct?",
+        "options": [
+            "A. An alkane with 49 carbon atoms contain 100 hydrogen atoms",
+            "B. Addition reactions occur between alkanes and chlorine",
+            "C. Butane has a lower boiling point than propane",
+            "D. Pentane has five isomers"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The best indicator to use for the titration of ethanoic acid with sodium hydroxide is",
+        "options": [
+            "A. Methyl red",
+            "B. Methyl orange",
+            "C. Phenolphthalein",
+            "D. Screened methyl orange"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The reduction half equation of the following reaction is: $Zn_{(s)}+CuSO_{4(aq)} \\rightarrow ZnSO_{4(aq)}+Cu_{(s)}$",
+        "options": [
+            "A. $CuSO_{4(s)}+H_{2}O_{l} \\rightarrow Cu_{(aq)}^{2+}+SO_{4(aq)}^{2-}$",
+            "B. $Cu_{(aq)}^{2+}+2e^{-} \\rightarrow Cu_{(s)}$",
+            "C. $Cu_{(aq)}^{2+}+e^{-} \\rightarrow Cu_{(s)}$",
+            "D. $Zn_{(s)} \\rightarrow Zn_{(aq)}^{2+}+2e^{-}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "If $100cm^{3}$ of a saturated solution of sodium tetraoxosulphate (VI) at $30^{\\circ}C$ contains 10.5g of the salt, what would be its solubility at this temperature? $[Na_{2}SO_{4}=142]$",
+        "options": [
+            "A. $0.57~moldm^{-3}$",
+            "B. $0.60~moldm^{-3}$",
+            "C. $0.74~moldm^{-3}$",
+            "D. $2.15~moldm^{-3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "An example of a crystalline substance that does not possess water of crystallization is",
+        "options": [
+            "A. Potassium trioxonitrate",
+            "B. Sodium trioxocarbonate (IV)",
+            "C. Iron (II) Tetraoxosulphate (VI)",
+            "D. Sodium tetraoxosulphate (VI)"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The salt solution formed from a reaction between ethanoic acid and sodium hydroxide solution would be",
+        "options": [
+            "A. Basic",
+            "B. Acidic",
+            "C. Neutral",
+            "D. Amphoteric"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following reactions represent the hydrolysis of an alkanoate?",
+        "options": [
+            "A. $CH_{3}COOH+C_{2}H_{5}OH \\rightleftharpoons^{H+} CH_{3}COOC_{2}H_{5}+H_{2}O$",
+            "B. $CH_{3}COOC_{2}H_{5}+H_{2}O \\rightleftharpoons^{H+} CH_{3}COO^{-}+CH_{3}CH_{2}OH$",
+            "C. $CH_{3}COOCH_{2}CH_{3}+H_{2}O \\rightleftharpoons^{H+} CH_{3}COOH+CH_{3}CH_{2}OH$",
+            "D. $CH_{3}COOH+OH^{-} \\rightleftharpoons^{H+} CH_{3}COO^{-}+H_{2}O$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following statement about the collision theory is correct?",
+        "options": [
+            "A. All collisions bring about reactions",
+            "B. Rate of reaction is proportional to the number of effective collisions",
+            "C. Collision of molecules will split the molecules to react",
+            "D. Ineffective collision brings about chemical reaction."
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Why are $H_{2}SO_{4}$ and $CaCl_{2}$ not suitable for drying ammonia gas? They",
+        "options": [
+            "A. Are corrosive",
+            "B. Are poisonous",
+            "C. React with the gas",
+            "D. Pollute the gas"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following equations does not illustrate correctly one of the reactions of chlorine?",
+        "options": [
+            "A. $H_{2}S+Cl_{2} \\rightarrow 2HCl+S$",
+            "B. $Cl_{2}+2NaOH \\rightarrow NaCl+NaClO+H_{2}O$",
+            "C. $Cl_{2}+2NaF \\rightarrow 2NaCl+F_{2}$",
+            "D. $Ca(OH)_{2}+Cl_{2} \\rightarrow CaOCl_{2}+H_{2}O$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "How many unpaired electrons are present in ${}_{26}Fe^{3+}$?",
+        "options": [
+            "A. 2",
+            "B. 3",
+            "C. 4",
+            "D. 5"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Going down group II in the periodic table normally",
+        "options": [
+            "A. Shielding effect decreases",
+            "B. Melting point increases",
+            "C. Ionization energy increases",
+            "D. Electronegativity increases"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following elements has its valence electrons in the S-orbital?",
+        "options": [
+            "A. Sodium",
+            "B. Carbon",
+            "C. Phosphorus",
+            "D. Aluminium"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The periodic property that is used to determine whether a covalent molecule is polar or not is",
+        "options": [
+            "A. Atomic radius",
+            "B. Electron affinity",
+            "C. Electronegativity",
+            "D. Ionization energy"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The following steps are scientific methods except",
+        "options": [
+            "A. Analysis",
+            "B. Open-mindedness",
+            "C. Experimentation",
+            "D. Problem identification"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Isoelectronic species have the same number of",
+        "options": [
+            "A. Electrons",
+            "B. Neutrons",
+            "C. Protons",
+            "D. Ions"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "An element X, has two isotopes, ${}^{65}_{30}X$ and ${}^{66}_{30}X$ with relative abundance of 60% and 40% respectively. The relative atomic mass of X is",
+        "options": [
+            "A. 65.00",
+            "B. 65.40",
+            "C. 65.50",
+            "D. 66.00"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The pair of compounds that belongs to the same homologous series is",
+        "options": [
+            "A. $C_{3}H_{8}$ and $C_{3}H_{6}$",
+            "B. $C_{4}H_{10}$ and $C_{5}H_{10}$",
+            "C. $C_{2}H_{4}$ and $C_{4}H_{10}$",
+            "D. $C_{2}H_{6}$ and $C_{4}H_{10}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A consequence of global warming is",
+        "options": [
+            "A. Flooding",
+            "B. Water pollution",
+            "C. Air pollution",
+            "D. High humidity"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following gases has the lowest rate of diffusion? $[H=1.0, C=12.0, N=14.0, O=16.0]$",
+        "options": [
+            "A. Nitrogen",
+            "B. Ammonia",
+            "C. Oxygen",
+            "D. Methane"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The gas that is less dense than air is",
+        "options": [
+            "A. Carbon (IV) oxide",
+            "B. Nitrogen",
+            "C. Chlorine",
+            "D. Oxygen"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following equimolar solutions has the highest conductivity?",
+        "options": [
+            "A. $H_{2}CO_{3(aq)}$",
+            "B. $H_{2}SO_{4(aq)}$",
+            "C. $NaOH_{(aq)}$",
+            "D. $CH_{3}COONa_{(aq)}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "What takes place at the cathode during electrolysis?",
+        "options": [
+            "A. Anions lose electrons",
+            "B. Anions are oxidized",
+            "C. Cations are discharged",
+            "D. Cations are oxidized"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "How many grammes of $NaOH_{(s)}$ would be needed to produce $100.0cm^{3}$ of a $0.20moldm^{3} NaOH_{(aq)}$? $[NaOH=40.0]$",
+        "options": [
+            "A. 0.02g",
+            "B. 0.80g",
+            "C. 20.0g",
+            "D. 800.0g"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The formation of a bond between hydrogen and a highly electronegative atom results in",
+        "options": [
+            "A. Polarity",
+            "B. Dipole",
+            "C. Metallic bond",
+            "D. Electrovalent bond"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The molecule that has a non-polar covalent bond is",
+        "options": [
+            "A. $H_{2}O$",
+            "B. HCl",
+            "C. $NH_{3}$",
+            "D. $Cl_{2}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the elements in the table below would react more readily with chlorine? (W: 12.0, X: 21.0, Y: 106.0, Z: 200.0 kJ/mol ionization energy)",
+        "options": [
+            "A. W and X only",
+            "B. W and Z only",
+            "C. X and Z only",
+            "D. Y and Z only"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The relative molar mass of a gaseous hydrocarbon is 30. Determine its vapour density.",
+        "options": [
+            "A. 15",
+            "B. 30",
+            "C. 60",
+            "D. 45"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Consider the following reaction equation: $2SO_{3(g)} \\rightarrow 2SO_{2(g)} + O_{2(g)} \\Delta H=+198kJmol^{-1}$. Which of the following statements about the reaction is correct?",
+        "options": [
+            "A. The reaction is exothermic",
+            "B. The reaction container would feel warm",
+            "C. 198kJ of energy is given off",
+            "D. 198kJ of energy is absorbed"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the following properties does not give evidence of the kinetic theory of matter?",
+        "options": [
+            "A. Evaporation",
+            "B. Diffusion",
+            "C. Polymerization",
+            "D. Melting"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A compound that could be dried by using conc. tetraoxosulphate (VI) acid and not by calcium oxide is likely to be",
+        "options": [
+            "A. An alkaline gas",
+            "B. A neutral salt",
+            "C. A deliquescent salt",
+            "D. An acid anhydride"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Positive ions in a sea of electrons are found in",
+        "options": [
+            "A. Covalent bonds",
+            "B. Dative bonds",
+            "C. Ionic bonds",
+            "D. Metallic bonds"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Dilute trioxonitrate (V) acid does not produce hydrogen when it reacts with metals because",
+        "options": [
+            "A. It is a strong oxidizing agent",
+            "B. It reacts with the product",
+            "C. There is no visible reaction",
+            "D. It is highly corrosive"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "How many moles are there in 3.0g of $O_{3}$? $[O=16]$",
+        "options": [
+            "A. 0.0093",
+            "B. 0.0930",
+            "C. 0.6250",
+            "D. 0.0625"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Copper (II) ions are able to participate in co-ordinate covalent bonding because they",
+        "options": [
+            "A. Are coloured",
+            "B. Have unpaired electrons",
+            "C. Have vacant d-orbital",
+            "D. Are positively charged"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Determine the volume of 0.100 mol of HCl in 0.250 $moldm^{-3}$ of solution",
+        "options": [
+            "A. $20cm^{3}$",
+            "B. $100cm^{3}$",
+            "C. $200cm^{3}$",
+            "D. $400cm^{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Which of the statements about gases is not correct?",
+        "options": [
+            "A. The total kinetic energy of the gas is not affected by collision",
+            "B. Molecules of the gas are in constant motion",
+            "C. Gases have low densities compared to solids and liquids of equal mass",
+            "D. Gases are highly soluble in water at high temperatures"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "Arrange the following compounds in decreasing order of their boiling points: $NH_{3}, HF, SiH_{4}, CH_{4}$",
+        "options": [
+            "A. $NH_{3}, CH_{4}, SiH_{4}, HF$",
+            "B. $CH_{3}, SiH_{4}$ [Option incomplete/unclear]",
+            "C. $HF, NH_{3}, SiH_{4}, CH_{4}$",
+            "D. $CH_{4}, SiH_{4}, HF, NH_{3}$"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The following statements are correct except",
+        "options": [
+            "A. Energy is released when liquids change to solids",
+            "B. Particles move faster in the gaseous state than in the liquid state",
+            "C. Carbon atoms in gaseous methane are further apart than those in solid diamond",
+            "D. There is large decrease in the volume of a solid metal when pressure is applied to it"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The vapour density of an organic compound with the molecular formula $C_{4}H_{4}O_{2}$ is $[H=1.0, C=12.0, O=16.0]$",
+        "options": [
+            "A. 120",
+            "B. 65",
+            "C. 40",
+            "D. 30"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "A mixture containing two salts of different solubility can be separated by",
+        "options": [
+            "A. Chromatography",
+            "B. Distillation",
+            "C. Crystallization",
+            "D. Evaporation"
+        ],
+        "media_url": null
+    },
+    {
+        "question": "The separation technique that is suitable for separating iodine from tetrachloromethane is",
+        "options": [
+            "A. Solvent extraction",
+            "B. Fractional distillation",
+            "C. Decantation",
+            "D. Filtration"
+        ],
+        "media_url": null
+    }
+]
