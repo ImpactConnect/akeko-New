@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -17,6 +18,7 @@ class ExamPrepQuestionPage extends StatefulWidget {
   final String? questionType;
   final String? sessionId;
   final String? year;
+  final int? durationMinutes;
   final List<Map<String, dynamic>>? questions;
 
   const ExamPrepQuestionPage({
@@ -28,6 +30,7 @@ class ExamPrepQuestionPage extends StatefulWidget {
     this.questionType,
     this.sessionId,
     this.year,
+    this.durationMinutes,
     this.questions,
   });
 
@@ -53,6 +56,14 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   bool _passageExpanded = false;
   String? _lastPassageId;
 
+  // Timer state for Exam Simulation mode
+  Timer? _examTimer;
+  int _remainingSeconds = 0;
+  bool _timerWarningShown = false;
+
+  // Question grid tracking
+  final Set<int> _answeredIndices = {};
+
   @override
   void initState() {
     super.initState();
@@ -60,11 +71,118 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         ? []
         : widget.questions!;
     
+    // Initialize timer for Exam Simulation mode
+    if (widget.mode.toLowerCase() == 'exam' && widget.durationMinutes != null) {
+      _remainingSeconds = widget.durationMinutes! * 60;
+      _startExamTimer();
+    }
+    
     if (_questions.isEmpty) {
       _fetchQuestions();
     } else {
       _resumeIfNeeded();
     }
+  }
+
+  void _startExamTimer() {
+    _examTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _remainingSeconds--;
+      });
+      
+      // Warning at 5 minutes remaining
+      if (_remainingSeconds == 300 && !_timerWarningShown) {
+        _timerWarningShown = true;
+        _showTimeWarningDialog();
+      }
+      
+      // Auto-submit when time runs out
+      if (_remainingSeconds <= 0) {
+        timer.cancel();
+        _autoSubmitExam();
+      }
+    });
+  }
+
+  void _showTimeWarningDialog() {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 48),
+        title: const Text('5 Minutes Remaining!'),
+        content: const Text('You have 5 minutes left to complete your exam. Please review your answers.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _autoSubmitExam() async {
+    // Auto-submit all current answers
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final sessionId = widget.sessionId;
+    final totalCount = _questions.length;
+    
+    if (uid != null && sessionId != null) {
+      await _service.completeSession(
+        sessionId: sessionId,
+        uid: uid,
+        correct: correctCount,
+        total: totalCount,
+      );
+      await _service.saveSessionData(
+        sessionId: sessionId,
+        uid: uid,
+        answers: _answers,
+      );
+    }
+    
+    if (!mounted) return;
+    
+    // Show time's up dialog then navigate to summary
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        icon: const Icon(Icons.timer_off, color: Colors.red, size: 48),
+        title: const Text("Time's Up!"),
+        content: const Text('Your exam has been automatically submitted.'),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('View Results'),
+          ),
+        ],
+      ),
+    );
+    
+    if (!mounted) return;
+    Navigator.pushNamed(
+      context,
+      AppRoutes.examPrepSummary,
+      arguments: {
+        'mode': widget.mode,
+        'answers': _answers,
+        'subject': widget.subject,
+        'sessionId': sessionId,
+        'score': correctCount,
+        'total': totalCount,
+      },
+    );
+  }
+
+  String _formatTimer(int totalSeconds) {
+    final mins = totalSeconds ~/ 60;
+    final secs = totalSeconds % 60;
+    return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
   }
 
   Future<void> _fetchQuestions() async {
@@ -311,39 +429,91 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: index == 0,
-          toolbarHeight: 64,
-          titleSpacing: 8,
+          toolbarHeight: 56,
+          titleSpacing: 4,
           title: Row(
             children: [
+              // Question number badge
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  'Q${index + 1}',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  'Q${index + 1}/${_questions.length}',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onPrimaryContainer,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
+              const SizedBox(width: 8),
+              // Subject name (flexible, will truncate if needed)
+              Flexible(
                 child: Text(
-                  '${widget.subject} (${current['year'] ?? widget.year ?? 'Unknown'})',
-                  maxLines: 2,
-                  softWrap: true,
+                  widget.subject,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
           ),
+          actions: [
+            // Timer display for Exam Simulation mode
+            if (isExamMode && widget.durationMinutes != null)
+              Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _remainingSeconds <= 300
+                      ? Colors.red.withOpacity(0.15)
+                      : Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: _remainingSeconds <= 300
+                        ? Colors.red
+                        : Theme.of(context).colorScheme.secondary,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.timer_outlined,
+                      size: 14,
+                      color: _remainingSeconds <= 300
+                          ? Colors.red
+                          : Theme.of(context).colorScheme.secondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatTimer(_remainingSeconds),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: _remainingSeconds <= 300
+                            ? Colors.red
+                            : Theme.of(context).colorScheme.secondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            // Question grid button (always visible in exam mode)
+            if (isExamMode)
+              IconButton(
+                icon: const Icon(Icons.grid_view_rounded, size: 22),
+                tooltip: 'Question Grid',
+                padding: const EdgeInsets.all(8),
+                constraints: const BoxConstraints(),
+                onPressed: () => _showQuestionGrid(context),
+              ),
+          ],
         ),
         body: Stack(
           children: [
@@ -623,6 +793,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               }
                             }
 
+                            // Calculate if answer is correct for this entry
+                            final isAnswerCorrect = selectedOption != null &&
+                                currentAns != null &&
+                                selectedOption == currentAns;
+                            
                             // Record FINAL answer only once
                             final entry = {
                               'question': (current['question'] ?? current['q'])
@@ -632,6 +807,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               'student_answer': isTheory
                                   ? _theoryController.text.trim()
                                   : selectedOption,
+                              'isCorrect': isAnswerCorrect,
                               if (feedback != null) 'ai_feedback': feedback,
                             };
                             if (_answers.length > index) {
@@ -639,10 +815,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                             } else {
                               _answers.add(entry);
                             }
-                            // Tally correctness for MCQ based on FINAL selection
-                            if (selectedOption != null &&
-                                currentAns != null &&
-                                selectedOption == currentAns) {
+                            // Mark this question as answered for the grid
+                            _answeredIndices.add(index);
+                            // Tally correctness based on FINAL selection
+                            if (isAnswerCorrect) {
                               correctCount += 1;
                             }
                             if (index + 1 >= totalCount) {
@@ -672,6 +848,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                   'answers': _answers,
                                   'subject': widget.subject,
                                   'sessionId': sessionId,
+                                  'score': correctCount,
+                                  'total': totalCount,
                                 },
                               );
                             } else {
@@ -793,8 +971,157 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
   @override
   void dispose() {
+    _examTimer?.cancel();
     _theoryController.dispose();
     super.dispose();
+  }
+
+  /// Show question navigation grid as a bottom sheet
+  void _showQuestionGrid(BuildContext context) {
+    final totalCount = _questions.length;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.all(20),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.6,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Handle bar
+            Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            // Header
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Question Navigator',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  '${_answeredIndices.length}/$totalCount answered',
+                  style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Legend
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _legendItem(Colors.green, 'Answered'),
+                const SizedBox(width: 16),
+                _legendItem(Colors.grey[300]!, 'Unanswered'),
+                const SizedBox(width: 16),
+                _legendItem(colorScheme.primary, 'Current'),
+              ],
+            ),
+            const SizedBox(height: 16),
+            // Grid
+            Expanded(
+              child: GridView.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 5,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 1,
+                ),
+                itemCount: totalCount,
+                itemBuilder: (_, i) {
+                  final isCurrentQuestion = i == index;
+                  final isAnswered = _answeredIndices.contains(i);
+                  
+                  Color bgColor;
+                  Color borderColor;
+                  Color textColor;
+                  
+                  if (isCurrentQuestion) {
+                    bgColor = colorScheme.primary.withOpacity(0.15);
+                    borderColor = colorScheme.primary;
+                    textColor = colorScheme.primary;
+                  } else if (isAnswered) {
+                    bgColor = Colors.green.withOpacity(0.15);
+                    borderColor = Colors.green;
+                    textColor = Colors.green.shade700;
+                  } else {
+                    bgColor = Colors.grey[100]!;
+                    borderColor = Colors.grey[300]!;
+                    textColor = Colors.grey[600]!;
+                  }
+                  
+                  return GestureDetector(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() {
+                        index = i;
+                        selectedOption = null;
+                        _theoryController.clear();
+                      });
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: bgColor,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: borderColor,
+                          width: isCurrentQuestion ? 2.5 : 1.5,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          '${i + 1}',
+                          style: TextStyle(
+                            fontWeight: isCurrentQuestion ? FontWeight.bold : FontWeight.w600,
+                            fontSize: 16,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _legendItem(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.3),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: color, width: 1.5),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+      ],
+    );
   }
 
   /// Show "Teach Me This Concept" dialog with topic detection

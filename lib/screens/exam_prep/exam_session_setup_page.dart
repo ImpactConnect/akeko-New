@@ -24,10 +24,13 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   String mode = 'Practice';
   String questionType = 'MCQ'; // MCQ or Theory
   String? selectedYear;
+  int durationMinutes = 30; // Default exam duration
   final _service = ExamPrepService();
   List<String> _availableYears = [];
   bool _loadingYears = true;
   bool _starting = false;
+
+  final List<int> _durationOptions = [15, 30, 45, 60, 90, 120];
 
   @override
   void initState() {
@@ -103,7 +106,15 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
             _buildSectionTitle('Mode', Icons.speed),
             const SizedBox(height: 12),
             _buildModeSelector(colorScheme, isDark),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
+
+            // Time Duration (only for Exam Simulation)
+            if (mode == 'Exam') ...[
+              _buildSectionTitle('Time Limit', Icons.timer),
+              const SizedBox(height: 12),
+              _buildDurationSelector(colorScheme, isDark),
+              const SizedBox(height: 24),
+            ],
 
             // Start Button
             _buildStartButton(colorScheme),
@@ -464,6 +475,112 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
     );
   }
 
+  Widget _buildDurationSelector(ColorScheme colorScheme, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.grey[850] : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                decoration: BoxDecoration(
+                  color: colorScheme.secondary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.timer, color: colorScheme.secondary, size: 24),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$durationMinutes',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: colorScheme.secondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text('minutes', style: TextStyle(fontSize: 16)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          // Duration chips
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: _durationOptions.map((mins) {
+              final isSelected = durationMinutes == mins;
+              return ChoiceChip(
+                label: Text('$mins min'),
+                selected: isSelected,
+                onSelected: (selected) {
+                  if (selected) setState(() => durationMinutes = mins);
+                },
+                selectedColor: colorScheme.secondary.withOpacity(0.2),
+                labelStyle: TextStyle(
+                  color: isSelected ? colorScheme.secondary : colorScheme.onSurface,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          // Custom duration input
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                'Or enter custom: ',
+                style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 80,
+                child: TextField(
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  decoration: InputDecoration(
+                    hintText: '1-180',
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    isDense: true,
+                  ),
+                  onChanged: (value) {
+                    final parsed = int.tryParse(value);
+                    if (parsed != null && parsed >= 1 && parsed <= 180) {
+                      setState(() => durationMinutes = parsed);
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'min',
+                style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStartButton(ColorScheme colorScheme) {
     return SizedBox(
       width: double.infinity,
@@ -536,6 +653,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
           'sessionId': sessionId,
           'year': selectedYear,
           'questionType': questionType,
+          'durationMinutes': mode == 'Exam' ? durationMinutes : null,
         },
       );
     } on FirebaseException catch (e) {
