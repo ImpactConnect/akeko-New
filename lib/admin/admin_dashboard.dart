@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'exam_prep/exam_prep_dashboard.dart';
 import 'mentorship/mentor_applications_view.dart';
+import 'opportunities/opportunities_management_view.dart';
 import 'admin_login_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -18,7 +19,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const ExamPrepDashboard(),
     const Center(child: Text('User Management (Coming Soon)')),
     const MentorApplicationsView(),
-    const Center(child: Text('Scholarships (Coming Soon)')),
+    const OpportunitiesManagementView(),
     const Center(child: Text('Settings (Coming Soon)')),
   ];
 
