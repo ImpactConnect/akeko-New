@@ -314,6 +314,18 @@ class MyApp extends StatelessWidget {
                 final year = args?['year'] as String?;
                 final durationMinutes = args?['durationMinutes'] as int?;
                 final providedQuestions = args?['questions'] as List<dynamic>?;
+                
+                // Resume parameters
+                final startIndex = args?['startIndex'] as int?;
+                final remainingSeconds = args?['remaining_seconds'] as int?;
+                final answeredIndicesRaw = args?['answered_indices'] as List?;
+                final answeredIndices = answeredIndicesRaw?.cast<int>();
+                final correctCount = args?['correct_count'] as int?;
+                final savedAnswersRaw = args?['savedAnswers'] as List?;
+                final savedAnswers = savedAnswersRaw
+                    ?.map((e) => Map<String, dynamic>.from(e as Map))
+                    .toList();
+                    
                 return MaterialPageRoute(
                   builder: (_) => ExamPrepQuestionPage(
                     exam: exam,
@@ -327,6 +339,12 @@ class MyApp extends StatelessWidget {
                     questions: providedQuestions
                         ?.map((e) => Map<String, dynamic>.from(e as Map))
                         .toList(),
+                    // Resume parameters
+                    startIndex: startIndex,
+                    remainingSeconds: remainingSeconds,
+                    answeredIndices: answeredIndices,
+                    correctCount: correctCount,
+                    savedAnswers: savedAnswers,
                   ),
                 );
               case AppRoutes.examPrepFocusPractice:

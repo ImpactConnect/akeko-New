@@ -20,6 +20,13 @@ class ExamPrepQuestionPage extends StatefulWidget {
   final String? year;
   final int? durationMinutes;
   final List<Map<String, dynamic>>? questions;
+  
+  // Resume parameters
+  final int? startIndex;
+  final int? remainingSeconds;
+  final List<int>? answeredIndices;
+  final int? correctCount;
+  final List<Map<String, dynamic>>? savedAnswers;
 
   const ExamPrepQuestionPage({
     super.key,
@@ -32,6 +39,12 @@ class ExamPrepQuestionPage extends StatefulWidget {
     this.year,
     this.durationMinutes,
     this.questions,
+    // Resume parameters
+    this.startIndex,
+    this.remainingSeconds,
+    this.answeredIndices,
+    this.correctCount,
+    this.savedAnswers,
   });
 
   @override
@@ -71,16 +84,45 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         ? []
         : widget.questions!;
     
-    // Initialize timer for Exam Simulation mode
+    // Apply resume parameters if provided (from navigation)
+    if (widget.startIndex != null && widget.startIndex! > 0) {
+      index = widget.startIndex!.clamp(0, widget.questionCount - 1);
+    }
+    if (widget.savedAnswers != null && widget.savedAnswers!.isNotEmpty) {
+      _answers.addAll(widget.savedAnswers!);
+    }
+    if (widget.answeredIndices != null) {
+      _answeredIndices.addAll(widget.answeredIndices!);
+    }
+    if (widget.correctCount != null) {
+      correctCount = widget.correctCount!;
+    }
+    
+    // Initialize timer value for Exam Simulation mode
     if (widget.mode.toLowerCase() == 'exam' && widget.durationMinutes != null) {
-      _remainingSeconds = widget.durationMinutes! * 60;
-      _startExamTimer();
+      // Use remaining seconds from resume if available, otherwise full duration
+      if (widget.remainingSeconds != null && widget.remainingSeconds! > 0) {
+        _remainingSeconds = widget.remainingSeconds!;
+        debugPrint('[ExamQuestion] Resumed with $_remainingSeconds seconds remaining');
+      } else {
+        _remainingSeconds = widget.durationMinutes! * 60;
+      }
     }
     
     if (_questions.isEmpty) {
       _fetchQuestions();
-    } else {
+    } else if (widget.startIndex == null) {
+      // Only call resume from Firestore if we didn't get resume data from navigation
       _resumeIfNeeded();
+    }
+    
+    // Start timer after a brief delay
+    if (widget.mode.toLowerCase() == 'exam' && widget.durationMinutes != null) {
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (mounted && _examTimer == null && _remainingSeconds > 0) {
+          _startExamTimer();
+        }
+      });
     }
   }
 
@@ -230,9 +272,57 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   Future<void> _resumeIfNeeded() async {
     final sessionId = widget.sessionId;
     if (sessionId == null) return;
+    
+    // Get full session data to restore timer and progress
+    final sessionData = await _service.getSession(sessionId: sessionId);
     final saved = await _service.getSavedIndex(sessionId: sessionId);
+    
     if (!mounted) return;
-    setState(() => index = saved.clamp(0, widget.questionCount - 1));
+    
+    setState(() {
+      index = saved.clamp(0, widget.questionCount - 1);
+      
+      // Restore timer from saved state if paused
+      if (sessionData != null) {
+        final savedRemainingSeconds = sessionData['remaining_seconds'] as int?;
+        final savedStatus = sessionData['status'] as String?;
+        
+        if (savedRemainingSeconds != null && savedRemainingSeconds > 0 && savedStatus == 'paused') {
+          // Use saved remaining time instead of full duration
+          _remainingSeconds = savedRemainingSeconds;
+          debugPrint('[ExamQuestion] Restored timer: $_remainingSeconds seconds');
+        }
+        
+        // Restore answered indices
+        final savedAnsweredIndices = sessionData['answered_indices'] as List?;
+        if (savedAnsweredIndices != null) {
+          _answeredIndices.clear();
+          _answeredIndices.addAll(savedAnsweredIndices.cast<int>());
+          debugPrint('[ExamQuestion] Restored answered indices: ${_answeredIndices.length}');
+        }
+        
+        // Restore correct count
+        final savedCorrectCount = sessionData['correct_count'] as int?;
+        if (savedCorrectCount != null) {
+          correctCount = savedCorrectCount;
+          debugPrint('[ExamQuestion] Restored correct count: $correctCount');
+        }
+        
+        // Restore answers list
+        final savedAnswers = sessionData['answers'] as List?;
+        if (savedAnswers != null && savedAnswers.isNotEmpty) {
+          _answers.clear();
+          _answers.addAll(savedAnswers.map((e) => Map<String, dynamic>.from(e as Map)));
+          debugPrint('[ExamQuestion] Restored answers: ${_answers.length}');
+        }
+      }
+    });
+    
+    // Start/restart timer if we have remaining time
+    if (widget.mode.toLowerCase() == 'exam' && _remainingSeconds > 0 && _examTimer == null) {
+      _startExamTimer();
+    }
+    
     // Save questions to session for export if not already
     if (!_savedQuestionsOnce && _questions.isNotEmpty) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -423,6 +513,26 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
     return WillPopScope(
       onWillPop: () async {
+        // In exam mode, show confirmation dialog
+        if (isExamMode && widget.durationMinutes != null) {
+          final shouldExit = await _showExitConfirmationDialog();
+          if (shouldExit == true) {
+            // Pause timer and save progress with remaining time
+            _examTimer?.cancel();
+            await _saveProgressWithTimer();
+            // Navigate to exam intro page instead of just popping
+            if (mounted) {
+              Navigator.pushNamedAndRemoveUntil(
+                context,
+                AppRoutes.examPrepIntro,
+                (route) => false,
+              );
+            }
+            return false; // We handle navigation ourselves
+          }
+          return false;
+        }
+        // Practice mode - just save progress
         await _saveProgress(index);
         return true;
       },
@@ -822,7 +932,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               correctCount += 1;
                             }
                             if (index + 1 >= totalCount) {
-                              // Finish Exam
+                              // Finish Exam - cancel timer first to prevent auto-submit
+                              _examTimer?.cancel();
+                              
                               final uid =
                                   FirebaseAuth.instance.currentUser?.uid;
                               final sessionId = widget.sessionId;
@@ -971,9 +1083,112 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
   @override
   void dispose() {
+    // Auto-save progress with timer if exam mode and still has time
+    if (widget.mode.toLowerCase() == 'exam' && _remainingSeconds > 0) {
+      _saveProgressWithTimer();
+    }
     _examTimer?.cancel();
     _theoryController.dispose();
     super.dispose();
+  }
+
+  /// Show exit confirmation dialog for exam mode
+  Future<bool?> _showExitConfirmationDialog() async {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.pause_circle_outline, color: Colors.orange.shade700, size: 48),
+        title: const Text('Pause Exam?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Are you sure you want to exit?'),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.timer, size: 18, color: Colors.blue),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Time remaining: ${_formatTimer(_remainingSeconds)}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline, size: 18, color: Colors.green),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Answered: ${_answeredIndices.length}/${_questions.length} questions',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Your progress and timer will be saved. You can resume later.',
+              style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Continue Exam'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange.shade700,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Pause & Exit'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Save progress including remaining timer for resume
+  Future<void> _saveProgressWithTimer() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final sessionId = widget.sessionId;
+    if (uid == null || sessionId == null) return;
+
+    try {
+      await _service.saveSessionData(
+        sessionId: sessionId,
+        uid: uid,
+        answers: _answers,
+        extra: {
+          'current_index': index,
+          'remaining_seconds': _remainingSeconds,
+          'answered_indices': _answeredIndices.toList(),
+          'correct_count': correctCount,
+          'paused_at': DateTime.now().toIso8601String(),
+          'status': 'paused',
+          'session_type': 'exam_prep', // For routing on resume
+          'mode': widget.mode,
+        },
+      );
+      debugPrint('[ExamQuestion] Saved progress with timer: $_remainingSeconds seconds remaining');
+    } catch (e) {
+      debugPrint('[ExamQuestion] Failed to save progress with timer: $e');
+    }
   }
 
   /// Show question navigation grid as a bottom sheet

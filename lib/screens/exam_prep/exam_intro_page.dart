@@ -324,19 +324,81 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                             );
                                             final savedAnswers = sessionData['answers'] as List?;
                                             final currentIndex = (sessionData['current_index'] as num?)?.toInt() ?? 0;
+                                            final savedMode = sessionData['mode'] as String? ?? s['mode'] as String? ?? 'Practice';
+                                            final remainingSeconds = (sessionData['remaining_seconds'] as num?)?.toInt();
+                                            final answeredIndices = sessionData['answered_indices'] as List?;
+                                            final correctCount = (sessionData['correct_count'] as num?)?.toInt();
+                                            final exam = s['exam'] as String? ?? 'WAEC';
+                                            final subject = s['subject'] as String? ?? 'Subject';
+                                            final year = s['year'] as String?;
+                                            final questionType = sessionData['question_type'] as String?;
+                                            
+                                            // Calculate duration from remaining seconds
+                                            final durationMinutes = remainingSeconds != null ? ((remainingSeconds / 60).ceil()) : null;
                                             
                                             if (questions.isNotEmpty && mounted) {
-                                              Navigator.pushNamed(
-                                                context,
-                                                AppRoutes.examPrepNoteQuestions,
-                                                arguments: {
-                                                  'questions': questions,
-                                                  'subject': s['subject'],
-                                                  'sessionId': sessionId,
-                                                  'startIndex': currentIndex,
-                                                  'savedAnswers': savedAnswers,
-                                                },
-                                              );
+                                              // Determine which route to use:
+                                              // 1. If session has remaining_seconds or was in 'Exam' mode with timer, use ExamPrepQuestionPage
+                                              // 2. Check session_type field if saved
+                                              // 3. Fallback: check exam name pattern (WAEC, JAMB, etc.)
+                                              final sessionType = sessionData['session_type'] as String?;
+                                              final hasTimerData = remainingSeconds != null && remainingSeconds > 0;
+                                              final isExamMode = savedMode.toLowerCase() == 'exam';
+                                              
+                                              // If it's an exam-type session (has timer OR recognized exam pattern OR session_type is 'exam_prep')
+                                              final isExamTypeByName = exam.toUpperCase().contains('WAEC') || 
+                                                                       exam.toUpperCase().contains('JAMB') ||
+                                                                       exam.toUpperCase().contains('NECO') ||
+                                                                       exam.toUpperCase().contains('GCE') ||
+                                                                       exam.toUpperCase().contains('BECE');
+                                              final useExamRoute = sessionType == 'exam_prep' || 
+                                                                   isExamTypeByName ||
+                                                                   (isExamMode && hasTimerData);
+                                              
+                                              debugPrint('[Resume] exam=$exam, mode=$savedMode, hasTimer=$hasTimerData, useExamRoute=$useExamRoute');
+                                              
+                                              if (useExamRoute) {
+                                                // Use ExamPrepQuestionPage for exam-type sessions
+                                                Navigator.pushNamed(
+                                                  context,
+                                                  AppRoutes.examPrepQuestion,
+                                                  arguments: {
+                                                    'exam': exam,
+                                                    'subject': subject,
+                                                    'questionCount': questions.length,
+                                                    'year': year,
+                                                    'sessionId': sessionId,
+                                                    'mode': savedMode,
+                                                    'durationMinutes': isExamMode ? durationMinutes : null,
+                                                    'questions': questions,
+                                                    'questionType': questionType,
+                                                    // Pass resume data
+                                                    'startIndex': currentIndex,
+                                                    'savedAnswers': savedAnswers,
+                                                    'remaining_seconds': remainingSeconds,
+                                                    'answered_indices': answeredIndices,
+                                                    'correct_count': correctCount,
+                                                  },
+                                                );
+                                              } else {
+                                                // Use NoteQuestionPage for custom/notes sessions
+                                                Navigator.pushNamed(
+                                                  context,
+                                                  AppRoutes.examPrepNoteQuestions,
+                                                  arguments: {
+                                                    'questions': questions,
+                                                    'subject': subject,
+                                                    'sessionId': sessionId,
+                                                    'mode': savedMode,
+                                                    'durationMinutes': isExamMode ? durationMinutes : null,
+                                                    'startIndex': currentIndex,
+                                                    'savedAnswers': savedAnswers,
+                                                    'remaining_seconds': remainingSeconds,
+                                                    'answered_indices': answeredIndices,
+                                                    'correct_count': correctCount,
+                                                  },
+                                                );
+                                              }
                                             }
                                           }
                                         }
