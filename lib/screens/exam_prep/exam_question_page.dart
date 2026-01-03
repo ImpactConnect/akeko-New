@@ -509,7 +509,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         ? <String>[]
         : List<String>.from((providedOptions as List).map((e) => e.toString()));
     final isExamMode = widget.mode.toLowerCase() == 'exam';
-    final mediaUrl = current['media_url'] as String?;
+    // Support multiple possible field names for question images
+    final mediaUrl = (current['media_url'] as String?) ?? 
+                     (current['image_url'] as String?) ?? 
+                     (current['imageUrl'] as String?) ?? 
+                     (current['image'] as String?);
 
     return WillPopScope(
       onWillPop: () async {

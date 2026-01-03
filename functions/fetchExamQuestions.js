@@ -3,6 +3,15 @@ const admin = require("firebase-admin");
 
 const db = admin.firestore();
 
+// Fisher-Yates shuffle algorithm
+function shuffleArray(array) {
+    for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+    }
+    return array;
+}
+
 exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
     console.log("[FetchQuestions] Function invoked");
     console.log("[FetchQuestions] Request data:", JSON.stringify(request.data));
@@ -14,7 +23,8 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
         throw new Error("Missing required fields: exam_type, subject");
     }
 
-    console.log("[FetchQuestions] Params - exam_type:", exam_type, "subject:", subject, "year:", year, "limit:", limit);
+    const isAllYears = !year || year === "all" || year === null;
+    console.log("[FetchQuestions] Params - exam_type:", exam_type, "subject:", subject, "year:", year, "limit:", limit, "isAllYears:", isAllYears);
 
     try {
         // Path: past_questions/{exam_type}/{subject}/{questionId}
@@ -25,32 +35,59 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             .doc(exam_type)
             .collection(subject);
 
-        if (year && year !== "all") {
+        // Filter by year if specific year selected
+        if (!isAllYears) {
             console.log("[FetchQuestions] Filtering by year:", year);
             query = query.where("year", "==", year);
         }
 
+        // Filter by question type if specified
         if (request.data.type && request.data.type !== "all") {
             const qType = request.data.type;
             console.log("[FetchQuestions] Filtering by type:", qType);
             query = query.where("type", "==", qType);
         }
 
-        // Note: orderBy with where on different fields requires composite index
-        // Only orderBy if not filtering by year, otherwise just limit
-        if (!year || year === "all") {
-            query = query.orderBy("createdAt", "desc");
+        let questions;
+
+        if (isAllYears) {
+            // For "all years" mode: fetch more questions and shuffle for random selection
+            const fetchLimit = Math.min(limit * 3, 100); // Fetch 3x requested or max 100
+            query = query.limit(fetchLimit);
+
+            console.log("[FetchQuestions] All years mode - fetching", fetchLimit, "for randomization");
+            const snapshot = await query.get();
+            console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
+
+            let allQuestions = snapshot.docs.map((doc) => ({
+                id: doc.id,
+                ...doc.data(),
+            }));
+
+            // Shuffle and take the requested limit
+            allQuestions = shuffleArray(allQuestions);
+            questions = allQuestions.slice(0, limit);
+
+            // Log year distribution for debugging
+            const yearDistribution = {};
+            questions.forEach(q => {
+                yearDistribution[q.year] = (yearDistribution[q.year] || 0) + 1;
+            });
+            console.log("[FetchQuestions] Year distribution in result:", JSON.stringify(yearDistribution));
+
+        } else {
+            // For specific year: just fetch and return
+            query = query.limit(limit);
+
+            console.log("[FetchQuestions] Executing query...");
+            const snapshot = await query.get();
+            console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
+
+            questions = snapshot.docs.map((doc) => ({
+                id: doc.id,
+                ...doc.data(),
+            }));
         }
-        query = query.limit(limit);
-
-        console.log("[FetchQuestions] Executing query...");
-        const snapshot = await query.get();
-        console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
-
-        const questions = snapshot.docs.map((doc) => ({
-            id: doc.id,
-            ...doc.data(),
-        }));
 
         console.log("[FetchQuestions] SUCCESS! Returning", questions.length, "questions");
 
@@ -66,3 +103,4 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
         throw new Error(`Fetch failed: ${error.message}`);
     }
 });
+

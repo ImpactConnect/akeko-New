@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
@@ -337,9 +338,30 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: _buildRichContent(
-                      (current['question'] ?? current['question_text'] ?? 'Question unavailable').toString().trim(),
-                      style: Theme.of(context).textTheme.titleMedium,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Show image if available
+                        if (_getImageUrl(current) != null && _getImageUrl(current)!.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxHeight: 250),
+                                child: CachedNetworkImage(
+                                  imageUrl: _getImageUrl(current)!,
+                                  placeholder: (context, url) => const CircularProgressIndicator(),
+                                  errorWidget: (context, url, error) => const Icon(Icons.broken_image, size: 50, color: Colors.grey),
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          ),
+                        _buildRichContent(
+                          (current['question'] ?? current['question_text'] ?? 'Question unavailable').toString().trim(),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -849,6 +871,14 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
         },
       ),
     );
+  }
+
+  /// Helper to get image URL from question with multiple field name support
+  String? _getImageUrl(Map<String, dynamic> question) {
+    return (question['media_url'] as String?) ?? 
+           (question['image_url'] as String?) ?? 
+           (question['imageUrl'] as String?) ?? 
+           (question['image'] as String?);
   }
 
   Future<void> _navigateToTutor(String questionText, String topic, List<String> opts) async {
