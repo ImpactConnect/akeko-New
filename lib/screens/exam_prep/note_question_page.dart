@@ -9,6 +9,7 @@ import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/zoomable_image_widget.dart';
 
 class ExamPrepNoteQuestionPage extends StatefulWidget {
   const ExamPrepNoteQuestionPage({super.key});
@@ -346,14 +347,9 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                           Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxHeight: 250),
-                                child: CachedNetworkImage(
-                                  imageUrl: _getImageUrl(current)!,
-                                  placeholder: (context, url) => const CircularProgressIndicator(),
-                                  errorWidget: (context, url, error) => const Icon(Icons.broken_image, size: 50, color: Colors.grey),
-                                  fit: BoxFit.contain,
-                                ),
+                              child: ZoomableImageWidget(
+                                imageUrl: _getImageUrl(current)!,
+                                maxHeight: 250,
                               ),
                             ),
                           ),

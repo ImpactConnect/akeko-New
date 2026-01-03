@@ -79,9 +79,10 @@ service cloud.firestore {
         allow read, write: if isSignedIn() && request.auth.uid == uid;
       }
 
-      // Career Assessments per user (owner-only)
+      // Career Assessments per user (owner-only, admin can read)
       match /career_assessments/{assessmentId} {
-        allow read, create, update, delete: if isSignedIn() && request.auth.uid == uid;
+        allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+        allow create, update, delete: if isSignedIn() && request.auth.uid == uid;
 
         // Shortlist generation sessions under an assessment (owner-only)
         match /shortlist_sessions/{sessionId} {
@@ -132,10 +133,11 @@ service cloud.firestore {
         allow delete: if isSignedIn() && request.auth.uid == uid;
       }
 
-      // AI Tutor sessions per user (owner-only)
+      // AI Tutor sessions per user (owner-only, admin can read)
       match /tutor_sessions/{sessionId} {
-        // Owner can read and create their own sessions
-        allow read, create: if isSignedIn() && request.auth.uid == uid;
+        // Owner can read and create their own sessions, admins can read
+        allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+        allow create: if isSignedIn() && request.auth.uid == uid;
 
         // Owner can update/delete their own sessions
         allow update, delete: if isSignedIn() && request.auth.uid == uid;
@@ -208,9 +210,10 @@ service cloud.firestore {
       }
     }
 
-    // Saved opportunities (bookmarks) per user
+    // Saved opportunities (bookmarks) per user (owner can read/write, admin can read)
     match /users/{userId}/saved_opportunities/{savedId} {
-      allow read, create, delete: if isSignedIn() && userId == request.auth.uid;
+      allow read: if isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow create, delete: if isSignedIn() && userId == request.auth.uid;
       allow update: if false;
     }
 

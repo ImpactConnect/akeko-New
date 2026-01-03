@@ -1,0 +1,1066 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:intl/intl.dart';
+
+/// Admin view for managing users and viewing their activities
+class UsersManagementView extends StatefulWidget {
+  const UsersManagementView({super.key});
+
+  @override
+  State<UsersManagementView> createState() => _UsersManagementViewState();
+}
+
+class _UsersManagementViewState extends State<UsersManagementView> {
+  final _db = FirebaseFirestore.instance;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+  String? _roleFilter;
+  String? _selectedUserId;
+  Map<String, dynamic>? _selectedUserData;
+  Map<String, dynamic>? _selectedMentorData; // Mentor profile from mentors collection
+  bool _loadingMentorData = false;
+
+  final List<String> _roles = ['All', 'student', 'mentor', 'admin'];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Row(
+        children: [
+          // Users list panel
+          Expanded(
+            flex: 2,
+            child: Column(
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  color: Colors.grey.shade100,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.people, size: 28, color: Colors.deepPurple),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Users Management',
+                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _searchController,
+                              decoration: InputDecoration(
+                                hintText: 'Search by name or email...',
+                                prefixIcon: const Icon(Icons.search),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              onChanged: (val) => setState(() => _searchQuery = val.toLowerCase()),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: _roleFilter,
+                              decoration: InputDecoration(
+                                labelText: 'Role',
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              items: _roles.map((role) {
+                                return DropdownMenuItem(
+                                  value: role == 'All' ? null : role,
+                                  child: Text(role.capitalize()),
+                                );
+                              }).toList(),
+                              onChanged: (val) => setState(() => _roleFilter = val),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                // Users list
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot>(
+                    stream: _db.collection('users').snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                        return Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.people_outline, size: 64, color: Colors.grey.shade400),
+                              const SizedBox(height: 16),
+                              Text(
+                                'No users found',
+                                style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      // Filter users
+                      var docs = snapshot.data!.docs.where((doc) {
+                        final data = doc.data() as Map<String, dynamic>;
+                        final name = (data['fullName'] ?? data['displayName'] ?? '').toString().toLowerCase();
+                        final email = (data['email'] ?? '').toString().toLowerCase();
+                        final role = data['role']?.toString() ?? 'student';
+
+                        // Search filter
+                        if (_searchQuery.isNotEmpty &&
+                            !name.contains(_searchQuery) &&
+                            !email.contains(_searchQuery)) {
+                          return false;
+                        }
+
+                        // Role filter
+                        if (_roleFilter != null && role != _roleFilter) {
+                          return false;
+                        }
+
+                        return true;
+                      }).toList();
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              '${docs.length} users',
+                              style: TextStyle(color: Colors.grey.shade600),
+                            ),
+                          ),
+                          Expanded(
+                            child: ListView.builder(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: docs.length,
+                              itemBuilder: (context, index) {
+                                final doc = docs[index];
+                                final data = doc.data() as Map<String, dynamic>;
+                                return _buildUserListItem(doc.id, data);
+                              },
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const VerticalDivider(width: 1),
+          // User details panel
+          Expanded(
+            flex: 3,
+            child: _selectedUserId == null
+                ? Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.person_search, size: 80, color: Colors.grey.shade300),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Select a user to view details',
+                          style: TextStyle(fontSize: 18, color: Colors.grey.shade500),
+                        ),
+                      ],
+                    ),
+                  )
+                : _buildUserDetailsPanel(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUserListItem(String id, Map<String, dynamic> data) {
+    final name = data['fullName']?.toString() ?? data['displayName']?.toString() ?? 'Unknown';
+    final email = data['email']?.toString() ?? '';
+    final role = data['role']?.toString() ?? 'student';
+    final profileImage = data['profileImage']?.toString() ?? data['photoURL']?.toString();
+    final isSelected = _selectedUserId == id;
+    final createdAt = data['createdAt'];
+    String joinedStr = '';
+    if (createdAt != null) {
+      final date = createdAt is Timestamp ? createdAt.toDate() : DateTime.tryParse(createdAt.toString());
+      if (date != null) {
+        joinedStr = 'Joined ${DateFormat('MMM dd, yyyy').format(date)}';
+      }
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: isSelected ? 3 : 1,
+      color: isSelected ? Colors.deepPurple.shade50 : null,
+      child: InkWell(
+        onTap: () => _selectUser(id, data),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.grey.shade200,
+                backgroundImage: profileImage != null && profileImage.isNotEmpty
+                    ? NetworkImage(profileImage)
+                    : null,
+                onBackgroundImageError: profileImage != null && profileImage.isNotEmpty
+                    ? (_, __) {}
+                    : null,
+                child: profileImage == null || profileImage.isEmpty
+                    ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?')
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      email,
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (joinedStr.isNotEmpty)
+                      Text(
+                        joinedStr,
+                        style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                      ),
+                  ],
+                ),
+              ),
+              _roleChip(role),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _roleChip(String role) {
+    Color color;
+    switch (role.toLowerCase()) {
+      case 'admin':
+        color = Colors.red;
+        break;
+      case 'mentor':
+        color = Colors.blue;
+        break;
+      default:
+        color = Colors.green;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withOpacity(0.5)),
+      ),
+      child: Text(
+        role.capitalize(),
+        style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  Widget _buildUserDetailsPanel() {
+    final data = _selectedUserData!;
+    final name = data['fullName']?.toString() ?? data['displayName']?.toString() ?? 'Unknown';
+    final email = data['email']?.toString() ?? '';
+    final role = data['role']?.toString() ?? 'student';
+    final profileImage = data['profileImage']?.toString() ?? data['photoURL']?.toString();
+    final verified = data['verified'] == true;
+
+    return DefaultTabController(
+      length: 3,
+      child: Column(
+        children: [
+          // User header
+          Container(
+            padding: const EdgeInsets.all(20),
+            color: Colors.grey.shade50,
+            child: Row(
+              children: [
+              CircleAvatar(
+                  radius: 40,
+                  backgroundColor: Colors.grey.shade200,
+                  backgroundImage: profileImage != null && profileImage.isNotEmpty
+                      ? NetworkImage(profileImage)
+                      : null,
+                  onBackgroundImageError: profileImage != null && profileImage.isNotEmpty
+                      ? (_, __) {}
+                      : null,
+                  child: profileImage == null || profileImage.isEmpty
+                      ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: const TextStyle(fontSize: 32))
+                      : null,
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (verified) ...[
+                            const SizedBox(width: 8),
+                            const Icon(Icons.verified, color: Colors.blue, size: 20),
+                          ],
+                        ],
+                      ),
+                      Text(email, style: TextStyle(color: Colors.grey.shade700)),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          _roleChip(role),
+                          const SizedBox(width: 12),
+                          if (data['institution'] != null)
+                            Flexible(
+                              child: Text(
+                                data['institution'].toString(),
+                                style: TextStyle(color: Colors.grey.shade600),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                // Actions
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (action) => _handleUserAction(action),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'toggle_role',
+                      child: Row(
+                        children: [
+                          Icon(role == 'admin' ? Icons.person : Icons.admin_panel_settings),
+                          const SizedBox(width: 8),
+                          Text(role == 'admin' ? 'Demote from Admin' : 'Promote to Admin'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'toggle_verified',
+                      child: Row(
+                        children: [
+                          Icon(verified ? Icons.cancel : Icons.verified),
+                          const SizedBox(width: 8),
+                          Text(verified ? 'Remove Verification' : 'Verify User'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete, color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('Delete User', style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          // Tabs
+          const TabBar(
+            labelColor: Colors.deepPurple,
+            tabs: [
+              Tab(text: 'Profile', icon: Icon(Icons.person)),
+              Tab(text: 'Activities', icon: Icon(Icons.timeline)),
+              Tab(text: 'Sessions', icon: Icon(Icons.school)),
+            ],
+          ),
+          // Tab content
+          Expanded(
+            child: TabBarView(
+              children: [
+                _buildProfileTab(data),
+                _buildActivitiesTab(),
+                _buildSessionsTab(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfileTab(Map<String, dynamic> data) {
+    // Merge mentor data if available
+    final mergedData = {...data};
+    if (_selectedMentorData != null) {
+      mergedData.addAll(_selectedMentorData!);
+    }
+    
+    final role = data['role']?.toString() ?? 'student';
+    final isMentor = role == 'mentor';
+    
+    if (_loadingMentorData) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('Personal Information'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  _infoRow('Gender', mergedData['gender']),
+                  _infoRow('Country', mergedData['country']),
+                  _infoRow('State', mergedData['state']),
+                  _infoRow('Date of Birth', mergedData['dateOfBirth']),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          _sectionTitle('Education'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  _infoRow('Education Level', mergedData['educationLevel'] ?? mergedData['careerLevel']),
+                  _infoRow('Institution', mergedData['institution']),
+                  _infoRow('Course', mergedData['course']),
+                  _infoRow('Qualification', mergedData['qualification']),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          
+          // Mentor-specific sections
+          if (isMentor && _selectedMentorData != null) ...[
+            _sectionTitle('Mentor Profile'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    _infoRow('Experience', _selectedMentorData!['experienceRange']),
+                    _infoRow('Rating', _selectedMentorData!['rating']?.toString()),
+                    _infoRow('Total Mentees', _selectedMentorData!['totalMentees']?.toString()),
+                    _infoRow('Sessions Completed', _selectedMentorData!['sessionsCompleted']?.toString()),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (_selectedMentorData!['expertise'] != null) ...[
+              _sectionTitle('Areas of Expertise'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: (_selectedMentorData!['expertise'] as List? ?? [])
+                        .map((s) => Chip(
+                              label: Text(s.toString()),
+                              backgroundColor: Colors.blue.shade50,
+                            ))
+                        .toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+            if (_selectedMentorData!['mentorshipFocus'] != null) ...[
+              _sectionTitle('Mentorship Focus'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: (_selectedMentorData!['mentorshipFocus'] as List? ?? [])
+                        .map((s) => Chip(
+                              label: Text(s.toString()),
+                              backgroundColor: Colors.purple.shade50,
+                            ))
+                        .toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+          ],
+          
+          if (mergedData['bio'] != null && mergedData['bio'].toString().isNotEmpty) ...[
+            _sectionTitle('Bio'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(mergedData['bio'].toString()),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (mergedData['achievements'] != null && mergedData['achievements'].toString().isNotEmpty) ...[
+            _sectionTitle('Achievements'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(mergedData['achievements'].toString()),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (mergedData['skills'] != null && mergedData['skills'] is List && (mergedData['skills'] as List).isNotEmpty) ...[
+            _sectionTitle('Skills'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: (mergedData['skills'] as List)
+                      .map((s) => Chip(label: Text(s.toString())))
+                      .toList(),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _selectUser(String id, Map<String, dynamic> data) async {
+    setState(() {
+      _selectedUserId = id;
+      _selectedUserData = data;
+      _selectedMentorData = null;
+      _loadingMentorData = data['role'] == 'mentor';
+    });
+    
+    // Load mentor profile if this is a mentor
+    if (data['role'] == 'mentor') {
+      try {
+        // Try to find mentor by mentorId field or userId
+        final mentorId = data['mentorId']?.toString() ?? id;
+        var mentorDoc = await _db.collection('mentors').doc(mentorId).get();
+        
+        if (!mentorDoc.exists) {
+          // Try querying by userId
+          final query = await _db.collection('mentors')
+              .where('userId', isEqualTo: id)
+              .limit(1)
+              .get();
+          if (query.docs.isNotEmpty) {
+            mentorDoc = query.docs.first;
+          }
+        }
+        
+        if (mentorDoc.exists && mounted) {
+          setState(() {
+            _selectedMentorData = mentorDoc.data();
+            _loadingMentorData = false;
+          });
+        } else if (mounted) {
+          setState(() => _loadingMentorData = false);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _loadingMentorData = false);
+        }
+      }
+    }
+  }
+
+  Widget _buildActivitiesTab() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _fetchUserActivities(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
+                const SizedBox(height: 16),
+                Text(
+                  'Error loading activities',
+                  style: TextStyle(color: Colors.grey.shade500),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  snapshot.error.toString(),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          );
+        }
+
+        final activities = snapshot.data ?? [];
+
+        if (activities.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.history, size: 64, color: Colors.grey.shade300),
+                const SizedBox(height: 16),
+                Text(
+                  'No activities recorded',
+                  style: TextStyle(color: Colors.grey.shade500),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: activities.length,
+          itemBuilder: (context, index) {
+            final activity = activities[index];
+            return _buildActivityItem(
+              icon: activity['icon'] as IconData,
+              iconColor: activity['color'] as Color,
+              title: activity['title'] as String,
+              subtitle: activity['subtitle'] as String,
+              timestamp: activity['timestamp'],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchUserActivities() async {
+    if (_selectedUserId == null) {
+      print('🔍 [Activities] No user selected');
+      return [];
+    }
+    
+    print('🔍 [Activities] Fetching for user: $_selectedUserId');
+    List<Map<String, dynamic>> activities = [];
+    
+    try {
+      // Fetch career assessments
+      print('🔍 [Activities] Querying career_assessments...');
+      final careerDocs = await _db
+          .collection('users')
+          .doc(_selectedUserId)
+          .collection('career_assessments')
+          .limit(10)
+          .get();
+      
+      print('🔍 [Activities] Found ${careerDocs.docs.length} career assessments');
+      for (var doc in careerDocs.docs) {
+        final data = doc.data();
+        print('🔍 [Activities] Career doc: ${doc.id} -> $data');
+        activities.add({
+          'icon': Icons.psychology,
+          'color': Colors.orange,
+          'title': 'Career Assessment',
+          'subtitle': data['careerPath']?.toString() ?? 'Assessment completed',
+          'timestamp': data['createdAt'] ?? data['created_at'],
+        });
+      }
+    } catch (e) {
+      print('❌ [Activities] Error fetching career_assessments: $e');
+    }
+    
+    try {
+      // Fetch saved opportunities
+      print('🔍 [Activities] Querying saved_opportunities...');
+      final savedDocs = await _db
+          .collection('users')
+          .doc(_selectedUserId)
+          .collection('saved_opportunities')
+          .limit(10)
+          .get();
+      
+      print('🔍 [Activities] Found ${savedDocs.docs.length} saved opportunities');
+      for (var doc in savedDocs.docs) {
+        final data = doc.data();
+        print('🔍 [Activities] Saved opp doc: ${doc.id} -> $data');
+        activities.add({
+          'icon': Icons.bookmark,
+          'color': Colors.blue,
+          'title': 'Saved Opportunity',
+          'subtitle': data['title']?.toString() ?? 'Opportunity saved',
+          'timestamp': data['savedAt'] ?? data['createdAt'],
+        });
+      }
+    } catch (e) {
+      print('❌ [Activities] Error fetching saved_opportunities: $e');
+    }
+    
+    // Sort by timestamp (newest first)
+    activities.sort((a, b) {
+      final aTime = a['timestamp'];
+      final bTime = b['timestamp'];
+      if (aTime == null && bTime == null) return 0;
+      if (aTime == null) return 1;
+      if (bTime == null) return -1;
+      final aDate = aTime is Timestamp ? aTime.toDate() : DateTime.tryParse(aTime.toString());
+      final bDate = bTime is Timestamp ? bTime.toDate() : DateTime.tryParse(bTime.toString());
+      if (aDate == null || bDate == null) return 0;
+      return bDate.compareTo(aDate);
+    });
+    
+    print('🔍 [Activities] Total activities found: ${activities.length}');
+    return activities;
+  }
+
+  Widget _buildSessionsTab() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _fetchUserSessions(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
+                const SizedBox(height: 16),
+                Text(
+                  'Error loading sessions',
+                  style: TextStyle(color: Colors.grey.shade500),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  snapshot.error.toString(),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          );
+        }
+
+        final sessions = snapshot.data ?? [];
+
+        if (sessions.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.school_outlined, size: 64, color: Colors.grey.shade300),
+                const SizedBox(height: 16),
+                Text(
+                  'No tutoring sessions found',
+                  style: TextStyle(color: Colors.grey.shade500),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: sessions.length,
+          itemBuilder: (context, index) {
+            return _buildSessionItem(sessions[index]);
+          },
+        );
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchUserSessions() async {
+    if (_selectedUserId == null) {
+      print('🔍 [Sessions] No user selected');
+      return [];
+    }
+    
+    print('🔍 [Sessions] Fetching for user: $_selectedUserId');
+    List<Map<String, dynamic>> sessions = [];
+    
+    try {
+      print('🔍 [Sessions] Querying tutor_sessions...');
+      final sessionDocs = await _db
+          .collection('users')
+          .doc(_selectedUserId)
+          .collection('tutor_sessions')
+          .limit(20)
+          .get();
+      
+      print('🔍 [Sessions] Found ${sessionDocs.docs.length} sessions');
+      for (var doc in sessionDocs.docs) {
+        final data = doc.data();
+        print('🔍 [Sessions] Session doc: ${doc.id} -> ${data.keys.toList()}');
+        sessions.add(data);
+      }
+    } catch (e) {
+      print('❌ [Sessions] Error fetching tutor_sessions: $e');
+    }
+    
+    print('🔍 [Sessions] Total sessions: ${sessions.length}');
+    return sessions;
+  }
+
+  Widget _buildActivityItem({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    dynamic timestamp,
+  }) {
+    String timeStr = '';
+    if (timestamp != null) {
+      final date = timestamp is Timestamp ? timestamp.toDate() : DateTime.tryParse(timestamp.toString());
+      if (date != null) {
+        timeStr = DateFormat('MMM dd, yyyy HH:mm').format(date);
+      }
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: iconColor.withOpacity(0.1),
+          child: Icon(icon, color: iconColor),
+        ),
+        title: Text(title),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(subtitle),
+            if (timeStr.isNotEmpty)
+              Text(timeStr, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSessionItem(Map<String, dynamic> data) {
+    final subject = data['subject']?.toString() ?? 'Unknown Subject';
+    final topic = data['topic']?.toString() ?? '';
+    final mode = data['mode']?.toString() ?? 'chat';
+    final createdAt = data['created_at'] ?? data['createdAt'];
+    String timeStr = '';
+    if (createdAt != null) {
+      final date = createdAt is Timestamp ? createdAt.toDate() : DateTime.tryParse(createdAt.toString());
+      if (date != null) {
+        timeStr = DateFormat('MMM dd, yyyy HH:mm').format(date);
+      }
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: Colors.deepPurple.shade50,
+          child: Icon(
+            mode == 'voice' ? Icons.mic : Icons.chat,
+            color: Colors.deepPurple,
+          ),
+        ),
+        title: Text(subject),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (topic.isNotEmpty) Text(topic),
+            if (timeStr.isNotEmpty)
+              Text(timeStr, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+          ],
+        ),
+        trailing: Text(
+          mode.capitalize(),
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          color: Colors.deepPurple,
+        ),
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, dynamic value) {
+    if (value == null || (value is String && value.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value.toString(),
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleUserAction(String action) async {
+    if (_selectedUserId == null) return;
+
+    switch (action) {
+      case 'toggle_role':
+        final currentRole = _selectedUserData?['role']?.toString() ?? 'student';
+        final newRole = currentRole == 'admin' ? 'student' : 'admin';
+        final confirmed = await _confirmDialog(
+          title: 'Change User Role',
+          content: 'Are you sure you want to change this user\'s role to $newRole?',
+        );
+        if (confirmed) {
+          await _db.collection('users').doc(_selectedUserId).update({'role': newRole});
+          setState(() {
+            _selectedUserData?['role'] = newRole;
+          });
+          _showSnackBar('User role updated to $newRole');
+        }
+        break;
+
+      case 'toggle_verified':
+        final currentVerified = _selectedUserData?['verified'] == true;
+        final newVerified = !currentVerified;
+        await _db.collection('users').doc(_selectedUserId).update({'verified': newVerified});
+        setState(() {
+          _selectedUserData?['verified'] = newVerified;
+        });
+        _showSnackBar(newVerified ? 'User verified' : 'User verification removed');
+        break;
+
+      case 'delete':
+        final confirmed = await _confirmDialog(
+          title: 'Delete User',
+          content: 'Are you sure you want to delete this user? This action cannot be undone.',
+          isDestructive: true,
+        );
+        if (confirmed) {
+          await _db.collection('users').doc(_selectedUserId).delete();
+          setState(() {
+            _selectedUserId = null;
+            _selectedUserData = null;
+          });
+          _showSnackBar('User deleted');
+        }
+        break;
+    }
+  }
+
+  Future<bool> _confirmDialog({
+    required String title,
+    required String content,
+    bool isDestructive = false,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isDestructive ? Colors.red : Colors.deepPurple,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+}
+
+extension StringExtension on String {
+  String capitalize() {
+    if (isEmpty) return this;
+    return '${this[0].toUpperCase()}${substring(1)}';
+  }
+}
