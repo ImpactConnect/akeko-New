@@ -691,6 +691,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 subject: widget.subject,
                                 options: opts,
                                 passage: current['passage'] as String?,
+                                imageUrl: mediaUrl,
                               );
                               if (mounted) setState(() => _busy = false);
                               if (!mounted) return;
@@ -796,6 +797,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 examType: widget.exam,
                                 passage: current['passage'] as String?,
                                 explanation: current['explanation'] as String?,
+                                imageUrl: mediaUrl,
                               );
                               if (mounted) setState(() => _busy = false);
                               final isCorrect = (feedback?['is_correct'] == true);
@@ -859,6 +861,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 examType: widget.exam,
                                 passage: current['passage'] as String?,
                                 explanation: current['explanation'] as String?,
+                                imageUrl: mediaUrl,
                               );
                               if (mounted) setState(() => _busy = false);
                               final isCorrect = (feedback?['is_correct'] == true);
@@ -1361,6 +1364,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               question: questionText,
               subject: widget.subject,
               options: opts,
+              imageUrl: (current['imageUrl'] as String?) ??
+                  (current['image_url'] as String?) ??
+                  (current['mediaUrl'] as String?),
             ).then((topic) {
               if (ctx.mounted) {
                 setDialogState(() {

@@ -16,7 +16,7 @@ exports.detectQuestionTopic = onCall(
         invoker: "public",
     },
     async (request) => {
-        const { question, subject, options } = request.data;
+        const { question, subject, options, imageUrl } = request.data;
 
         if (!question) {
             throw new HttpsError("invalid-argument", "question is required");
@@ -37,16 +37,35 @@ Rules:
         if (options?.length) {
             userPrompt += `\n\nOptions:\n${options.join("\n")}`;
         }
+        if (imageUrl) {
+            userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze it to identify the topic.`;
+        }
 
         console.log("[detectQuestionTopic] Processing question:", question.substring(0, 100));
+        console.log("[detectQuestionTopic] imageUrl:", imageUrl || "none");
 
         try {
+            // Build messages array - use vision if image is present
+            const messages = [
+                { role: "system", content: systemPrompt },
+            ];
+
+            if (imageUrl) {
+                // Use vision-capable message format
+                messages.push({
+                    role: "user",
+                    content: [
+                        { type: "text", text: userPrompt },
+                        { type: "image_url", image_url: { url: imageUrl, detail: "low" } },
+                    ],
+                });
+            } else {
+                messages.push({ role: "user", content: userPrompt });
+            }
+
             const completion = await openai.chat.completions.create({
-                model: "gpt-4o-mini",
-                messages: [
-                    { role: "system", content: systemPrompt },
-                    { role: "user", content: userPrompt },
-                ],
+                model: imageUrl ? "gpt-4o" : "gpt-4o-mini", // Use gpt-4o for vision
+                messages: messages,
                 max_tokens: 50,
                 temperature: 0.3,
             });

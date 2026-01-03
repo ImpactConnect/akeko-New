@@ -373,6 +373,8 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                               final text = await _ai.explainQuestion(
                                 question: (current['question'] ?? current['question_text'] ?? '').toString(),
                                 subject: subject,
+                                options: opts,
+                                imageUrl: _getImageUrl(current),
                               );
                               if (mounted) setState(() => _busy = false);
                               _showMarkdownDialog(
@@ -495,6 +497,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                 studentAnswer: selectedOption!,
                                 subject: subject,
                                 examType: 'Custom',
+                                imageUrl: _getImageUrl(current),
                               );
                               if (mounted) setState(() => _busy = false);
 
@@ -579,6 +582,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
                                 studentAnswer: _theoryController.text.trim(),
                                 subject: subject,
                                 examType: 'Custom',
+                                imageUrl: _getImageUrl(current),
                               );
                               if (mounted) setState(() => _busy = false);
 
@@ -765,6 +769,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
               question: questionText,
               subject: subject,
               options: opts,
+              imageUrl: _getImageUrl(current),
             ).then((topic) {
               if (ctx.mounted) {
                 setDialogState(() {

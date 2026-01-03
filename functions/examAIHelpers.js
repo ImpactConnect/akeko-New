@@ -43,7 +43,7 @@ exports.examHint = onCall(
         invoker: "public",
     },
     async (request) => {
-        const { question, options, subject, passage } = request.data;
+        const { question, options, subject, passage, imageUrl } = request.data;
 
         if (!question) {
             throw new HttpsError("invalid-argument", "question is required");
@@ -61,7 +61,7 @@ exports.examHint = onCall(
             userPrompt = fillTemplate(firestorePrompt, {
                 subject: subject || "exam",
                 question: question,
-                options: options?.join("\n") || "(No options provided)",
+                options: options?.join("\\n") || "(No options provided)",
                 passage: passage || "",
             });
         } else {
@@ -76,17 +76,38 @@ exports.examHint = onCall(
         // FORCE plain text instruction
         userPrompt += `\n\nIMPORTANT: Provide the response in PLAIN TEXT. Do NOT use JSON format. Use LaTeX with $ delimiters for math.`;
 
+        // If there's an image, add instruction to consider it
+        if (imageUrl) {
+            userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image and incorporate relevant visual elements into your hint.`;
+        }
+
         console.log("[examHint] systemPrompt:", systemPrompt);
         console.log("[examHint] userPrompt:", userPrompt);
+        console.log("[examHint] imageUrl:", imageUrl || "none");
 
         try {
+            // Build messages array - use vision if image is present
+            const messages = [
+                { role: "system", content: systemPrompt },
+            ];
+
+            if (imageUrl) {
+                // Use vision-capable message format
+                messages.push({
+                    role: "user",
+                    content: [
+                        { type: "text", text: userPrompt },
+                        { type: "image_url", image_url: { url: imageUrl, detail: "low" } },
+                    ],
+                });
+            } else {
+                messages.push({ role: "user", content: userPrompt });
+            }
+
             const completion = await openai.chat.completions.create({
-                model: "gpt-4o-mini",
-                messages: [
-                    { role: "system", content: systemPrompt },
-                    { role: "user", content: userPrompt },
-                ],
-                max_tokens: 300,
+                model: imageUrl ? "gpt-4o" : "gpt-4o-mini", // Use gpt-4o for vision
+                messages: messages,
+                max_tokens: 400,
                 temperature: 0.7,
             });
 
@@ -112,7 +133,7 @@ exports.examEvaluate = onCall(
         invoker: "public",
     },
     async (request) => {
-        const { question, options, correctAnswer, studentAnswer, subject, passage, explanation } = request.data;
+        const { question, options, correctAnswer, studentAnswer, subject, passage, explanation, imageUrl } = request.data;
 
         if (!question || !studentAnswer) {
             throw new HttpsError("invalid-argument", "question and studentAnswer are required");
@@ -179,16 +200,37 @@ exports.examEvaluate = onCall(
         // FORCE plain text instruction to override any Firestore prompt settings
         userPrompt += `\n\nIMPORTANT: Provide the response in PLAIN TEXT. Do NOT use JSON format. Do not use markdown code blocks. Use LaTeX with $ delimiters for math.`;
 
+        // If there's an image, add instruction to consider it
+        if (imageUrl) {
+            userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image when evaluating the answer.`;
+        }
+
         console.log("[examEvaluate] systemPrompt:", systemPrompt);
         console.log("[examEvaluate] userPrompt:", userPrompt);
+        console.log("[examEvaluate] imageUrl:", imageUrl || "none");
 
         try {
+            // Build messages array - use vision if image is present
+            const messages = [
+                { role: "system", content: systemPrompt },
+            ];
+
+            if (imageUrl) {
+                // Use vision-capable message format
+                messages.push({
+                    role: "user",
+                    content: [
+                        { type: "text", text: userPrompt },
+                        { type: "image_url", image_url: { url: imageUrl, detail: "low" } },
+                    ],
+                });
+            } else {
+                messages.push({ role: "user", content: userPrompt });
+            }
+
             const completion = await openai.chat.completions.create({
-                model: "gpt-4o-mini",
-                messages: [
-                    { role: "system", content: systemPrompt },
-                    { role: "user", content: userPrompt },
-                ],
+                model: imageUrl ? "gpt-4o" : "gpt-4o-mini", // Use gpt-4o for vision
+                messages: messages,
                 max_tokens: 500,
                 temperature: 0.5,
             });

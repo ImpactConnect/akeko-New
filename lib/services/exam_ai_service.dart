@@ -18,6 +18,7 @@ class ExamAIService {
     String? examType,
     String? passage,
     String? explanation,
+    String? imageUrl,
   }) async {
     // Debug: Log input parameters
     debugPrint('[ExamAI] ===== evaluateAnswer START =====');
@@ -39,6 +40,7 @@ class ExamAIService {
         'subject': subject,
         'passage': passage,
         'explanation': explanation,
+        if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
       };
       debugPrint('[ExamAI] Calling examEvaluate with payload: ${payload.keys}');
       
@@ -83,6 +85,7 @@ class ExamAIService {
     required String question,
     String? subject,
     List<String>? options,
+    String? imageUrl,
   }) async {
     try {
       final callable = FirebaseFunctions.instance.httpsCallable('detectQuestionTopic');
@@ -90,6 +93,7 @@ class ExamAIService {
         'question': question,
         'subject': subject,
         'options': options,
+        if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
       });
       final data = result.data as Map<String, dynamic>?;
       return data?['topic']?.toString() ?? subject ?? 'General Concepts';
@@ -205,6 +209,7 @@ class ExamAIService {
     String? topic,
     List<String>? options,
     String? passage,
+    String? imageUrl,
   }) async {
     // Try the new callable function first
     try {
@@ -214,6 +219,7 @@ class ExamAIService {
         'subject': subject,
         'options': options,
         'passage': passage,
+        if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
       });
       final data = result.data as Map<String, dynamic>?;
       final text = data?['text']?.toString() ?? '';
@@ -224,7 +230,12 @@ class ExamAIService {
 
     // Fallback to HTTP endpoint
     final url = Uri.parse(_base + Constants.examExplainQuestionEndpoint);
-    final payload = {'question': question, 'subject': subject, 'topic': topic};
+    final payload = {
+      'question': question,
+      'subject': subject,
+      'topic': topic,
+      if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+    };
     try {
       final res = await http.post(
         url,
