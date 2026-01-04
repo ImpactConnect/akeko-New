@@ -5,74 +5,72 @@ class QuickActionsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Quick Actions',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withAlpha(25),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.flash_on,
+                  color: theme.colorScheme.primary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                'Quick Actions',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
-          GridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 3,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 16,
-            childAspectRatio: 1.0,
+          Row(
             children: [
-              _QuickActionCard(
-                icon: Icons.people,
-                label: 'Find a Mentor',
-                color: const Color(0xFF6B46C1),
-                onTap: () {
-                  Navigator.pushNamed(context, '/mentor/list');
-                },
+              Expanded(
+                child: _QuickActionCard(
+                  icon: Icons.people_alt_rounded,
+                  label: 'Find a Mentor',
+                  subtitle: 'Connect with experts',
+                  gradient: const [Color(0xFF6B46C1), Color(0xFF9333EA)],
+                  onTap: () => Navigator.pushNamed(context, '/mentor/list'),
+                  isDark: isDark,
+                ),
               ),
-              _QuickActionCard(
-                icon: Icons.psychology,
-                label: 'AI Tutor',
-                color: const Color(0xFF0891B2),
-                onTap: () {
-                  Navigator.pushNamed(context, '/tutor/home');
-                },
+              const SizedBox(width: 12),
+              Expanded(
+                child: _QuickActionCard(
+                  icon: Icons.description_rounded,
+                  label: 'AI Resume',
+                  subtitle: 'Build your CV',
+                  gradient: const [Color(0xFFDC2626), Color(0xFFF97316)],
+                  onTap: () => Navigator.pushNamed(context, '/resume/builder'),
+                  isDark: isDark,
+                ),
               ),
-              _QuickActionCard(
-                icon: Icons.description,
-                label: 'AI Resume',
-                color: const Color(0xFFDC2626),
-                onTap: () {
-                  Navigator.pushNamed(context, '/resume/builder');
-                },
-              ),
-              _QuickActionCard(
-                icon: Icons.quiz,
-                label: 'AI Exam Prep',
-                color: const Color(0xFF059669),
-                onTap: () {
-                  Navigator.pushNamed(context, '/exam_prep/intro');
-                },
-              ),
-              _QuickActionCard(
-                icon: Icons.work,
-                label: 'AI Career Advisor',
-                color: const Color(0xFF7C3AED),
-                onTap: () {
-                  Navigator.pushNamed(context, '/assessment/intro');
-                },
-              ),
-              _QuickActionCard(
-                icon: Icons.forum,
-                label: 'Community',
-                color: const Color(0xFFDB2777),
-                onTap: () {
-                  Navigator.pushNamed(context, '/community');
-                },
+              const SizedBox(width: 12),
+              Expanded(
+                child: _QuickActionCard(
+                  icon: Icons.work_rounded,
+                  label: 'Career Advisor',
+                  subtitle: 'Get guidance',
+                  gradient: const [Color(0xFF7C3AED), Color(0xFFEC4899)],
+                  onTap: () => Navigator.pushNamed(context, '/assessment/intro'),
+                  isDark: isDark,
+                ),
               ),
             ],
           ),
@@ -85,49 +83,96 @@ class QuickActionsGrid extends StatelessWidget {
 class _QuickActionCard extends StatelessWidget {
   final IconData icon;
   final String label;
-  final Color color;
+  final String subtitle;
+  final List<Color> gradient;
   final VoidCallback onTap;
+  final bool isDark;
 
   const _QuickActionCard({
     required this.icon,
     required this.label,
-    required this.color,
+    required this.subtitle,
+    required this.gradient,
     required this.onTap,
+    required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              shape: BoxShape.circle,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(
+              colors: [
+                gradient[0].withAlpha(isDark ? 40 : 25),
+                gradient[1].withAlpha(isDark ? 30 : 15),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            child: Icon(
-              icon,
-              size: 28,
-              color: color,
+            border: Border.all(
+              color: gradient[0].withAlpha(isDark ? 60 : 40),
+              width: 1,
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.grey[800],
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: gradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: gradient[0].withAlpha(60),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  icon,
+                  size: 24,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isDark ? Colors.white : Colors.grey[800],
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  fontSize: 9,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

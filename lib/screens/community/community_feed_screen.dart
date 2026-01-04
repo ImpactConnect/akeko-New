@@ -178,6 +178,36 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
                   isSelected: _selectedFilter == 'Study Tips',
                   onTap: () => setState(() => _selectedFilter = 'Study Tips'),
                 ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Mentorship',
+                  isSelected: _selectedFilter == 'Mentorship',
+                  onTap: () => setState(() => _selectedFilter = 'Mentorship'),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Motivation',
+                  isSelected: _selectedFilter == 'Motivation',
+                  onTap: () => setState(() => _selectedFilter = 'Motivation'),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Events',
+                  isSelected: _selectedFilter == 'Events',
+                  onTap: () => setState(() => _selectedFilter = 'Events'),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Opportunities',
+                  isSelected: _selectedFilter == 'Opportunities',
+                  onTap: () => setState(() => _selectedFilter = 'Opportunities'),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'General',
+                  isSelected: _selectedFilter == 'General',
+                  onTap: () => setState(() => _selectedFilter = 'General'),
+                ),
               ],
             ),
           ),
@@ -754,6 +784,46 @@ class _PostCard extends StatelessWidget {
       case 'quiz':
         return [_QuizContent(data: data, postId: postId, currentUserId: currentUserId)];
 
+      case 'article':
+        return [
+          if (data['articleTitle'] != null) ...[
+            Text(
+              data['articleTitle'],
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                height: 1.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            data['text'] ?? '',
+            style: const TextStyle(
+              fontSize: 15,
+              height: 1.5,
+              color: Colors.black87,
+            ),
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(Icons.article_outlined, size: 14, color: Colors.grey[500]),
+              const SizedBox(width: 4),
+              Text(
+                'Article • Tap to read more',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[500],
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ];
+
       case 'text':
       default:
         return [
@@ -879,6 +949,9 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
   // Image post
   dynamic _selectedImage; // XFile from image_picker
   
+  // Article post
+  final _articleTitleController = TextEditingController();
+  
   // Poll
   final _pollQuestionController = TextEditingController();
   final List<TextEditingController> _pollOptionControllers = [
@@ -908,6 +981,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
   @override
   void dispose() {
     _textController.dispose();
+    _articleTitleController.dispose();
     _pollQuestionController.dispose();
     _quizQuestionController.dispose();
     _quizExplanationController.dispose();
@@ -993,6 +1067,34 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
             setState(() => _isPosting = false);
             return;
           }
+          // Check word limit for text posts (100 words max)
+          final wordCount = _textController.text.trim().split(RegExp(r'\s+')).length;
+          if (wordCount > 100) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Text posts are limited to 100 words. Use Article for longer content.')),
+            );
+            setState(() => _isPosting = false);
+            return;
+          }
+          postData['text'] = _textController.text.trim();
+          break;
+
+        case 'article':
+          if (_articleTitleController.text.trim().isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Please add an article title')),
+            );
+            setState(() => _isPosting = false);
+            return;
+          }
+          if (_textController.text.trim().isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Please write your article content')),
+            );
+            setState(() => _isPosting = false);
+            return;
+          }
+          postData['articleTitle'] = _articleTitleController.text.trim();
           postData['text'] = _textController.text.trim();
           break;
 
@@ -1152,6 +1254,13 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
                     ),
                     const SizedBox(width: 8),
                     _PostTypeChip(
+                      icon: Icons.article_outlined,
+                      label: 'Article',
+                      isSelected: _postType == 'article',
+                      onTap: () => setState(() => _postType = 'article'),
+                    ),
+                    const SizedBox(width: 8),
+                    _PostTypeChip(
                       icon: Icons.image,
                       label: 'Image',
                       isSelected: _postType == 'image',
@@ -1178,6 +1287,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
               
               // Content based on post type
               if (_postType == 'text') ..._buildTextPostUI(),
+              if (_postType == 'article') ..._buildArticlePostUI(),
               if (_postType == 'image') ..._buildImagePostUI(),
               if (_postType == 'poll') ..._buildPollPostUI(),
               if (_postType == 'quiz') ..._buildQuizPostUI(),
@@ -1189,29 +1299,15 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
-                children: [
-                  ChoiceChip(
-                    label: const Text('Career'),
-                    selected: _selectedCategory == 'Career',
-                    onSelected: (selected) {
-                      setState(() => _selectedCategory = selected ? 'Career' : null);
-                    },
-                  ),
-                  ChoiceChip(
-                    label: const Text('Tech'),
-                    selected: _selectedCategory == 'Tech',
-                    onSelected: (selected) {
-                      setState(() => _selectedCategory = selected ? 'Tech' : null);
-                    },
-                  ),
-                  ChoiceChip(
-                    label: const Text('Study Tips'),
-                    selected: _selectedCategory == 'Study Tips',
-                    onSelected: (selected) {
-                      setState(() => _selectedCategory = selected ? 'Study Tips' : null);
-                    },
-                  ),
-                ],
+                children: ['Career', 'Tech', 'Study Tips', 'Mentorship', 'Motivation', 'Events', 'Opportunities', 'General']
+                    .map((cat) => ChoiceChip(
+                          label: Text(cat),
+                          selected: _selectedCategory == cat,
+                          onSelected: (selected) {
+                            setState(() => _selectedCategory = selected ? cat : null);
+                          },
+                        ))
+                    .toList(),
               ),
               const SizedBox(height: 16),
               
@@ -1240,18 +1336,76 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
   }
 
   List<Widget> _buildTextPostUI() {
+    final text = _textController.text;
+    final wordCount = text.trim().isEmpty ? 0 : text.trim().split(RegExp(r'\s+')).length;
+    final maxWords = 100;
+    final isOverLimit = wordCount > maxWords;
+    
     return [
       TextField(
         controller: _textController,
-        maxLines: 6,
-        decoration: const InputDecoration(
-          hintText: 'Share your insights, tips, or experiences...',
-          border: OutlineInputBorder(),
+        maxLines: 4,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Share a quick thought (max $maxWords words)...',
+          border: const OutlineInputBorder(),
+          counterText: '$wordCount / $maxWords words',
+          counterStyle: TextStyle(
+            color: isOverLimit ? Colors.red : Colors.grey,
+            fontWeight: isOverLimit ? FontWeight.bold : FontWeight.normal,
+          ),
         ),
         autofocus: true,
       ),
+      if (isOverLimit)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'Text posts are limited to 100 words. Use Article for longer content.',
+            style: TextStyle(color: Colors.red, fontSize: 12),
+          ),
+        ),
     ];
   }
+
+  List<Widget> _buildArticlePostUI() {
+    final text = _textController.text;
+    final wordCount = text.trim().isEmpty ? 0 : text.trim().split(RegExp(r'\s+')).length;
+    
+    return [
+      // Title field
+      TextField(
+        controller: _articleTitleController,
+        decoration: const InputDecoration(
+          hintText: 'Article Title',
+          border: OutlineInputBorder(),
+          labelText: 'Title',
+        ),
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      ),
+      const SizedBox(height: 12),
+      // Body field
+      TextField(
+        controller: _textController,
+        maxLines: 12,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Write your article content here... (no word limit)',
+          border: const OutlineInputBorder(),
+          alignLabelWithHint: true,
+          counterText: '$wordCount words',
+          counterStyle: const TextStyle(color: Colors.grey),
+        ),
+        autofocus: false,
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        '💡 Tip: Articles support detailed explanations, tutorials, and long-form content.',
+        style: TextStyle(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic),
+      ),
+    ];
+  }
+
 
   List<Widget> _buildImagePostUI() {
     return [

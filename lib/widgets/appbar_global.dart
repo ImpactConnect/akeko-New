@@ -1,202 +1,233 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../theme/app_colors.dart';
 import '../routes/app_routes.dart';
 
 class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
   const AppbarGlobal({super.key});
 
   @override
-  Size get preferredSize => const Size.fromHeight(56);
+  Size get preferredSize => const Size.fromHeight(70);
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
-    return AppBar(
-      backgroundColor: isDark ? const Color(0xFF1E1E1E) : AppColors.white,
-      elevation: 1,
-      titleSpacing: 8,
-      leadingWidth: 52,
-      leading: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseAuth.instance.currentUser != null
-            ? FirebaseFirestore.instance
-                .collection('users')
-                .doc(FirebaseAuth.instance.currentUser!.uid)
-                .snapshots()
-            : null,
-        builder: (context, snapshot) {
-          final data = snapshot.hasData && snapshot.data!.exists
-              ? snapshot.data!.data() as Map<String, dynamic>?
-              : null;
-          final photoUrl = data?['photoUrl'] as String?;
-          final userName = data?['fullName'] as String?;
-          final initial = userName != null && userName.isNotEmpty
-              ? userName[0].toUpperCase()
-              : 'U';
-
-          return GestureDetector(
-            onTap: () async {
-              final user = FirebaseAuth.instance.currentUser;
-              if (user == null) {
-                Navigator.pushNamed(context, AppRoutes.welcome);
-              } else {
-                // Fetch user data to check role
-                try {
-                  final userDoc = await FirebaseFirestore.instance
-                      .collection('users')
-                      .doc(user.uid)
-                      .get();
-                  
-                  if (userDoc.exists) {
-                    var userData = userDoc.data() as Map<String, dynamic>;
-                    final role = (userData['role'] ?? '').toString().toLowerCase();
-                    
-                    print('>>> APPBAR PROFILE CLICK <<<');
-                    print('User ID: ${user.uid}');
-                    print('Role: $role');
-                    print('Full userData keys: ${userData.keys.toList()}');
-                    
-                    // For mentors/admins, try to get complete data from mentors collection if users doc is incomplete
-                    if ((role == 'mentor' || role == 'admin') && (!userData.containsKey('fullName') || !userData.containsKey('currentJobTitle'))) {
-                      print('>>> Users doc incomplete, trying mentors collection...');
-                      try {
-                        final mentorDoc = await FirebaseFirestore.instance
-                            .collection('mentors')
-                            .doc(user.uid)
-                            .get();
-                        if (mentorDoc.exists) {
-                          userData = mentorDoc.data() as Map<String, dynamic>;
-                          print('>>> Loaded from mentors collection');
-                          print('>>> mentorData keys: ${userData.keys.toList()}');
-                        }
-                      } catch (e) {
-                        print('>>> Error fetching from mentors: $e');
-                      }
-                    }
-                    
-                    // Navigate mentors to MentorProfileScreen
-                    if (role == 'mentor' || role == 'admin') {
-                      print('>>> Navigating to: /mentor/profile');
-                      Navigator.pushNamed(
-                        context,
-                        '/mentor/profile',
-                        arguments: {
-                          'mentorId': user.uid,
-                          'mentorData': userData,  // Pass FULL userData, not just role
-                        },
-                      );
-                    } else {
-                      print('>>> Navigating to: /profile/view');
-                      // Students/tutors use ProfileViewPage
-                      Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
-                    }
-                  } else {
-                    Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
-                  }
-                } catch (e) {
-                  // Fallback to ProfileViewPage on error
-                  Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
-                }
-              }
-            },
-            child: Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: CircleAvatar(
-                radius: 18,
-                backgroundColor: isDark ? AppColors.gray : AppColors.lightGray,
-                backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
-                child: photoUrl == null
-                    ? Text(initial, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))
-                    : null,
-              ),
-            ),
-          );
-        },
-      ),
-      title: Container(
-        height: 32,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF222222) : const Color(0xFFF8F8F8),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFDADADA)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        child: Row(
-          children: [
-            Icon(
-              Icons.search,
-              color: isDark ? AppColors.lightGray : AppColors.gray,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: TextField(
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  isCollapsed: true,
-                  hintText: 'Search mentors, forums, scholarships...',
-                ),
-                style: const TextStyle(fontSize: 13),
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        PopupMenuButton<String>(
-          tooltip: 'Settings',
-          icon: Icon(
-            Icons.settings_outlined,
-            color: isDark ? AppColors.lightGray : AppColors.darkGray,
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1A1A2E) : Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(isDark ? 30 : 15),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
-          onSelected: (value) async {
-            switch (value) {
-              case 'settings':
-                Navigator.pushNamed(context, AppRoutes.settings);
-                break;
-              case 'logout':
-                try {
-                  await FirebaseAuth.instance.signOut();
-                } catch (_) {}
-                if (context.mounted) {
-                  Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    AppRoutes.welcome,
-                    (route) => false,
+        ],
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              // Profile Avatar
+              StreamBuilder<DocumentSnapshot>(
+                stream: FirebaseAuth.instance.currentUser != null
+                    ? FirebaseFirestore.instance
+                        .collection('users')
+                        .doc(FirebaseAuth.instance.currentUser!.uid)
+                        .snapshots()
+                    : null,
+                builder: (context, snapshot) {
+                  final data = snapshot.hasData && snapshot.data!.exists
+                      ? snapshot.data!.data() as Map<String, dynamic>?
+                      : null;
+                  final photoUrl = data?['photoUrl'] as String?;
+                  final userName = data?['fullName'] as String?;
+                  final initial = userName != null && userName.isNotEmpty
+                      ? userName[0].toUpperCase()
+                      : 'U';
+
+                  return GestureDetector(
+                    onTap: () => _handleProfileTap(context),
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
+                            theme.colorScheme.primary,
+                            theme.colorScheme.secondary,
+                          ],
+                        ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 20,
+                        backgroundColor: isDark ? const Color(0xFF2A2A40) : Colors.white,
+                        backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                        child: photoUrl == null
+                            ? Text(
+                                initial,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
                   );
-                }
-                break;
-              default:
-                break;
-            }
-          },
-          itemBuilder: (ctx) => [
-            const PopupMenuItem(
-              value: 'settings',
-              child: Row(
-                children: [
-                  Icon(Icons.tune, size: 18),
-                  SizedBox(width: 8),
-                  Text('App settings'),
-                ],
+                },
               ),
-            ),
-            const PopupMenuItem(
-              value: 'logout',
-              child: Row(
-                children: [
-                  Icon(Icons.logout, size: 18),
-                  SizedBox(width: 8),
-                  Text('Logout'),
-                ],
+              const SizedBox(width: 12),
+              
+              // Search Bar
+              Expanded(
+                child: GestureDetector(
+                  onTap: () {
+                    // TODO: Navigate to search page
+                  },
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: isDark ? Colors.white.withAlpha(15) : Colors.black.withAlpha(8),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: isDark ? Colors.grey[400] : Colors.grey[500],
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Search mentors, forums, scho...',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: isDark ? Colors.grey[500] : Colors.grey[400],
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              
+              // Settings Button
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: PopupMenuButton<String>(
+                  tooltip: 'Settings',
+                  icon: Icon(
+                    Icons.settings_outlined,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    size: 22,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  onSelected: (value) => _handleMenuSelection(context, value),
+                  itemBuilder: (ctx) => [
+                    _buildMenuItem(Icons.tune_rounded, 'App settings', 'settings'),
+                    _buildMenuItem(Icons.logout_rounded, 'Logout', 'logout'),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(width: 8),
-      ],
+      ),
     );
+  }
+
+  PopupMenuItem<String> _buildMenuItem(IconData icon, String label, String value) {
+    return PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 20),
+          const SizedBox(width: 12),
+          Text(label),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleProfileTap(BuildContext context) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      Navigator.pushNamed(context, AppRoutes.welcome);
+      return;
+    }
+
+    try {
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (userDoc.exists) {
+        var userData = userDoc.data() as Map<String, dynamic>;
+        final role = (userData['role'] ?? '').toString().toLowerCase();
+
+        if ((role == 'mentor' || role == 'admin') &&
+            (!userData.containsKey('fullName') || !userData.containsKey('currentJobTitle'))) {
+          try {
+            final mentorDoc = await FirebaseFirestore.instance
+                .collection('mentors')
+                .doc(user.uid)
+                .get();
+            if (mentorDoc.exists) {
+              userData = mentorDoc.data() as Map<String, dynamic>;
+            }
+          } catch (_) {}
+        }
+
+        if (role == 'mentor' || role == 'admin') {
+          Navigator.pushNamed(
+            context,
+            '/mentor/profile',
+            arguments: {'mentorId': user.uid, 'mentorData': userData},
+          );
+        } else {
+          Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+        }
+      } else {
+        Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+      }
+    } catch (_) {
+      Navigator.pushNamed(context, '/profile/view', arguments: user.uid);
+    }
+  }
+
+  Future<void> _handleMenuSelection(BuildContext context, String value) async {
+    switch (value) {
+      case 'settings':
+        Navigator.pushNamed(context, AppRoutes.settings);
+        break;
+      case 'logout':
+        try {
+          await FirebaseAuth.instance.signOut();
+        } catch (_) {}
+        if (context.mounted) {
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            AppRoutes.welcome,
+            (route) => false,
+          );
+        }
+        break;
+    }
   }
 }

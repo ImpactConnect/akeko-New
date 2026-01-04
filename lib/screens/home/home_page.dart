@@ -24,31 +24,62 @@ class _HomePageBodyState extends State<HomePageBody> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: const [
-          // Alert banners
-          ProfileIncompleteBanner(),
-          EmailVerificationBanner(),
-          
-          // New home screen widgets
-          WelcomeHeader(),
-          SizedBox(height: 8),
-          FeaturedCarousel(),
-          SizedBox(height: 8),
-          
-          // Mentorship Sessions shortcut
-          MentorshipSessionsWidget(),
-          SizedBox(height: 8),
-          
-          QuickActionsGrid(),
-          OpportunitiesSection(),
-          MentorSpotlight(),
-          TrendingCommunity(),
-          SizedBox(height: 20),
-        ],
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? [const Color(0xFF0D0D15), const Color(0xFF1A1A2E)]
+              : [const Color(0xFFF8F9FC), const Color(0xFFFFFFFF)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+      ),
+      child: RefreshIndicator(
+        onRefresh: _refresh,
+        color: theme.colorScheme.primary,
+        child: ListView(
+          padding: EdgeInsets.zero,
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: const [
+            // Alert banners (conditional)
+            ProfileIncompleteBanner(),
+            EmailVerificationBanner(),
+
+            SizedBox(height: 8),
+            
+            // Welcome greeting
+            WelcomeHeader(),
+            
+            SizedBox(height: 16),
+            
+            // Featured content carousel
+            FeaturedCarousel(),
+            
+            SizedBox(height: 20),
+
+            // Quick actions grid (3 items)
+            QuickActionsGrid(),
+            
+            SizedBox(height: 8),
+            
+            // Upcoming mentorship sessions (hidden when empty)
+            MentorshipSessionsWidget(),
+
+            // Opportunities section
+            OpportunitiesSection(),
+            
+            // Mentor spotlight
+            MentorSpotlight(),
+            
+            // Trending community
+            TrendingCommunity(),
+            
+            SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }

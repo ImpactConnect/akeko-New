@@ -10,28 +10,13 @@ class FeaturedCarousel extends StatefulWidget {
 }
 
 class _FeaturedCarouselState extends State<FeaturedCarousel> {
-  final PageController _pageController = PageController();
+  final PageController _pageController = PageController(viewportFraction: 0.9);
   Timer? _autoScrollTimer;
   int _currentPage = 0;
 
   @override
   void initState() {
     super.initState();
-    // Auto-scroll disabled per user request
-    // _startAutoScroll();
-  }
-
-  void _startAutoScroll() {
-    _autoScrollTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
-      if (_pageController.hasClients) {
-        final nextPage = (_currentPage + 1) % 5; // Max 5 items
-        _pageController.animateToPage(
-          nextPage,
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeInOut,
-        );
-      }
-    });
   }
 
   @override
@@ -42,20 +27,18 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
   }
 
   void _handleCardTap(BuildContext context, Map<String, dynamic> data) {
-    final String? linkType = data['linkType']; // 'internal' | 'external'
-    final String? linkValue = data['linkValue']; // route or URL
+    final String? linkType = data['linkType'];
+    final String? linkValue = data['linkValue'];
 
     if (linkValue == null || linkValue.isEmpty) return;
 
     if (linkType == 'external') {
-      // Open in internal browser
       Navigator.pushNamed(
         context,
         '/browser/inapp',
         arguments: {'url': linkValue, 'title': data['title'] ?? 'Featured'},
       );
     } else {
-      // Navigate to internal route - fix common routes
       String route = linkValue;
       if (route == '/mentorship') {
         route = '/mentor/list';
@@ -66,6 +49,9 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('featured_content')
@@ -83,10 +69,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Featured label removed per user request
-            const SizedBox(height: 8),
             SizedBox(
-              height: 200,
+              height: 180,
               child: PageView.builder(
                 controller: _pageController,
                 onPageChanged: (index) {
@@ -97,29 +81,67 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
                 itemCount: items.length,
                 itemBuilder: (context, index) {
                   final data = items[index].data() as Map<String, dynamic>;
-                  return _FeaturedCard(
-                    title: data['title'] ?? '',
-                    imageUrl: data['imageUrl'],
-                    onTap: () => _handleCardTap(context, data),
+                  return AnimatedBuilder(
+                    animation: _pageController,
+                    builder: (context, child) {
+                      double value = 1.0;
+                      if (_pageController.position.haveDimensions) {
+                        value = (_pageController.page! - index).abs();
+                        value = (1 - (value * 0.15)).clamp(0.85, 1.0);
+                      }
+                      return Center(
+                        child: Transform.scale(
+                          scale: value,
+                          child: Opacity(
+                            opacity: value,
+                            child: _FeaturedCard(
+                              title: data['title'] ?? '',
+                              imageUrl: data['imageUrl'],
+                              onTap: () => _handleCardTap(context, data),
+                              isDark: isDark,
+                              theme: theme,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   );
                 },
               ),
             ),
-            const SizedBox(height: 12),
-            // Page indicator
+            const SizedBox(height: 16),
+            // Modern page indicator
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
                 items.length,
-                (index) => Container(
+                (index) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
                   margin: const EdgeInsets.symmetric(horizontal: 4),
-                  width: _currentPage == index ? 24 : 8,
+                  width: _currentPage == index ? 28 : 8,
                   height: 8,
                   decoration: BoxDecoration(
+                    gradient: _currentPage == index
+                        ? LinearGradient(
+                            colors: [
+                              theme.colorScheme.primary,
+                              theme.colorScheme.secondary,
+                            ],
+                          )
+                        : null,
                     color: _currentPage == index
-                        ? Theme.of(context).primaryColor
-                        : Colors.grey[300],
+                        ? null
+                        : (isDark ? Colors.grey[700] : Colors.grey[300]),
                     borderRadius: BorderRadius.circular(4),
+                    boxShadow: _currentPage == index
+                        ? [
+                            BoxShadow(
+                              color: theme.colorScheme.primary.withAlpha(60),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
                   ),
                 ),
               ),
@@ -135,61 +157,70 @@ class _FeaturedCard extends StatelessWidget {
   final String title;
   final String? imageUrl;
   final VoidCallback onTap;
+  final bool isDark;
+  final ThemeData theme;
 
   const _FeaturedCard({
     required this.title,
     this.imageUrl,
     required this.onTap,
+    required this.isDark,
+    required this.theme,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Material(
-        borderRadius: BorderRadius.circular(20),
-        elevation: 4,
+        borderRadius: BorderRadius.circular(24),
+        elevation: 8,
+        shadowColor: Colors.black.withAlpha(40),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
             ),
             child: Stack(
               children: [
                 // Background Image
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   child: imageUrl != null && imageUrl!.isNotEmpty
                       ? Image.network(
                           imageUrl!,
                           width: double.infinity,
                           height: double.infinity,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _PlaceholderImage(),
+                          errorBuilder: (_, __, ___) => _PlaceholderImage(theme: theme),
                         )
-                      : _PlaceholderImage(),
+                      : _PlaceholderImage(theme: theme),
                 ),
-                // Gradient overlay at bottom
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
+                // Gradient overlay
+                Positioned.fill(
                   child: Container(
                     decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.vertical(
-                        bottom: Radius.circular(20),
-                      ),
+                      borderRadius: BorderRadius.circular(24),
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          Colors.black.withOpacity(0.7),
+                          Colors.black.withAlpha(180),
                         ],
+                        stops: const [0.4, 1.0],
                       ),
                     ),
+                  ),
+                ),
+                // Title text
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Padding(
                     padding: const EdgeInsets.all(20),
                     child: Text(
                       title,
@@ -197,6 +228,12 @@ class _FeaturedCard extends StatelessWidget {
                         color: Colors.white,
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black54,
+                            blurRadius: 8,
+                          ),
+                        ],
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -213,6 +250,10 @@ class _FeaturedCard extends StatelessWidget {
 }
 
 class _PlaceholderImage extends StatelessWidget {
+  final ThemeData theme;
+
+  const _PlaceholderImage({required this.theme});
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -221,17 +262,17 @@ class _PlaceholderImage extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            Theme.of(context).primaryColor,
-            Theme.of(context).primaryColor.withOpacity(0.7),
+            theme.colorScheme.primary,
+            theme.colorScheme.secondary,
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
       ),
       child: Icon(
-        Icons.image,
-        size: 80,
-        color: Colors.white.withOpacity(0.3),
+        Icons.image_rounded,
+        size: 60,
+        color: Colors.white.withAlpha(60),
       ),
     );
   }

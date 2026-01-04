@@ -23,7 +23,7 @@ class MentorSpotlight extends StatelessWidget {
               ),
               TextButton(
                 onPressed: () {
-                  Navigator.pushNamed(context, '/mentorship');
+                  Navigator.pushNamed(context, '/mentor/list');
                 },
                 child: const Text('View All'),
               ),

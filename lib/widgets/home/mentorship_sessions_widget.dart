@@ -42,7 +42,8 @@ class MentorshipSessionsWidget extends StatelessWidget {
             }
 
             if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-              return _buildEmptyState(context, isMentor);
+              // Hide section entirely when no sessions
+              return const SizedBox.shrink();
             }
 
             // Filter out completed and cancelled sessions on client side
@@ -65,7 +66,8 @@ class MentorshipSessionsWidget extends StatelessWidget {
             }).toList();
 
             if (activeSessions.isEmpty) {
-              return _buildEmptyState(context, isMentor);
+              // Hide section entirely when no active sessions
+              return const SizedBox.shrink();
             }
             
             return Container(
@@ -84,20 +86,20 @@ class MentorshipSessionsWidget extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: Colors.deepPurple.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(8),
+                                color: Theme.of(context).colorScheme.primary.withAlpha(25),
+                                borderRadius: BorderRadius.circular(10),
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.calendar_today,
-                                color: Colors.deepPurple,
+                                color: Theme.of(context).colorScheme.primary,
                                 size: 20,
                               ),
                             ),
                             const SizedBox(width: 12),
                             const Text(
-                              'My Sessions',
+                              'Upcoming Sessions',
                               style: TextStyle(
-                                fontSize: 20,
+                                fontSize: 18,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -114,10 +116,10 @@ class MentorshipSessionsWidget extends StatelessWidget {
                               ),
                             );
                           },
-                          child: const Text(
+                          child: Text(
                             'View All',
                             style: TextStyle(
-                              color: Colors.deepPurple,
+                              color: Theme.of(context).colorScheme.primary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -166,15 +168,18 @@ class MentorshipSessionsWidget extends StatelessWidget {
     final isHappeningNow = now.isAfter(scheduledAt) && now.isBefore(sessionEndTime);
     final isUpcoming = now.isBefore(scheduledAt);
 
-    Color statusColor = isHappeningNow ? Colors.green : Colors.blue;
+    Color statusColor = isHappeningNow ? Colors.green : Theme.of(context).colorScheme.primary;
     String statusText = isHappeningNow ? 'IN PROGRESS' : 'SCHEDULED';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       width: 280,
       margin: const EdgeInsets.only(right: 12),
       child: Card(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        elevation: isDark ? 4 : 3,
+        shadowColor: statusColor.withAlpha(isDark ? 60 : 40),
+        color: isDark ? const Color(0xFF2A2A40) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: InkWell(
           onTap: () async {
             // Debug logging
