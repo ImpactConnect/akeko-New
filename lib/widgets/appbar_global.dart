@@ -124,24 +124,19 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
               const SizedBox(width: 12),
               
               // Settings Button
-              Container(
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: PopupMenuButton<String>(
-                  tooltip: 'Settings',
-                  icon: Icon(
+              GestureDetector(
+                onTap: () => Navigator.pushNamed(context, AppRoutes.settings),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
                     Icons.settings_outlined,
                     color: isDark ? Colors.grey[400] : Colors.grey[600],
                     size: 22,
                   ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onSelected: (value) => _handleMenuSelection(context, value),
-                  itemBuilder: (ctx) => [
-                    _buildMenuItem(Icons.tune_rounded, 'App settings', 'settings'),
-                    _buildMenuItem(Icons.logout_rounded, 'Logout', 'logout'),
-                  ],
                 ),
               ),
             ],

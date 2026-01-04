@@ -24,59 +24,50 @@ class BottomNavGlobal extends StatelessWidget {
       ),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.home_rounded,
-                  label: 'Home',
-                  isActive: currentIndex == 0,
-                  onTap: () => _navigate(context, 0),
-                  theme: theme,
-                  isDark: isDark,
-                ),
+              _NavItem(
+                icon: Icons.home_rounded,
+                label: 'Home',
+                isActive: currentIndex == 0,
+                onTap: () => _navigate(context, 0),
+                theme: theme,
+                isDark: isDark,
               ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.campaign_rounded,
-                  label: 'Opport...',
-                  isActive: currentIndex == 1,
-                  onTap: () => _navigate(context, 1),
-                  theme: theme,
-                  isDark: isDark,
-                ),
+              _NavItem(
+                icon: Icons.campaign_rounded,
+                label: 'Opportunities',
+                isActive: currentIndex == 1,
+                onTap: () => _navigate(context, 1),
+                theme: theme,
+                isDark: isDark,
               ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.smart_toy_rounded,
-                  label: 'AI Tutor',
-                  isActive: currentIndex == 2,
-                  onTap: () => _navigate(context, 2),
-                  theme: theme,
-                  isDark: isDark,
-                  isCenter: true,
-                ),
+              _NavItem(
+                icon: Icons.smart_toy_rounded,
+                label: 'AI Tutor',
+                isActive: currentIndex == 2,
+                onTap: () => _navigate(context, 2),
+                theme: theme,
+                isDark: isDark,
+                isCenter: true,
               ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.quiz_rounded,
-                  label: 'Exam',
-                  isActive: currentIndex == 3,
-                  onTap: () => _navigate(context, 3),
-                  theme: theme,
-                  isDark: isDark,
-                ),
+              _NavItem(
+                icon: Icons.quiz_rounded,
+                label: 'Exam Prep',
+                isActive: currentIndex == 3,
+                onTap: () => _navigate(context, 3),
+                theme: theme,
+                isDark: isDark,
               ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.forum_rounded,
-                  label: 'Community',
-                  isActive: currentIndex == 4,
-                  onTap: () => _navigate(context, 4),
-                  theme: theme,
-                  isDark: isDark,
-                ),
+              _NavItem(
+                icon: Icons.forum_rounded,
+                label: 'Community',
+                isActive: currentIndex == 4,
+                onTap: () => _navigate(context, 4),
+                theme: theme,
+                isDark: isDark,
               ),
             ],
           ),
@@ -131,11 +122,15 @@ class _NavItem extends StatelessWidget {
     final inactiveColor = isDark ? Colors.grey[500] : Colors.grey[400];
 
     if (isCenter) {
-      // Center AI Tutor button with special styling - icon only
+      // Center AI Tutor button with special styling
       return GestureDetector(
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: EdgeInsets.symmetric(
+            horizontal: isActive ? 16 : 12,
+            vertical: 10,
+          ),
           decoration: BoxDecoration(
             gradient: isActive
                 ? LinearGradient(
@@ -145,7 +140,7 @@ class _NavItem extends StatelessWidget {
                   )
                 : null,
             color: isActive ? null : (isDark ? const Color(0xFF2A2A40) : const Color(0xFFF0F0F5)),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             boxShadow: isActive
                 ? [
                     BoxShadow(
@@ -156,20 +151,40 @@ class _NavItem extends StatelessWidget {
                   ]
                 : null,
           ),
-          child: Icon(
-            icon,
-            size: 24,
-            color: isActive ? Colors.white : inactiveColor,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 22,
+                color: isActive ? Colors.white : inactiveColor,
+              ),
+              if (isActive) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       );
     }
 
+    // Regular nav items - icon only when inactive, icon + label when active
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: isActive ? 12 : 8,
+          vertical: 8,
+        ),
         decoration: BoxDecoration(
           color: isActive 
               ? primaryColor.withAlpha(isDark ? 40 : 25) 
@@ -184,14 +199,24 @@ class _NavItem extends StatelessWidget {
               size: 24,
               color: isActive ? primaryColor : inactiveColor,
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                color: isActive ? primaryColor : inactiveColor,
-              ),
+            // Only show label when active
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              child: isActive
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: primaryColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ],
         ),
