@@ -509,6 +509,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     final opts = providedOptions == null
         ? <String>[]
         : List<String>.from((providedOptions as List).map((e) => e.toString()));
+    // Helper to strip letter prefixes like "A.", "B.", "C.", "D." from option text
+    String stripOptionPrefix(String text) {
+      final prefixPattern = RegExp(r'^[A-Da-d]\.\s*');
+      return text.replaceFirst(prefixPattern, '');
+    }
     final isExamMode = widget.mode.toLowerCase() == 'exam';
     // Support multiple possible field names for question images
     final mediaUrl = (current['media_url'] as String?) ?? 
@@ -729,7 +734,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                           if (!isTheory)
                             ...opts.map(
                               (o) => RadioListTile<String>(
-                                title: _buildRichContent(o),
+                                title: _buildRichContent(stripOptionPrefix(o)),
                                 value: o,
                                 groupValue: selectedOption,
                                 onChanged: (v) =>
@@ -1383,7 +1388,12 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               children: [
                 Icon(Icons.school, color: Theme.of(ctx).colorScheme.primary),
                 const SizedBox(width: 8),
-                const Text('Learn This Concept'),
+                const Flexible(
+                  child: Text(
+                    'Learn This Concept',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             content: SingleChildScrollView(

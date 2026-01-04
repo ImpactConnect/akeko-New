@@ -39,8 +39,29 @@ class _MentorProfileEditScreenState extends State<MentorProfileEditScreen> {
   Set<String> _selectedMentorshipFocus = {};
   Set<String> _availableDays = {};
   Set<String> _communicationModes = {};
+  String? _selectedProfessionalField;
   
   bool _isLoading = false;
+
+  // Professional fields/industries (must match registration options)
+  static const List<String> _professionalFieldOptions = [
+    'Technology & Software',
+    'Finance & Banking',
+    'Healthcare & Medicine',
+    'Education & Academia',
+    'Business & Consulting',
+    'Marketing & Advertising',
+    'Law & Legal Services',
+    'Engineering & Manufacturing',
+    'Creative Arts & Design',
+    'Media & Entertainment',
+    'Government & Public Service',
+    'Real Estate & Construction',
+    'Agriculture & Environment',
+    'Non-Profit & Social Impact',
+    'Entrepreneurship & Startups',
+    'Other',
+  ];
 
   // Options (matching onboarding form)
   static const List<String> _qualificationOptions = [
@@ -137,6 +158,9 @@ class _MentorProfileEditScreenState extends State<MentorProfileEditScreen> {
     
     final commPrefs = widget.mentorData['communicationPreferences'] as List?;
     if (commPrefs != null) _communicationModes = Set<String>.from(commPrefs.map((e) => e.toString()));
+    
+    // Initialize professional field
+    _selectedProfessionalField = widget.mentorData['professionalField']?.toString();
   }
 
   @override
@@ -171,6 +195,7 @@ class _MentorProfileEditScreenState extends State<MentorProfileEditScreen> {
         'availableDays': _availableDays.toList(),
         'preferredTime': _preferredTime,
         'communicationPreferences': _communicationModes.toList(),
+        'professionalField': _selectedProfessionalField,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -315,16 +340,31 @@ class _MentorProfileEditScreenState extends State<MentorProfileEditScreen> {
             // Professional Background Section
             if (widget.focusSection == null || widget.focusSection == 'Professional Background')
               ...[
-                _buildSectionHeader('Professional Background', isDark),
+                _buildSectionHeader('Professional Field/Industry', isDark),
                 const SizedBox(height: 12),
-                _buildTextField(
-                  controller: _professionalBackgroundController,
-                  label: 'Professional Background',
-                  icon: Icons.history_edu,
-                  isDark:isDark,
-                  maxLines: 5,
-                  required: true,
+                DropdownButtonFormField<String>(
+                  decoration: const InputDecoration(
+                    labelText: 'Professional Field/Industry',
+                    prefixIcon: Icon(Icons.business),
+                    border: OutlineInputBorder(),
+                  ),
+                  value: _selectedProfessionalField,
+                  isExpanded: true,
+                  items: _professionalFieldOptions
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedProfessionalField = v),
                 ),
+                if (_selectedProfessionalField == 'Other') ...[
+                  const SizedBox(height: 12),
+                  _buildTextField(
+                    controller: _professionalBackgroundController,
+                    label: 'Specify Your Field/Industry',
+                    icon: Icons.edit,
+                    isDark: isDark,
+                    required: true,
+                  ),
+                ],
                 const SizedBox(height: 24),
               ],
 

@@ -786,7 +786,12 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
               children: [
                 Icon(Icons.school, color: Theme.of(ctx).colorScheme.primary),
                 const SizedBox(width: 8),
-                const Text('Learn This Concept'),
+                const Flexible(
+                  child: Text(
+                    'Learn This Concept',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             content: SingleChildScrollView(

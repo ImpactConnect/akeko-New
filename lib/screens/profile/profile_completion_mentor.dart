@@ -47,8 +47,29 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
   final Set<String> _availableDays = {};
   final Set<String> _communicationModes = {};
   final Set<String> _selectedExpertise = {};
+  String? _selectedProfessionalField;
 
-  // Options
+  // Professional fields/industries
+  final List<String> _professionalFieldOptions = const [
+    'Technology & Software',
+    'Finance & Banking',
+    'Healthcare & Medicine',
+    'Education & Academia',
+    'Business & Consulting',
+    'Marketing & Advertising',
+    'Law & Legal Services',
+    'Engineering & Manufacturing',
+    'Creative Arts & Design',
+    'Media & Entertainment',
+    'Government & Public Service',
+    'Real Estate & Construction',
+    'Agriculture & Environment',
+    'Non-Profit & Social Impact',
+    'Entrepreneurship & Startups',
+    'Other',
+  ];
+
+  // Expertise options
   final List<String> _expertiseOptions = const [
     'Software Engineering',
     'Data Science',
@@ -190,8 +211,10 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           _professionalBackgroundController.text = dataToLoad['professionalBackground'] ?? '';
           
           _qualification = dataToLoad['qualification'];
-          _experienceRange = dataToLoad['yearsOfExperience']; // Note: application uses yearsOfExperience
+          _experienceRange = dataToLoad['yearsOfExperience'];
           _careerLevel = dataToLoad['careerLevel'];
+          _selectedProfessionalField = dataToLoad['professionalField'];
+          _professionalBackgroundController.text = dataToLoad['professionalBackground'] ?? '';
           
           // Handle both flat and nested (if any) - application is flat
           if (dataToLoad['fieldsOfExpertise'] is List) {
@@ -232,6 +255,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
         if (basic['professionalBackground'] != null) {
           _professionalBackgroundController.text = basic['professionalBackground'];
         }
+        _selectedProfessionalField = basic['professionalField'];
       }
 
       // Load expertise
@@ -290,6 +314,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           'gender': _gender,
           'dob': _dobController.text,
           'professionalBackground': _professionalBackgroundController.text.trim(),
+          'professionalField': _selectedProfessionalField,
         },
         'expertise': {
           'qualification': _qualification,
@@ -443,6 +468,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
         'careerLevel': _careerLevel,
         'fieldsOfExpertise': expertise,
         'professionalBackground': _professionalBackgroundController.text.trim(),
+        'professionalField': _selectedProfessionalField,
         'achievements': _achievementsController.text.trim(),
         'mentorshipFocus': _selectedMentorshipFocus.toList(),
         'availableDays': _availableDays.toList(),
@@ -473,6 +499,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           'careerLevel': _careerLevel,
           'fieldsOfExpertise': expertise,
           'professionalBackground': _professionalBackgroundController.text.trim(),
+          'professionalField': _selectedProfessionalField,
           'achievements': _achievementsController.text.trim(),
           'mentorshipFocus': _selectedMentorshipFocus.toList(),
           'availableDays': _availableDays.toList(),
@@ -612,16 +639,29 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
             onTap: _pickDob,
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: _professionalBackgroundController,
-            minLines: 3,
-            maxLines: 6,
+          DropdownButtonFormField<String>(
             decoration: const InputDecoration(
-              labelText: 'Professional Background *',
-              hintText: 'e.g., Software Engineer at Google',
-              alignLabelWithHint: true,
+              labelText: 'Professional Field/Industry *',
+              prefixIcon: Icon(Icons.business),
             ),
+            value: _selectedProfessionalField,
+            isExpanded: true,
+            items: _professionalFieldOptions
+                .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                .toList(),
+            onChanged: (v) => setState(() => _selectedProfessionalField = v),
           ),
+          if (_selectedProfessionalField == 'Other') ...[
+            const SizedBox(height: 16),
+            TextField(
+              controller: _professionalBackgroundController,
+              decoration: const InputDecoration(
+                labelText: 'Specify Your Field/Industry *',
+                hintText: 'e.g., Gaming Industry, Aerospace, etc.',
+                prefixIcon: Icon(Icons.edit),
+              ),
+            ),
+          ],
         ],
       ),
     );
