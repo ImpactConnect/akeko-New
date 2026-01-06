@@ -45,14 +45,13 @@ if (EXAM_ONLY) {
     // Carousel seeder
     exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
-    // AI Tutor functions
     exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
     // exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
     // exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
     // exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
     // exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
-    // exports.generateTTS = require('./generateTTS').generateTTS;
-    // exports.translateText = require('./translateText').translateText;
+    exports.generateTTS = require('./generateTTS').generateTTS;
+    exports.translateText = require('./translateText').translateText;
     // // Note Summary (comprehensive, different from exam prep)
     // exports.summarizeNote = require('./summarizeNote').summarizeNote;
     // // Tutor speech prompt/settings seeders

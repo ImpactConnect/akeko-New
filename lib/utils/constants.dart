@@ -19,7 +19,8 @@ class Constants {
       '/processDocumentForStudy';
   static const String processTextForStudyEndpoint = '/processTextForStudy';
   static const String generateTutorTtsEndpoint = '/generateTTS';
-  static const String translateTextEndpoint = '/translateText';
+  // Translate uses Cloud Run v2 format (full URL)
+  static const String translateTextUrl = 'https://translatetext-3l5v3jaqqa-uc.a.run.app';
 
   // Exam Prep AI endpoints (HTTP onRequest)
   static const String examAnswerEvaluateEndpoint = '/examAnswerEvaluate';

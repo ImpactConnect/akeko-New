@@ -1237,13 +1237,28 @@ Just let me know how I can help!""";
                                                     ).copyWith(
                                                       h1: theme
                                                           .textTheme
-                                                          .titleLarge,
+                                                          .titleLarge
+                                                          ?.copyWith(
+                                                            fontWeight: FontWeight.w800,
+                                                            fontSize: 20,
+                                                            height: 1.4,
+                                                          ),
                                                       h2: theme
                                                           .textTheme
-                                                          .titleMedium,
+                                                          .titleMedium
+                                                          ?.copyWith(
+                                                            fontWeight: FontWeight.w700,
+                                                            fontSize: 18,
+                                                            height: 1.4,
+                                                          ),
                                                       h3: theme
                                                           .textTheme
-                                                          .titleSmall,
+                                                          .titleSmall
+                                                          ?.copyWith(
+                                                            fontWeight: FontWeight.w700,
+                                                            fontSize: 16,
+                                                            height: 1.3,
+                                                          ),
                                                       p: theme.textTheme.bodyMedium,
                                                       listBullet: theme
                                                           .textTheme
@@ -1443,53 +1458,115 @@ Just let me know how I can help!""";
                                                                   ),
                                                                 ),
                                                               ),
-                                                              // Translate button
-                                                              InkWell(
-                                                                onTap: (_awaitingAI || _isSending)
-                                                                    ? null
-                                                                    : () => _translateAssistantMessage(m),
-                                                                borderRadius: BorderRadius.circular(8),
-                                                                child: Padding(
-                                                                  padding: const EdgeInsets.all(4),
-                                                                  child: Column(
-                                                                    mainAxisSize: MainAxisSize.min,
-                                                                    children: [
-                                                                      Icon(Icons.translate, color: actionsColor, size: 20),
-                                                                      const SizedBox(height: 4),
-                                                                      Text(
-                                                                        'Translate',
-                                                                        style: TextStyle(
-                                                                          fontSize: 10,
-                                                                          color: actionsColor,
-                                                                        ),
+                                                              // Translate button with loading
+                                                              Builder(
+                                                                builder: (context) {
+                                                                  // Show loading when awaiting AI
+                                                                  if (_awaitingAI) {
+                                                                    return Padding(
+                                                                      padding: const EdgeInsets.all(4),
+                                                                      child: Column(
+                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        children: [
+                                                                          SizedBox(
+                                                                            width: 20,
+                                                                            height: 20,
+                                                                            child: CircularProgressIndicator(
+                                                                              strokeWidth: 2,
+                                                                              valueColor: AlwaysStoppedAnimation<Color>(
+                                                                                actionsColor.withOpacity(0.7),
+                                                                              ),
+                                                                            ),
+                                                                          ),
+                                                                          const SizedBox(height: 4),
+                                                                          Text(
+                                                                            'Loading',
+                                                                            style: TextStyle(
+                                                                              fontSize: 10,
+                                                                              color: actionsColor.withOpacity(0.7),
+                                                                            ),
+                                                                          ),
+                                                                        ],
                                                                       ),
-                                                                    ],
-                                                                  ),
-                                                                ),
+                                                                    );
+                                                                  }
+                                                                  return InkWell(
+                                                                    onTap: () => _translateAssistantMessage(m),
+                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    child: Padding(
+                                                                      padding: const EdgeInsets.all(4),
+                                                                      child: Column(
+                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        children: [
+                                                                          Icon(Icons.translate, color: actionsColor, size: 20),
+                                                                          const SizedBox(height: 4),
+                                                                          Text(
+                                                                            'Translate',
+                                                                            style: TextStyle(
+                                                                              fontSize: 10,
+                                                                              color: actionsColor,
+                                                                            ),
+                                                                          ),
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                  );
+                                                                },
                                                               ),
-                                                              // EL10 button
-                                                              InkWell(
-                                                                onTap: (_awaitingAI || _isSending)
-                                                                    ? null
-                                                                    : () => _explainLikeTen(m),
-                                                                borderRadius: BorderRadius.circular(8),
-                                                                child: Padding(
-                                                                  padding: const EdgeInsets.all(4),
-                                                                  child: Column(
-                                                                    mainAxisSize: MainAxisSize.min,
-                                                                    children: [
-                                                                      Icon(Icons.school, color: actionsColor, size: 20),
-                                                                      const SizedBox(height: 4),
-                                                                      Text(
-                                                                        'EL10',
-                                                                        style: TextStyle(
-                                                                          fontSize: 10,
-                                                                          color: actionsColor,
-                                                                        ),
+                                                              // EL10 button with loading
+                                                              Builder(
+                                                                builder: (context) {
+                                                                  // Show loading when awaiting AI
+                                                                  if (_awaitingAI) {
+                                                                    return Padding(
+                                                                      padding: const EdgeInsets.all(4),
+                                                                      child: Column(
+                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        children: [
+                                                                          SizedBox(
+                                                                            width: 20,
+                                                                            height: 20,
+                                                                            child: CircularProgressIndicator(
+                                                                              strokeWidth: 2,
+                                                                              valueColor: AlwaysStoppedAnimation<Color>(
+                                                                                actionsColor.withOpacity(0.7),
+                                                                              ),
+                                                                            ),
+                                                                          ),
+                                                                          const SizedBox(height: 4),
+                                                                          Text(
+                                                                            'Loading',
+                                                                            style: TextStyle(
+                                                                              fontSize: 10,
+                                                                              color: actionsColor.withOpacity(0.7),
+                                                                            ),
+                                                                          ),
+                                                                        ],
                                                                       ),
-                                                                    ],
-                                                                  ),
-                                                                ),
+                                                                    );
+                                                                  }
+                                                                  return InkWell(
+                                                                    onTap: () => _explainLikeTen(m),
+                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    child: Padding(
+                                                                      padding: const EdgeInsets.all(4),
+                                                                      child: Column(
+                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        children: [
+                                                                          Icon(Icons.school, color: actionsColor, size: 20),
+                                                                          const SizedBox(height: 4),
+                                                                          Text(
+                                                                            'EL10',
+                                                                            style: TextStyle(
+                                                                              fontSize: 10,
+                                                                              color: actionsColor,
+                                                                            ),
+                                                                          ),
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                  );
+                                                                },
                                                               ),
                                                             ],
                                                           ),
@@ -1811,21 +1888,42 @@ Just let me know how I can help!""";
 
   // Request EL10 rewrite for the given assistant message
   Future<void> _explainLikeTen(Map<String, dynamic> m) async {
+    debugPrint('[EL10] Button tapped');
     // If already waiting for AI or sending, ignore EL10
-    if (_awaitingAI || _isSending) return;
+    if (_awaitingAI || _isSending) {
+      debugPrint('[EL10] Skipped - already waiting');
+      return;
+    }
     // Enter waiting state and hide keyboard
+    debugPrint('[EL10] Starting request...');
     setState(() {
       _awaitingAI = true;
       _lastUserSendAt = DateTime.now();
     });
     FocusManager.instance.primaryFocus?.unfocus();
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      if (mounted) {
+        setState(() => _awaitingAI = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please sign in to use this feature')),
+        );
+      }
+      return;
+    }
     final content =
         (m['content'] as String?) ??
         (m['message'] as String?) ??
         (m['text'] as String? ?? '');
-    if (content.isEmpty) return;
+    if (content.isEmpty) {
+      if (mounted) {
+        setState(() => _awaitingAI = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No content to simplify')),
+        );
+      }
+      return;
+    }
     final payload = {
       'uid': user.uid,
       'sessionId': widget.sessionId,
@@ -1836,6 +1934,7 @@ Just let me know how I can help!""";
       'input_type': 'el10',
       'text': content,
     };
+    debugPrint('[EL10] Sending to ${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}');
     try {
       // Attach App Check token when available
       String? appCheckToken;
@@ -1857,18 +1956,48 @@ Just let me know how I can help!""";
             headers: headers,
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 10));
-      if (resp.statusCode == 200 && _awaitingAI) {
+          .timeout(const Duration(seconds: 60)); // Increased from 10s
+      debugPrint('[EL10] Got response: ${resp.statusCode} body length: ${resp.body.length}, _awaitingAI=$_awaitingAI');
+      if (resp.statusCode == 200) {
+        debugPrint('[EL10] Response 200 OK, processing...');
         try {
           final body = jsonDecode(resp.body) as Map<String, dynamic>;
           final reply = (body['reply'] as String?) ?? '';
           final voiceUrl = (body['voice_url'] as String?) ?? '';
+          debugPrint('[EL10] Reply length: ${reply.length}');
           if (reply.trim().isNotEmpty) {
             await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: 'el10', source: 'http_echo_el10');
+          } else {
+            throw Exception('Empty EL10 response');
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[EL10] Parse error: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Failed to simplify. Please try again.')),
+            );
+          }
+        }
+      } else if (resp.statusCode != 200) {
+        debugPrint('[EL10] HTTP error: ${resp.statusCode}');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('EL10 failed: HTTP ${resp.statusCode}')),
+          );
+        }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[EL10] Request exception: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('EL10 request failed. Check your connection.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _awaitingAI = false);
+      }
+    }
   }
 
   Future<void> _playTTSForMessage(Map<String, dynamic> m) async {
@@ -2218,17 +2347,17 @@ Just let me know how I can help!""";
         (m['message'] as String?) ??
         (m['text'] as String? ?? '');
     if (text.isEmpty) return;
+    debugPrint('[Translate] Button tapped, target: $_translateLang, text length: ${text.length}');
     setState(() {
       _awaitingAI = true;
       _lastUserSendAt = DateTime.now();
     });
     FocusManager.instance.primaryFocus?.unfocus();
     try {
+      debugPrint('[Translate] Sending to ${Constants.translateTextUrl}');
       final resp = await http
           .post(
-            Uri.parse(
-              '${Constants.functionsBaseUrl}${Constants.translateTextEndpoint}',
-            ),
+            Uri.parse(Constants.translateTextUrl),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'uid': user.uid,
@@ -2238,10 +2367,12 @@ Just let me know how I can help!""";
             }),
           )
           .timeout(const Duration(seconds: 30));
+      debugPrint('[Translate] Response status: ${resp.statusCode}');
       if (resp.statusCode != 200) {
         final preview = resp.body;
         final end = preview.length < 120 ? preview.length : 120;
         final snippet = preview.substring(0, end);
+        debugPrint('[Translate] Error response: $snippet');
         throw Exception('Translate HTTP ${resp.statusCode}: $snippet');
       }
       Map<String, dynamic> body;
@@ -2251,6 +2382,7 @@ Just let me know how I can help!""";
         throw FormatException('Translate response not JSON');
       }
       final translated = (body['translated_text'] as String?) ?? '';
+      debugPrint('[Translate] Success! Translated length: ${translated.length}');
       if (translated.isNotEmpty) {
         await _db
             .collection('users')
@@ -2273,6 +2405,7 @@ Just let me know how I can help!""";
             .update({'last_updated': FieldValue.serverTimestamp()});
       }
     } catch (e) {
+      debugPrint('[Translate] Exception: $e');
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Translate failed: $e')));

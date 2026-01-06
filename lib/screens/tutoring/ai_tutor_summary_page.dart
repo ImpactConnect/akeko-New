@@ -298,7 +298,7 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
     setState(() => _isLoading = true);
     try {
       final response = await http.post(
-        Uri.parse('${Constants.functionsBaseUrl}${Constants.translateTextEndpoint}'),
+        Uri.parse(Constants.translateTextUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'uid': user.uid,

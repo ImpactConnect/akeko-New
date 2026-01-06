@@ -236,8 +236,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                         ? level
                         : '$level • ${ts.toLocal()}';
                     
-                    // DEBUG: Log session data
-                    debugPrint('[AITutorHome] Session ${d.id}: study_mode=$studyMode, session_name=$sessionName');
+                    
                     
                     // Different icon for summary vs chat
                     final icon = studyMode == 'summary' 
@@ -305,10 +304,8 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () {
                           // Navigate based on study_mode
-                          debugPrint('[AITutorHome] Tapped session ${d.id}: study_mode=$studyMode');
                           if (studyMode == 'summary') {
                             // Navigate to summary page
-                            debugPrint('[AITutorHome] Navigating to SUMMARY page');
                             Navigator.pushNamed(
                               context,
                               AppRoutes.aiTutorSummary,
@@ -320,7 +317,6 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                             );
                           } else {
                             // Navigate to chat page
-                            debugPrint('[AITutorHome] Navigating to CHAT page (study_mode=$studyMode)');
                             Navigator.pushNamed(
                               context,
                               AppRoutes.aiTutorChat,

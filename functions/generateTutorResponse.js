@@ -161,6 +161,30 @@ The student clicked "Teach Me This Concept" because they need help understanding
 
 Be encouraging and patient. Use clear, simple language appropriate for the student's level.`;
         console.log(`[TutorFn] Using fallback template for ${promptId}`);
+      } else if (promptId === 'tutor_el10_prompt') {
+        template = `You are a friendly tutor who excels at explaining complex topics in simple terms.
+
+**Subject:** {{subject}}
+**Topic:** {{topic}}
+**Level:** {{level}}
+
+**The student wants you to explain this content like they are 10 years old:**
+
+{{answer}}
+
+**Your Task:**
+Please rewrite and simplify the above explanation so that a 10-year-old could understand it:
+
+1. Use very simple words and short sentences
+2. Avoid jargon and technical terms - if you must use them, explain them simply
+3. Use fun analogies, stories, and real-world examples a child would relate to
+4. Break complex ideas into smaller, bite-sized pieces
+5. Use emojis occasionally to make it engaging 🎯
+6. Keep the core meaning and accuracy intact
+7. End with a simple summary in 1-2 sentences
+
+Remember: Simple doesn't mean incomplete. Make it easy to understand while keeping it accurate!`;
+        console.log(`[TutorFn] Using fallback template for ${promptId}`);
       } else {
         throw e; // Re-throw for other prompts that should exist
       }
