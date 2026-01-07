@@ -23,14 +23,23 @@ class SmartLearningService {
     return StudyPlan.fromFirestore(query.docs.first);
   }
 
-  /// Get all plans for a user
+  /// Get all plans for a user (sorted by createdAt client-side to avoid index requirement)
   Future<List<StudyPlan>> getUserPlans(String userId) async {
     final query = await _plansCollection
         .where('userId', isEqualTo: userId)
-        .orderBy('createdAt', descending: true)
         .get();
 
-    return query.docs.map((doc) => StudyPlan.fromFirestore(doc)).toList();
+    final plans = query.docs.map((doc) => StudyPlan.fromFirestore(doc)).toList();
+    // Sort client-side to avoid composite index requirement
+    plans.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return plans;
+  }
+
+  /// Get a specific plan by ID
+  Future<StudyPlan?> getPlanById(String planId) async {
+    final doc = await _plansCollection.doc(planId).get();
+    if (!doc.exists) return null;
+    return StudyPlan.fromFirestore(doc);
   }
 
   /// Create a new study plan and generate tasks
@@ -42,14 +51,16 @@ class SmartLearningService {
     required List<String> prioritySubjects,
     required Map<String, int> availableDays,
     String preferredTime = 'afternoon',
+    Map<String, List<StudyTaskType>>? dailyActivities,
+    Map<String, Map<String, dynamic>>? activityConfigs,
   }) async {
     // Calculate week boundaries
     final now = DateTime.now();
     final weekStart = now.subtract(Duration(days: now.weekday - 1));
     final weekEnd = weekStart.add(const Duration(days: 6));
 
-    // Deactivate any existing active plans
-    await _deactivateExistingPlans(userId);
+    // Note: We no longer deactivate existing plans automatically
+    // Users can have multiple active goals running
 
     // Create plan document
     final planRef = _plansCollection.doc();
@@ -70,10 +81,67 @@ class SmartLearningService {
 
     await planRef.set(plan.toFirestore());
 
-    // Generate tasks for this week
-    await _generateWeeklyTasks(plan);
+    // Generate tasks for this week using user-selected activities
+    await _generateWeeklyTasks(
+      plan, 
+      dailyActivities: dailyActivities,
+      activityConfigs: activityConfigs,
+    );
 
     return plan;
+  }
+
+  /// Update an existing study plan
+  Future<void> updatePlan({
+    required String planId,
+    required String userId,
+    required String examType,
+    required DateTime examDate,
+    required List<String> subjects,
+    required List<String> prioritySubjects,
+    required Map<String, int> availableDays,
+    required String preferredTime,
+    Map<String, List<StudyTaskType>>? dailyActivities,
+    Map<String, Map<String, dynamic>>? activityConfigs,
+  }) async {
+    final now = DateTime.now();
+    final planRef = _plansCollection.doc(planId);
+    
+    // Update plan document
+    await planRef.update({
+      'examType': examType,
+      'examDate': Timestamp.fromDate(examDate),
+      'subjects': subjects,
+      'prioritySubjects': prioritySubjects,
+      'availableDays': availableDays,
+      'preferredTime': preferredTime,
+    });
+    
+    // Delete PENDING tasks for this plan
+    // SECURITY NOTE: Must include userId in query to satisfy security rules
+    final pendingTasks = await _tasksCollection
+        .where('planId', isEqualTo: planId)
+        .where('userId', isEqualTo: userId)
+        .where('status', isEqualTo: 'pending')
+        .get();
+        
+    final batch = _db.batch();
+    for (final doc in pendingTasks.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
+    
+    // Fetch updated plan to get correct dates
+    final doc = await planRef.get();
+    final plan = StudyPlan.fromFirestore(doc);
+    
+    // Generate new tasks for remaining days
+    await _generateWeeklyTasks(
+      plan, 
+      dailyActivities: dailyActivities, 
+      activityConfigs: activityConfigs,
+      regenerate: true,
+    );
   }
 
   /// Deactivate existing active plans for user
@@ -90,10 +158,17 @@ class SmartLearningService {
     await batch.commit();
   }
 
-  /// Generate weekly tasks based on plan settings
-  Future<void> _generateWeeklyTasks(StudyPlan plan) async {
+  /// Generate weekly tasks based on plan settings and user-selected activities
+  Future<void> _generateWeeklyTasks(
+    StudyPlan plan, {
+    Map<String, List<StudyTaskType>>? dailyActivities,
+    Map<String, Map<String, dynamic>>? activityConfigs,
+    bool regenerate = false,
+  }) async {
     final batch = _db.batch();
     final tasks = <StudyTask>[];
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
 
     // Days of the week
     const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -109,7 +184,17 @@ class SmartLearningService {
       if (hoursAvailable == 0) continue; // Rest day
 
       final taskDate = plan.weekStart.add(Duration(days: dayIndex));
+      
+      // If regenerating (updating plan), only create tasks for today and future
+      // We don't want to create pending tasks in the past
+      if (regenerate && taskDate.isBefore(todayStart)) {
+        continue;
+      }
+      
       final minutesAvailable = hoursAvailable * 60;
+      
+      // Get activities for this day - use user-selected or fallback to automatic
+      final activitiesForDay = dailyActivities?[dayName] ?? [];
       
       // Determine subjects for this day
       final subjectsForDay = _getSubjectsForDay(
@@ -121,32 +206,68 @@ class SmartLearningService {
       int taskOrder = 0;
       int remainingMinutes = minutesAvailable;
 
-      for (final subject in subjectsForDay) {
-        if (remainingMinutes <= 0) break;
+      // If user selected activities, use those
+      if (activitiesForDay.isNotEmpty) {
+        for (final taskType in activitiesForDay) {
+          if (remainingMinutes <= 0) break;
+          
+          final subject = subjectsForDay[taskOrder % subjectsForDay.length];
+          final duration = _getTaskDuration(taskType, remainingMinutes);
+          
+          // Get config and metadata
+          final configKey = '${dayName}_${taskType.name}';
+          final config = activityConfigs?[configKey];
+          final topic = config?['topic'] as String?;
 
-        // Determine task type based on day and exam proximity
-        final taskType = _getTaskTypeForDay(dayIndex, isExamSoon, taskOrder);
-        final duration = _getTaskDuration(taskType, remainingMinutes);
+          final taskRef = _tasksCollection.doc();
+          final task = StudyTask(
+            id: taskRef.id,
+            planId: plan.id,
+            userId: plan.userId,
+            date: taskDate,
+            subject: subject,
+            topic: topic,
+            taskType: taskType,
+            durationMinutes: duration,
+            status: 'pending',
+            order: taskOrder,
+            metadata: config,
+          );
 
-        final taskRef = _tasksCollection.doc();
-        final task = StudyTask(
-          id: taskRef.id,
-          planId: plan.id,
-          userId: plan.userId,
-          date: taskDate,
-          subject: subject,
-          topic: null, // Can be filled based on weakness analysis later
-          taskType: taskType,
-          durationMinutes: duration,
-          status: 'pending',
-          order: taskOrder,
-        );
+          batch.set(taskRef, task.toFirestore());
+          tasks.add(task);
+          
+          remainingMinutes -= duration;
+          taskOrder++;
+        }
+      } else {
+        // Fallback: auto-generate based on day and exam proximity
+        for (final subject in subjectsForDay) {
+          if (remainingMinutes <= 0) break;
 
-        batch.set(taskRef, task.toFirestore());
-        tasks.add(task);
-        
-        remainingMinutes -= duration;
-        taskOrder++;
+          final taskType = _getTaskTypeForDay(dayIndex, isExamSoon, taskOrder);
+          final duration = _getTaskDuration(taskType, remainingMinutes);
+
+          final taskRef = _tasksCollection.doc();
+          final task = StudyTask(
+            id: taskRef.id,
+            planId: plan.id,
+            userId: plan.userId,
+            date: taskDate,
+            subject: subject,
+            topic: null,
+            taskType: taskType,
+            durationMinutes: duration,
+            status: 'pending',
+            order: taskOrder,
+          );
+
+          batch.set(taskRef, task.toFirestore());
+          tasks.add(task);
+          
+          remainingMinutes -= duration;
+          taskOrder++;
+        }
       }
     }
 
@@ -183,32 +304,23 @@ class SmartLearningService {
   /// Determine task type based on day and exam proximity
   StudyTaskType _getTaskTypeForDay(int dayIndex, bool isExamSoon, int taskOrder) {
     // Saturday is always mock test day
-    if (dayIndex == 5) return StudyTaskType.mock;
+    if (dayIndex == 5) return StudyTaskType.mockExam;
     
     // Sunday is review day
-    if (dayIndex == 6) return StudyTaskType.review;
+    if (dayIndex == 6) return StudyTaskType.revision;
     
     // If exam is soon, more practice
     if (isExamSoon) {
-      return taskOrder == 0 ? StudyTaskType.practice : StudyTaskType.review;
+      return taskOrder == 0 ? StudyTaskType.pastQuestions : StudyTaskType.revision;
     }
     
-    // Normal schedule: alternate between study and practice
-    return taskOrder == 0 ? StudyTaskType.study : StudyTaskType.practice;
+    // Normal schedule: alternate between topic study and past questions
+    return taskOrder == 0 ? StudyTaskType.topicStudy : StudyTaskType.pastQuestions;
   }
 
   /// Get appropriate duration for task type
   int _getTaskDuration(StudyTaskType type, int maxMinutes) {
-    switch (type) {
-      case StudyTaskType.study:
-        return maxMinutes.clamp(20, 45);
-      case StudyTaskType.practice:
-        return maxMinutes.clamp(20, 30);
-      case StudyTaskType.review:
-        return maxMinutes.clamp(15, 30);
-      case StudyTaskType.mock:
-        return maxMinutes.clamp(60, 120);
-    }
+    return maxMinutes.clamp(15, type.defaultDuration);
   }
 
   /// Get today's tasks for a user
@@ -564,5 +676,41 @@ class SmartLearningService {
     }
 
     return recommendations;
+  }
+
+  /// Get identified weakness areas for a subject from previous exam sessions
+  Future<List<String>> getWeaknessAreas(String userId, String subject) async {
+    try {
+      // Query recent sessions with analysis
+      final query = await _db
+          .collection('exam_prep')
+          .doc('sessions')
+          .collection('items')
+          .where('user_id', isEqualTo: userId)
+          .where('subject', isEqualTo: subject)
+          .orderBy('last_updated', descending: true)
+          .limit(5)
+          .get();
+
+      final weaknesses = <String>{};
+      
+      for (final doc in query.docs) {
+        final data = doc.data();
+        if (data['analysis_result'] != null) {
+          final analysis = data['analysis_result'] as Map<String, dynamic>;
+          // adapt based on actual analysis structure
+          final areas = analysis['weak_areas'] ?? analysis['weaknesses'] ?? analysis['areas_to_improve'];
+          
+          if (areas is List) {
+            weaknesses.addAll(areas.map((e) => e.toString()));
+          }
+        }
+      }
+      
+      return weaknesses.toList();
+    } catch (e) {
+      print('Error fetching weakness areas: $e');
+      return [];
+    }
   }
 }

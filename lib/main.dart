@@ -73,6 +73,8 @@ import 'services/notification_service.dart';
 // Smart Learning
 import 'screens/learning/smart_learning_home.dart';
 import 'screens/learning/setup_plan_screen.dart';
+import 'screens/learning/study_plan_detail.dart';
+import 'models/study_plan.dart';
 
 import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
 
@@ -172,7 +174,6 @@ class MyApp extends StatelessWidget {
             AppRoutes.community: (_) => const CommunityFeedScreen(),
             // Smart Learning
             AppRoutes.smartLearningHome: (_) => const SmartLearningHome(),
-            AppRoutes.setupPlan: (_) => const SetupPlanScreen(),
           },
           onGenerateRoute: (settings) {
             // Handle routes with non-Map arguments first
@@ -388,6 +389,20 @@ class MyApp extends StatelessWidget {
                     chatId: chatId ?? '',
                     reportId: reportId ?? '',
                     careerTitle: careerTitle ?? 'Ask AI',
+                  ),
+                );
+              case AppRoutes.planDetail:
+                final planId = args?['planId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => StudyPlanDetailScreen(
+                    planId: planId ?? '',
+                  ),
+                );
+              case AppRoutes.setupPlan:
+                final plan = args?['plan'] as StudyPlan?;
+                return MaterialPageRoute(
+                  builder: (_) => SetupPlanScreen(
+                    planToEdit: plan,
                   ),
                 );
               case '/mentor/profile': // Using string literal as AppRoutes.mentorDetail might be named differently

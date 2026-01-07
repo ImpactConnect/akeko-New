@@ -75,6 +75,7 @@ class AppRoutes {
   // Smart Learning
   static const String smartLearningHome = '/learning/smart_plan';
   static const String setupPlan = '/learning/setup_plan';
+  static const String planDetail = '/learning/plan_detail';
   // Community
   static const String community = '/community';
 }

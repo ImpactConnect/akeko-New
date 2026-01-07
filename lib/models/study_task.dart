@@ -2,10 +2,102 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Task types for study activities
 enum StudyTaskType {
-  study,    // Learn new content with AI Tutor
-  practice, // Practice questions with Exam Prep
-  review,   // Review past mistakes
-  mock,     // Full mock test
+  topicStudy,      // Study a topic with AI Tutor
+  pastQuestions,   // Practice past questions (Exam Prep)
+  revision,        // Review/revise a subject
+  weaknessFocus,   // Focus on weak areas from assessments
+  mockExam,        // Full mock test
+  notePractice,    // Practice from uploaded notes
+}
+
+/// Extension to provide metadata for each task type
+extension StudyTaskTypeExtension on StudyTaskType {
+  String get displayName {
+    switch (this) {
+      case StudyTaskType.topicStudy:
+        return 'Topic Study';
+      case StudyTaskType.pastQuestions:
+        return 'Past Questions';
+      case StudyTaskType.revision:
+        return 'Revision';
+      case StudyTaskType.weaknessFocus:
+        return 'Weakness Focus';
+      case StudyTaskType.mockExam:
+        return 'Mock Exam';
+      case StudyTaskType.notePractice:
+        return 'Note Practice';
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case StudyTaskType.topicStudy:
+        return 'Learn a topic with AI Tutor';
+      case StudyTaskType.pastQuestions:
+        return 'Solve past exam questions';
+      case StudyTaskType.revision:
+        return 'Review and revise content';
+      case StudyTaskType.weaknessFocus:
+        return 'Focus on weak areas';
+      case StudyTaskType.mockExam:
+        return 'Take a full mock test';
+      case StudyTaskType.notePractice:
+        return 'Practice from your notes';
+    }
+  }
+
+  String get iconName {
+    switch (this) {
+      case StudyTaskType.topicStudy:
+        return 'school';
+      case StudyTaskType.pastQuestions:
+        return 'history_edu';
+      case StudyTaskType.revision:
+        return 'replay';
+      case StudyTaskType.weaknessFocus:
+        return 'track_changes';
+      case StudyTaskType.mockExam:
+        return 'assignment';
+      case StudyTaskType.notePractice:
+        return 'note_alt';
+    }
+  }
+
+  /// Route to navigate for this task type
+  String get route {
+    switch (this) {
+      case StudyTaskType.topicStudy:
+        return '/tutor/home';
+      case StudyTaskType.pastQuestions:
+        return '/exam_prep/intro';
+      case StudyTaskType.revision:
+        return '/tutor/home';
+      case StudyTaskType.weaknessFocus:
+        return '/exam_prep/focus_practice';
+      case StudyTaskType.mockExam:
+        return '/exam_prep/intro';
+      case StudyTaskType.notePractice:
+        return '/exam_prep/upload_notes';
+    }
+  }
+
+  /// Duration in minutes (default)
+  int get defaultDuration {
+    switch (this) {
+      case StudyTaskType.topicStudy:
+        return 45;
+      case StudyTaskType.pastQuestions:
+        return 30;
+      case StudyTaskType.revision:
+        return 30;
+      case StudyTaskType.weaknessFocus:
+        return 30;
+      case StudyTaskType.mockExam:
+        return 90;
+      case StudyTaskType.notePractice:
+        return 30;
+    }
+  }
 }
 
 /// Represents a single study task within a plan
@@ -24,6 +116,7 @@ class StudyTask {
   final int? totalQuestions;
   final String? sessionId; // Link to exam prep session if applicable
   final int order; // Order of task for the day
+  final Map<String, dynamic>? metadata;
 
   StudyTask({
     required this.id,
@@ -33,13 +126,14 @@ class StudyTask {
     required this.subject,
     this.topic,
     required this.taskType,
-    this.durationMinutes = 30,
-    this.status = 'pending',
+    required this.durationMinutes,
+    required this.status,
     this.completedAt,
     this.score,
     this.totalQuestions,
     this.sessionId,
-    this.order = 0,
+    required this.order,
+    this.metadata,
   });
 
   factory StudyTask.fromFirestore(DocumentSnapshot doc) {
@@ -53,7 +147,7 @@ class StudyTask {
       topic: data['topic'],
       taskType: StudyTaskType.values.firstWhere(
         (e) => e.name == data['taskType'],
-        orElse: () => StudyTaskType.study,
+        orElse: () => StudyTaskType.topicStudy,
       ),
       durationMinutes: data['durationMinutes'] ?? 30,
       status: data['status'] ?? 'pending',
@@ -64,6 +158,7 @@ class StudyTask {
       totalQuestions: data['totalQuestions'],
       sessionId: data['sessionId'],
       order: data['order'] ?? 0,
+      metadata: data['metadata'],
     );
   }
 
@@ -120,32 +215,10 @@ class StudyTask {
   }
 
   /// Get display name for task type
-  String get taskTypeDisplay {
-    switch (taskType) {
-      case StudyTaskType.study:
-        return 'Study';
-      case StudyTaskType.practice:
-        return 'Practice';
-      case StudyTaskType.review:
-        return 'Review';
-      case StudyTaskType.mock:
-        return 'Mock Test';
-    }
-  }
+  String get taskTypeDisplay => taskType.displayName;
 
   /// Get icon name for task type
-  String get taskTypeIcon {
-    switch (taskType) {
-      case StudyTaskType.study:
-        return 'school';
-      case StudyTaskType.practice:
-        return 'quiz';
-      case StudyTaskType.review:
-        return 'history';
-      case StudyTaskType.mock:
-        return 'assignment';
-    }
-  }
+  String get taskTypeIcon => taskType.iconName;
 
   /// Check if task is completed
   bool get isCompleted => status == 'completed';

@@ -4,9 +4,13 @@ import '../../services/smart_learning_service.dart';
 import '../../services/exam_prep_service.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../routes/app_routes.dart';
+import '../../models/study_task.dart';
+import '../../models/study_plan.dart';
 
 class SetupPlanScreen extends StatefulWidget {
-  const SetupPlanScreen({super.key});
+  final StudyPlan? planToEdit;
+  
+  const SetupPlanScreen({super.key, this.planToEdit});
 
   @override
   State<SetupPlanScreen> createState() => _SetupPlanScreenState();
@@ -16,6 +20,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
   final PageController _pageController = PageController();
   int _currentStep = 0;
   bool _isLoading = false;
+  bool _isEditing = false;
   
   // Step 1: Exam
   String? _selectedExamType;
@@ -42,10 +47,44 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
   };
   String _preferredTime = 'afternoon';
 
+  // Step 4: Daily Activities
+  final Map<String, Set<StudyTaskType>> _dailyActivities = {
+    'Monday': {},
+    'Tuesday': {},
+    'Wednesday': {},
+    'Thursday': {},
+    'Friday': {},
+    'Saturday': {},
+    'Sunday': {},
+  };
+  
+  // Configuration for specific activities (Key: "Day_TaskType")
+  final Map<String, Map<String, dynamic>> _activityConfigs = {};
+
   @override
   void initState() {
     super.initState();
     _loadExamTypes();
+    
+    if (widget.planToEdit != null) {
+      _initializeEditMode();
+    }
+  }
+
+  void _initializeEditMode() {
+    final plan = widget.planToEdit!;
+    _isEditing = true;
+    _selectedExamType = plan.examType;
+    _examDate = plan.examDate;
+    _selectedSubjects.addAll(plan.subjects);
+    _prioritySubjects.addAll(plan.prioritySubjects);
+    _availableDays.addAll(plan.availableDays);
+    _preferredTime = plan.preferredTime;
+    
+    // We would ideally load _dailyActivities and _activityConfigs here from plan
+    // But currently StudyPlan doesn't store them directly in the simplified model
+    // For now we just allow editing the core settings, or we could fetch existing tasks to infer activities
+    // Assuming for MVP we start fresh on activities if editing, or just keep what we have
   }
 
   Future<void> _loadExamTypes() async {
@@ -87,6 +126,10 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
       });
     } catch (e) {
       setState(() => _isLoading = false);
+      // Fallback for demo/dev if service fails
+      setState(() {
+         _availableSubjects = ['Mathematics', 'English', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Government', 'Literature'];
+      });
     }
   }
 
@@ -117,7 +160,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
   }
 
   void _nextStep() {
-    if (_currentStep < 2) {
+    if (_currentStep < 3) {
       if (_currentStep == 0) {
         _loadSubjects();
       }
@@ -127,7 +170,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
         curve: Curves.easeInOut,
       );
     } else {
-      _createPlan();
+      _savePlan();
     }
   }
 
@@ -152,12 +195,17 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
         return _selectedSubjects.isNotEmpty;
       case 2:
         return _availableDays.values.any((h) => h > 0);
+      case 3:
+        // At least one activity selected for days with hours
+        return _dailyActivities.entries.any((e) => 
+          (_availableDays[e.key] ?? 0) > 0 && e.value.isNotEmpty
+        );
       default:
         return false;
     }
   }
 
-  Future<void> _createPlan() async {
+  Future<void> _savePlan() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
@@ -167,34 +215,75 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
       final examType = _isCustomExam 
           ? _customExamController.text.trim() 
           : _selectedExamType!;
-      
-      await SmartLearningService().createPlan(
-        userId: user.uid,
-        examType: examType,
-        examDate: _examDate!,
-        subjects: _selectedSubjects.toList(),
-        prioritySubjects: _prioritySubjects.toList(),
-        availableDays: _availableDays,
-        preferredTime: _preferredTime,
-      );
+          
+      if (_isEditing) {
+        // Update existing plan
+        await SmartLearningService().updatePlan(
+          planId: widget.planToEdit!.id,
+          userId: user.uid,
+          examType: examType,
+          examDate: _examDate!,
+          subjects: _selectedSubjects.toList(),
+          prioritySubjects: _prioritySubjects.toList(),
+          availableDays: _availableDays,
+          preferredTime: _preferredTime,
+          dailyActivities: _dailyActivities.map((k, v) => MapEntry(k, v.toList())),
+          activityConfigs: _activityConfigs,
+        );
+      } else {
+        // Create new plan
+        await SmartLearningService().createPlan(
+          userId: user.uid,
+          examType: examType,
+          examDate: _examDate!,
+          subjects: _selectedSubjects.toList(),
+          prioritySubjects: _prioritySubjects.toList(),
+          availableDays: _availableDays,
+          preferredTime: _preferredTime,
+          dailyActivities: _dailyActivities.map((k, v) => MapEntry(k, v.toList())),
+          activityConfigs: _activityConfigs,
+        );
+      }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('🎉 Study plan created successfully!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        Navigator.pushReplacementNamed(context, AppRoutes.smartLearningHome);
+        // Return to landing page
+        Navigator.popUntil(context, (route) => route.settings.name == AppRoutes.smartLearningHome);
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to create plan: $e')),
+          SnackBar(content: Text('Error saving plan: $e')),
         );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+  
+  Future<void> _configureActivity(String day, StudyTaskType type) async {
+    final configKey = '${day}_${type.name}';
+    final currentConfig = _activityConfigs[configKey] ?? {};
+    final user = FirebaseAuth.instance.currentUser;
+    
+    // Determine context for the dialog
+    final examType = _isCustomExam ? _customExamController.text : _selectedExamType ?? '';
+    
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => ActivityConfigDialog(
+        taskType: type,
+        day: day,
+        initialConfig: currentConfig,
+        userId: user?.uid ?? '',
+        examType: examType,
+        subjects: _selectedSubjects.toList(),
+      ),
+    );
+     
+    if (result != null && mounted) {
+      setState(() {
+        _activityConfigs[configKey] = result;
+      });
     }
   }
 
@@ -205,7 +294,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
 
     return GradientScaffold(
       appBar: AppBar(
-        title: const Text('Create Study Plan'),
+        title: Text(_isEditing ? 'Edit Study Plan' : 'Create Study Plan'),
         centerTitle: true,
       ),
       body: Column(
@@ -222,6 +311,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                 _buildExamStep(theme, isDark),
                 _buildSubjectsStep(theme, isDark),
                 _buildAvailabilityStep(theme, isDark),
+                _buildActivitiesStep(theme, isDark),
               ],
             ),
           ),
@@ -237,7 +327,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Row(
-        children: List.generate(3, (index) {
+        children: List.generate(4, (index) {
           final isActive = index <= _currentStep;
           
           return Expanded(
@@ -254,7 +344,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                     ),
                   ),
                 ),
-                if (index < 2) const SizedBox(width: 8),
+                if (index < 3) const SizedBox(width: 8),
               ],
             ),
           );
@@ -760,6 +850,171 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
     );
   }
 
+  Widget _buildActivitiesStep(ThemeData theme, bool isDark) {
+    final studyDays = _availableDays.entries.where((e) => e.value > 0).toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'What activities would you like to do?',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Select the study activities for each day',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.textTheme.bodySmall?.color,
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          if (studyDays.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.warning, color: Colors.orange),
+                  SizedBox(width: 12),
+                  Expanded(child: Text('No study days selected. Go back and set your availability.')),
+                ],
+              ),
+            )
+          else
+            ...studyDays.map((dayEntry) {
+              final day = dayEntry.key;
+              final selectedActivities = _dailyActivities[day] ?? {};
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[50],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selectedActivities.isNotEmpty
+                        ? theme.colorScheme.primary.withOpacity(0.5)
+                        : Colors.grey.withOpacity(0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.calendar_today,
+                          size: 18,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          day,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${dayEntry.value} hr${dayEntry.value > 1 ? 's' : ''}',
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: StudyTaskType.values.map((type) {
+                        final isSelected = selectedActivities.contains(type);
+                        return InputChip(
+                          label: Text(type.displayName),
+                          selected: isSelected,
+                          showCheckmark: false,
+                          onPressed: () {
+                            if (!isSelected) {
+                              setState(() => _dailyActivities[day]!.add(type));
+                            }
+                            _configureActivity(day, type);
+                          },
+                          onDeleted: isSelected 
+                              ? () {
+                                  setState(() {
+                                    _dailyActivities[day]!.remove(type);
+                                    _activityConfigs.remove('${day}_${type.name}');
+                                  });
+                                }
+                              : null,
+                          selectedColor: theme.colorScheme.primaryContainer,
+                          deleteIcon: const Icon(Icons.close, size: 16),
+                          avatar: isSelected 
+                              ? Icon(Icons.edit, size: 16, color: theme.colorScheme.onPrimaryContainer)
+                              : Icon(
+                                  _getIconForTaskType(type),
+                                  size: 16,
+                                  color: theme.colorScheme.primary,
+                                ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              );
+            }),
+
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.blue.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline, color: Colors.blue, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tasks will be generated based on your selections',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _getIconForTaskType(StudyTaskType type) {
+    switch (type) {
+      case StudyTaskType.topicStudy:
+        return Icons.school;
+      case StudyTaskType.pastQuestions:
+        return Icons.history_edu;
+      case StudyTaskType.revision:
+        return Icons.replay;
+      case StudyTaskType.weaknessFocus:
+        return Icons.track_changes;
+      case StudyTaskType.mockExam:
+        return Icons.assignment;
+      case StudyTaskType.notePractice:
+        return Icons.note_alt;
+    }
+  }
+
   Widget _buildNavigationButtons(ThemeData theme) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -783,11 +1038,228 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : Text(_currentStep == 2 ? 'Create Plan' : 'Continue'),
+                  : Text(_currentStep == 3 ? 'Create Plan' : 'Continue'),
             ),
           ),
         ],
       ),
     );
+  }
+}
+
+class ActivityConfigDialog extends StatefulWidget {
+  final StudyTaskType taskType;
+  final String day;
+  final Map<String, dynamic> initialConfig;
+  final String userId;
+  final String examType;
+  final List<String> subjects;
+
+  const ActivityConfigDialog({
+    super.key,
+    required this.taskType,
+    required this.day,
+    required this.initialConfig,
+    required this.userId,
+    required this.examType,
+    required this.subjects,
+  });
+
+  @override
+  State<ActivityConfigDialog> createState() => _ActivityConfigDialogState();
+}
+
+class _ActivityConfigDialogState extends State<ActivityConfigDialog> {
+  late Map<String, dynamic> _config;
+  final TextEditingController _topicsController = TextEditingController();
+  
+  bool _isLoading = false;
+  List<String> _availableYears = [];
+  Map<String, List<String>> _weaknessAreas = {}; // Subject -> Areas
+  String? _statusMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _config = Map.from(widget.initialConfig);
+    
+    // Initialize controllers
+    if (_config.containsKey('topic')) {
+      _topicsController.text = _config['topic'];
+    }
+    
+    _loadData();
+  }
+  
+  Future<void> _loadData() async {
+    setState(() => _isLoading = true);
+    try {
+      if (widget.taskType == StudyTaskType.pastQuestions) {
+        // Load years (just use first subject or general)
+        final years = await ExamPrepService().getAvailableYears(widget.examType, widget.subjects.firstOrNull ?? '');
+        setState(() => _availableYears = years);
+      } else if (widget.taskType == StudyTaskType.weaknessFocus) {
+        // Load weaknesses for all subjects
+        final weaknesses = <String, List<String>>{};
+        for (final subject in widget.subjects) {
+          final areas = await SmartLearningService().getWeaknessAreas(widget.userId, subject);
+          if (areas.isNotEmpty) {
+            weaknesses[subject] = areas;
+          }
+        }
+        setState(() {
+          _weaknessAreas = weaknesses;
+          if (weaknesses.isEmpty) {
+            _statusMessage = 'No weakness assessment report yet.';
+          }
+        });
+      }
+    } catch (e) {
+      // ignore
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(widget.taskType.iconName == 'school' ? Icons.school : Icons.assignment),
+          const SizedBox(width: 8),
+          Expanded(child: Text('${widget.taskType.displayName} Settings')),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Details for ${widget.day}'),
+            const SizedBox(height: 16),
+            if (_isLoading)
+              const Center(child: CircularProgressIndicator())
+            else
+              _buildSpecificFields(),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _config),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSpecificFields() {
+    switch (widget.taskType) {
+      case StudyTaskType.topicStudy:
+      case StudyTaskType.revision:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Focus Topics'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _topicsController,
+              decoration: const InputDecoration(
+                hintText: 'Enter topics (e.g. Algebra, Matrix)',
+                border: OutlineInputBorder(),
+              ),
+              maxLines: 2,
+              onChanged: (val) => _config['topic'] = val,
+            ),
+            const SizedBox(height: 8),
+            const Text('Enter specific topics you want to cover.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          ],
+        );
+        
+      case StudyTaskType.pastQuestions:
+        if (_availableYears.isEmpty) {
+           return const Text('No past questions available yet.');
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Select Year'),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: _config['year'],
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: _availableYears
+                  .map((y) => DropdownMenuItem(value: y, child: Text(y)))
+                  .toList(),
+              onChanged: (val) => setState(() => _config['year'] = val),
+              hint: const Text('Select Year'),
+            ),
+          ],
+        );
+        
+      case StudyTaskType.weaknessFocus:
+        if (_statusMessage != null) {
+          return Text(_statusMessage!, style: const TextStyle(fontStyle: FontStyle.italic));
+        }
+        if (_weaknessAreas.isEmpty) return const SizedBox.shrink();
+        
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Select Focus Areas'),
+            const SizedBox(height: 12),
+            ..._weaknessAreas.entries.map((entry) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(entry.key, style: const TextStyle(fontWeight: FontWeight.bold)), // Subject
+                  Wrap(
+                    spacing: 8,
+                    children: entry.value.map((area) {
+                      final selected = (_config['weaknessAreas'] as List?)?.contains(area) ?? false;
+                      return FilterChip(
+                        label: Text(area),
+                        selected: selected,
+                        onSelected: (val) {
+                          setState(() {
+                            final list = List<String>.from(_config['weaknessAreas'] ?? []);
+                            if (val) {
+                              list.add(area);
+                            } else {
+                              list.remove(area);
+                            }
+                            _config['weaknessAreas'] = list;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              );
+            }),
+          ],
+        );
+        
+      case StudyTaskType.notePractice:
+        return const Text(
+          'You will be asked to upload or select a note when you start this task.',
+          style: TextStyle(fontStyle: FontStyle.italic),
+        );
+        
+      case StudyTaskType.mockExam:
+         return const Text(
+          'Mock exams are full-length timed tests.',
+          style: TextStyle(fontStyle: FontStyle.italic),
+        );
+
+      default:
+        return const Text('No specific configuration needed.');
+    }
   }
 }

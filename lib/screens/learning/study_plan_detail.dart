@@ -1,0 +1,432 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../services/smart_learning_service.dart';
+import '../../models/study_task.dart';
+import '../../models/study_plan.dart';
+import '../../widgets/common/gradient_scaffold.dart';
+import '../../routes/app_routes.dart';
+
+/// Detail screen for a single study plan
+class StudyPlanDetailScreen extends StatefulWidget {
+  final String planId;
+  
+  const StudyPlanDetailScreen({super.key, required this.planId});
+
+  @override
+  State<StudyPlanDetailScreen> createState() => _StudyPlanDetailScreenState();
+}
+
+class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
+  final SmartLearningService _service = SmartLearningService();
+  
+  StudyPlan? _plan;
+  List<StudyTask> _weekTasks = [];
+  Map<String, dynamic>? _extendedMetrics;
+  List<Map<String, String>> _recommendations = [];
+  bool _isLoading = true;
+  int _selectedDayIndex = DateTime.now().weekday - 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final plan = await _service.getPlanById(widget.planId);
+      
+      if (plan != null) {
+        final weekTasks = await _service.getTasksForDateRange(
+          user.uid,
+          plan.weekStart,
+          plan.weekEnd,
+        );
+        final extendedMetrics = await _service.getExtendedMetrics(user.uid);
+        final recommendations = await _service.getStudyRecommendations(user.uid);
+        
+        setState(() {
+          _plan = plan;
+          _weekTasks = weekTasks;
+          _extendedMetrics = extendedMetrics;
+          _recommendations = recommendations;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading plan data: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _startTask(StudyTask task) {
+    // Get route from task type extension
+    final route = task.taskType.route;
+    
+    // Build arguments based on task type
+    Map<String, dynamic> arguments = {
+      'subject': task.subject,
+      'topic': task.topic,
+      'examType': _plan?.examType,
+    };
+
+    // Add task-specific arguments
+    switch (task.taskType) {
+      case StudyTaskType.topicStudy:
+        arguments['studyMode'] = 'learn';
+        break;
+      case StudyTaskType.pastQuestions:
+        arguments['mode'] = 'practice';
+        if (task.metadata != null && task.metadata!['year'] != null) {
+          arguments['year'] = task.metadata!['year'];
+        }
+        break;
+      case StudyTaskType.revision:
+        arguments['studyMode'] = 'revise';
+        break;
+      case StudyTaskType.weaknessFocus:
+        arguments['mode'] = 'practice';
+        if (task.metadata != null && task.metadata!['weaknessAreas'] != null) {
+          arguments['focusAreas'] = task.metadata!['weaknessAreas'];
+        }
+        break;
+      case StudyTaskType.mockExam:
+        arguments['mode'] = 'simulation';
+        break;
+      case StudyTaskType.notePractice:
+        break;
+    }
+
+
+
+    Navigator.pushNamed(context, route, arguments: arguments);
+  }
+
+  Future<void> _markTaskComplete(StudyTask task) async {
+    try {
+      await _service.markTaskComplete(taskId: task.id);
+      _loadData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('✅ ${task.subject} marked complete!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+      }
+    }
+  }
+
+  List<StudyTask> _getTasksForDay(int dayIndex) {
+    if (_plan == null) return [];
+    final targetDate = _plan!.weekStart.add(Duration(days: dayIndex));
+    return _weekTasks.where((task) =>
+      task.date.year == targetDate.year &&
+      task.date.month == targetDate.month &&
+      task.date.day == targetDate.day
+    ).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return GradientScaffold(
+      appBar: AppBar(
+        title: Text(_plan?.examType ?? 'Study Plan'),
+        centerTitle: true,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => Navigator.pushNamed(
+              context, 
+              AppRoutes.setupPlan,
+              arguments: {'plan': _plan},
+            ).then((_) => _loadData()),
+          ),
+        ],
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _plan == null
+              ? const Center(child: Text('Plan not found'))
+              : _buildContent(theme, isDark),
+    );
+  }
+
+  Widget _buildContent(ThemeData theme, bool isDark) {
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _buildExamCountdown(theme, isDark),
+          const SizedBox(height: 16),
+          _buildStreakStats(theme, isDark),
+          const SizedBox(height: 16),
+          if (_recommendations.isNotEmpty) ...[
+            _buildRecommendations(theme, isDark),
+            const SizedBox(height: 16),
+          ],
+          _buildWeekCalendar(theme, isDark),
+          const SizedBox(height: 16),
+          _buildTasksList(theme, isDark),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExamCountdown(ThemeData theme, bool isDark) {
+    final daysLeft = _plan?.daysUntilExam ?? 0;
+    final isUrgent = daysLeft <= 7;
+    
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isUrgent
+              ? [Colors.orange.shade400, Colors.red.shade400]
+              : [theme.colorScheme.primary, theme.colorScheme.secondary],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _plan?.examType ?? '',
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$daysLeft days left',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white.withAlpha(50),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              isUrgent ? Icons.warning_amber_rounded : Icons.school,
+              color: Colors.white,
+              size: 32,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStreakStats(ThemeData theme, bool isDark) {
+    final streak = _extendedMetrics?['currentStreak'] ?? 0;
+    final daysStudied = _extendedMetrics?['daysStudied'] ?? 0;
+    final daysMissed = _extendedMetrics?['daysMissed'] ?? 0;
+
+    return Row(
+      children: [
+        _buildStatCard(theme, isDark, Icons.local_fire_department, '$streak', 'Streak',
+            streak > 0 ? Colors.orange : Colors.grey),
+        const SizedBox(width: 12),
+        _buildStatCard(theme, isDark, Icons.check_circle, '$daysStudied', 'Studied',
+            Colors.green),
+        const SizedBox(width: 12),
+        _buildStatCard(theme, isDark, Icons.cancel, '$daysMissed', 'Missed',
+            daysMissed > 0 ? Colors.red : Colors.grey),
+      ],
+    );
+  }
+
+  Widget _buildStatCard(ThemeData theme, bool isDark, IconData icon, String value, String label, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white.withAlpha(13) : Colors.grey[100],
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withAlpha(75)),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 24),
+            const SizedBox(height: 4),
+            Text(value, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: color)),
+            Text(label, style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecommendations(ThemeData theme, bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.auto_awesome, color: theme.colorScheme.primary, size: 20),
+            const SizedBox(width: 8),
+            Text('AI Insights', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...List.generate(_recommendations.length, (index) {
+          final rec = _recommendations[index];
+          return Container(
+            margin: EdgeInsets.only(bottom: index < _recommendations.length - 1 ? 8 : 0),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.white.withAlpha(13) : Colors.grey[50],
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Text(rec['icon'] ?? '💡', style: const TextStyle(fontSize: 24)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(rec['title'] ?? '', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold)),
+                      Text(rec['description'] ?? '', style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildWeekCalendar(ThemeData theme, bool isDark) {
+    const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final today = DateTime.now().weekday - 1;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: List.generate(7, (index) {
+        final isSelected = _selectedDayIndex == index;
+        final isToday = index == today;
+        final tasksForDay = _getTasksForDay(index);
+        final hasCompletedAll = tasksForDay.isNotEmpty && tasksForDay.every((t) => t.isCompleted);
+
+        return GestureDetector(
+          onTap: () => setState(() => _selectedDayIndex = index),
+          child: Container(
+            width: 40,
+            height: 60,
+            decoration: BoxDecoration(
+              color: isSelected ? theme.colorScheme.primary : (isDark ? Colors.white.withAlpha(13) : Colors.grey[100]),
+              borderRadius: BorderRadius.circular(12),
+              border: isToday ? Border.all(color: theme.colorScheme.primary, width: 2) : null,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(days[index], style: TextStyle(color: isSelected ? Colors.white : null, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                if (hasCompletedAll) Icon(Icons.check_circle, size: 16, color: isSelected ? Colors.white : Colors.green)
+                else if (tasksForDay.isNotEmpty) Container(width: 6, height: 6, decoration: BoxDecoration(color: isSelected ? Colors.white : theme.colorScheme.primary, shape: BoxShape.circle)),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildTasksList(ThemeData theme, bool isDark) {
+    final tasks = _getTasksForDay(_selectedDayIndex);
+    final dayName = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][_selectedDayIndex];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_selectedDayIndex == DateTime.now().weekday - 1 ? "Today's Tasks" : dayName, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        if (tasks.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(color: isDark ? Colors.white.withAlpha(13) : Colors.grey[50], borderRadius: BorderRadius.circular(12)),
+            child: const Center(child: Text('No tasks for this day')),
+          )
+        else
+          ...tasks.map((task) => _buildTaskCard(task, theme, isDark)),
+      ],
+    );
+  }
+
+  Widget _buildTaskCard(StudyTask task, ThemeData theme, bool isDark) {
+    final isCompleted = task.isCompleted;
+    Color taskColor;
+    IconData taskIcon;
+
+    switch (task.taskType) {
+      case StudyTaskType.topicStudy: taskColor = Colors.blue; taskIcon = Icons.school; break;
+      case StudyTaskType.pastQuestions: taskColor = Colors.green; taskIcon = Icons.quiz; break;
+      case StudyTaskType.revision: taskColor = Colors.orange; taskIcon = Icons.replay; break;
+      case StudyTaskType.weaknessFocus: taskColor = Colors.red; taskIcon = Icons.track_changes; break;
+      case StudyTaskType.mockExam: taskColor = Colors.purple; taskIcon = Icons.assignment; break;
+      case StudyTaskType.notePractice: taskColor = Colors.teal; taskIcon = Icons.note_alt; break;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isCompleted ? taskColor.withAlpha(25) : (isDark ? Colors.white.withAlpha(13) : Colors.white),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isCompleted ? taskColor : Colors.grey.withAlpha(75)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: taskColor.withAlpha(50), borderRadius: BorderRadius.circular(8)),
+            child: Icon(taskIcon, color: taskColor, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(task.subject, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, decoration: isCompleted ? TextDecoration.lineThrough : null)),
+                Text('${task.taskTypeDisplay} • ${task.durationMinutes} min', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          if (!isCompleted) ...[
+            IconButton(icon: Icon(Icons.play_arrow, color: taskColor), onPressed: () => _startTask(task)),
+            IconButton(icon: const Icon(Icons.check, color: Colors.green), onPressed: () => _markTaskComplete(task)),
+          ] else
+            const Icon(Icons.check_circle, color: Colors.green),
+        ],
+      ),
+    );
+  }
+}

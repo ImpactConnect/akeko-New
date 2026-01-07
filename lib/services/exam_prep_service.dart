@@ -467,4 +467,26 @@ class ExamPrepService {
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
+
+  /// Get available years for a subject/exam type
+  Future<List<String>> getAvailableYears(String examType, String subject) async {
+    try {
+      final func = FirebaseFunctions.instance.httpsCallable('getAvailableYears');
+      final result = await func.call({
+        'exam_type': examType,
+        'subject': subject,
+      });
+      
+      final data = result.data;
+      if (data is Map && data['years'] is List) {
+        return (data['years'] as List).map((e) => e.toString()).toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching years: $e');
+      // Fallback to recent years if fetch fails
+      final currentYear = DateTime.now().year;
+      return List.generate(5, (i) => (currentYear - i).toString());
+    }
+  }
 }
