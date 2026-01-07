@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../routes/app_routes.dart';
 
 class QuickActionsGrid extends StatelessWidget {
   const QuickActionsGrid({super.key});
@@ -9,50 +10,63 @@ class QuickActionsGrid extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withAlpha(25),
-                  borderRadius: BorderRadius.circular(10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withAlpha(25),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.flash_on,
+                    color: theme.colorScheme.primary,
+                    size: 20,
+                  ),
                 ),
-                child: Icon(
-                  Icons.flash_on,
-                  color: theme.colorScheme.primary,
-                  size: 20,
+                const SizedBox(width: 10),
+                const Text(
+                  'Quick Actions',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              const Text(
-                'Quick Actions',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _QuickActionCard(
+          // Single horizontal scrollable row
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                _QuickActionCard(
+                  icon: Icons.auto_awesome,
+                  label: 'Smart Study',
+                  subtitle: 'Your study plan',
+                  gradient: const [Color(0xFF059669), Color(0xFF10B981)],
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
+                  isDark: isDark,
+                ),
+                const SizedBox(width: 12),
+                _QuickActionCard(
                   icon: Icons.people_alt_rounded,
-                  label: 'Find a Mentor',
-                  subtitle: 'Connect with experts',
+                  label: 'Find Mentor',
+                  subtitle: 'Connect experts',
                   gradient: const [Color(0xFF6B46C1), Color(0xFF9333EA)],
                   onTap: () => Navigator.pushNamed(context, '/mentor/list'),
                   isDark: isDark,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _QuickActionCard(
+                const SizedBox(width: 12),
+                _QuickActionCard(
                   icon: Icons.description_rounded,
                   label: 'AI Resume',
                   subtitle: 'Build your CV',
@@ -60,19 +74,17 @@ class QuickActionsGrid extends StatelessWidget {
                   onTap: () => Navigator.pushNamed(context, '/resume/builder'),
                   isDark: isDark,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _QuickActionCard(
+                const SizedBox(width: 12),
+                _QuickActionCard(
                   icon: Icons.work_rounded,
-                  label: 'Career Advisor',
+                  label: 'Career AI',
                   subtitle: 'Get guidance',
                   gradient: const [Color(0xFF7C3AED), Color(0xFFEC4899)],
                   onTap: () => Navigator.pushNamed(context, '/assessment/intro'),
                   isDark: isDark,
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

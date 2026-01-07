@@ -70,6 +70,9 @@ import 'screens/community/community_feed_screen.dart';
 import 'screens/messaging/direct_chat_screen.dart';
 import 'screens/messaging/inbox_screen.dart';
 import 'services/notification_service.dart';
+// Smart Learning
+import 'screens/learning/smart_learning_home.dart';
+import 'screens/learning/setup_plan_screen.dart';
 
 import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
 
@@ -167,6 +170,9 @@ class MyApp extends StatelessWidget {
             '/mentor/dashboard': (_) => const MentorDashboardScreen(),
             // Community
             AppRoutes.community: (_) => const CommunityFeedScreen(),
+            // Smart Learning
+            AppRoutes.smartLearningHome: (_) => const SmartLearningHome(),
+            AppRoutes.setupPlan: (_) => const SetupPlanScreen(),
           },
           onGenerateRoute: (settings) {
             // Handle routes with non-Map arguments first

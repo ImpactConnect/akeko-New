@@ -72,6 +72,9 @@ class AppRoutes {
   static const String examPrepUploadNotes = '/exam_prep/upload_notes';
   static const String examPrepNoteSummary = '/exam_prep/note_summary';
   static const String examPrepNoteQuestions = '/exam_prep/note_questions';
+  // Smart Learning
+  static const String smartLearningHome = '/learning/smart_plan';
+  static const String setupPlan = '/learning/setup_plan';
   // Community
   static const String community = '/community';
 }

@@ -542,6 +542,24 @@ service cloud.firestore {
       allow write: if isSignedIn();
     }
 
+    // ==================== SMART LEARNING PLAN ====================
+    
+    // Study Plans
+    match /study_plans/{planId} {
+      // Owner can read/write their plans
+      allow read, write: if isSignedIn() && (
+        resource == null || resource.data.userId == request.auth.uid
+      );
+    }
+
+    // Study Tasks
+    match /study_tasks/{taskId} {
+      // Owner can read/write their tasks
+      allow read, write: if isSignedIn() && (
+        resource == null || resource.data.userId == request.auth.uid
+      );
+    }
+
     // ==================== EXAM PREP CONFIG ====================
     
     // Exam Config - For managing exam types and subjects dynamically

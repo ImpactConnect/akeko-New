@@ -1,0 +1,793 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../services/smart_learning_service.dart';
+import '../../services/exam_prep_service.dart';
+import '../../widgets/common/gradient_scaffold.dart';
+import '../../routes/app_routes.dart';
+
+class SetupPlanScreen extends StatefulWidget {
+  const SetupPlanScreen({super.key});
+
+  @override
+  State<SetupPlanScreen> createState() => _SetupPlanScreenState();
+}
+
+class _SetupPlanScreenState extends State<SetupPlanScreen> {
+  final PageController _pageController = PageController();
+  int _currentStep = 0;
+  bool _isLoading = false;
+  
+  // Step 1: Exam
+  String? _selectedExamType;
+  List<String> _examTypes = [];
+  DateTime? _examDate;
+  bool _isCustomExam = false;
+  final TextEditingController _customExamController = TextEditingController();
+  final TextEditingController _customSubjectController = TextEditingController();
+  
+  // Step 2: Subjects
+  List<String> _availableSubjects = [];
+  final Set<String> _selectedSubjects = {};
+  final Set<String> _prioritySubjects = {};
+  
+  // Step 3: Availability
+  final Map<String, int> _availableDays = {
+    'Monday': 0,
+    'Tuesday': 0,
+    'Wednesday': 0,
+    'Thursday': 0,
+    'Friday': 0,
+    'Saturday': 0,
+    'Sunday': 0,
+  };
+  String _preferredTime = 'afternoon';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadExamTypes();
+  }
+
+  Future<void> _loadExamTypes() async {
+    setState(() => _isLoading = true);
+    try {
+      final types = await ExamPrepService().getExamTypes();
+      setState(() {
+        _examTypes = types;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() => _isLoading = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load exam types: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _loadSubjects() async {
+    if (_selectedExamType == null && !_isCustomExam) return;
+    
+    // For custom exams, skip loading from service
+    if (_isCustomExam) {
+      setState(() {
+        _availableSubjects = [];
+        _isLoading = false;
+      });
+      return;
+    }
+    
+    setState(() => _isLoading = true);
+    try {
+      final subjects = await ExamPrepService().getSubjectsForExam(_selectedExamType!);
+      setState(() {
+        _availableSubjects = subjects;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  void _addCustomSubject() {
+    final subject = _customSubjectController.text.trim();
+    if (subject.isNotEmpty && !_availableSubjects.contains(subject)) {
+      setState(() {
+        _availableSubjects.add(subject);
+        _selectedSubjects.add(subject);
+      });
+      _customSubjectController.clear();
+    }
+  }
+
+  Future<void> _pickExamDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _examDate ?? now.add(const Duration(days: 30)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+      helpText: 'Select your exam date',
+    );
+    
+    if (picked != null) {
+      setState(() => _examDate = picked);
+    }
+  }
+
+  void _nextStep() {
+    if (_currentStep < 2) {
+      if (_currentStep == 0) {
+        _loadSubjects();
+      }
+      setState(() => _currentStep++);
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    } else {
+      _createPlan();
+    }
+  }
+
+  void _previousStep() {
+    if (_currentStep > 0) {
+      setState(() => _currentStep--);
+      _pageController.previousPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  bool get _canProceed {
+    switch (_currentStep) {
+      case 0:
+        final hasExam = _isCustomExam 
+            ? _customExamController.text.trim().isNotEmpty 
+            : _selectedExamType != null;
+        return hasExam && _examDate != null;
+      case 1:
+        return _selectedSubjects.isNotEmpty;
+      case 2:
+        return _availableDays.values.any((h) => h > 0);
+      default:
+        return false;
+    }
+  }
+
+  Future<void> _createPlan() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final examType = _isCustomExam 
+          ? _customExamController.text.trim() 
+          : _selectedExamType!;
+      
+      await SmartLearningService().createPlan(
+        userId: user.uid,
+        examType: examType,
+        examDate: _examDate!,
+        subjects: _selectedSubjects.toList(),
+        prioritySubjects: _prioritySubjects.toList(),
+        availableDays: _availableDays,
+        preferredTime: _preferredTime,
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('🎉 Study plan created successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        Navigator.pushReplacementNamed(context, AppRoutes.smartLearningHome);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to create plan: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return GradientScaffold(
+      appBar: AppBar(
+        title: const Text('Create Study Plan'),
+        centerTitle: true,
+      ),
+      body: Column(
+        children: [
+          // Progress indicator
+          _buildProgressIndicator(theme),
+          
+          // Step content
+          Expanded(
+            child: PageView(
+              controller: _pageController,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                _buildExamStep(theme, isDark),
+                _buildSubjectsStep(theme, isDark),
+                _buildAvailabilityStep(theme, isDark),
+              ],
+            ),
+          ),
+          
+          // Navigation buttons
+          _buildNavigationButtons(theme),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgressIndicator(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: List.generate(3, (index) {
+          final isActive = index <= _currentStep;
+          
+          return Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: isActive 
+                          ? theme.colorScheme.primary 
+                          : theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                if (index < 2) const SizedBox(width: 8),
+              ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildExamStep(ThemeData theme, bool isDark) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'What are you preparing for?',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Select your exam type and set your target date',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.textTheme.bodySmall?.color,
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          // Exam Type Selection
+          Text('Exam Type', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+          
+          if (_isLoading && _examTypes.isEmpty)
+            const Center(child: CircularProgressIndicator())
+          else
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                // Standard exam types
+                ..._examTypes.map((type) {
+                  final isSelected = _selectedExamType == type && !_isCustomExam;
+                  return ChoiceChip(
+                    label: Text(type),
+                    selected: isSelected,
+                    onSelected: (selected) {
+                      setState(() {
+                        _isCustomExam = false;
+                        _selectedExamType = selected ? type : null;
+                        _selectedSubjects.clear();
+                        _prioritySubjects.clear();
+                      });
+                    },
+                    selectedColor: theme.colorScheme.primaryContainer,
+                    labelStyle: TextStyle(
+                      color: isSelected 
+                          ? theme.colorScheme.onPrimaryContainer 
+                          : null,
+                      fontWeight: isSelected ? FontWeight.bold : null,
+                    ),
+                  );
+                }),
+                // Custom exam chip
+                ChoiceChip(
+                  label: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, size: 16),
+                      SizedBox(width: 4),
+                      Text('Custom'),
+                    ],
+                  ),
+                  selected: _isCustomExam,
+                  onSelected: (selected) {
+                    setState(() {
+                      _isCustomExam = selected;
+                      if (selected) {
+                        _selectedExamType = null;
+                        _selectedSubjects.clear();
+                        _prioritySubjects.clear();
+                        _availableSubjects = [];
+                      }
+                    });
+                  },
+                  selectedColor: Colors.orange.shade100,
+                  labelStyle: TextStyle(
+                    color: _isCustomExam ? Colors.orange.shade800 : null,
+                    fontWeight: _isCustomExam ? FontWeight.bold : null,
+                  ),
+                ),
+              ],
+            ),
+          
+          // Custom exam name input
+          if (_isCustomExam) ...[
+            const SizedBox(height: 16),
+            TextField(
+              controller: _customExamController,
+              decoration: InputDecoration(
+                labelText: 'Exam Name',
+                hintText: 'e.g., GRE, SAT, University Finals',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                prefixIcon: const Icon(Icons.edit),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+          
+          const SizedBox(height: 32),
+          
+          // Exam Date Picker
+          Text('Exam Date', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+          
+          InkWell(
+            onTap: _pickExamDate,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100],
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _examDate != null 
+                      ? theme.colorScheme.primary 
+                      : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.calendar_today,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      _examDate != null
+                          ? '${_examDate!.day}/${_examDate!.month}/${_examDate!.year}'
+                          : 'Select exam date',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: _examDate != null ? null : theme.hintColor,
+                      ),
+                    ),
+                  ),
+                  if (_examDate != null) ...[
+                    Text(
+                      '${_examDate!.difference(DateTime.now()).inDays} days left',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubjectsStep(ThemeData theme, bool isDark) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _isCustomExam ? 'Add your subjects' : 'Which subjects are you taking?',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _isCustomExam
+                ? 'Add the subjects you want to study for your custom exam'
+                : 'Select all subjects and mark priority ones for extra focus',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.textTheme.bodySmall?.color,
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          // Custom subject input (always shown for custom exams, optional for others)
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _customSubjectController,
+                  decoration: InputDecoration(
+                    labelText: 'Add Subject',
+                    hintText: 'e.g., Mathematics, Physics',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    prefixIcon: const Icon(Icons.add),
+                  ),
+                  onSubmitted: (_) => _addCustomSubject(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _addCustomSubject,
+                child: const Text('Add'),
+              ),
+            ],
+          ),
+          
+          const SizedBox(height: 16),
+          
+          if (_isLoading)
+            const Center(child: CircularProgressIndicator())
+          else if (_availableSubjects.isEmpty && !_isCustomExam)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: theme.colorScheme.primary,
+                    size: 32,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'No subjects found for ${_selectedExamType ?? 'this exam'}',
+                    style: theme.textTheme.bodyMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Add custom subjects above',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            )
+          else if (_availableSubjects.isEmpty && _isCustomExam)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.orange.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.lightbulb_outline, color: Colors.orange),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Add the subjects you want to include in your study plan',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...List.generate(_availableSubjects.length, (index) {
+              final subject = _availableSubjects[index];
+              final isSelected = _selectedSubjects.contains(subject);
+              final isPriority = _prioritySubjects.contains(subject);
+              
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: isSelected 
+                      ? theme.colorScheme.primaryContainer.withOpacity(0.3)
+                      : (isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100]),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isPriority 
+                        ? Colors.orange 
+                        : (isSelected ? theme.colorScheme.primary : Colors.transparent),
+                    width: 2,
+                  ),
+                ),
+                child: ListTile(
+                  title: Text(
+                    subject,
+                    style: TextStyle(
+                      fontWeight: isSelected ? FontWeight.bold : null,
+                    ),
+                  ),
+                  leading: Checkbox(
+                    value: isSelected,
+                    onChanged: (selected) {
+                      setState(() {
+                        if (selected == true) {
+                          _selectedSubjects.add(subject);
+                        } else {
+                          _selectedSubjects.remove(subject);
+                          _prioritySubjects.remove(subject);
+                        }
+                      });
+                    },
+                  ),
+                  trailing: isSelected
+                      ? IconButton(
+                          icon: Icon(
+                            isPriority ? Icons.star : Icons.star_border,
+                            color: isPriority ? Colors.orange : Colors.grey,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              if (isPriority) {
+                                _prioritySubjects.remove(subject);
+                              } else {
+                                _prioritySubjects.add(subject);
+                              }
+                            });
+                          },
+                          tooltip: 'Mark as priority',
+                        )
+                      : null,
+                ),
+              );
+            }),
+          
+          if (_prioritySubjects.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.orange.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.star, color: Colors.orange, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Priority subjects get extra practice time',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAvailabilityStep(ThemeData theme, bool isDark) {
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const times = [
+      ('morning', 'Morning', Icons.wb_sunny_outlined),
+      ('afternoon', 'Afternoon', Icons.wb_cloudy_outlined),
+      ('evening', 'Evening', Icons.nightlight_outlined),
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'When can you study?',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Set hours per day (0 = rest day)',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.textTheme.bodySmall?.color,
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          // Days selection
+          ...days.map((day) {
+            final hours = _availableDays[day] ?? 0;
+            final isActive = hours > 0;
+            
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: isActive 
+                    ? theme.colorScheme.primaryContainer.withOpacity(0.3)
+                    : (isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100]),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 100,
+                    child: Text(
+                      day.substring(0, 3),
+                      style: TextStyle(
+                        fontWeight: isActive ? FontWeight.bold : null,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: hours.toDouble(),
+                      min: 0,
+                      max: 4,
+                      divisions: 4,
+                      label: hours == 0 ? 'Rest' : '$hours hr${hours > 1 ? 's' : ''}',
+                      onChanged: (value) {
+                        setState(() {
+                          _availableDays[day] = value.toInt();
+                        });
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 50,
+                    child: Text(
+                      hours == 0 ? 'Rest' : '$hours hr',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: hours == 0 ? Colors.grey : theme.colorScheme.primary,
+                      ),
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          
+          const SizedBox(height: 24),
+          
+          // Preferred time
+          Text('Preferred Study Time', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+          
+          Wrap(
+            spacing: 8,
+            runSpacing: 12,
+            children: times.map((time) {
+              final isSelected = _preferredTime == time.$1;
+              return ChoiceChip(
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(time.$3, size: 16),
+                    const SizedBox(width: 4),
+                    Text(time.$2),
+                  ],
+                ),
+                selected: isSelected,
+                onSelected: (selected) {
+                  if (selected) {
+                    setState(() => _preferredTime = time.$1);
+                  }
+                },
+                selectedColor: theme.colorScheme.primaryContainer,
+              );
+            }).toList(),
+          ),
+          
+          const SizedBox(height: 24),
+          
+          // Summary
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Weekly Summary',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${_availableDays.values.where((h) => h > 0).length} study days • '
+                  '${_availableDays.values.fold(0, (a, b) => a + b)} hours/week',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNavigationButtons(ThemeData theme) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          if (_currentStep > 0)
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _previousStep,
+                child: const Text('Back'),
+              ),
+            ),
+          if (_currentStep > 0) const SizedBox(width: 16),
+          Expanded(
+            flex: _currentStep == 0 ? 1 : 2,
+            child: FilledButton(
+              onPressed: _canProceed && !_isLoading ? _nextStep : null,
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(_currentStep == 2 ? 'Create Plan' : 'Continue'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

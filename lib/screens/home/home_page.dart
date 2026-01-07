@@ -8,6 +8,7 @@ import '../../widgets/home/quick_actions_grid.dart';
 import '../../widgets/home/opportunities_section.dart';
 import '../../widgets/home/trending_community.dart';
 import '../../widgets/home/mentor_spotlight.dart';
+import '../../widgets/home/learning_goals_widget.dart';
 
 class HomePageBody extends StatefulWidget {
   const HomePageBody({super.key});
@@ -60,8 +61,13 @@ class _HomePageBodyState extends State<HomePageBody> {
             
             SizedBox(height: 20),
 
-            // Quick actions grid (3 items)
+            // Quick actions grid (4 items, 2x2)
             QuickActionsGrid(),
+            
+            SizedBox(height: 8),
+            
+            // Learning Goals / Smart Study Plan widget
+            LearningGoalsWidget(),
             
             SizedBox(height: 8),
             

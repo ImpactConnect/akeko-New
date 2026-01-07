@@ -1,0 +1,29 @@
+// ============================================
+// FIRESTORE SECURITY RULES FOR SMART LEARNING PLAN
+// ============================================
+// Add these rules to your Firebase Console -> Firestore Database -> Rules
+// Place them inside the "match /databases/{database}/documents {" block
+
+    // ==================== SMART LEARNING PLAN ====================
+    
+    // Study Plans
+    match /study_plans/{planId} {
+      // Owner can read/write their plans
+      allow read, write: if request.auth != null && (
+        resource == null || resource.data.userId == request.auth.uid
+      );
+    }
+
+    // Study Tasks
+    match /study_tasks/{taskId} {
+      // Owner can read/write their tasks
+      allow read, write: if request.auth != null && (
+        resource == null || resource.data.userId == request.auth.uid
+      );
+    }
+
+// ============================================
+// INSTRUCTIONS:
+// 1. Go to Firebase Console > Firestore > Rules
+// 2. Paste the above rules inside the main match block (alongside existing rules)
+// 3. Publish
