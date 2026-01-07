@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../screens/home/post_detail_page.dart';
 import '../../widgets/common/bottom_nav_global.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../widgets/appbar_global.dart';
 
 class CommunityFeedScreen extends StatefulWidget {
@@ -142,7 +143,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
     
-    return Scaffold(
+    return GradientScaffold(
       appBar: const AppbarGlobal(),
       body: Column(
         children: [
@@ -328,7 +329,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
         final initial = fullName.isNotEmpty ? fullName[0].toUpperCase() : 'U';
         
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+        final cardColor = Theme.of(context).cardColor;
         final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
         final textColor = isDark ? Colors.grey.shade300 : Colors.grey.shade600;
         final dividerColor = isDark ? Colors.grey.shade800 : Colors.grey.shade200;
@@ -525,6 +526,10 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final inactiveColor = isDark ? Colors.grey.shade600 : Colors.grey.shade300;
+    final textColor = isDark ? Colors.grey.shade300 : Colors.grey[700];
+    
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -535,13 +540,13 @@ class _FilterChip extends StatelessWidget {
               : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? Theme.of(context).primaryColor : Colors.grey.shade300,
+            color: isSelected ? Theme.of(context).primaryColor : inactiveColor,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? Colors.white : Colors.grey[700],
+            color: isSelected ? Colors.white : textColor,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
           ),
         ),
@@ -574,16 +579,18 @@ class _PostCard extends StatelessWidget {
     final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
     final authorName = data['authorName'] ?? 'Anonymous';
     final initial = authorName.isNotEmpty ? authorName[0].toUpperCase() : '?';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.white.withOpacity(0.1) : Colors.grey.shade200;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withOpacity(isDark ? 0.2 : 0.03),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -695,14 +702,14 @@ class _PostCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.grey[100],
+                    color: isDark ? Colors.white.withOpacity(0.1) : Colors.grey[100],
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     '#${data['category']}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey[700],
+                      color: isDark ? Colors.white70 : Colors.grey[700],
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -799,10 +806,10 @@ class _PostCard extends StatelessWidget {
           ],
           Text(
             data['text'] ?? '',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               height: 1.5,
-              color: Colors.black87,
+              color: Theme.of(context).textTheme.bodyLarge?.color,
             ),
             maxLines: 6,
             overflow: TextOverflow.ellipsis,
@@ -829,10 +836,10 @@ class _PostCard extends StatelessWidget {
         return [
           Text(
             data['text'] ?? '',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               height: 1.4,
-              color: Colors.black87,
+              color: Theme.of(context).textTheme.bodyLarge?.color,
             ),
           ),
         ];

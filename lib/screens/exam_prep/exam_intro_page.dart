@@ -3,6 +3,7 @@ import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
 import '../../widgets/appbar_global.dart';
 import '../../widgets/common/bottom_nav_global.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../services/exam_prep_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -73,7 +74,7 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
+    return GradientScaffold(
       appBar: const AppbarGlobal(),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 45),

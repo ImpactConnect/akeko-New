@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepCustomTopicSelectionPage extends StatefulWidget {
   const ExamPrepCustomTopicSelectionPage({super.key});
@@ -24,7 +25,7 @@ class _ExamPrepCustomTopicSelectionPageState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: const Text('Select Topics')),
       body: ListView.builder(
         itemCount: topics.length,

@@ -18,4 +18,18 @@ class AppColors {
   static const Color gray = Color(0xFF9E9E9E);
   static const Color darkGray = Color(0xFF333333);
   static const Color black = Color(0xFF000000);
+
+  // Dark Mode Gradients
+  static const Color darkGradientTop = Color(0xFF0D0D15);
+  static const Color darkGradientBottom = Color(0xFF1A1A2E);
+  
+  // Dark Mode Surfaces
+  static const Color darkSurface = Color(0xFF1A1A2E);
+  static const Color darkCardBg = Color(0xFF252536);
+  static const Color darkElevatedBg = Color(0xFF2D2D44);
+  static const Color darkDialogBg = Color(0xFF1E1E30);
+  
+  // Light Mode Gradients
+  static const Color lightGradientTop = Color(0xFFF8F9FC);
+  static const Color lightGradientBottom = Color(0xFFFFFFFF);
 }

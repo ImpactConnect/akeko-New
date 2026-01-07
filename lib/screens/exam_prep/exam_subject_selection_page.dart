@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_prep_service.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepSubjectSelectionPage extends StatefulWidget {
   final String exam;
@@ -45,7 +46,7 @@ class _ExamPrepSubjectSelectionPageState
         .where((s) => s.toLowerCase().contains(query.toLowerCase()))
         .toList();
         
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: Text('Select Subject — ${widget.exam}')),
       body: Padding(
         padding: const EdgeInsets.all(16),

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../services/exam_prep_service.dart';
 import '../../routes/app_routes.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepSessionSetupPage extends StatefulWidget {
   final String exam;
@@ -66,8 +67,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor: isDark ? colorScheme.surface : Colors.grey[50],
+    return GradientScaffold(
       appBar: AppBar(
         title: Text('Session Setup'),
         centerTitle: true,

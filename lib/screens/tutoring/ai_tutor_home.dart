@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/bottom_nav_global.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../utils/constants.dart';
 import '../../widgets/appbar_global.dart';
 
@@ -119,7 +120,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
+    return GradientScaffold(
       appBar: const AppbarGlobal(),
       body: ListView(
         padding: const EdgeInsets.all(16),

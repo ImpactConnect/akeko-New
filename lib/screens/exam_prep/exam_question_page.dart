@@ -9,6 +9,7 @@ import '../../services/exam_prep_service.dart';
 import '../../services/exam_ai_service.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../widgets/zoomable_image_widget.dart';
 
 class ExamPrepQuestionPage extends StatefulWidget {
@@ -476,7 +477,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   @override
   Widget build(BuildContext context) {
     if (_questions.isEmpty) {
-      return Scaffold(
+      return GradientScaffold(
         appBar: AppBar(
           automaticallyImplyLeading: true,
           title: Text(
@@ -546,7 +547,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         await _saveProgress(index);
         return true;
       },
-      child: Scaffold(
+      child: GradientScaffold(
         appBar: AppBar(
           automaticallyImplyLeading: index == 0,
           toolbarHeight: 56,

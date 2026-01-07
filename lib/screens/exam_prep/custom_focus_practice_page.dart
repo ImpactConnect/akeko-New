@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
 
@@ -130,7 +131,7 @@ class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final focus = _focusAreas ?? const [];
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: const Text('Areas of Focus')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

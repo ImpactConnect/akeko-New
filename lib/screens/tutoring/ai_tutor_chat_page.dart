@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:just_audio/just_audio.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -755,7 +756,7 @@ Just let me know how I can help!""";
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(
         toolbarHeight: 52,
         title: Text(

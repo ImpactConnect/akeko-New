@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import '../../routes/app_routes.dart';
 import '../../utils/constants.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class AITutorNoteIntroPage extends StatefulWidget {
   const AITutorNoteIntroPage({super.key});
@@ -892,8 +893,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
 
     return Stack(
       children: [
-        Scaffold(
-          backgroundColor: theme.scaffoldBackgroundColor,
+        GradientScaffold(
           appBar: AppBar(
             title: const Text('Study from your note'),
             elevation: 0,

@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -283,7 +284,7 @@ Return JSON:
     
     debugPrint('[Summary BUILD] localCorrect=$localCorrect, scoreCount=$scoreCount, totalCount=$totalCount');
     debugPrint('[Summary] answered=$answeredCount localScore=$localCorrect finalScore=$scoreCount');
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(
         title: const Text('Session Summary'),
         centerTitle: true,

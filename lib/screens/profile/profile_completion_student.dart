@@ -11,6 +11,7 @@ import '../../services/user_service.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/profile/step_progress_indicator.dart';
 import '../../widgets/dialogs/celebration_dialogs.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../utils/error_messages.dart';
 
 
@@ -495,7 +496,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(
         title: const Text('Complete Your Profile'),
         actions: [

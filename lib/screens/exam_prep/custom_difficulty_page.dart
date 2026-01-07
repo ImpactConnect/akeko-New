@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepCustomDifficultyPage extends StatefulWidget {
   const ExamPrepCustomDifficultyPage({super.key});
@@ -16,7 +17,7 @@ class _ExamPrepCustomDifficultyPageState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: const Text('Select Difficulty')),
       body: ListView(
         padding: const EdgeInsets.all(16),

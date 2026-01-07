@@ -7,6 +7,7 @@ import '../../services/user_service.dart';
 import '../mentorship/student_mentorships_screen.dart';
 import '../mentorship/mentorship_chat_screen.dart';
 import '../mentorship/session_booking_screen.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ProfileViewPage extends StatefulWidget {
   final String userId;
@@ -2761,11 +2762,11 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const GradientScaffold(body: Center(child: CircularProgressIndicator()));
     }
     
     if (_userData == null) {
-      return Scaffold(
+      return GradientScaffold(
         appBar: AppBar(title: const Text('Profile')),
         body: Center(
           child: Column(
@@ -2839,8 +2840,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
         roleColor = Colors.green;
     }
 
-    return Scaffold(
-      backgroundColor: scaffoldBg,
+    return GradientScaffold(
       body: CustomScrollView(
         slivers: [
           // Header with gradient

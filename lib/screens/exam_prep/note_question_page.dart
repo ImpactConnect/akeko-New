@@ -9,6 +9,7 @@ import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 import '../../widgets/zoomable_image_widget.dart';
 
 class ExamPrepNoteQuestionPage extends StatefulWidget {
@@ -151,7 +152,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
   @override
   Widget build(BuildContext context) {
     if (questions.isEmpty) {
-      return Scaffold(
+      return GradientScaffold(
         appBar: AppBar(title: const Text('From Notes')),
         body: const Center(
           child: Text('No questions generated. Please go back and retry.'),
@@ -212,7 +213,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
           if (mounted) Navigator.pop(context);
         }
       },
-      child: Scaffold(
+      child: GradientScaffold(
         appBar: AppBar(
           automaticallyImplyLeading: index == 0,
           toolbarHeight: 56,

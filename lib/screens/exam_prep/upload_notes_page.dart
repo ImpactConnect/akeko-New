@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepUploadNotesPage extends StatefulWidget {
   const ExamPrepUploadNotesPage({super.key});
@@ -181,7 +182,7 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: const Text('Practice from my note')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

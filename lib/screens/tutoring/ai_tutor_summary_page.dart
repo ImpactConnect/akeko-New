@@ -14,6 +14,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../routes/app_routes.dart';
 import '../../utils/constants.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class AITutorSummaryPage extends StatefulWidget {
   final String sessionId;
@@ -527,7 +528,7 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
           arguments: {'sessionId': widget.sessionId},
         );
       },
-      child: Scaffold(
+      child: GradientScaffold(
       appBar: AppBar(
         title: const Text('Note Summary'),
         elevation: 0,

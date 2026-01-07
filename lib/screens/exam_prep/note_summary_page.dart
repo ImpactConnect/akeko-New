@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_prep_service.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepNoteSummaryPage extends StatelessWidget {
   const ExamPrepNoteSummaryPage({super.key});
@@ -19,7 +20,7 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
       (args?['questions'] ?? const <Map<String, dynamic>>[]),
     );
 
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: const Text('Note Summary')),
       body: Padding(
         padding: const EdgeInsets.all(16),

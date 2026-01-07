@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/common/gradient_scaffold.dart';
 
 class ExamPrepCourseTopicFormPage extends StatefulWidget {
   const ExamPrepCourseTopicFormPage({super.key});
@@ -31,7 +32,7 @@ class _ExamPrepCourseTopicFormPageState extends State<ExamPrepCourseTopicFormPag
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
+    return GradientScaffold(
       appBar: AppBar(title: const Text('Course / Topic Practice')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
