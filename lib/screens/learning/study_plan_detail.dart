@@ -23,6 +23,8 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
   List<StudyTask> _weekTasks = [];
   Map<String, dynamic>? _extendedMetrics;
   List<Map<String, String>> _recommendations = [];
+  Map<String, dynamic>? _aiInsights;
+  bool _isLoadingInsights = false;
   bool _isLoading = true;
   int _selectedDayIndex = DateTime.now().weekday - 1;
 
@@ -56,11 +58,32 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
           _extendedMetrics = extendedMetrics;
           _recommendations = recommendations;
         });
+        
+        // Load AI insights in background (don't block initial render)
+        _loadAIInsights(user.uid, plan.id);
       }
     } catch (e) {
       debugPrint('Error loading plan data: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loadAIInsights(String userId, String planId) async {
+    if (_isLoadingInsights) return;
+    
+    setState(() => _isLoadingInsights = true);
+    
+    try {
+      // Use smart caching - returns cached if fresh, else regenerates
+      final insights = await _service.getSmartInsights(userId, planId);
+      if (mounted) {
+        setState(() => _aiInsights = insights);
+      }
+    } catch (e) {
+      debugPrint('Error loading AI insights: $e');
+    } finally {
+      if (mounted) setState(() => _isLoadingInsights = false);
     }
   }
 
@@ -173,8 +196,8 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
           const SizedBox(height: 16),
           _buildStreakStats(theme, isDark),
           const SizedBox(height: 16),
-          if (_recommendations.isNotEmpty) ...[
-            _buildRecommendations(theme, isDark),
+          if (_aiInsights != null || _isLoadingInsights) ...[
+            _buildAIInsights(theme, isDark),
             const SizedBox(height: 16),
           ],
           _buildWeekCalendar(theme, isDark),
@@ -277,6 +300,154 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
             Text(label, style: theme.textTheme.bodySmall),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildAIInsights(ThemeData theme, bool isDark) {
+    if (_isLoadingInsights && _aiInsights == null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              theme.colorScheme.primary.withAlpha(25),
+              theme.colorScheme.secondary.withAlpha(25),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: theme.colorScheme.primary.withAlpha(50)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text('Generating AI insights...', style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      );
+    }
+
+    if (_aiInsights == null) return const SizedBox.shrink();
+
+    final summary = _aiInsights!['summary'] ?? '';
+    final strengths = List<String>.from(_aiInsights!['strengths'] ?? []);
+    final focusAreas = List<String>.from(_aiInsights!['focusAreas'] ?? []);
+    final tip = _aiInsights!['tip'] ?? '';
+    final motivationScore = _aiInsights!['motivationScore'] ?? 5;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            theme.colorScheme.primary.withAlpha(25),
+            theme.colorScheme.secondary.withAlpha(25),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.colorScheme.primary.withAlpha(50)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome, color: theme.colorScheme.primary, size: 20),
+              const SizedBox(width: 8),
+              Text('AI Weekly Insights', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+              const Spacer(),
+              if (_isLoadingInsights)
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: theme.colorScheme.primary.withAlpha(127),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          
+          // Summary
+          Text(summary, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          
+          // Strengths
+          if (strengths.isNotEmpty) ...[
+            Row(
+              children: [
+                const Icon(Icons.thumb_up, size: 16, color: Colors.green),
+                const SizedBox(width: 6),
+                Text('Strengths', style: theme.textTheme.labelMedium?.copyWith(color: Colors.green, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            ...strengths.map((s) => Padding(
+              padding: const EdgeInsets.only(left: 22, bottom: 2),
+              child: Text('• $s', style: theme.textTheme.bodySmall),
+            )),
+            const SizedBox(height: 8),
+          ],
+          
+          // Focus Areas
+          if (focusAreas.isNotEmpty) ...[
+            Row(
+              children: [
+                const Icon(Icons.track_changes, size: 16, color: Colors.orange),
+                const SizedBox(width: 6),
+                Text('Focus Areas', style: theme.textTheme.labelMedium?.copyWith(color: Colors.orange, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            ...focusAreas.map((a) => Padding(
+              padding: const EdgeInsets.only(left: 22, bottom: 2),
+              child: Text('• $a', style: theme.textTheme.bodySmall),
+            )),
+            const SizedBox(height: 8),
+          ],
+          
+          // Tip
+          if (tip.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withAlpha(13) : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  const Text('💡', style: TextStyle(fontSize: 18)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(tip, style: theme.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+                  ),
+                ],
+              ),
+            ),
+          
+          // Motivation indicator
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text('Motivation:', style: theme.textTheme.labelSmall),
+              const SizedBox(width: 8),
+              ...List.generate(5, (i) => Icon(
+                i < (motivationScore / 2).round() ? Icons.star : Icons.star_border,
+                size: 16,
+                color: Colors.amber,
+              )),
+            ],
+          ),
+        ],
       ),
     );
   }

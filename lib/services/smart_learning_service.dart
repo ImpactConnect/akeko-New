@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../models/study_plan.dart';
 import '../models/study_task.dart';
 
@@ -712,5 +713,222 @@ class SmartLearningService {
       print('Error fetching weakness areas: $e');
       return [];
     }
+  }
+
+  // ==================== AI Features ====================
+
+  /// Get AI-generated weekly insights for a study plan
+  Future<Map<String, dynamic>> getAIInsights(String userId, {String? planId}) async {
+    print('[SmartLearning] getAIInsights called - userId: $userId, planId: $planId');
+    try {
+      final func = FirebaseFunctions.instance.httpsCallable('generateStudyInsights');
+      print('[SmartLearning] Calling Cloud Function: generateStudyInsights');
+      final result = await func.call({
+        'userId': userId,
+        if (planId != null) 'planId': planId,
+      });
+      print('[SmartLearning] generateStudyInsights returned successfully');
+      
+      final data = result.data;
+      print('[SmartLearning] Response data type: ${data.runtimeType}');
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+      return {
+        'summary': 'Unable to generate insights.',
+        'strengths': [],
+        'focusAreas': [],
+        'tip': 'Keep studying consistently!',
+        'motivationScore': 5,
+      };
+    } catch (e, stackTrace) {
+      print('[SmartLearning] ERROR in getAIInsights: $e');
+      print('[SmartLearning] Stack trace: $stackTrace');
+      return {
+        'summary': 'AI insights unavailable. Check back later!',
+        'strengths': [],
+        'focusAreas': [],
+        'tip': 'Stay consistent with your study plan.',
+        'motivationScore': 5,
+        'error': e.toString(),
+      };
+    }
+  }
+
+  /// Get cached insights from plan document (faster, no AI call)
+  Future<Map<String, dynamic>?> getCachedInsights(String planId) async {
+    try {
+      final doc = await _plansCollection.doc(planId).get();
+      if (!doc.exists) return null;
+      
+      final data = doc.data() as Map<String, dynamic>?;
+      if (data != null && data['lastInsights'] != null) {
+        return Map<String, dynamic>.from(data['lastInsights']);
+      }
+      return null;
+    } catch (e) {
+      print('Error getting cached insights: $e');
+      return null;
+    }
+  }
+
+  /// Get AI-generated task recommendation for what to study next
+  Future<Map<String, dynamic>> getRecommendation(String userId) async {
+    print('[SmartLearning] getRecommendation called - userId: $userId');
+    try {
+      final func = FirebaseFunctions.instance.httpsCallable('generateTaskRecommendation');
+      print('[SmartLearning] Calling Cloud Function: generateTaskRecommendation');
+      final result = await func.call({
+        'userId': userId,
+        'context': 'home_screen',
+      });
+      print('[SmartLearning] generateTaskRecommendation returned successfully');
+      
+      final data = result.data;
+      print('[SmartLearning] Response data type: ${data.runtimeType}');
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+      return {
+        'recommendation': 'Continue with your scheduled tasks.',
+        'suggestedTask': null,
+        'reason': 'Unable to generate recommendation',
+        'priority': 'medium',
+      };
+    } catch (e, stackTrace) {
+      print('[SmartLearning] ERROR in getRecommendation: $e');
+      print('[SmartLearning] Stack trace: $stackTrace');
+      return {
+        'recommendation': 'Focus on your pending tasks for today.',
+        'suggestedTask': null,
+        'reason': 'AI recommendation unavailable',
+        'priority': 'medium',
+        'error': e.toString(),
+      };
+    }
+  }
+
+  /// Get cached recommendation from plan (faster, no AI call)
+  Future<Map<String, dynamic>?> getCachedRecommendation(String planId) async {
+    try {
+      final doc = await _plansCollection.doc(planId).get();
+      if (!doc.exists) return null;
+      
+      final data = doc.data() as Map<String, dynamic>?;
+      if (data != null && data['lastRecommendation'] != null) {
+        return Map<String, dynamic>.from(data['lastRecommendation']);
+      }
+      return null;
+    } catch (e) {
+      print('Error getting cached recommendation: $e');
+      return null;
+    }
+  }
+
+  // ==================== Smart Caching (Cache-First Pattern) ====================
+
+  /// Cache TTL in hours - regenerate insights after this time
+  static const int _insightsCacheTTLHours = 6; // 6 hours
+  static const int _recommendationCacheTTLHours = 2; // 2 hours
+
+  /// Get insights with smart caching - uses cache if fresh, otherwise regenerates
+  /// Returns cached data immediately if available and fresh, else calls AI
+  Future<Map<String, dynamic>> getSmartInsights(String userId, String planId) async {
+    print('[SmartLearning] getSmartInsights called - checking cache first');
+    
+    try {
+      // Check for cached insights
+      final doc = await _plansCollection.doc(planId).get();
+      if (doc.exists) {
+        final data = doc.data() as Map<String, dynamic>?;
+        final lastInsights = data?['lastInsights'];
+        final lastInsightsAt = data?['lastInsightsGeneratedAt'];
+        
+        if (lastInsights != null && lastInsightsAt != null) {
+          final generatedAt = (lastInsightsAt as Timestamp).toDate();
+          final age = DateTime.now().difference(generatedAt);
+          
+          // If cache is fresh, return it
+          if (age.inHours < _insightsCacheTTLHours) {
+            print('[SmartLearning] Using cached insights (age: ${age.inMinutes} min)');
+            return Map<String, dynamic>.from(lastInsights);
+          }
+          print('[SmartLearning] Cache stale (age: ${age.inHours}h), regenerating...');
+        }
+      }
+      
+      // No cache or stale - generate new insights
+      return await getAIInsights(userId, planId: planId);
+    } catch (e) {
+      print('[SmartLearning] Error in getSmartInsights: $e');
+      // Try to return cached even if stale on error
+      final cached = await getCachedInsights(planId);
+      if (cached != null) {
+        print('[SmartLearning] Returning stale cache due to error');
+        return cached;
+      }
+      return {
+        'summary': 'Unable to load insights.',
+        'strengths': [],
+        'focusAreas': [],
+        'tip': 'Check back later!',
+        'motivationScore': 5,
+      };
+    }
+  }
+
+  /// Get recommendation with smart caching - uses cache if fresh
+  Future<Map<String, dynamic>> getSmartRecommendation(String userId) async {
+    print('[SmartLearning] getSmartRecommendation called - checking cache first');
+    
+    try {
+      // Get active plan to check cache
+      final plans = await getStudyPlans(userId);
+      final activePlan = plans.firstWhere(
+        (p) => p['status'] == 'active',
+        orElse: () => {},
+      );
+      
+      if (activePlan.isNotEmpty) {
+        final planId = activePlan['id'];
+        final lastRecommendation = activePlan['lastRecommendation'];
+        final lastRecommendationAt = activePlan['lastRecommendationAt'];
+        
+        if (lastRecommendation != null && lastRecommendationAt != null) {
+          final generatedAt = (lastRecommendationAt as Timestamp).toDate();
+          final age = DateTime.now().difference(generatedAt);
+          
+          // If cache is fresh, return it
+          if (age.inHours < _recommendationCacheTTLHours) {
+            print('[SmartLearning] Using cached recommendation (age: ${age.inMinutes} min)');
+            return Map<String, dynamic>.from(lastRecommendation);
+          }
+          print('[SmartLearning] Cache stale (age: ${age.inHours}h), regenerating...');
+        }
+      }
+      
+      // No cache or stale - generate new recommendation
+      return await getRecommendation(userId);
+    } catch (e) {
+      print('[SmartLearning] Error in getSmartRecommendation: $e');
+      return {
+        'recommendation': 'Continue with your scheduled tasks.',
+        'suggestedTask': null,
+        'reason': 'Check back later for personalized suggestions',
+        'priority': 'medium',
+      };
+    }
+  }
+
+  /// Force refresh insights (ignores cache)
+  Future<Map<String, dynamic>> refreshInsights(String userId, String planId) async {
+    print('[SmartLearning] Force refreshing insights');
+    return getAIInsights(userId, planId: planId);
+  }
+
+  /// Force refresh recommendation (ignores cache)  
+  Future<Map<String, dynamic>> refreshRecommendation(String userId) async {
+    print('[SmartLearning] Force refreshing recommendation');
+    return getRecommendation(userId);
   }
 }

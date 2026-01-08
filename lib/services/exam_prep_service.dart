@@ -483,7 +483,7 @@ class ExamPrepService {
       }
       return [];
     } catch (e) {
-      debugPrint('Error fetching years: $e');
+      print('Error fetching years: $e');
       // Fallback to recent years if fetch fails
       final currentYear = DateTime.now().year;
       return List.generate(5, (i) => (currentYear - i).toString());

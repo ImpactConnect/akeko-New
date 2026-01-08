@@ -20,6 +20,8 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
   bool _isLoading = true;
   int _totalTasksCompleted = 0;
   int _totalHoursStudied = 0;
+  Map<String, dynamic>? _recommendation;
+  bool _isLoadingRecommendation = false;
 
   @override
   void initState() {
@@ -50,10 +52,32 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
         _totalTasksCompleted = totalCompleted;
         _totalHoursStudied = totalHours;
       });
+      
+      // Load recommendation in background
+      if (plans.any((p) => p.status == 'active')) {
+        _loadRecommendation(user.uid);
+      }
     } catch (e) {
       debugPrint('Error loading plans: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loadRecommendation(String userId) async {
+    if (_isLoadingRecommendation) return;
+    setState(() => _isLoadingRecommendation = true);
+    
+    try {
+      // Use smart caching - returns cached if fresh, else regenerates
+      final recommendation = await _service.getSmartRecommendation(userId);
+      if (mounted) {
+        setState(() => _recommendation = recommendation);
+      }
+    } catch (e) {
+      debugPrint('Error loading recommendation: $e');
+    } finally {
+      if (mounted) setState(() => _isLoadingRecommendation = false);
     }
   }
 
@@ -89,6 +113,12 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
         // Welcome header
         _buildWelcomeHeader(theme, isDark),
         const SizedBox(height: 20),
+
+        // AI Recommendation card
+        if (_recommendation != null || _isLoadingRecommendation) ...[
+          _buildRecommendationCard(theme, isDark),
+          const SizedBox(height: 20),
+        ],
 
         // Quick stats row
         _buildQuickStats(theme, isDark),
@@ -150,6 +180,119 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
               icon: const Icon(Icons.add, color: Colors.white),
               label: const Text('Create Your First Plan', style: TextStyle(color: Colors.white)),
               style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white54)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecommendationCard(ThemeData theme, bool isDark) {
+    if (_isLoadingRecommendation && _recommendation == null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white.withAlpha(13) : Colors.grey[100],
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: theme.colorScheme.primary.withAlpha(50)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text('Getting AI recommendation...', style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      );
+    }
+
+    if (_recommendation == null) return const SizedBox.shrink();
+
+    final recommendation = _recommendation!['recommendation'] ?? '';
+    final reason = _recommendation!['reason'] ?? '';
+    final priority = _recommendation!['priority'] ?? 'medium';
+    final suggestedTask = _recommendation!['suggestedTask'];
+
+    Color priorityColor;
+    switch (priority) {
+      case 'high':
+        priorityColor = Colors.red;
+        break;
+      case 'low':
+        priorityColor = Colors.green;
+        break;
+      default:
+        priorityColor = Colors.orange;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white.withAlpha(13) : Colors.grey[50],
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: priorityColor.withAlpha(100)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.lightbulb, color: priorityColor, size: 20),
+              const SizedBox(width: 8),
+              Text('AI Suggestion', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: priorityColor.withAlpha(50),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(priority.toUpperCase(), style: TextStyle(fontSize: 10, color: priorityColor, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(recommendation, style: theme.textTheme.bodyMedium),
+          if (reason.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(reason, style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey)),
+          ],
+          if (suggestedTask != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withAlpha(8) : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.play_circle_fill, color: Colors.green, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          suggestedTask['subject'] ?? 'Study Session',
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          '${suggestedTask['type'] ?? 'Task'} • ${suggestedTask['duration'] ?? 30} min',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ],

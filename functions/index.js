@@ -3,6 +3,7 @@ admin.initializeApp();
 
 const EXAM_ONLY = process.env.DEPLOY_EXAM_ONLY === '1';
 const TUTOR_TRANSLATE_ONLY = process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
+const SMART_LEARNING_ONLY = process.env.DEPLOY_SMART_LEARNING_ONLY === '1';
 
 if (EXAM_ONLY) {
     // Export ONLY the two exam endpoints to avoid secret manager requirements during targeted deploys
@@ -14,6 +15,11 @@ if (EXAM_ONLY) {
 } else if (TUTOR_TRANSLATE_ONLY) {
     // Export ONLY translateText to avoid prompts for other secrets during targeted deploy
     exports.translateText = require('./translateText').translateText;
+} else if (SMART_LEARNING_ONLY) {
+    // Export ONLY Smart Learning AI functions for targeted deployment
+    exports.generateStudyInsights = require('./generateStudyInsights').generateStudyInsights;
+    exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
+    exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
 } else {
     exports.generateShortlist = require('./generateShortlist').generateShortlist;
     exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
@@ -106,3 +112,9 @@ exports.getAvailableYears = require('./getAvailableYears').getAvailableYears;
 exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
 exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
 exports.detectQuestionTopic = require('./detectQuestionTopic').detectQuestionTopic;
+
+// Smart Learning AI functions
+exports.generateStudyInsights = require('./generateStudyInsights').generateStudyInsights;
+exports.seedSmartLearningPrompts = require('./seedSmartLearningPrompts').seedSmartLearningPrompts;
+exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
+exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
