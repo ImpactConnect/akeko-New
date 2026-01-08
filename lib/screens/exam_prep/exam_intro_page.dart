@@ -312,8 +312,9 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                             AppRoutes.examPrepSummary,
                                             arguments: {
                                               'sessionId': sessionId,
-                                              'mode': s['exam'],
+                                              'mode': s['mode'] ?? 'Practice',
                                               'subject': s['subject'],
+                                              'examType': s['exam'],
                                             },
                                           );
                                         } else if (sessionId != null) {

@@ -16,7 +16,7 @@ class StudyPlanDetailScreen extends StatefulWidget {
   State<StudyPlanDetailScreen> createState() => _StudyPlanDetailScreenState();
 }
 
-class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
+class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with AutomaticKeepAliveClientMixin {
   final SmartLearningService _service = SmartLearningService();
   
   StudyPlan? _plan;
@@ -26,7 +26,11 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
   Map<String, dynamic>? _aiInsights;
   bool _isLoadingInsights = false;
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
   int _selectedDayIndex = DateTime.now().weekday - 1;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -35,15 +39,18 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
   }
 
   Future<void> _loadData() async {
+    // Skip reload if already loaded (preserves state on back navigation)
+    if (_hasLoadedOnce && !_isLoading) return;
+    
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    setState(() => _isLoading = true);
+    if (mounted) setState(() => _isLoading = true);
 
     try {
       final plan = await _service.getPlanById(widget.planId);
       
-      if (plan != null) {
+      if (plan != null && mounted) {
         final weekTasks = await _service.getTasksForDateRange(
           user.uid,
           plan.weekStart,
@@ -52,12 +59,15 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
         final extendedMetrics = await _service.getExtendedMetrics(user.uid);
         final recommendations = await _service.getStudyRecommendations(user.uid);
         
-        setState(() {
-          _plan = plan;
-          _weekTasks = weekTasks;
-          _extendedMetrics = extendedMetrics;
-          _recommendations = recommendations;
-        });
+        if (mounted) {
+          setState(() {
+            _plan = plan;
+            _weekTasks = weekTasks;
+            _extendedMetrics = extendedMetrics;
+            _recommendations = recommendations;
+            _hasLoadedOnce = true;
+          });
+        }
         
         // Load AI insights in background (don't block initial render)
         _loadAIInsights(user.uid, plan.id);
@@ -160,6 +170,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for AutomaticKeepAliveClientMixin
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -203,6 +214,8 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
           _buildWeekCalendar(theme, isDark),
           const SizedBox(height: 16),
           _buildTasksList(theme, isDark),
+          const SizedBox(height: 24),
+          _buildUpcomingTasks(theme, isDark),
           const SizedBox(height: 24),
         ],
       ),
@@ -599,5 +612,149 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildUpcomingTasks(ThemeData theme, bool isDark) {
+    final todayWeekday = DateTime.now().weekday;
+    final upcomingDays = <int>[];
+    
+    // Get next 5 days (excluding today)
+    for (int i = 1; i <= 5 && upcomingDays.length < 4; i++) {
+      final dayIndex = (todayWeekday - 1 + i) % 7;
+      if (dayIndex < 7) {
+        upcomingDays.add(dayIndex);
+      }
+    }
+    
+    // Check if there are any upcoming tasks
+    bool hasUpcomingTasks = false;
+    for (final dayIndex in upcomingDays) {
+      if (_getTasksForDay(dayIndex).isNotEmpty) {
+        hasUpcomingTasks = true;
+        break;
+      }
+    }
+    
+    if (!hasUpcomingTasks) return const SizedBox.shrink();
+    
+    final dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.upcoming, color: theme.colorScheme.primary, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              'Upcoming Tasks',
+              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...upcomingDays.map((dayIndex) {
+          final tasks = _getTasksForDay(dayIndex);
+          if (tasks.isEmpty) return const SizedBox.shrink();
+          
+          final dayName = dayNames[dayIndex];
+          final targetDate = _plan!.weekStart.add(Duration(days: dayIndex));
+          final dayNum = targetDate.day;
+          
+          return GestureDetector(
+            onTap: () => setState(() => _selectedDayIndex = dayIndex),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withAlpha(13) : Colors.grey[50],
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.withAlpha(50)),
+              ),
+              child: Row(
+                children: [
+                  // Date badge
+                  Container(
+                    width: 50,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary.withAlpha(25),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          dayName,
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          '$dayNum',
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Tasks preview
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${tasks.length} task${tasks.length > 1 ? 's' : ''}',
+                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: tasks.take(3).map((task) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: _getTaskColor(task.taskType).withAlpha(30),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                task.subject,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: _getTaskColor(task.taskType),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: Colors.grey[400]),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Color _getTaskColor(StudyTaskType type) {
+    switch (type) {
+      case StudyTaskType.topicStudy: return Colors.blue;
+      case StudyTaskType.pastQuestions: return Colors.green;
+      case StudyTaskType.revision: return Colors.orange;
+      case StudyTaskType.weaknessFocus: return Colors.red;
+      case StudyTaskType.mockExam: return Colors.purple;
+      case StudyTaskType.notePractice: return Colors.teal;
+    }
   }
 }

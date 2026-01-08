@@ -219,6 +219,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         'sessionId': sessionId,
         'score': correctCount,
         'total': totalCount,
+        'examType': widget.exam,
+        'year': widget.year,
+        'questionType': widget.questionType,
+        'questionCount': widget.questionCount,
       },
     );
   }
@@ -778,9 +782,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       Expanded(
                         child: ElevatedButton(
                           onPressed: () async {
-                            // Determine correct answer once
+                            // Determine correct answer once - check all possible field names
                             final currentAns =
-                                (current['correct_option'] ?? current['answer'])
+                                (current['correct_answer'] ?? current['correct_option'] ?? current['answer'])
                                     as String?;
 
                             // Practice mode: show instant feedback via AI BEFORE recording answer
@@ -912,10 +916,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               }
                             }
 
-                            // Calculate if answer is correct for this entry
-                            final isAnswerCorrect = selectedOption != null &&
-                                currentAns != null &&
-                                selectedOption == currentAns;
+                            // Calculate if answer is correct:
+                            // 1. Use AI feedback if available (practice mode)
+                            // 2. Fall back to string comparison if correct answer exists
+                            final isAnswerCorrect = (feedback?['is_correct'] == true) ||
+                                (currentAns != null && selectedOption == currentAns);
                             
                             // Record FINAL answer only once
                             final entry = {
@@ -971,6 +976,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                   'sessionId': sessionId,
                                   'score': correctCount,
                                   'total': totalCount,
+                                  'examType': widget.exam,
+                                  'year': widget.year,
+                                  'questionType': widget.questionType,
+                                  'questionCount': widget.questionCount,
                                 },
                               );
                             } else {

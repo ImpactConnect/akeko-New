@@ -488,86 +488,72 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                return Autocomplete<String>(
-                  optionsBuilder: (TextEditingValue textEditingValue) {
-                    if (textEditingValue.text == '') {
-                      return _subjects;
-                    }
-                    return _subjects.where((String option) {
-                      return option.toLowerCase().contains(textEditingValue.text.toLowerCase());
-                    });
-                  },
-                  onSelected: (String selection) {
-                    setState(() {
-                      _subject = selection;
-                      _subjectController.text = selection;
-                    });
-                  },
-                  optionsViewBuilder: (context, onSelected, options) {
-                    return Align(
-                      alignment: Alignment.topLeft,
-                      child: Material(
-                        elevation: 4.0,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
-                        ),
-                        child: SizedBox(
-                          width: constraints.maxWidth,
-                          height: 250, // Limit height
-                          child: ListView.builder(
-                            padding: EdgeInsets.zero,
-                            itemCount: options.length,
-                            itemBuilder: (BuildContext context, int index) {
-                              final String option = options.elementAt(index);
-                              return ListTile(
-                                title: Text(option),
-                                onTap: () {
-                                  onSelected(option);
-                                },
-                              );
+            Autocomplete<String>(
+              optionsBuilder: (TextEditingValue textEditingValue) {
+                if (textEditingValue.text == '') {
+                  return _subjects;
+                }
+                return _subjects.where((String option) {
+                  return option.toLowerCase().contains(textEditingValue.text.toLowerCase());
+                });
+              },
+              onSelected: (String selection) {
+                setState(() {
+                  _subject = selection;
+                  _subjectController.text = selection;
+                });
+              },
+              optionsViewBuilder: (context, onSelected, options) {
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: Material(
+                    elevation: 4.0,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280, maxHeight: 250),
+                      child: ListView.builder(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        itemCount: options.length,
+                        itemBuilder: (BuildContext context, int index) {
+                          final String option = options.elementAt(index);
+                          return ListTile(
+                            title: Text(option),
+                            onTap: () {
+                              onSelected(option);
                             },
-                          ),
-                        ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                  fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
-                    // Sync our controller with the autocomplete one if needed, 
-                    // but better to just use the one provided by Autocomplete for the field.
-                    // However, we need to extract the value for creation.
-                    // We can listen to it.
-                    if (textEditingController.text != _subjectController.text) {
-                       // Keep them in sync? 
-                       // Actually, let's just use textEditingController for the UI
-                       // and update _subjectController when it changes.
-                    }
-                    
-                    return TextField(
-                      controller: textEditingController,
-                      focusNode: focusNode,
-                      onChanged: (val) => _subjectController.text = val, // Sync for validation
-                      decoration: InputDecoration(
-                        labelText: 'Subject',
-                        hintText: 'Type/Select subject',
-                        prefixIcon: const Icon(Icons.menu_book_outlined),
-                        suffixIcon: const Icon(Icons.arrow_drop_down),
-                        filled: true,
-                        fillColor: isDark
-                            ? const Color(0xFF1F1F1F)
-                            : const Color(0xFFF7F7F7),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                      ),
-                    );
-                  },
+                    ),
+                  ),
+                );
+              },
+              fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
+                return TextField(
+                  controller: textEditingController,
+                  focusNode: focusNode,
+                  onChanged: (val) => _subjectController.text = val,
+                  decoration: InputDecoration(
+                    labelText: 'Subject',
+                    hintText: 'Type/Select subject',
+                    prefixIcon: const Icon(Icons.menu_book_outlined),
+                    suffixIcon: const Icon(Icons.arrow_drop_down),
+                    filled: true,
+                    fillColor: isDark
+                        ? const Color(0xFF1F1F1F)
+                        : const Color(0xFFF7F7F7),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                  ),
                 );
               },
             ),

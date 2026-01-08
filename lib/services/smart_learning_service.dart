@@ -453,6 +453,10 @@ class SmartLearningService {
     final todaysTasks = await getTodaysTasks(userId);
     final completedToday = todaysTasks.where((t) => t.status == 'completed').length;
     final totalToday = todaysTasks.length;
+    
+    // Get extended metrics for streak
+    final metrics = await getExtendedMetrics(userId);
+    final streak = metrics['currentStreak'] ?? 0;
 
     // Generate motivational message
     String message;
@@ -475,6 +479,7 @@ class SmartLearningService {
 
     return {
       'hasActivePlan': true,
+      'activePlanId': plan.id,
       'message': message,
       'completedToday': completedToday,
       'totalToday': totalToday,
@@ -482,6 +487,7 @@ class SmartLearningService {
       'nextTaskType': nextTaskType?.name,
       'daysUntilExam': plan.daysUntilExam,
       'examType': plan.examType,
+      'streak': streak,
     };
   }
 
@@ -883,27 +889,29 @@ class SmartLearningService {
     
     try {
       // Get active plan to check cache
-      final plans = await getStudyPlans(userId);
-      final activePlan = plans.firstWhere(
-        (p) => p['status'] == 'active',
-        orElse: () => {},
-      );
+      final plans = await getUserPlans(userId);
+      final activePlans = plans.where((p) => p.status == 'active').toList();
       
-      if (activePlan.isNotEmpty) {
-        final planId = activePlan['id'];
-        final lastRecommendation = activePlan['lastRecommendation'];
-        final lastRecommendationAt = activePlan['lastRecommendationAt'];
-        
-        if (lastRecommendation != null && lastRecommendationAt != null) {
-          final generatedAt = (lastRecommendationAt as Timestamp).toDate();
-          final age = DateTime.now().difference(generatedAt);
+      if (activePlans.isNotEmpty) {
+        final activePlan = activePlans.first;
+        // Load plan document to get cached recommendation
+        final planDoc = await _plansCollection.doc(activePlan.id).get();
+        if (planDoc.exists) {
+          final data = planDoc.data() as Map<String, dynamic>?;
+          final lastRecommendation = data?['lastRecommendation'];
+          final lastRecommendationAt = data?['lastRecommendationAt'];
           
-          // If cache is fresh, return it
-          if (age.inHours < _recommendationCacheTTLHours) {
-            print('[SmartLearning] Using cached recommendation (age: ${age.inMinutes} min)');
-            return Map<String, dynamic>.from(lastRecommendation);
+          if (lastRecommendation != null && lastRecommendationAt != null) {
+            final generatedAt = (lastRecommendationAt as Timestamp).toDate();
+            final age = DateTime.now().difference(generatedAt);
+            
+            // If cache is fresh, return it
+            if (age.inHours < _recommendationCacheTTLHours) {
+              print('[SmartLearning] Using cached recommendation (age: ${age.inMinutes} min)');
+              return Map<String, dynamic>.from(lastRecommendation);
+            }
+            print('[SmartLearning] Cache stale (age: ${age.inHours}h), regenerating...');
           }
-          print('[SmartLearning] Cache stale (age: ${age.inHours}h), regenerating...');
         }
       }
       

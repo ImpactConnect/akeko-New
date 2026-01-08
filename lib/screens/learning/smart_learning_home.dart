@@ -13,15 +13,19 @@ class SmartLearningHome extends StatefulWidget {
   State<SmartLearningHome> createState() => _SmartLearningHomeState();
 }
 
-class _SmartLearningHomeState extends State<SmartLearningHome> {
+class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKeepAliveClientMixin {
   final SmartLearningService _service = SmartLearningService();
   
   List<StudyPlan> _plans = [];
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
   int _totalTasksCompleted = 0;
   int _totalHoursStudied = 0;
   Map<String, dynamic>? _recommendation;
   bool _isLoadingRecommendation = false;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -30,10 +34,13 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
   }
 
   Future<void> _loadData() async {
+    // Skip reload if already loaded (preserves state on back navigation)
+    if (_hasLoadedOnce && !_isLoading) return;
+    
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    setState(() => _isLoading = true);
+    if (mounted) setState(() => _isLoading = true);
 
     try {
       final plans = await _service.getUserPlans(user.uid);
@@ -47,11 +54,14 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
         totalHours += ((summary['totalStudyMinutes'] as int?) ?? 0) ~/ 60;
       }
 
-      setState(() {
-        _plans = plans;
-        _totalTasksCompleted = totalCompleted;
-        _totalHoursStudied = totalHours;
-      });
+      if (mounted) {
+        setState(() {
+          _plans = plans;
+          _totalTasksCompleted = totalCompleted;
+          _totalHoursStudied = totalHours;
+          _hasLoadedOnce = true;
+        });
+      }
       
       // Load recommendation in background
       if (plans.any((p) => p.status == 'active')) {
@@ -83,6 +93,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for AutomaticKeepAliveClientMixin
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -99,10 +110,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadData,
-              child: _buildContent(theme, isDark),
-            ),
+          : _buildContent(theme, isDark),
     );
   }
 

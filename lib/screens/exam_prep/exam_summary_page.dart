@@ -25,6 +25,10 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   String _mode = 'Practice';
   String _subject = 'Subject';
   String? _sessionId;
+  String? _examType; // e.g., 'WAEC', 'JAMB', 'NECO'
+  String? _year;     // e.g., '2024'
+  String? _questionType; // 'MCQ' or 'Theory'
+  int _questionCount = 10; // Original question count
   List<Map<String, dynamic>> _answers = const [];
   bool _loading = true;
   bool _argsLoaded = false;
@@ -41,8 +45,13 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     _mode = (args?['mode'] as String? ?? 'Practice');
     _subject = (args?['subject'] as String? ?? 'Subject');
     _sessionId = args?['sessionId'] as String?;
+    _examType = args?['examType'] as String? ?? args?['exam'] as String?;
+    _year = args?['year'] as String?;
+    _questionType = args?['questionType'] as String?;
+    _questionCount = args?['questionCount'] as int? ?? args?['total'] as int? ?? 10;
     final rawAnswers = (args?['answers'] as List?) ?? const [];
     debugPrint('[Summary] raw answers from args length: ${rawAnswers.length}');
+    debugPrint('[Summary] examType: $_examType, year: $_year, questionType: $_questionType');
     _answers = List<Map<String, dynamic>>.from(
       rawAnswers.map((e) => Map<String, dynamic>.from((e as Map))),
     );
@@ -506,7 +515,35 @@ Return JSON:
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () => _showPracticeAgainSheet(context),
+                    onPressed: () {
+                      // Debug logging
+                      debugPrint('[PracticeAgain] _examType: $_examType, _subject: $_subject, _year: $_year');
+                      
+                      // Check if this is a standard exam type
+                      final standardExams = ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'];
+                      final isStandardExam = _examType != null && standardExams.any(
+                        (e) => _examType!.toUpperCase().contains(e),
+                      );
+                      
+                      debugPrint('[PracticeAgain] isStandardExam: $isStandardExam');
+                      
+                      if (isStandardExam) {
+                        // Navigate to Session Setup page with pre-filled values
+                        debugPrint('[PracticeAgain] Navigating to Session Setup with examType: $_examType, subject: $_subject');
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.examPrepSessionSetup,
+                          arguments: {
+                            'exam': _examType,
+                            'subject': _subject,
+                          },
+                        );
+                      } else {
+                        // Show custom practice sheet for non-standard exams
+                        debugPrint('[PracticeAgain] Showing custom practice sheet');
+                        _showPracticeAgainSheet(context);
+                      }
+                    },
                     icon: const Icon(Icons.refresh),
                     label: const Text('Practice Again'),
                   ),
@@ -534,23 +571,19 @@ Return JSON:
   }
 
   void _showPracticeAgainSheet(BuildContext pageContext) async {
-    // Fetch session data to get source material (focus_areas, subject)
-    final sessionData = await _service.getSession(sessionId: _sessionId!);
-    
-    // Get focus areas from session - these are the original topics
-    final focusAreas = List<String>.from(
-      (sessionData?['focus_areas'] as List?) ?? const [],
+    // Determine if this is a standard exam (WAEC, JAMB, NECO, etc.) or custom practice
+    final standardExams = ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'];
+    final isStandardExam = _examType != null && standardExams.any(
+      (e) => _examType!.toUpperCase().contains(e),
     );
     
-    // If no focus areas, fall back to subject as topic
-    final topics = focusAreas.isNotEmpty 
-        ? focusAreas.join(', ')
-        : _subject;
-
-    String qType = 'MCQ';
-    // Fixed max of 20 questions - not limited by previous session
+    debugPrint('[PracticeAgain] isStandardExam: $isStandardExam, examType: $_examType, year: $_year');
+    
+    String qType = _questionType ?? 'MCQ';
     const int maxQuestionCount = 20;
-    const int defaultCount = 5;
+    final int defaultCount = (_questionCount > 0 && _questionCount <= maxQuestionCount) 
+        ? _questionCount 
+        : 5;
     
     double sliderVal = defaultCount.toDouble();
     final textController = TextEditingController(text: sliderVal.round().toString());
@@ -585,12 +618,21 @@ Return JSON:
                       style: Theme.of(pageContext).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      'Generate new questions from: $topics',
-                      style: Theme.of(pageContext).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(pageContext).hintColor,
+                    // Show different info based on session type
+                    if (isStandardExam)
+                      Text(
+                        'Same settings: $_examType $_subject${_year != null ? " $_year" : ""}',
+                        style: Theme.of(pageContext).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(pageContext).hintColor,
+                        ),
+                      )
+                    else
+                      Text(
+                        'Practice: $_subject',
+                        style: Theme.of(pageContext).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(pageContext).hintColor,
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 16),
                     Text(
                       'Question type',
@@ -672,104 +714,158 @@ Return JSON:
                           
                           final questionCount = sliderVal.round();
                           
-                          debugPrint('[PracticeAgain] Generating $questionCount $qType questions for: $topics');
-                          
-                          // Generate NEW questions using AI
-                          final result = await _ai.generateFocusQuestions(
-                            course: _subject,
-                            topics: topics,
-                            questionCount: questionCount,
-                            questionType: qType,
-                          );
-                          
-                          final generatedQuestions = ((result['questions'] as List?) ?? const [])
-                              .map((q) => Map<String, dynamic>.from(q as Map))
-                              .toList();
-                          
-                          debugPrint('[PracticeAgain] Generated ${generatedQuestions.length} questions');
-                          
-                          if (generatedQuestions.isEmpty) {
-                            if (!mounted) return;
-                            setSheet(() => isLoading = false);
-                            ScaffoldMessenger.of(pageContext).showSnackBar(
-                              const SnackBar(content: Text('Failed to generate questions. Please try again.')),
-                            );
-                            return;
-                          }
-
-                          // Close the bottom sheet first
-                          Navigator.pop(ctx);
-                          debugPrint('[PracticeAgain] Bottom sheet closed');
-
-                          // Create new session for the practice
-                          final uid = FirebaseAuth.instance.currentUser?.uid;
-                          String? newSessionId;
-                          
-                          debugPrint('[PracticeAgain] Creating new session for uid: $uid');
-                          
-                          if (uid != null) {
-                            try {
-                              newSessionId = await _service.startSession(
-                                uid: uid,
-                                exam: _mode,
+                          try {
+                            if (isStandardExam) {
+                              // STANDARD EXAM: Fetch from database with same parameters
+                              debugPrint('[PracticeAgain] Fetching $questionCount $qType questions for $_examType $_subject $_year');
+                              
+                              final result = await _service.fetchExamQuestions(
+                                examType: _examType!,
                                 subject: _subject,
-                                questionCount: generatedQuestions.length,
-                              ).timeout(
-                                const Duration(seconds: 3),
-                                onTimeout: () {
-                                  debugPrint('[PracticeAgain] Session creation timed out, proceeding anyway');
-                                  return 'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                year: _year,
+                                questionType: qType,
+                                limit: questionCount,
+                              );
+                              
+                              final questions = ((result['questions'] as List?) ?? const [])
+                                  .map((q) => Map<String, dynamic>.from(q as Map))
+                                  .toList();
+                              
+                              debugPrint('[PracticeAgain] Fetched ${questions.length} questions');
+                              
+                              if (questions.isEmpty) {
+                                if (!mounted) return;
+                                setSheet(() => isLoading = false);
+                                ScaffoldMessenger.of(pageContext).showSnackBar(
+                                  const SnackBar(content: Text('No questions found. Try different settings.')),
+                                );
+                                return;
+                              }
+
+                              // Close bottom sheet and navigate
+                              Navigator.pop(ctx);
+                              
+                              // Create new session
+                              final uid = FirebaseAuth.instance.currentUser?.uid;
+                              String? newSessionId;
+                              
+                              if (uid != null) {
+                                try {
+                                  newSessionId = await _service.startSession(
+                                    uid: uid,
+                                    exam: _examType!,
+                                    subject: _subject,
+                                    year: _year,
+                                    questionCount: questions.length,
+                                    mode: _mode,
+                                  ).timeout(const Duration(seconds: 3));
+                                } catch (e) {
+                                  debugPrint('[PracticeAgain] Session creation error: $e');
+                                  newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                }
+                              }
+                              
+                              if (!mounted) return;
+                              
+                              // Navigate to EXAM question page (not note questions)
+                              Navigator.pushNamed(
+                                pageContext,
+                                AppRoutes.examPrepQuestion,
+                                arguments: {
+                                  'sessionId': newSessionId,
+                                  'questions': questions,
+                                  'exam': _examType,
+                                  'subject': _subject,
+                                  'year': _year,
+                                  'mode': _mode,
+                                  'questionType': qType,
+                                  'questionCount': questions.length,
                                 },
                               );
-                              debugPrint('[PracticeAgain] New session created: $newSessionId');
+                            } else {
+                              // CUSTOM PRACTICE: Generate new AI questions
+                              final sessionData = await _service.getSession(sessionId: _sessionId!);
+                              final focusAreas = List<String>.from(
+                                (sessionData?['focus_areas'] as List?) ?? const [],
+                              );
+                              final topics = focusAreas.isNotEmpty 
+                                  ? focusAreas.join(', ')
+                                  : _subject;
                               
-                              if (!newSessionId.startsWith('offline_')) {
-                                await _service.saveSessionData(
-                                  sessionId: newSessionId,
-                                  uid: uid,
-                                  questions: generatedQuestions,
-                                  focusAreas: focusAreas,
-                                  extra: {
-                                    'question_type': qType,
-                                    'retry_of': _sessionId,
-                                    'regenerated': true,
-                                  },
-                                ).timeout(
-                                  const Duration(seconds: 3),
-                                  onTimeout: () {
-                                    debugPrint('[PracticeAgain] Save session data timed out');
-                                  },
+                              debugPrint('[PracticeAgain] Generating $questionCount $qType questions for: $topics');
+                              
+                              final result = await _ai.generateFocusQuestions(
+                                course: _subject,
+                                topics: topics,
+                                questionCount: questionCount,
+                                questionType: qType,
+                              );
+                              
+                              final generatedQuestions = ((result['questions'] as List?) ?? const [])
+                                  .map((q) => Map<String, dynamic>.from(q as Map))
+                                  .toList();
+                              
+                              if (generatedQuestions.isEmpty) {
+                                if (!mounted) return;
+                                setSheet(() => isLoading = false);
+                                ScaffoldMessenger.of(pageContext).showSnackBar(
+                                  const SnackBar(content: Text('Failed to generate questions. Please try again.')),
                                 );
-                                debugPrint('[PracticeAgain] Session data saved');
+                                return;
                               }
-                            } catch (e) {
-                              debugPrint('[PracticeAgain] Error creating session: $e');
-                              newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
-                            }
-                          }
 
-                          // Navigate to question page with NEW questions
-                          if (!mounted) {
-                            debugPrint('[PracticeAgain] Widget not mounted, aborting navigation');
-                            return;
-                          }
-                          
-                          debugPrint('[PracticeAgain] Navigating to: ${AppRoutes.examPrepNoteQuestions}');
-                          debugPrint('[PracticeAgain] With args: questions=${generatedQuestions.length}, subject=$_subject, sessionId=$newSessionId');
-                          
-                          try {
-                            await Navigator.pushNamed(
-                              pageContext,
-                              AppRoutes.examPrepNoteQuestions,
-                              arguments: {
-                                'questions': generatedQuestions,
-                                'subject': _subject,
-                                'sessionId': newSessionId,
-                              },
-                            );
-                            debugPrint('[PracticeAgain] Navigation completed (returned from question page)');
+                              Navigator.pop(ctx);
+                              
+                              final uid = FirebaseAuth.instance.currentUser?.uid;
+                              String? newSessionId;
+                              
+                              if (uid != null) {
+                                try {
+                                  newSessionId = await _service.startSession(
+                                    uid: uid,
+                                    exam: _mode,
+                                    subject: _subject,
+                                    questionCount: generatedQuestions.length,
+                                  ).timeout(const Duration(seconds: 3));
+                                  
+                                  if (!newSessionId.startsWith('offline_')) {
+                                    await _service.saveSessionData(
+                                      sessionId: newSessionId,
+                                      uid: uid,
+                                      questions: generatedQuestions,
+                                      focusAreas: focusAreas,
+                                      extra: {
+                                        'question_type': qType,
+                                        'retry_of': _sessionId,
+                                      },
+                                    ).timeout(const Duration(seconds: 3));
+                                  }
+                                } catch (e) {
+                                  debugPrint('[PracticeAgain] Error: $e');
+                                  newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                }
+                              }
+
+                              if (!mounted) return;
+                              
+                              Navigator.pushNamed(
+                                pageContext,
+                                AppRoutes.examPrepNoteQuestions,
+                                arguments: {
+                                  'questions': generatedQuestions,
+                                  'subject': _subject,
+                                  'sessionId': newSessionId,
+                                },
+                              );
+                            }
                           } catch (e) {
-                            debugPrint('[PracticeAgain] Navigation error: $e');
+                            debugPrint('[PracticeAgain] Error: $e');
+                            if (mounted) {
+                              setSheet(() => isLoading = false);
+                              ScaffoldMessenger.of(pageContext).showSnackBar(
+                                SnackBar(content: Text('Error: $e')),
+                              );
+                            }
                           }
                         },
                         child: isLoading
@@ -778,7 +874,7 @@ Return JSON:
                                 width: 20,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Text('Generate & Start'),
+                            : Text(isStandardExam ? 'Start Practice' : 'Generate & Start'),
                       ),
                     ),
                   ],
