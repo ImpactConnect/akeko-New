@@ -571,20 +571,21 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
 
   Future<bool> _notifyImageOcr(String uid, String url) async {
     try {
-      debugPrint('[TutorNoteIntro][OCR] Calling processImageForOCR (Callable)...');
+      debugPrint('[TutorNoteIntro][OCR] Calling processImageForOCR (HTTP)...');
       
-      // Force token refresh to avoid UNAUTHENTICATED errors
-      await FirebaseAuth.instance.currentUser?.getIdToken(true);
-      
-      final callable = FirebaseFunctions.instance.httpsCallable('processImageForOCR');
-      final result = await callable.call({
-        'uid': uid,
-        'sessionId': _sessionId,
-        'image_url': url,
-      });
+      final endpointUrl = Uri.parse('${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}');
+      final response = await http.post(
+        endpointUrl,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'uid': uid,
+          'sessionId': _sessionId,
+          'image_url': url,
+        }),
+      );
 
-      debugPrint('[TutorNoteIntro][OCR] Result: ${result.data}');
-      return true;
+      debugPrint('[TutorNoteIntro][OCR] Result: ${response.statusCode} ${response.body}');
+      return response.statusCode == 200;
     } catch (e) {
       debugPrint('[TutorNoteIntro][OCR] Error: $e');
       return false;
@@ -594,27 +595,30 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
   // New helper to get extracted text from OCR
   Future<String?> _processImageOcrAndGetText(String uid, String url) async {
     try {
-      debugPrint('[TutorNoteIntro][OCR] Processing image and extracting text...');
+      debugPrint('[TutorNoteIntro][OCR] Processing image and extracting text (HTTP)...');
       
-      // Force token refresh
-      await FirebaseAuth.instance.currentUser?.getIdToken(true);
-      
-      final callable = FirebaseFunctions.instance.httpsCallable('processImageForOCR');
-      final result = await callable.call({
-        'uid': uid,
-        'sessionId': _sessionId,
-        'image_url': url,
-      });
+      final endpointUrl = Uri.parse('${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}');
+      final response = await http.post(
+        endpointUrl,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'uid': uid,
+          'sessionId': _sessionId,
+          'image_url': url,
+        }),
+      );
 
-      debugPrint('[TutorNoteIntro][OCR] Result: ${result.data}');
+      debugPrint('[TutorNoteIntro][OCR] Status: ${response.statusCode}');
       
-      // Extract text from result
-      final data = result.data as Map<String, dynamic>?;
-      final extractedText = data?['cleanedText'] as String?;
-      
-      debugPrint('[TutorNoteIntro][OCR] Extracted text length: ${extractedText?.length ?? 0}');
-      
-      return extractedText;
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final extractedText = data['cleanedText'] as String?;
+        debugPrint('[TutorNoteIntro][OCR] Extracted text length: ${extractedText?.length ?? 0}');
+        return extractedText;
+      } else {
+        debugPrint('[TutorNoteIntro][OCR] HTTP Error: ${response.body}');
+        return null;
+      }
     } catch (e) {
       debugPrint('[TutorNoteIntro][OCR] Error: $e');
       return null;

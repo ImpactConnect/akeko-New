@@ -1,9 +1,9 @@
 const admin = require('firebase-admin');
 admin.initializeApp();
 
-const EXAM_ONLY = process.env.DEPLOY_EXAM_ONLY === '1';
-const TUTOR_TRANSLATE_ONLY = process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
-const SMART_LEARNING_ONLY = process.env.DEPLOY_SMART_LEARNING_ONLY === '1';
+const EXAM_ONLY = false; // process.env.DEPLOY_EXAM_ONLY === '1';
+const TUTOR_TRANSLATE_ONLY = false; // process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
+const SMART_LEARNING_ONLY = false; // process.env.DEPLOY_SMART_LEARNING_ONLY === '1';
 
 if (EXAM_ONLY) {
     // Export ONLY the two exam endpoints to avoid secret manager requirements during targeted deploys
@@ -52,14 +52,14 @@ if (EXAM_ONLY) {
     exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
     exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
-    // exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
-    // exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
-    // exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
-    // exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
+    exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
+    exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
+    exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
+    exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
     exports.generateTTS = require('./generateTTS').generateTTS;
     exports.translateText = require('./translateText').translateText;
-    // // Note Summary (comprehensive, different from exam prep)
-    // exports.summarizeNote = require('./summarizeNote').summarizeNote;
+    // Note Summary (comprehensive, different from exam prep)
+    exports.summarizeNote = require('./summarizeNote').summarizeNote;
     // // Tutor speech prompt/settings seeders
     // exports.seedTutorSpeechPrompt = require('./seedTutorSpeechPrompt').seedTutorSpeechPrompt;
     // exports.seedTutorSpeechSettings = require('./seedTutorSpeechSettings').seedTutorSpeechSettings;
@@ -98,8 +98,8 @@ if (EXAM_ONLY) {
 // exports.sessionReminder = sessionNotifications.sessionReminder;
 
 // Agora Token Generation
-// const { generateAgoraToken } = require('./generateAgoraToken');
-// exports.generateAgoraToken = generateAgoraToken;
+const { generateAgoraToken } = require('./generateAgoraToken');
+exports.generateAgoraToken = generateAgoraToken;
 
 // Simpler exam AI helpers (callable, use OPENAI_API_KEY)
 exports.examHint = require('./examAIHelpers').examHint;
@@ -118,3 +118,12 @@ exports.generateStudyInsights = require('./generateStudyInsights').generateStudy
 exports.seedSmartLearningPrompts = require('./seedSmartLearningPrompts').seedSmartLearningPrompts;
 exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
 exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
+
+// ==================== PHASE 1 PUSH NOTIFICATIONS ====================
+// Mentorship & Chat notifications using subcollection tokens (multi-device support)
+const notificationsPhase1 = require('./notificationsPhase1');
+exports.onMentorshipRequestCreated = notificationsPhase1.onMentorshipRequestCreated;
+exports.onMentorshipRequestUpdated = notificationsPhase1.onMentorshipRequestUpdated;
+exports.onMentorshipSessionCreated = notificationsPhase1.onMentorshipSessionCreated;
+exports.sessionReminder = notificationsPhase1.sessionReminder;
+exports.onNewChatMessage = notificationsPhase1.onNewChatMessage;

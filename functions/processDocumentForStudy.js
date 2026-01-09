@@ -1,4 +1,4 @@
-const functions = require('firebase-functions');
+const { onRequest } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin');
 const fetch = require('node-fetch');
 const pdfParse = require('pdf-parse');
@@ -13,7 +13,7 @@ async function fetchBuffer(url) {
     return buf;
 }
 
-exports.processDocumentForStudy = functions.https.onRequest(async (req, res) => {
+exports.processDocumentForStudy = onRequest({ cors: true, invoker: 'public', timeoutSeconds: 300 }, async (req, res) => {
     try {
         // 1. Parse data from body (standard HTTP POST)
         const data = req.body || {};

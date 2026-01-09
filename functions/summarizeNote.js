@@ -1,4 +1,4 @@
-const functions = require('firebase-functions');
+const { onRequest } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
@@ -78,7 +78,7 @@ async function extractTextFromFile(fileName, base64, fileUrl) {
     }
 }
 
-exports.summarizeNote = functions.https.onRequest(async (req, res) => {
+exports.summarizeNote = onRequest({ cors: true, invoker: 'public', timeoutSeconds: 300 }, async (req, res) => {
     try {
         const { file_url, file_name, file_data } = req.body;
 

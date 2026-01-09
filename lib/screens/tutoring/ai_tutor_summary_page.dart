@@ -630,12 +630,12 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                                     debugPrint('[Markdown] Link tapped: $text');
                                   },
                                   styleSheet: MarkdownStyleSheet(
-                                    p: const TextStyle(
-                                      fontSize: 15,
-                                      height: 1.7,
-                                      color: Colors.black87,
-                                      letterSpacing: 0.2,
-                                    ),
+                                      p: TextStyle(
+                                        fontSize: 15,
+                                        height: 1.7,
+                                        color: theme.textTheme.bodyMedium?.color,
+                                        letterSpacing: 0.2,
+                                      ),
                                     h1: TextStyle(
                                       fontSize: 26,
                                       fontWeight: FontWeight.bold,
@@ -650,18 +650,18 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                                       height: 1.3,
                                     ),
                                     h2Padding: const EdgeInsets.only(top: 18, bottom: 10),
-                                    h3: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.black87,
-                                      height: 1.3,
-                                    ),
+                                      h3: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w600,
+                                        color: theme.textTheme.titleMedium?.color,
+                                        height: 1.3,
+                                      ),
                                     h3Padding: const EdgeInsets.only(top: 16, bottom: 8),
-                                    h4: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.black87,
-                                    ),
+                                      h4: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: theme.textTheme.titleSmall?.color,
+                                      ),
                                     h4Padding: const EdgeInsets.only(top: 12, bottom: 6),
                                     listBullet: TextStyle(
                                       fontSize: 15,
@@ -786,7 +786,7 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                     Container(
                       margin: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: theme.cardColor,
                         borderRadius: BorderRadius.circular(16),
                         boxShadow: [
                           BoxShadow(
