@@ -105,6 +105,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   final AudioPlayer _stickyAudioPlayer = AudioPlayer();
   String? _activeAudioUrl;
   bool _isAudioPlayerVisible = false;
+  int _prevMsgCount = 0;
 
   @override
   void initState() {
@@ -974,6 +975,42 @@ Just let me know how I can help!""";
                 } else {
                   messages = _cachedMessages;
                 }
+
+                // OPTIMIZATION: Auto-scroll to beginning of new AI response
+                final currentCount = messages.length;
+                if (currentCount > _prevMsgCount) {
+                  // Only auto-scroll if this isn't the first load (prevent jump on init)
+                  // and if the new message is from the assistant/AI.
+                  if (_prevMsgCount > 0 && messages.isNotEmpty) {
+                    final lastMsg = messages.last;
+                    final role = (lastMsg['role'] as String?) ?? (lastMsg['sender'] as String?);
+                    
+                    if (role == 'assistant') {
+                       // Capture the max extent *before* the new frame layout (roughly where new msg starts)
+                       // Note: simpler approach is just to scroll to the *previous* max extent, 
+                       // which puts the top of the new content at the top of the viewport.
+                       try {
+                         final currentPos = _listController.position;
+                         final targetOffset = currentPos.maxScrollExtent;
+                         
+                         // Schedule the scroll for after layout
+                         WidgetsBinding.instance.addPostFrameCallback((_) {
+                           if (_listController.hasClients) {
+                             _listController.animateTo(
+                               targetOffset,
+                               duration: const Duration(milliseconds: 400),
+                               curve: Curves.easeOut,
+                             );
+                           }
+                         });
+                       } catch (_) {}
+                    }
+                  }
+                  _prevMsgCount = currentCount;
+                } else if (_prevMsgCount == 0 && currentCount > 0) {
+                   // Initialize count on first load
+                   _prevMsgCount = currentCount;
+                }
                 // Determine whether to show an inline "Thinking" status
                 DateTime? lastAssistantTs;
                 for (final m in messages) {
@@ -1462,108 +1499,62 @@ Just let me know how I can help!""";
                                                               // Translate button with loading
                                                               Builder(
                                                                 builder: (context) {
-                                                                  // Show loading when awaiting AI
-                                                                  if (_awaitingAI) {
-                                                                    return Padding(
-                                                                      padding: const EdgeInsets.all(4),
-                                                                      child: Column(
-                                                                        mainAxisSize: MainAxisSize.min,
-                                                                        children: [
-                                                                          SizedBox(
-                                                                            width: 20,
-                                                                            height: 20,
-                                                                            child: CircularProgressIndicator(
-                                                                              strokeWidth: 2,
-                                                                              valueColor: AlwaysStoppedAnimation<Color>(
-                                                                                actionsColor.withOpacity(0.7),
+                                                                  // Disable but don't show spinner (only show main processing bubble)
+                                                                  final isDisabled = _awaitingAI || _isSending;
+                                                                  
+                                                                  return InkWell(
+                                                                    onTap: isDisabled ? null : () => _translateAssistantMessage(m),
+                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    child: Opacity(
+                                                                      opacity: isDisabled ? 0.5 : 1.0, 
+                                                                      child: Padding(
+                                                                        padding: const EdgeInsets.all(4),
+                                                                        child: Column(
+                                                                          mainAxisSize: MainAxisSize.min,
+                                                                          children: [
+                                                                            Icon(Icons.translate, color: actionsColor, size: 20),
+                                                                            const SizedBox(height: 4),
+                                                                            Text(
+                                                                              'Translate',
+                                                                              style: TextStyle(
+                                                                                fontSize: 10,
+                                                                                color: actionsColor,
                                                                               ),
                                                                             ),
-                                                                          ),
-                                                                          const SizedBox(height: 4),
-                                                                          Text(
-                                                                            'Loading',
-                                                                            style: TextStyle(
-                                                                              fontSize: 10,
-                                                                              color: actionsColor.withOpacity(0.7),
-                                                                            ),
-                                                                          ),
-                                                                        ],
-                                                                      ),
-                                                                    );
-                                                                  }
-                                                                  return InkWell(
-                                                                    onTap: () => _translateAssistantMessage(m),
-                                                                    borderRadius: BorderRadius.circular(8),
-                                                                    child: Padding(
-                                                                      padding: const EdgeInsets.all(4),
-                                                                      child: Column(
-                                                                        mainAxisSize: MainAxisSize.min,
-                                                                        children: [
-                                                                          Icon(Icons.translate, color: actionsColor, size: 20),
-                                                                          const SizedBox(height: 4),
-                                                                          Text(
-                                                                            'Translate',
-                                                                            style: TextStyle(
-                                                                              fontSize: 10,
-                                                                              color: actionsColor,
-                                                                            ),
-                                                                          ),
-                                                                        ],
+                                                                          ],
+                                                                        ),
                                                                       ),
                                                                     ),
                                                                   );
                                                                 },
                                                               ),
-                                                              // EL10 button with loading
+                                                              // EL10 button
                                                               Builder(
                                                                 builder: (context) {
-                                                                  // Show loading when awaiting AI
-                                                                  if (_awaitingAI) {
-                                                                    return Padding(
-                                                                      padding: const EdgeInsets.all(4),
-                                                                      child: Column(
-                                                                        mainAxisSize: MainAxisSize.min,
-                                                                        children: [
-                                                                          SizedBox(
-                                                                            width: 20,
-                                                                            height: 20,
-                                                                            child: CircularProgressIndicator(
-                                                                              strokeWidth: 2,
-                                                                              valueColor: AlwaysStoppedAnimation<Color>(
-                                                                                actionsColor.withOpacity(0.7),
+                                                                  // Disable but don't show spinner
+                                                                  final isDisabled = _awaitingAI || _isSending;
+
+                                                                  return InkWell(
+                                                                    onTap: isDisabled ? null : () => _explainLikeTen(m),
+                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    child: Opacity(
+                                                                      opacity: isDisabled ? 0.5 : 1.0,
+                                                                      child: Padding(
+                                                                        padding: const EdgeInsets.all(4),
+                                                                        child: Column(
+                                                                          mainAxisSize: MainAxisSize.min,
+                                                                          children: [
+                                                                            Icon(Icons.school, color: actionsColor, size: 20),
+                                                                            const SizedBox(height: 4),
+                                                                            Text(
+                                                                              'EL10',
+                                                                              style: TextStyle(
+                                                                                fontSize: 10,
+                                                                                color: actionsColor,
                                                                               ),
                                                                             ),
-                                                                          ),
-                                                                          const SizedBox(height: 4),
-                                                                          Text(
-                                                                            'Loading',
-                                                                            style: TextStyle(
-                                                                              fontSize: 10,
-                                                                              color: actionsColor.withOpacity(0.7),
-                                                                            ),
-                                                                          ),
-                                                                        ],
-                                                                      ),
-                                                                    );
-                                                                  }
-                                                                  return InkWell(
-                                                                    onTap: () => _explainLikeTen(m),
-                                                                    borderRadius: BorderRadius.circular(8),
-                                                                    child: Padding(
-                                                                      padding: const EdgeInsets.all(4),
-                                                                      child: Column(
-                                                                        mainAxisSize: MainAxisSize.min,
-                                                                        children: [
-                                                                          Icon(Icons.school, color: actionsColor, size: 20),
-                                                                          const SizedBox(height: 4),
-                                                                          Text(
-                                                                            'EL10',
-                                                                            style: TextStyle(
-                                                                              fontSize: 10,
-                                                                              color: actionsColor,
-                                                                            ),
-                                                                          ),
-                                                                        ],
+                                                                          ],
+                                                                        ),
                                                                       ),
                                                                     ),
                                                                   );

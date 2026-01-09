@@ -33,8 +33,8 @@ class MentorshipSessionsWidget extends StatelessWidget {
           stream: FirebaseFirestore.instance
               .collection('mentorshipSessions')
               .where(isMentor ? 'mentorId' : 'studentId', isEqualTo: currentUser.uid)
-              .orderBy('scheduledAt', descending: false)
-              .limit(10)
+              .orderBy('scheduledAt', descending: true) // CHANGED: Get newest first to catch pending_approval
+              .limit(20) // INCREASED: To ensure we get pending sessions
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -46,27 +46,50 @@ class MentorshipSessionsWidget extends StatelessWidget {
               return const SizedBox.shrink();
             }
 
+            // DEBUG: Log what we received
+            debugPrint('[MentorshipWidget] User role: $userRole, isMentor: $isMentor');
+            debugPrint('[MentorshipWidget] Total docs received: ${snapshot.data!.docs.length}');
+            for (final doc in snapshot.data!.docs) {
+              final d = doc.data() as Map<String, dynamic>;
+              debugPrint('[MentorshipWidget] Session ${doc.id}: status=${d['status']}, mentorId=${d['mentorId']}, studentId=${d['studentId']}');
+            }
+
             // Filter out completed and cancelled sessions on client side
             final now = DateTime.now();
             final activeSessions = snapshot.data!.docs.where((doc) {
               final data = doc.data() as Map<String, dynamic>;
               final status = data['status'] ?? '';
               
+              // DEBUG: Log each session being evaluated
+              debugPrint('[MentorshipWidget] Evaluating session ${doc.id}: status=$status');
+              
               // Exclude completed and cancelled
               if (status == 'completed' || status == 'cancelled') {
+                debugPrint('[MentorshipWidget] Excluding ${doc.id}: completed/cancelled');
                 return false;
               }
               
-              // Check if session time hasn't passed
+              // ALWAYS include pending_approval sessions (mentors need to review them)
+              if (status == 'pending_approval') {
+                debugPrint('[MentorshipWidget] Including ${doc.id}: pending_approval');
+                return true;
+              }
+              
+              // For scheduled/in_progress sessions, check if session time hasn't passed
               final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
               final durationMinutes = data['durationMinutes'] ?? 60;
               final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
               
-              return now.isBefore(sessionEndTime);
+              final include = now.isBefore(sessionEndTime);
+              debugPrint('[MentorshipWidget] Session ${doc.id}: scheduledAt=$scheduledAt, endTime=$sessionEndTime, include=$include');
+              return include;
             }).toList();
+
+            debugPrint('[MentorshipWidget] Active sessions after filter: ${activeSessions.length}');
 
             if (activeSessions.isEmpty) {
               // Hide section entirely when no active sessions
+              debugPrint('[MentorshipWidget] No active sessions, hiding widget');
               return const SizedBox.shrink();
             }
             
@@ -139,6 +162,48 @@ class MentorshipSessionsWidget extends StatelessWidget {
                       itemBuilder: (context, index) {
                         final doc = activeSessions[index];
                         final data = doc.data() as Map<String, dynamic>;
+                        final isMentorView = isMentor;
+                        
+                        // For mentor view, fetch student name
+                        if (isMentorView) {
+                          final studentId = data['studentId'] as String?;
+                          
+                          return FutureBuilder<DocumentSnapshot>(
+                            future: studentId != null 
+                                ? FirebaseFirestore.instance.collection('users').doc(studentId).get()
+                                : null,
+                            builder: (context, snapshot) {
+                              // While loading, show a shimmer placeholder
+                              if (snapshot.connectionState == ConnectionState.waiting) {
+                                // Show card with loading shimmer for name
+                                final updatedData = Map<String, dynamic>.from(data);
+                                updatedData['studentName'] = '...'; // Brief loading indicator
+                                updatedData['_isLoading'] = true;
+                                return _buildSessionCard(context, doc, updatedData, isMentor);
+                              }
+                              
+                              String studentName = data['studentName'] ?? 'Student';
+                              
+                              if (snapshot.hasData && snapshot.data!.exists) {
+                                final userData = snapshot.data!.data() as Map<String, dynamic>?;
+                                
+                                // Try multiple possible field names
+                                studentName = userData?['name'] ?? 
+                                             userData?['displayName'] ?? 
+                                             userData?['fullName'] ?? 
+                                             userData?['userName'] ??
+                                             userData?['full_name'] ??
+                                             studentName;
+                              }
+                              
+                              // Update data with fetched name
+                              final updatedData = Map<String, dynamic>.from(data);
+                              updatedData['studentName'] = studentName;
+                              return _buildSessionCard(context, doc, updatedData, isMentor);
+                            },
+                          );
+                        }
+                        
                         return _buildSessionCard(context, doc, data, isMentor);
                       },
                     ),

@@ -804,41 +804,15 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                             padding: const EdgeInsets.all(16),
                             child: Row(
                               children: [
-                                // Start Chat (Primary CTA)
+                                // Single full-width info text instead of buttons
                                 Expanded(
-                                  flex: 2,
-                                  child: ElevatedButton.icon(
-                                    onPressed: () {
-                                      Navigator.pushReplacementNamed(
-                                        context,
-                                        AppRoutes.aiTutorChat,
-                                        arguments: {
-                                          'sessionId': widget.sessionId,
-                                          'initialContext': _summary,
-                                        },
-                                      );
-                                    },
-                                    icon: const Icon(Icons.chat_bubble_outline),
-                                    label: const Text('Start Chat'),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: theme.primaryColor,
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(vertical: 14),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      elevation: 0,
+                                  child: Text(
+                                    'Use the actions below to work with your summary',
+                                    style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                      fontSize: 14,
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                // Read Aloud
-                                Expanded(
-                                  child: _ModernActionButton(
-                                    icon: _isPlayingAudio ? Icons.stop : Icons.volume_up_outlined,
-                                    label: _isPlayingAudio ? 'Stop' : 'Listen',
-                                    onPressed: _readAloud,
-                                    color: theme.primaryColor,
+                                    textAlign: TextAlign.center,
                                   ),
                                 ),
                               ],
@@ -854,14 +828,14 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: [
                                 _IconAction(
+                                  icon: _isPlayingAudio ? Icons.stop : Icons.volume_up_outlined,
+                                  label: _isPlayingAudio ? 'Stop' : 'Listen',
+                                  onPressed: _readAloud,
+                                ),
+                                _IconAction(
                                   icon: Icons.translate,
                                   label: 'Translate',
                                   onPressed: _showTranslateMenu,
-                                ),
-                                _IconAction(
-                                  icon: Icons.lightbulb_outline,
-                                  label: 'Simplify',
-                                  onPressed: _explainLike10,
                                 ),
                                 _IconAction(
                                   icon: Icons.file_download_outlined,

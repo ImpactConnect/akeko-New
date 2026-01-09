@@ -421,13 +421,12 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
   /// Renders text with optional LaTeX support and Markdown bolding
   Widget _buildRichContent(String content, {TextStyle? style}) {
-    // Regex to split by LaTeX delimiters:
-    // $$...$$ for block math (must match first - greedy)
-    // $...$ for inline math (single dollar signs)
-    // \\(...\\) for inline math
-    // \\[...\\] for block math
-    // Note: Match $$ before $ to avoid partial matches
-    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|\\\\[\[\]][\s\S]*?\\\\[\[\]]|\\\\[\(\)][\s\S]*?\\\\[\(\)])');
+    // FIXED: Proper regex for LaTeX delimiters
+    // $$...$$ for block math
+    // $...$ for inline math
+    // \[...\] for block math
+    // \(...\) for inline math
+    final regex = RegExp(r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|(?:\\\\)?\\\[[\s\S]*?(?:\\\\)?\\\]|(?:\\\\)?\\\([\s\S]*?(?:\\\\)?\\\))');
     final parts = content.split(regex);
     final matches = regex.allMatches(content).map((e) => e.group(0)!).toList();
     
