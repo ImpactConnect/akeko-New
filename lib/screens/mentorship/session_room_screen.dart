@@ -905,6 +905,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
         final isScheduled = session.status == 'scheduled';
         final isInProgress = session.status == 'in_progress';
         final isCompleted = session.status == 'completed';
+        final isDark = Theme.of(context).brightness == Brightness.dark;
 
         return Scaffold(
           appBar: AppBar(
@@ -920,26 +921,37 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                           : 'Completed',
                   style: TextStyle(
                     fontSize: 12,
-                    color: isCompleted ? Colors.grey : Colors.white70,
+                    color: isCompleted ? Colors.grey : (isDark ? Colors.grey[400] : Colors.grey[600]),
                   ),
                 ),
               ],
             ),
-            backgroundColor: Colors.deepPurple,
-            foregroundColor: Colors.white,
+            backgroundColor: Colors.transparent,
+            elevation: 0,
           ),
           body: Column(
             children: [
               // Session Info Card
               Container(
-                color: Colors.deepPurple.shade50,
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF252536) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.flag, color: Colors.deepPurple, size: 20),
+                        Icon(Icons.flag, color: isDark ? Colors.blue : Colors.deepPurple, size: 20),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(

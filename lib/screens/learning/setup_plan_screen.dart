@@ -246,8 +246,8 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
       }
 
       if (mounted) {
-        // Return to landing page
-        Navigator.popUntil(context, (route) => route.settings.name == AppRoutes.smartLearningHome);
+        // Return to previous screen with success indicator
+        Navigator.pop(context, true);
       }
     } catch (e) {
       if (mounted) {
@@ -1071,20 +1071,32 @@ class ActivityConfigDialog extends StatefulWidget {
 
 class _ActivityConfigDialogState extends State<ActivityConfigDialog> {
   late Map<String, dynamic> _config;
+  final Map<String, TextEditingController> _subjectTopicsControllers = {};
   final TextEditingController _topicsController = TextEditingController();
   
   bool _isLoading = false;
   List<String> _availableYears = [];
   Map<String, List<String>> _weaknessAreas = {}; // Subject -> Areas
   String? _statusMessage;
+  String? _selectedSubject;
 
   @override
   void initState() {
     super.initState();
     _config = Map.from(widget.initialConfig);
     
-    // Initialize controllers
-    if (_config.containsKey('topic')) {
+    // Initialize per-subject config if multiple subjects
+    if (widget.subjects.length > 1) {
+      _selectedSubject = widget.subjects.first;
+      // Initialize per-subject topics controllers
+      for (final subject in widget.subjects) {
+        _subjectTopicsControllers[subject] = TextEditingController(
+          text: (_config['subjectTopics'] as Map?)?[subject] ?? '',
+        );
+      }
+      // Ensure subjectTopics map exists in config
+      _config['subjectTopics'] ??= <String, String>{};
+    } else if (_config.containsKey('topic')) {
       _topicsController.text = _config['topic'];
     }
     
@@ -1162,45 +1174,9 @@ class _ActivityConfigDialogState extends State<ActivityConfigDialog> {
     switch (widget.taskType) {
       case StudyTaskType.topicStudy:
       case StudyTaskType.revision:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Focus Topics'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _topicsController,
-              decoration: const InputDecoration(
-                hintText: 'Enter topics (e.g. Algebra, Matrix)',
-                border: OutlineInputBorder(),
-              ),
-              maxLines: 2,
-              onChanged: (val) => _config['topic'] = val,
-            ),
-            const SizedBox(height: 8),
-            const Text('Enter specific topics you want to cover.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          ],
-        );
-        
+        return _buildSubjectBasedConfig();
       case StudyTaskType.pastQuestions:
-        if (_availableYears.isEmpty) {
-           return const Text('No past questions available yet.');
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Select Year'),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: _config['year'],
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-              items: _availableYears
-                  .map((y) => DropdownMenuItem(value: y, child: Text(y)))
-                  .toList(),
-              onChanged: (val) => setState(() => _config['year'] = val),
-              hint: const Text('Select Year'),
-            ),
-          ],
-        );
+        return _buildPastQuestionsConfig();
         
       case StudyTaskType.weaknessFocus:
         if (_statusMessage != null) {
@@ -1262,4 +1238,195 @@ class _ActivityConfigDialogState extends State<ActivityConfigDialog> {
         return const Text('No specific configuration needed.');
     }
   }
+
+  Widget _buildSubjectBasedConfig({bool showTutorOption = false}) {
+    // Single subject - simple config
+    if (widget.subjects.length <= 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.subjects.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Subject: ${widget.subjects.first}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          const Text('Focus Topics'),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _topicsController,
+            decoration: const InputDecoration(
+              hintText: 'Enter topics (e.g. Algebra, Matrix)',
+              border: OutlineInputBorder(),
+            ),
+            maxLines: 2,
+            onChanged: (val) => _config['topic'] = val,
+          ),
+          const SizedBox(height: 8),
+          const Text('Enter specific topics you want to cover.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          if (showTutorOption) ...[
+            const SizedBox(height: 16),
+            CheckboxListTile(
+              value: _config['needsTutor'] ?? false,
+              onChanged: (val) => setState(() => _config['needsTutor'] = val),
+              title: const Text('Request tutor session'),
+              subtitle: const Text('Find a tutor for this subject'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ],
+        ],
+      );
+    }
+
+    // Multiple subjects - show subject selector with per-subject config
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Configure each subject:', style: TextStyle(fontWeight: FontWeight.w500)),
+        const SizedBox(height: 12),
+        
+        // Subject chips
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: widget.subjects.map((subject) {
+            final isSelected = _selectedSubject == subject;
+            final hasConfig = (_subjectTopicsControllers[subject]?.text.isNotEmpty ?? false);
+            return FilterChip(
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(subject),
+                  if (hasConfig) ...[
+                    const SizedBox(width: 4),
+                    const Icon(Icons.check_circle, size: 14, color: Colors.green),
+                  ],
+                ],
+              ),
+              selected: isSelected,
+              onSelected: (_) => setState(() => _selectedSubject = subject),
+              selectedColor: Theme.of(context).colorScheme.primary.withOpacity(0.2),
+            );
+          }).toList(),
+        ),
+        
+        const SizedBox(height: 16),
+        const Divider(),
+        const SizedBox(height: 12),
+        
+        // Config for selected subject
+        if (_selectedSubject != null) ...[
+          Text(
+            _selectedSubject!,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          const Text('Focus Topics'),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _subjectTopicsControllers[_selectedSubject],
+            decoration: InputDecoration(
+              hintText: 'Enter topics for $_selectedSubject',
+              border: const OutlineInputBorder(),
+            ),
+            maxLines: 2,
+            onChanged: (val) {
+              final subjectTopics = Map<String, String>.from(_config['subjectTopics'] ?? {});
+              subjectTopics[_selectedSubject!] = val;
+              _config['subjectTopics'] = subjectTopics;
+            },
+          ),
+          const SizedBox(height: 8),
+          Text('e.g. Algebra, Trigonometry for $_selectedSubject', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          
+          if (showTutorOption) ...[
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              value: (_config['subjectTutor'] as Map?)?[_selectedSubject] ?? false,
+              onChanged: (val) {
+                setState(() {
+                  final tutorMap = Map<String, bool>.from(_config['subjectTutor'] ?? {});
+                  tutorMap[_selectedSubject!] = val ?? false;
+                  _config['subjectTutor'] = tutorMap;
+                });
+              },
+              title: Text('Request tutor for $_selectedSubject'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPastQuestionsConfig() {
+    // Subject selector for past questions
+    if (widget.subjects.length > 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Select Subject'),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            value: _config['subject'],
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            items: widget.subjects
+                .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                .toList(),
+            onChanged: (val) => setState(() => _config['subject'] = val),
+            hint: const Text('Select Subject'),
+          ),
+          const SizedBox(height: 16),
+          const Text('Select Year'),
+          const SizedBox(height: 8),
+          if (_availableYears.isEmpty)
+            const Text('No past questions available yet.', style: TextStyle(fontStyle: FontStyle.italic))
+          else
+            DropdownButtonFormField<String>(
+              value: _config['year'],
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: _availableYears
+                  .map((y) => DropdownMenuItem(value: y, child: Text(y)))
+                  .toList(),
+              onChanged: (val) => setState(() => _config['year'] = val),
+              hint: const Text('Select Year'),
+            ),
+        ],
+      );
+    }
+
+    // Single subject
+    if (_availableYears.isEmpty) {
+      return const Text('No past questions available yet.');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.subjects.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Subject: ${widget.subjects.first}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        const Text('Select Year'),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: _config['year'],
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+          items: _availableYears
+              .map((y) => DropdownMenuItem(value: y, child: Text(y)))
+              .toList(),
+          onChanged: (val) => setState(() => _config['year'] = val),
+          hint: const Text('Select Year'),
+        ),
+      ],
+    );
+  }
 }
+

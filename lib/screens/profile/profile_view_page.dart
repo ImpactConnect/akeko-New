@@ -8,6 +8,7 @@ import '../mentorship/student_mentorships_screen.dart';
 import '../mentorship/mentorship_chat_screen.dart';
 import '../mentorship/session_booking_screen.dart';
 import '../../widgets/common/gradient_scaffold.dart';
+import '../../theme/app_colors.dart';
 
 class ProfileViewPage extends StatefulWidget {
   final String userId;
@@ -450,7 +451,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
         if (mentorships.isEmpty) return const SizedBox.shrink();
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+        final cardColor = isDark ? AppColors.darkCardBg : Colors.white;
 
         return Card(
           elevation: 2,
@@ -628,7 +629,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     IconData? icon,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+    final cardColor = isDark ? AppColors.darkCardBg : Colors.white;
     final shadowColor = isDark ? Colors.black.withOpacity(0.3) : Colors.grey.withOpacity(0.08);
     
     return Container(
@@ -1267,7 +1268,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        color: isDark ? AppColors.darkCardBg : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -1337,7 +1338,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
                       margin: const EdgeInsets.only(right: 12),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[850] : Colors.amber.shade50,
+                        color: isDark ? AppColors.darkCardBg : Colors.amber.shade50,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.amber.shade200),
                       ),
@@ -2272,7 +2273,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        color: isDark ? AppColors.darkCardBg : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -2346,7 +2347,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
                         margin: const EdgeInsets.only(right: 12),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.grey[850] : Colors.blue.shade50,
+                          color: isDark ? AppColors.darkCardBg : Colors.blue.shade50,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: Colors.blue.shade200),
                         ),
@@ -2841,294 +2842,267 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     }
 
     return GradientScaffold(
+      appBar: AppBar(
+        title: const Text('Profile'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        actions: _isOwnProfile ? [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () {
+              Navigator.pushNamed(
+                context,
+                '/onboarding/profile/student',
+              ).then((_) {
+                setState(() {
+                  _isLoading = true;
+                });
+                _loadUserData();
+              });
+            },
+            tooltip: 'Edit Profile',
+          ),
+          IconButton(
+            icon: const Icon(Icons.inbox),
+            onPressed: () => Navigator.pushNamed(context, '/dm/inbox'),
+          ),
+        ] : null,
+      ),
       body: CustomScrollView(
         slivers: [
-          // Header with gradient
+          // Profile Header Card
           SliverToBoxAdapter(
             child: Container(
+              margin: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [roleColor, roleColor.withOpacity(0.7)],
-                ),
+                color: isDark ? AppColors.darkCardBg : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  children: [
-                    // App bar row
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.arrow_back, color: Colors.white),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                          const Expanded(
-                            child: Text(
-                              'Profile',
-                              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          if (_isOwnProfile) ...[
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, color: Colors.white),
-                              onPressed: () {
-                                // Navigate to student onboarding form
-                                Navigator.pushNamed(
-                                  context,
-                                  '/onboarding/profile/student',
-                                ).then((_) {
-                                  // Refresh profile data
-                                  setState(() {
-                                    _isLoading = true;
-                                  });
-                                  _loadUserData();
-                                });
-                              },
-                              tooltip: 'Edit Profile',
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.inbox, color: Colors.white),
-                              onPressed: () => Navigator.pushNamed(context, '/dm/inbox'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    
-                    // Profile info row
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                      child: Row(
-                        children: [
-                          // Avatar with border and camera badge - clickable for own profile
-                          GestureDetector(
-                            onTap: _isOwnProfile ? () async {
-                              // Show bottom sheet for profile picture upload
-                              final option = await showModalBottomSheet<String>(
-                                context: context,
-                                builder: (ctx) {
-                                  return SafeArea(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        ListTile(
-                                          leading: const Icon(Icons.camera_alt),
-                                          title: const Text('Take Photo'),
-                                          onTap: () => Navigator.pop(ctx, 'camera'),
-                                        ),
-                                        ListTile(
-                                          leading: const Icon(Icons.photo_library),
-                                          title: const Text('Choose from Gallery'),
-                                          onTap: () => Navigator.pop(ctx, 'gallery'),
-                                        ),
-                                        if (photoUrl != null)
-                                          ListTile(
-                                            leading: const Icon(Icons.delete),
-                                            title: const Text('Remove Photo'),
-                                            onTap: () => Navigator.pop(ctx, 'remove'),
-                                          ),
-                                        const SizedBox(height: 8),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              );
-
-                              if (option == null) return;
-
-                              try {
-                                if (option == 'remove') {
-                                  // Remove photo
-                                  await UserService().upsertUser(
-                                    uid: widget.userId,
-                                    data: {'photoUrl': null},
-                                  );
-                                  setState(() {
-                                    _isLoading = true;
-                                  });
-                                  await _loadUserData();
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Profile photo removed')),
-                                    );
-                                  }
-                                  return;
-                                }
-
-                                // Pick image
-                                final picker = ImagePicker();
-                                final XFile? image = await picker.pickImage(
-                                  source: option == 'camera' ? ImageSource.camera : ImageSource.gallery,
-                                  maxWidth: 1024,
-                                  maxHeight: 1024,
-                                  imageQuality: 85,
-                                );
-
-                                if (image == null) return;
-
-                                // Show loading
-                                if (mounted) {
-                                  showDialog(
-                                    context: context,
-                                    barrierDismissible: false,
-                                    builder: (_) => const Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  );
-                                }
-
-                                // Upload to Firebase Storage
-                                final bytes = await image.readAsBytes();
-                                final ref = FirebaseStorage.instance.ref().child(
-                                  'profile_pictures/${widget.userId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
-                                );
-                                await ref.putData(
-                                  bytes,
-                                  SettableMetadata(contentType: 'image/jpeg'),
-                                );
-                                final downloadUrl = await ref.getDownloadURL();
-
-                                // Update Firestore
-                                await UserService().upsertUser(
-                                  uid: widget.userId,
-                                  data: {'photoUrl': downloadUrl},
-                                );
-
-                                // Dismiss loading and refresh
-                                if (mounted) Navigator.of(context).pop();
-                                setState(() {
-                                  _isLoading = true;
-                                });
-                                await _loadUserData();
-
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Profile photo updated successfully!')),
-                                  );
-                                }
-                              } catch (e) {
-                                // Dismiss loading if showing
-                                if (mounted && Navigator.of(context).canPop()) {
-                                  Navigator.of(context).pop();
-                                }
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Failed to update photo: $e')),
-                                  );
-                                }
-                              }
-                            } : null,
-                            child: Stack(
+              child: Row(
+                children: [
+                  // Avatar with camera badge for own profile
+                  GestureDetector(
+                    onTap: _isOwnProfile ? () async {
+                      final option = await showModalBottomSheet<String>(
+                        context: context,
+                        builder: (ctx) {
+                          return SafeArea(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white.withOpacity(0.3), width: 3),
-                                  ),
-                                  child: CircleAvatar(
-                                    radius: 40,
-                                    backgroundColor: Colors.white,
-                                    backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
-                                    child: photoUrl == null
-                                        ? Text(
-                                            initial,
-                                            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: roleColor),
-                                          )
-                                        : null,
-                                  ),
+                                ListTile(
+                                  leading: const Icon(Icons.camera_alt),
+                                  title: const Text('Take Photo'),
+                                  onTap: () => Navigator.pop(ctx, 'camera'),
                                 ),
-                                // Camera badge overlay (only for own profile)
-                                if (_isOwnProfile)
-                                  Positioned(
-                                    bottom: 0,
-                                    right: 0,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(6),
-                                      decoration: BoxDecoration(
-                                        color: roleColor,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white, width: 2),
-                                      ),
-                                      child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
-                                    ),
+                                ListTile(
+                                  leading: const Icon(Icons.photo_library),
+                                  title: const Text('Choose from Gallery'),
+                                  onTap: () => Navigator.pop(ctx, 'gallery'),
+                                ),
+                                if (photoUrl != null)
+                                  ListTile(
+                                    leading: const Icon(Icons.delete),
+                                    title: const Text('Remove Photo'),
+                                    onTap: () => Navigator.pop(ctx, 'remove'),
                                   ),
+                                const SizedBox(height: 8),
                               ],
                             ),
+                          );
+                        },
+                      );
+
+                      if (option == null) return;
+
+                      try {
+                        if (option == 'remove') {
+                          await UserService().upsertUser(
+                            uid: widget.userId,
+                            data: {'photoUrl': null},
+                          );
+                          setState(() {
+                            _isLoading = true;
+                          });
+                          await _loadUserData();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Profile photo removed')),
+                            );
+                          }
+                          return;
+                        }
+
+                        final picker = ImagePicker();
+                        final XFile? image = await picker.pickImage(
+                          source: option == 'camera' ? ImageSource.camera : ImageSource.gallery,
+                          maxWidth: 1024,
+                          maxHeight: 1024,
+                          imageQuality: 85,
+                        );
+
+                        if (image == null) return;
+
+                        if (mounted) {
+                          showDialog(
+                            context: context,
+                            barrierDismissible: false,
+                            builder: (_) => const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                          );
+                        }
+
+                        final bytes = await image.readAsBytes();
+                        final ref = FirebaseStorage.instance.ref().child(
+                          'profile_pictures/${widget.userId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                        );
+                        await ref.putData(
+                          bytes,
+                          SettableMetadata(contentType: 'image/jpeg'),
+                        );
+                        final downloadUrl = await ref.getDownloadURL();
+
+                        await UserService().upsertUser(
+                          uid: widget.userId,
+                          data: {'photoUrl': downloadUrl},
+                        );
+
+                        if (mounted) Navigator.of(context).pop();
+                        setState(() {
+                          _isLoading = true;
+                        });
+                        await _loadUserData();
+
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Profile photo updated successfully!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to update photo: $e')),
+                          );
+                        }
+                      }
+                    } : null,
+                    child: Stack(
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: roleColor.withOpacity(0.3), width: 3),
                           ),
-                          const SizedBox(width: 16),
-                          
-                          // Name and badges
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  fullName,
-                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+                          child: CircleAvatar(
+                            radius: 40,
+                            backgroundColor: roleColor.withOpacity(0.1),
+                            backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                            child: photoUrl == null
+                                ? Text(
+                                    initial,
+                                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: roleColor),
+                                  )
+                                : null,
+                          ),
+                        ),
+                        if (_isOwnProfile)
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: roleColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: isDark ? AppColors.darkCardBg : Colors.white, width: 2),
+                              ),
+                              child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  
+                  // Name and badges
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          fullName,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            _buildRoleBadge(role, light: false),
+                            if (verified) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                const SizedBox(height: 8),
-                                Row(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    _buildRoleBadge(role, light: true),
-                                    if (verified) ...[
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withOpacity(0.2),
-                                          borderRadius: BorderRadius.circular(12),
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.verified, size: 14, color: Colors.white),
-                                            SizedBox(width: 4),
-                                            Text('Verified', style: TextStyle(color: Colors.white, fontSize: 11)),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                                    Icon(Icons.verified, size: 14, color: Colors.green[700]),
+                                    const SizedBox(width: 4),
+                                    Text('Verified', style: TextStyle(color: Colors.green[700], fontSize: 11)),
                                   ],
                                 ),
-                                // Location (Country, State)
-                                if (country != null || state != null) ...[
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Icon(Icons.location_on, size: 14, color: Colors.white.withOpacity(0.9)),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        [state, country].where((e) => e != null && e.isNotEmpty).join(', '),
-                                        style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 13),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                                if (_viewedRole == 'mentor' && (company?.isNotEmpty == true || jobTitle?.isNotEmpty == true)) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    [jobTitle, company].where((e) => e != null && e.isNotEmpty).join(' at '),
-                                    style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 13),
-                                  ),
-                                ] else if (institution?.isNotEmpty == true) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    [course, institution].where((e) => e != null && e.isNotEmpty).join(' • '),
-                                    style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 13),
-                                  ),
-                                ],
-                              ],
-                            ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (country != null || state != null) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Icon(Icons.location_on, size: 14, color: Colors.grey[600]),
+                              const SizedBox(width: 4),
+                              Text(
+                                [state, country].where((e) => e != null && e.isNotEmpty).join(', '),
+                                style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                              ),
+                            ],
                           ),
                         ],
-                      ),
+                        if (_viewedRole == 'mentor' && (company?.isNotEmpty == true || jobTitle?.isNotEmpty == true)) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            [jobTitle, company].where((e) => e != null && e.isNotEmpty).join(' at '),
+                            style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                          ),
+                        ] else if (institution?.isNotEmpty == true) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            [course, institution].where((e) => e != null && e.isNotEmpty).join(' • '),
+                            style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -3140,7 +3114,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
           // TabBar
           SliverToBoxAdapter(
             child: Container(
-              color: isDark ? const Color(0xFF121212) : Colors.grey[100],
+              color: isDark ? AppColors.darkGradientBottom : Colors.grey[100],
               child: TabBar(
                 controller: _tabController,
                 labelColor: isDark ? Colors.white : Colors.black87,
@@ -3375,7 +3349,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
             return Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                color: isDark ? AppColors.darkCardBg : Colors.white,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
@@ -3591,7 +3565,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
         if (mentees.isEmpty) return const SizedBox.shrink();
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+        final cardColor = isDark ? AppColors.darkCardBg : Colors.white;
 
         return Card(
           elevation: 2,

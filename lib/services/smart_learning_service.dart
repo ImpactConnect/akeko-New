@@ -341,22 +341,26 @@ class SmartLearningService {
     return query.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
   }
 
-  /// Get tasks for a specific date range
+  /// Get tasks for a specific date range, optionally filtered by planId
   Future<List<StudyTask>> getTasksForDateRange(
     String userId, 
     DateTime start, 
-    DateTime end,
-  ) async {
-    final query = await _tasksCollection
+    DateTime end, {
+    String? planId,
+  }) async {
+    var query = _tasksCollection
         .where('userId', isEqualTo: userId)
         .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('date', isLessThanOrEqualTo: Timestamp.fromDate(end))
-        .orderBy('date')
-        .orderBy('order')
-        .get();
-
-    return query.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
-  }
+        .where('date', isLessThanOrEqualTo: Timestamp.fromDate(end));
+    
+    // Filter by planId if provided - ensures only tasks for this plan are shown
+    if (planId != null) {
+      query = query.where('planId', isEqualTo: planId);
+    }
+    
+    final result = await query.orderBy('date').orderBy('order').get();
+    return result.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
+  }  
 
   /// Mark a task as completed
   Future<void> markTaskComplete({

@@ -11,6 +11,7 @@ import 'rate_mentor_screen.dart';
 import 'student_mentorships_screen.dart';
 import 'mentor_dashboard_screen.dart';
 import '../../services/user_service.dart';
+import '../../theme/app_colors.dart';
 
 class MentorProfileScreen extends StatefulWidget {
   final String mentorId;
@@ -653,144 +654,132 @@ debugPrint('Error loading status: $e');
     final achievements = data['achievements'] ?? '';
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final scaffoldBg = isDark ? const Color(0xFF121212) : Colors.grey[100];
+    final scaffoldBg = isDark ? AppColors.darkGradientBottom : Colors.grey[100];
 
     return Scaffold(
       backgroundColor: scaffoldBg,
+      appBar: AppBar(
+        title: Text(_isOwnProfile ? 'My Profile' : 'Mentor Profile'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        actions: _isOwnProfile ? [
+          IconButton(
+            icon: const Icon(Icons.edit),
+            onPressed: () async {
+              final result = await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => MentorProfileEditScreen(
+                    mentorId: widget.mentorId,
+                    mentorData: widget.mentorData,
+                  ),
+                ),
+              );
+              if (result == true) {
+                setState(() {});
+              }
+            },
+          ),
+        ] : null,
+      ),
       body: CustomScrollView(
         slivers: [
-          // Header with gradient
+          // Profile Header Card
           SliverToBoxAdapter(
             child: Container(
+              margin: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Colors.blue, Colors.blue.withOpacity(0.7)],
-                ),
+                color: isDark ? AppColors.darkCardBg : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  children: [
-                    // App bar row
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.arrow_back, color: Colors.white),
-                            onPressed: () => Navigator.pop(context),
+              child: Row(
+                children: [
+                  // Avatar (clickable for own profile)
+                  GestureDetector(
+                    onTap: _isOwnProfile ? _pickAndUploadProfilePicture : null,
+                    child: Stack(
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.blue.withOpacity(0.3), width: 3),
                           ),
-                          Expanded(
-                            child: Text(
-                              _isOwnProfile ? 'My Profile' : 'Mentor Profile',
-                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+                          child: CircleAvatar(
+                            radius: 40,
+                            backgroundColor: Colors.blue.withOpacity(0.1),
+                            backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                            child: photoUrl == null
+                                ? Text(initial, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.blue))
+                                : null,
+                          ),
+                        ),
+                        if (_isOwnProfile)
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.blue,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: isDark ? AppColors.darkCardBg : Colors.white, width: 2),
+                              ),
+                              child: const Icon(Icons.camera_alt, size: 16, color: Colors.white),
                             ),
                           ),
-                          if (_isOwnProfile)
-                            IconButton(
-                              icon: const Icon(Icons.edit, color: Colors.white),
-                              onPressed: () async {
-                                final result = await Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => MentorProfileEditScreen(
-                                      mentorId: widget.mentorId,
-                                      mentorData: widget.mentorData,
-                                    ),
-                                  ),
-                                );
-                                // Refresh if data was updated
-                                if (result == true) {
-                                  setState(() {});
-                                }
-                              },
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
-
-                    // Profile info row
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                      child: Row(
-                        children: [
-                          // Avatar (clickable for own profile)
-                          GestureDetector(
-                            onTap: _isOwnProfile ? _pickAndUploadProfilePicture : null,
-                            child: Stack(
-                              children: [
-                                CircleAvatar(
-                                  radius: 40,
-                                  backgroundColor: Colors.white,
-                                  backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
-                                  child: photoUrl == null
-                                      ? Text(initial, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.blue))
-                                      : null,
-                                ),
-                                if (_isOwnProfile)
-                                  Positioned(
-                                    bottom: 0,
-                                    right: 0,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: const BoxDecoration(
-                                        color: Colors.blue,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.camera_alt, size: 16, color: Colors.white),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                  ),
+                  const SizedBox(width: 16),
+                  // Name & badge
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          fullName,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : Colors.black87,
                           ),
-                          const SizedBox(width: 16),
-                          // Name & badge
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  fullName,
-                                  style: const TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                if (jobTitle.isNotEmpty)
-                                  Text(
-                                    jobTitle,
-                                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.9)),
-                                  )
-                                else if (professionalBg.isNotEmpty)
-                                  Text(
-                                    professionalBg.length > 50 ? '${professionalBg.substring(0, 50)}...' : professionalBg,
-                                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.9)),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  )
-                                else if (qualification.isNotEmpty)
-                                  Text(
-                                    qualification,
-                                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.9)),
-                                  ),
-                                if (company.isNotEmpty)
-                                  Text(
-                                    company,
-                                    style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.8)),
-                                  ),
-                                const SizedBox(height: 6),
-                                _buildRoleBadge(light: true),
-                              ],
-                            ),
+                        ),
+                        if (jobTitle.isNotEmpty)
+                          Text(
+                            jobTitle,
+                            style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                          )
+                        else if (professionalBg.isNotEmpty)
+                          Text(
+                            professionalBg.length > 50 ? '${professionalBg.substring(0, 50)}...' : professionalBg,
+                            style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        else if (qualification.isNotEmpty)
+                          Text(
+                            qualification,
+                            style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                           ),
-                        ],
-                      ),
+                        if (company.isNotEmpty)
+                          Text(
+                            company,
+                            style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                          ),
+                        const SizedBox(height: 6),
+                        _buildRoleBadge(light: false),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -809,7 +798,7 @@ debugPrint('Error loading status: $e');
           // TabBar
           SliverToBoxAdapter(
             child: Container(
-              color: isDark ? const Color(0xFF121212) : Colors.grey[100],
+              color: isDark ? AppColors.darkGradientBottom : Colors.grey[100],
               child: TabBar(
                 controller: _tabController,
                 labelColor: isDark ? Colors.white : Colors.black87,
@@ -960,7 +949,7 @@ debugPrint('Error loading status: $e');
                       children: skills
                           .map((s) => Chip(
                                 label: Text(s, style: const TextStyle(fontSize: 12)),
-                                backgroundColor: Colors.blue.shade50,
+                                backgroundColor: isDark ? AppColors.darkCardBg : Colors.blue.shade50,
                               ))
                           .toList(),
                     ),
@@ -1030,7 +1019,7 @@ debugPrint('Error loading status: $e');
                             children: availableDays.map((day) => Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: Colors.green.shade50,
+                                color: isDark ? AppColors.darkCardBg : Colors.green.shade50,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(color: Colors.green.shade200),
                               ),
@@ -1087,7 +1076,7 @@ debugPrint('Error loading status: $e');
                         return Chip(
                           avatar: Icon(icon, size: 16, color: Colors.purple.shade700),
                           label: Text(pref, style: const TextStyle(fontSize: 12)),
-                          backgroundColor: Colors.purple.shade50,
+                          backgroundColor: isDark ? AppColors.darkCardBg : Colors.purple.shade50,
                         );
                       }).toList(),
                     ),
@@ -1381,7 +1370,7 @@ debugPrint('Error loading status: $e');
                 );
               },
               child: Container(
-                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                color: isDark ? AppColors.darkCardBg : Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Row(
                   children: [

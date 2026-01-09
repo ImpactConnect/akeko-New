@@ -55,6 +55,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
           user.uid,
           plan.weekStart,
           plan.weekEnd,
+          planId: plan.id,
         );
         final extendedMetrics = await _service.getExtendedMetrics(user.uid);
         final recommendations = await _service.getStudyRecommendations(user.uid);

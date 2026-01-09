@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../../services/exam_prep_service.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/gradient_scaffold.dart';
+import '../../theme/app_colors.dart';
 
 class ExamPrepSessionSetupPage extends StatefulWidget {
   final String exam;
@@ -246,7 +247,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
         decoration: BoxDecoration(
           color: isSelected
               ? colorScheme.primary.withOpacity(0.15)
-              : isDark ? Colors.grey[850] : Colors.white,
+              : isDark ? AppColors.darkCardBg : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected ? colorScheme.primary : Colors.grey.withOpacity(0.3),
@@ -283,7 +284,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? Colors.grey[850] : Colors.white,
+        color: isDark ? AppColors.darkCardBg : Colors.white,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 2)),
@@ -346,7 +347,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: isDark ? Colors.grey[850] : Colors.white,
+        color: isDark ? AppColors.darkCardBg : Colors.white,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 2)),
@@ -417,7 +418,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
         decoration: BoxDecoration(
           color: isSelected
               ? colorScheme.primary.withOpacity(0.1)
-              : isDark ? Colors.grey[850] : Colors.white,
+              : isDark ? AppColors.darkCardBg : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected ? colorScheme.primary : Colors.grey.withOpacity(0.3),
@@ -479,7 +480,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? Colors.grey[850] : Colors.white,
+        color: isDark ? AppColors.darkCardBg : Colors.white,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 2)),

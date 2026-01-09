@@ -74,16 +74,18 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Mentorships'),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
+          indicatorColor: Colors.blue,
+          labelColor: isDark ? Colors.white : Colors.black87,
+          unselectedLabelColor: Colors.grey,
           tabs: const [
             Tab(text: 'Mentors'),
             Tab(text: 'Sessions'),

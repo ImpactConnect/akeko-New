@@ -231,24 +231,27 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> {
                     children: [
                       // Circular progress
                       SizedBox(
-                        width: 48,
-                        height: 48,
+                        width: 54,
+                        height: 54,
                         child: Stack(
+                          alignment: Alignment.center,
                           children: [
-                            CircularProgressIndicator(
-                              value: progress,
-                              strokeWidth: 5,
-                              backgroundColor: Colors.grey.withOpacity(0.2),
-                              valueColor: AlwaysStoppedAnimation(const Color(0xFF10B981)),
+                            SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: CircularProgressIndicator(
+                                value: progress,
+                                strokeWidth: 5,
+                                backgroundColor: Colors.grey.withOpacity(0.2),
+                                valueColor: AlwaysStoppedAnimation(const Color(0xFF10B981)),
+                              ),
                             ),
-                            Center(
-                              child: Text(
-                                '${(progress * 100).toInt()}%',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? Colors.white : Colors.black87,
-                                ),
+                            Text(
+                              '${(progress * 100).toInt()}%',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : Colors.black87,
                               ),
                             ),
                           ],

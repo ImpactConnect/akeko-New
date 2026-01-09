@@ -75,12 +75,18 @@ class _MentorListScreenState extends State<MentorListScreen> {
             .map((e) => e.toString().toLowerCase())
             .toList();
         final bio = (data['bio'] ?? '').toString().toLowerCase();
+        final jobTitle = (data['currentJobTitle'] ?? '').toString().toLowerCase();
+        final company = (data['company'] ?? '').toString().toLowerCase();
+        final careerLevel = (data['careerLevel'] ?? '').toString().toLowerCase();
         final query = _searchQuery.toLowerCase();
         
         if (!name.contains(query) && 
             !professionalField.contains(query) &&
             !expertise.any((e) => e.contains(query)) &&
-            !bio.contains(query)) {
+            !bio.contains(query) &&
+            !jobTitle.contains(query) &&
+            !company.contains(query) &&
+            !careerLevel.contains(query)) {
           return false;
         }
       }
@@ -121,8 +127,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Find a Mentor'),
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
           TextButton.icon(
@@ -132,37 +137,43 @@ class _MentorListScreenState extends State<MentorListScreen> {
                 MaterialPageRoute(builder: (_) => const StudentMentorshipsScreen()),
               );
             },
-            icon: const Icon(Icons.chat_bubble_outline, color: Colors.white, size: 20),
-            label: const Text('My Mentors', style: TextStyle(color: Colors.white)),
+            icon: Icon(Icons.chat_bubble_outline, color: isDark ? Colors.white70 : Colors.grey[700], size: 20),
+            label: Text('My Mentors', style: TextStyle(color: isDark ? Colors.white70 : Colors.grey[700])),
           ),
           const SizedBox(width: 8),
         ],
       ),
       body: Column(
         children: [
-          // Header with search
+          // Search card
           Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary,
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(24),
-                bottomRight: Radius.circular(24),
-              ),
+              color: isDark ? const Color(0xFF252536) : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(
                   'Connect with industry experts',
-                  style: TextStyle(color: Colors.white.withAlpha(230), fontSize: 14),
+                  style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 14),
+                  textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   onChanged: (value) => setState(() => _searchQuery = value),
                   decoration: InputDecoration(
-                    hintText: 'Search mentors...',
-                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Search by name, industry, or career...',
+                    prefixIcon: Icon(Icons.search, color: theme.colorScheme.primary),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear),
@@ -170,7 +181,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
                           )
                         : null,
                     filled: true,
-                    fillColor: isDark ? Colors.grey[850] : Colors.white,
+                    fillColor: isDark ? const Color(0xFF1E1E2E) : Colors.grey[100],
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide.none,
