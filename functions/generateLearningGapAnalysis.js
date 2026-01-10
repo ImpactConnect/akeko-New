@@ -37,10 +37,10 @@ exports.generateLearningGapAnalysis = functions.https.onRequest({
             return res.status(400).json({ error: 'topic and subject are required' });
         }
 
-        // Check cache first
+        // Check cache first - use weakness_data which has proper permissions
         const cacheId = `${subject}_${topic}`.toLowerCase().replace(/[^a-z0-9]/g, '_');
         const cacheRef = db.collection('users').doc(userId || 'default')
-            .collection('learning_gap_cache').doc(cacheId);
+            .collection('weakness_data').doc(cacheId);
 
         const cacheDoc = await cacheRef.get();
         if (cacheDoc.exists) {

@@ -899,14 +899,14 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
       children: [
         GradientScaffold(
           appBar: AppBar(
-            title: const Text('Study from your note'),
+            title: const Text('Upload Note or Paste Text'),
             elevation: 0,
             backgroundColor: Colors.transparent,
             titleTextStyle: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.bold,
-              color: Colors.black87,
+              color: theme.textTheme.titleLarge?.color,
             ),
-            iconTheme: const IconThemeData(color: Colors.black87),
+            iconTheme: IconThemeData(color: theme.iconTheme.color),
           ),
           body: _creatingSession
               ? const Center(child: CircularProgressIndicator())

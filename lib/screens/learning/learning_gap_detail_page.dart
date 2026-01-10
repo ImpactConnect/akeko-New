@@ -52,13 +52,13 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
       _error = null;
     });
 
-    // Check local cache first (Firestore)
+    // Check local cache first (Firestore) - use weakness_data which has proper permissions
     final cacheId = '${w.subject}_${w.topic}'.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
     try {
       final cacheDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(user?.uid ?? 'default')
-          .collection('learning_gap_cache')
+          .collection('weakness_data')
           .doc(cacheId)
           .get();
 
@@ -170,14 +170,6 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
         title: const Text('Learning Gap'),
         elevation: 0,
         backgroundColor: Colors.transparent,
-        actions: [
-          if (!_isLoading)
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              onPressed: _loadAIContent,
-              tooltip: 'Refresh analysis',
-            ),
-        ],
       ),
       body: _isLoading
           ? _buildLoadingState(theme)
@@ -556,16 +548,10 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
         Row(
           children: [
             Expanded(child: _buildActionButton(theme: theme, isDark: isDark, icon: Icons.school, label: 'Study Now', color: theme.colorScheme.primary, onTap: _navigateToTutor)),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(child: _buildActionButton(theme: theme, isDark: isDark, icon: Icons.add_task, label: 'Add to Plan', color: Colors.green, onTap: _addToPlan)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
+            const SizedBox(width: 8),
             Expanded(child: _buildActionButton(theme: theme, isDark: isDark, icon: Icons.picture_as_pdf, label: 'Export PDF', color: Colors.red.shade400, onTap: _exportAsPdf)),
-            const SizedBox(width: 12),
-            Expanded(child: _buildActionButton(theme: theme, isDark: isDark, icon: Icons.quiz, label: 'Practice Now', color: Colors.orange, onTap: _navigateToPractice)),
           ],
         ),
       ],

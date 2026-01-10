@@ -32,6 +32,7 @@ import 'dart:async';
 import 'package:just_audio/just_audio.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../routes/app_routes.dart';
+import '../../services/exam_ai_service.dart';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -993,24 +994,27 @@ Just let me know how I can help!""";
                     final role = (lastMsg['role'] as String?) ?? (lastMsg['sender'] as String?);
                     
                     if (role == 'assistant') {
-                       // Capture the max extent *before* the new frame layout (roughly where new msg starts)
-                       // Note: simpler approach is just to scroll to the *previous* max extent, 
-                       // which puts the top of the new content at the top of the viewport.
+                       // Capture the current scroll position BEFORE layout updates
+                       // This will be roughly where the new message starts
+                       double? scrollTarget;
                        try {
-                         final currentPos = _listController.position;
-                         final targetOffset = currentPos.maxScrollExtent;
-                         
-                         // Schedule the scroll for after layout
-                         WidgetsBinding.instance.addPostFrameCallback((_) {
-                           if (_listController.hasClients) {
-                             _listController.animateTo(
-                               targetOffset,
-                               duration: const Duration(milliseconds: 400),
-                               curve: Curves.easeOut,
-                             );
-                           }
-                         });
+                         if (_listController.hasClients) {
+                           scrollTarget = _listController.position.maxScrollExtent;
+                         }
                        } catch (_) {}
+                       
+                       // Schedule the scroll for after layout
+                       WidgetsBinding.instance.addPostFrameCallback((_) {
+                         if (_listController.hasClients && mounted && scrollTarget != null) {
+                           // Scroll to where the new message starts, not the end
+                           _listController.animateTo(
+                             scrollTarget,
+                             duration: const Duration(milliseconds: 400),
+                             curve: Curves.easeOut,
+                           );
+                           debugPrint('[AutoScroll] Scrolled to start of new message at $scrollTarget');
+                         }
+                       });
                     }
                   }
                   _prevMsgCount = currentCount;
@@ -1163,41 +1167,50 @@ Just let me know how I can help!""";
                                         : theme.colorScheme.onSurface);
                               
                               // UI IMPROVEMENT: Animation (Area 8)
-                              return TweenAnimationBuilder<double>(
-                                key: ValueKey(m['id'] ?? 'msg_$i'), // OPTIMIZATION: Stable widget identity
-                                tween: Tween(begin: 0.0, end: 1.0),
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeOut,
-                                builder: (context, value, child) {
-                                  return Opacity(
-                                    opacity: value,
-                                    child: Transform.translate(
-                                      offset: Offset(0, 20 * (1 - value)),
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                                child: Align(
-                                  alignment: isUser
-                                      ? Alignment.centerRight
-                                      : Alignment.centerLeft,
-                                  child: Card(
-                                    // UI IMPROVEMENT: Card elevation (Area 1)
-                                    elevation: 2,
-                                    shadowColor: Colors.black.withOpacity(0.1),
-                                    margin: const EdgeInsets.symmetric(
-                                      vertical: 8,  // UI IMPROVEMENT: Increased spacing (Area 1)
-                                      horizontal: 4,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),  // UI IMPROVEMENT: More rounded (Area 2)
-                                    ),
-                                    child: Container(
-                                      constraints: BoxConstraints(
-                                        maxWidth: MediaQuery.of(context).size.width * 0.85, // Slightly wider to accommodate actions
-                                      ),
-                                      padding: const EdgeInsets.all(16),  // UI IMPROVEMENT: Increased padding (Area 1)
-                                      decoration: BoxDecoration(
+                              // Wrap message and next topic pills in Column
+                              final content = (m['content'] as String?) ?? 
+                                  (m['message'] as String?) ?? 
+                                  (m['text'] as String?) ?? '';
+                              final nextTopics = (!isUser && !isSystem) ? _extractNextTopics(content) : <String>[];
+                              
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  TweenAnimationBuilder<double>(
+                                    key: ValueKey(m['id'] ?? 'msg_$i'), // OPTIMIZATION: Stable widget identity
+                                    tween: Tween(begin: 0.0, end: 1.0),
+                                    duration: const Duration(milliseconds: 300),
+                                    curve: Curves.easeOut,
+                                    builder: (context, value, child) {
+                                      return Opacity(
+                                        opacity: value,
+                                        child: Transform.translate(
+                                          offset: Offset(0, 20 * (1 - value)),
+                                          child: child,
+                                        ),
+                                      );
+                                    },
+                                    child: Align(
+                                      alignment: isUser
+                                          ? Alignment.centerRight
+                                          : Alignment.centerLeft,
+                                      child: Card(
+                                        // UI IMPROVEMENT: Card elevation (Area 1)
+                                        elevation: 2,
+                                        shadowColor: Colors.black.withOpacity(0.1),
+                                        margin: const EdgeInsets.symmetric(
+                                          vertical: 8,  // UI IMPROVEMENT: Increased spacing (Area 1)
+                                          horizontal: 4,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(16),  // UI IMPROVEMENT: More rounded (Area 2)
+                                        ),
+                                        child: Container(
+                                          constraints: BoxConstraints(
+                                            maxWidth: MediaQuery.of(context).size.width * 0.85, // Slightly wider to accommodate actions
+                                          ),
+                                          padding: const EdgeInsets.all(16),  // UI IMPROVEMENT: Increased padding (Area 1)
+                                          decoration: BoxDecoration(
                                         // UI IMPROVEMENT: Gradient background for user messages (Area 2 & 7)
                                         gradient: isUser
                                             ? LinearGradient(
@@ -1581,9 +1594,58 @@ Just let me know how I can help!""";
                                     ),
                                   ),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                              // Next topic suggestion buttons - OUTSIDE the bubble
+                              if (nextTopics.isNotEmpty) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Continue learning:',
+                                        style: theme.textTheme.bodySmall?.copyWith(
+                                          color: theme.hintColor,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: nextTopics.map((topic) {
+                                          return Material(
+                                            color: theme.colorScheme.primaryContainer.withOpacity(0.5),
+                                            borderRadius: BorderRadius.circular(20),
+                                            child: InkWell(
+                                              onTap: () {
+                                                _controller.clear();
+                                                _sendMessage(topic);
+                                              },
+                                              borderRadius: BorderRadius.circular(20),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                                child: Text(
+                                                  topic,
+                                                  style: TextStyle(
+                                                    color: theme.colorScheme.primary,
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
                         ),
                         SafeArea(
                           child: Padding(
@@ -3207,6 +3269,70 @@ Just let me know how I can help!""";
     }
   }
 
+  /// Extract next topic suggestions from AI response content
+  List<String> _extractNextTopics(String content) {
+    final topics = <String>[];
+    if (content.isEmpty) {
+      debugPrint('[NextTopics] Content is empty');
+      return topics;
+    }
+    
+    debugPrint('[NextTopics] Parsing content (${content.length} chars)...');
+    
+    // Pattern 1: Look for "Next, you can explore/learn/study:" followed by items
+    final nextPatterns = [
+      RegExp(r'[Nn]ext,?\s+(?:you\s+can\s+)?(?:explore|learn|study|try|consider)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Ss]uggested\s+(?:next\s+)?(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r"[Ww]hat's\s+next[:\?]?\s*(.+?)(?:\n\n|\z)", dotAll: true),
+      RegExp(r'[Cc]ontinue\s+with[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      // Additional patterns for common AI formats
+      RegExp(r'[Yy]ou\s+(?:can|might|could)\s+(?:also\s+)?(?:explore|learn|study)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Rr]elated\s+(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Ff]or\s+further\s+(?:study|learning)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+    ];
+    
+    for (int i = 0; i < nextPatterns.length; i++) {
+      final pattern = nextPatterns[i];
+      final match = pattern.firstMatch(content);
+      if (match != null) {
+        debugPrint('[NextTopics] Pattern $i matched!');
+        final section = match.group(1) ?? '';
+        debugPrint('[NextTopics] Section: ${section.substring(0, section.length.clamp(0, 100))}...');
+        
+        // Extract items from bullet points or numbered lists
+        final itemPattern = RegExp(r'[-•\*\d+\.]\s*\**([^*\n]+)\**');
+        for (final itemMatch in itemPattern.allMatches(section)) {
+          final topic = itemMatch.group(1)?.trim() ?? '';
+          if (topic.isNotEmpty && topic.length < 80) {
+            // Clean up the topic - remove markdown ** and extra punctuation
+            final cleaned = topic
+                .replaceAll(RegExp(r'\*+'), '')
+                .replaceAll(RegExp(r'^[:\-\s]+'), '')
+                .replaceAll(RegExp(r'[:\-\s]+$'), '')
+                .trim();
+            if (cleaned.isNotEmpty && !topics.contains(cleaned)) {
+              debugPrint('[NextTopics] Found topic: $cleaned');
+              topics.add(cleaned);
+            }
+          }
+        }
+        if (topics.isNotEmpty) break;
+      }
+    }
+    
+    if (topics.isEmpty) {
+      debugPrint('[NextTopics] No topics found from any pattern');
+      // Debug: print last 200 chars of content to see what's there
+      final endContent = content.length > 200 ? content.substring(content.length - 200) : content;
+      debugPrint('[NextTopics] End of content: $endContent');
+    }
+    
+    // Limit to 3 suggestions max
+    final result = topics.take(3).toList();
+    debugPrint('[NextTopics] Returning ${result.length} topics');
+    return result;
+  }
+
   void _scrollToBottom() {
     try {
       final pos = _listController.position;
@@ -3220,12 +3346,23 @@ Just let me know how I can help!""";
 
   /// Show dialog to configure and start a topic test
   void _showTestTopicDialog() {
-    final topic = _sessionTopic ?? _currentArea ?? widget.topic;
+    // Try multiple sources for topic
+    String topic = _sessionTopic ?? _currentArea ?? widget.topic;
     final subject = widget.subject;
-
+    
+    // If topic is still empty, try to extract from session or use subject
     if (topic.isEmpty) {
+      topic = widget.fileName ?? subject;
+    }
+    
+    // Final fallback - use subject as topic
+    if (topic.isEmpty && subject.isNotEmpty) {
+      topic = subject;
+    }
+
+    if (topic.isEmpty && subject.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No topic available to test')),
+        const SnackBar(content: Text('Please start a conversation first before testing')),
       );
       return;
     }
@@ -3281,44 +3418,44 @@ Just let me know how I can help!""";
                 ),
                 const SizedBox(height: 20),
 
-                // Question Type
-                const Text('Question Type', style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Text('MCQ'),
-                        selected: questionType == 'MCQ',
-                        onSelected: (_) => setDialogState(() => questionType = 'MCQ'),
-                      ),
+                // Info text about the test
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).colorScheme.secondaryContainer.withOpacity(0.3),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Theme.of(ctx).colorScheme.secondary.withOpacity(0.3),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Text('Theory'),
-                        selected: questionType == 'Theory',
-                        onSelected: (_) => setDialogState(() => questionType = 'Theory'),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.lightbulb_outline, size: 20, color: Theme.of(ctx).colorScheme.secondary),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'What to expect',
+                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      Text(
+                        'You are about to take a test on the concepts discussed in this session to assess your understanding.\n\nQuestions will be generated based on what we covered together.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(ctx).textTheme.bodyMedium?.color?.withOpacity(0.8),
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
 
-                // Question Count
-                const Text('Number of Questions', style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [5, 10, 15, 20].map((count) => ChoiceChip(
-                    label: Text('$count'),
-                    selected: questionCount == count,
-                    onSelected: (_) => setDialogState(() => questionCount = count),
-                  )).toList(),
-                ),
-                const SizedBox(height: 16),
-
-                // Info text
+                // Score info
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
@@ -3327,7 +3464,7 @@ Just let me know how I can help!""";
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline, size: 18, color: Colors.blue),
+                      const Icon(Icons.emoji_events_outlined, size: 18, color: Colors.blue),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -3360,27 +3497,101 @@ Just let me know how I can help!""";
     );
   }
 
-  /// Start a topic-based test
+  /// Start a topic-based test from tutor session content
   void _startTopicTest(String topic, String subject, String questionType, int questionCount) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    Navigator.pushNamed(
-      context,
-      AppRoutes.examPrepNoteQuestions,
-      arguments: {
-        'subject': subject,
-        'topic': topic,
-        'mode': 'weakness_test',
-        'questionType': questionType,
-        'questionCount': questionCount,
-        'sourceTutorSessionId': widget.sessionId,
-        'onTestComplete': (double score) {
-          // This callback will be handled in the exam summary page
-          debugPrint('[TutorTest] Test completed with score: ${(score * 100).toInt()}%');
-        },
-      },
+    // Show loading dialog
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Center(
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(
+                'Generating test from session...',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
+
+    try {
+      // 1. Fetch session messages
+      final messagesSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .orderBy('createdAt')
+          .get();
+
+      // 2. Extract AI responses only
+      final aiResponses = messagesSnap.docs
+          .where((doc) {
+            final role = doc.data()['role'] ?? doc.data()['sender'];
+            return role == 'assistant' || role == 'ai';
+          })
+          .map((doc) => doc.data()['content'] as String? ?? '')
+          .where((content) => content.isNotEmpty)
+          .join('\n\n');
+
+      if (aiResponses.isEmpty) {
+        if (mounted) Navigator.pop(context); // Close loading
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No study content found in this session')),
+          );
+        }
+        return;
+      }
+
+      debugPrint('[TutorTest] Extracted ${aiResponses.length} chars of AI content');
+
+      // 3. Generate summary and questions from AI content
+      final ai = ExamAIService();
+      final result = await ai.summarizeNotesText(text: aiResponses);
+
+      if (mounted) Navigator.pop(context); // Close loading
+
+      // 4. Navigate to exam prep summary with questions
+      if (mounted) {
+        Navigator.pushNamed(
+          context,
+          AppRoutes.examPrepNoteSummary,
+          arguments: {
+            'summary': result['summary'] ?? '',
+            'insights': result['insights'] ?? <String>[],
+            'focus_areas': result['focus_areas'] ?? <String>[],
+            'source': 'Tutor: $topic',
+            'questions': result['questions'] ?? <dynamic>[],
+            'subject': subject,
+            'topic': topic,
+          },
+        );
+      }
+    } catch (e) {
+      debugPrint('[TutorTest] Error: $e');
+      if (mounted) Navigator.pop(context); // Close loading
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to generate test: $e')),
+        );
+      }
+    }
   }
 }
 
