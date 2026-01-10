@@ -74,6 +74,8 @@ import 'services/notification_service.dart';
 import 'screens/learning/smart_learning_home.dart';
 import 'screens/learning/setup_plan_screen.dart';
 import 'screens/learning/study_plan_detail.dart';
+import 'screens/learning/weakness_areas_page.dart';
+import 'screens/learning/learning_gap_detail_page.dart';
 import 'models/study_plan.dart';
 
 import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
@@ -404,6 +406,22 @@ class MyApp extends StatelessWidget {
                   builder: (_) => SetupPlanScreen(
                     planToEdit: plan,
                   ),
+                );
+              case AppRoutes.weaknessAreas:
+                return MaterialPageRoute(
+                  builder: (_) => const WeaknessAreasPage(),
+                );
+              case AppRoutes.learningGapDetail:
+                final weakness = args?['weakness'];
+                if (weakness == null) {
+                  return MaterialPageRoute(
+                    builder: (_) => const Scaffold(
+                      body: Center(child: Text('No weakness data provided')),
+                    ),
+                  );
+                }
+                return MaterialPageRoute(
+                  builder: (_) => LearningGapDetailPage(weakness: weakness),
                 );
               case '/mentor/profile': // Using string literal as AppRoutes.mentorDetail might be named differently
                 try {

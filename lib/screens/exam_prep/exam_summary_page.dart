@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
+import '../../services/weakness_tracker_service.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
@@ -34,6 +35,11 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   bool _argsLoaded = false;
   String? _networkError;
   bool _errorSnackShown = false;
+  
+  // Weakness test tracking
+  String? _weaknessTestTopic;
+  String? _weaknessTestSubject;
+  bool _isWeaknessTest = false;
 
   @override
   void didChangeDependencies() {
@@ -49,6 +55,12 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     _year = args?['year'] as String?;
     _questionType = args?['questionType'] as String?;
     _questionCount = args?['questionCount'] as int? ?? args?['total'] as int? ?? 10;
+    
+    // Check if this is a weakness test
+    _isWeaknessTest = args?['mode'] == 'weakness_test';
+    _weaknessTestTopic = args?['topic'] as String?;
+    _weaknessTestSubject = args?['subject'] as String?;
+    
     final rawAnswers = (args?['answers'] as List?) ?? const [];
     debugPrint('[Summary] raw answers from args length: ${rawAnswers.length}');
     debugPrint('[Summary] examType: $_examType, year: $_year, questionType: $_questionType');
@@ -248,6 +260,23 @@ Return JSON:
       }
     }
     if (mounted) setState(() => _analysis = res);
+    
+    // Track weakness resolution if this is a weakness test
+    if (_isWeaknessTest && _weaknessTestTopic != null && _weaknessTestSubject != null) {
+      final score = currentScore / currentTotal;
+      debugPrint('[Summary] Weakness test - topic: $_weaknessTestTopic, score: ${(score * 100).toInt()}%');
+      
+      if (score >= 0.7) {
+        await WeaknessTrackerService().markWeaknessResolved(
+          userId: uid,
+          topic: _weaknessTestTopic!,
+          subject: _weaknessTestSubject!,
+          score: score,
+          sessionId: sessionId,
+        );
+        debugPrint('[Summary] Marked weakness as resolved!');
+      }
+    }
     // Notify once if we encountered a network error
     if (_networkError != null && mounted && !_errorSnackShown) {
       ScaffoldMessenger.of(

@@ -31,6 +31,7 @@ import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:just_audio/just_audio.dart';
 import '../../widgets/common/gradient_scaffold.dart';
+import '../../routes/app_routes.dart';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -770,6 +771,12 @@ Just let me know how I can help!""";
           ).textTheme.titleMedium?.copyWith(fontSize: 14),
         ),
         actions: [
+          // Test button - test knowledge on the current topic
+          IconButton(
+            icon: const Icon(Icons.quiz_outlined),
+            tooltip: 'Test this topic',
+            onPressed: _showTestTopicDialog,
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             tooltip: 'Settings & Export',
@@ -1080,11 +1087,10 @@ Just let me know how I can help!""";
                                 width: 1,
                               ),
                             ),
-                            child: Text(
-                              widget.fileName != null
-                                  ? 'Welcome! I am your Tutor for ${widget.fileName!.length > 20 ? "${widget.fileName!.substring(0, 20)}..." : widget.fileName}. I will suggest areas of study under this topic and you can pick one or type another.'
-                                  : 'Welcome! I am your Tutor for ${widget.subject}${((_sessionTopic ?? widget.topic).isNotEmpty) ? ' • ${_sessionTopic ?? widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.',
-                              style: Theme.of(context).textTheme.bodyMedium,
+                            child: _WelcomeCardContent(
+                              fileName: widget.fileName,
+                              subject: widget.subject,
+                              topic: _sessionTopic ?? widget.topic,
                             ),
                           ),
                         ),
@@ -3210,6 +3216,260 @@ Just let me know how I can help!""";
         curve: Curves.easeOut,
       );
     } catch (_) {}
+  }
+
+  /// Show dialog to configure and start a topic test
+  void _showTestTopicDialog() {
+    final topic = _sessionTopic ?? _currentArea ?? widget.topic;
+    final subject = widget.subject;
+
+    if (topic.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No topic available to test')),
+      );
+      return;
+    }
+
+    String questionType = 'MCQ';
+    int questionCount = 10;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Icon(Icons.quiz, color: Theme.of(ctx).colorScheme.primary),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Test Your Knowledge')),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Topic being tested
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).colorScheme.primaryContainer.withOpacity(0.3),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.topic, size: 18, color: Theme.of(ctx).colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              topic,
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              subject,
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Question Type
+                const Text('Question Type', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Text('MCQ'),
+                        selected: questionType == 'MCQ',
+                        onSelected: (_) => setDialogState(() => questionType = 'MCQ'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Text('Theory'),
+                        selected: questionType == 'Theory',
+                        onSelected: (_) => setDialogState(() => questionType = 'Theory'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Question Count
+                const Text('Number of Questions', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [5, 10, 15, 20].map((count) => ChoiceChip(
+                    label: Text('$count'),
+                    selected: questionCount == count,
+                    onSelected: (_) => setDialogState(() => questionCount = count),
+                  )).toList(),
+                ),
+                const SizedBox(height: 16),
+
+                // Info text
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline, size: 18, color: Colors.blue),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Score ≥70% to mark this topic as mastered',
+                          style: TextStyle(fontSize: 12, color: Colors.blue.shade700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _startTopicTest(topic, subject, questionType, questionCount);
+              },
+              icon: const Icon(Icons.play_arrow, size: 18),
+              label: const Text('Start Test'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Start a topic-based test
+  void _startTopicTest(String topic, String subject, String questionType, int questionCount) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    Navigator.pushNamed(
+      context,
+      AppRoutes.examPrepNoteQuestions,
+      arguments: {
+        'subject': subject,
+        'topic': topic,
+        'mode': 'weakness_test',
+        'questionType': questionType,
+        'questionCount': questionCount,
+        'sourceTutorSessionId': widget.sessionId,
+        'onTestComplete': (double score) {
+          // This callback will be handled in the exam summary page
+          debugPrint('[TutorTest] Test completed with score: ${(score * 100).toInt()}%');
+        },
+      },
+    );
+  }
+}
+
+/// Collapsible welcome card that shows 2 lines by default
+class _WelcomeCardContent extends StatefulWidget {
+  final String? fileName;
+  final String subject;
+  final String topic;
+
+  const _WelcomeCardContent({
+    this.fileName,
+    required this.subject,
+    required this.topic,
+  });
+
+  @override
+  State<_WelcomeCardContent> createState() => _WelcomeCardContentState();
+}
+
+class _WelcomeCardContentState extends State<_WelcomeCardContent> {
+  bool _isExpanded = false;
+
+  String get _welcomeText {
+    if (widget.fileName != null) {
+      return 'Welcome! I am your Tutor for ${widget.fileName!.length > 20 ? "${widget.fileName!.substring(0, 20)}..." : widget.fileName}. I will suggest areas of study under this topic and you can pick one or type another.';
+    }
+    return 'Welcome! I am your Tutor for ${widget.subject}${widget.topic.isNotEmpty ? ' • ${widget.topic}' : ''}. I will suggest areas of study under this topic and you can pick one or type another.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    
+    return GestureDetector(
+      onTap: () => setState(() => _isExpanded = !_isExpanded),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _welcomeText,
+            style: theme.textTheme.bodyMedium,
+            maxLines: _isExpanded ? null : 2,
+            overflow: _isExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
+          ),
+          if (!_isExpanded) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 16,
+                  color: theme.colorScheme.primary.withOpacity(0.7),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Tap to see more',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: theme.colorScheme.primary.withOpacity(0.7),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (_isExpanded) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.keyboard_arrow_up,
+                  size: 16,
+                  color: theme.colorScheme.primary.withOpacity(0.7),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Tap to collapse',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: theme.colorScheme.primary.withOpacity(0.7),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

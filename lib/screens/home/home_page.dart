@@ -4,6 +4,7 @@ import '../../widgets/home/email_verification_banner.dart';
 import '../../widgets/home/welcome_header.dart';
 import '../../widgets/home/featured_carousel.dart';
 import '../../widgets/home/mentorship_sessions_widget.dart';
+import '../../widgets/home/weakness_areas_widget.dart';
 import '../../widgets/home/quick_actions_grid.dart';
 import '../../widgets/home/opportunities_section.dart';
 import '../../widgets/home/trending_community.dart';
@@ -73,6 +74,9 @@ class _HomePageBodyState extends State<HomePageBody> {
             
             // Upcoming mentorship sessions (hidden when empty)
             MentorshipSessionsWidget(),
+            
+            // Weakness areas to improve (hidden when empty)
+            WeaknessAreasWidget(),
 
             // Opportunities section
             OpportunitiesSection(),

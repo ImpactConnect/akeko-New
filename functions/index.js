@@ -119,6 +119,9 @@ exports.seedSmartLearningPrompts = require('./seedSmartLearningPrompts').seedSma
 exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
 exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
 
+// Learning Gap AI function
+exports.generateLearningGapAnalysis = require('./generateLearningGapAnalysis').generateLearningGapAnalysis;
+
 // ==================== PHASE 1 PUSH NOTIFICATIONS ====================
 // Mentorship & Chat notifications using subcollection tokens (multi-device support)
 const notificationsPhase1 = require('./notificationsPhase1');

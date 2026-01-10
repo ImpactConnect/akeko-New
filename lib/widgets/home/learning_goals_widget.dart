@@ -106,11 +106,9 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    if (_isLoading) {
-      return const SizedBox.shrink();
-    }
-
-    if (_plans.isEmpty) {
+    // Show no-plan widget while loading to prevent flickering
+    // This ensures the section has stable height
+    if (_isLoading || _plans.isEmpty) {
       return _buildNoPlanWidget(context, theme, isDark);
     }
 

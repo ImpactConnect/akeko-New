@@ -170,6 +170,12 @@ service cloud.firestore {
         // Owner can read and write their study history
         allow read, write: if isSignedIn() && request.auth.uid == uid;
       }
+
+      // Weakness progress tracking for weakness tracker feature
+      match /weakness_progress/{docId} {
+        // Owner can read and write their weakness progress
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
     }
 
     // Public read-only collections used across the app
