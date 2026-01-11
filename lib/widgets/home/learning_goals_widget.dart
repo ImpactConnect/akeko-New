@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'section_header.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/smart_learning_service.dart';
 import '../../models/study_plan.dart';
@@ -162,32 +163,12 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
     return Column(
       children: [
         // External Section Header
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Smart Study', // Shortened title for section header
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-              ),
-               GestureDetector(
-                onTap: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
-                child: Text(
-                   'View All', 
-                   style: TextStyle(
-                     color: theme.colorScheme.primary, 
-                     fontWeight: FontWeight.w600,
-                     fontSize: 14
-                   )
-                 ),
-              ),
-            ],
-          ),
+        SectionHeader(
+          title: 'Smart Study Planner',
+          icon: Icons.auto_awesome,
+          iconColor: const Color(0xFF10B981),
+          iconBgColor: const Color(0xFF10B981).withOpacity(0.15),
+          onViewAll: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
         ),
         
         // The Card
@@ -230,21 +211,13 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: Colors.deepPurple.shade600.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(Icons.auto_awesome, color: Colors.deepPurple.shade700, size: 18),
-                    ),
-                    const SizedBox(width: 12),
+
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Smart Learning Plan',
+                            'Upcoming events',
                             style: TextStyle(
                               color: isDark ? Colors.white70 : Colors.grey.shade600,
                               fontSize: 12, 
@@ -293,7 +266,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                      Padding(
                        padding: const EdgeInsets.only(bottom: 12),
                        child: Text(
-                         'Up Next',
+                         'My task',
                          style: TextStyle(
                            color: isDark ? Colors.white70 : Colors.grey.shade500,
                            fontSize: 12, 

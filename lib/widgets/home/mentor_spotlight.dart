@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'section_header.dart';
 
 class MentorSpotlight extends StatelessWidget {
   const MentorSpotlight({super.key});
@@ -9,26 +10,12 @@ class MentorSpotlight extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Mentor Spotlight',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pushNamed(context, '/mentor/list');
-                },
-                child: const Text('View All'),
-              ),
-            ],
-          ),
+        SectionHeader(
+          title: 'Mentor Spotlight',
+          icon: Icons.star_rounded,
+          iconColor: Colors.purple,
+          iconBgColor: Colors.purple.withOpacity(0.1),
+          onViewAll: () => Navigator.pushNamed(context, '/mentor/list'),
         ),
         SizedBox(
           height: 200,

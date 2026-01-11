@@ -55,20 +55,13 @@ class BottomNavGlobal extends StatelessWidget {
               ),
               _NavItem(
                 icon: Icons.quiz_rounded,
-                label: 'Exam Prep',
+                label: 'AI Exam Prep',
                 isActive: currentIndex == 3,
                 onTap: () => _navigate(context, 3),
                 theme: theme,
                 isDark: isDark,
               ),
-              _NavItem(
-                icon: Icons.forum_rounded,
-                label: 'Community',
-                isActive: currentIndex == 4,
-                onTap: () => _navigate(context, 4),
-                theme: theme,
-                isDark: isDark,
-              ),
+
             ],
           ),
         ),
@@ -119,7 +112,7 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primaryColor = theme.colorScheme.primary;
-    final inactiveColor = isDark ? Colors.grey[500] : Colors.grey[400];
+    final inactiveColor = isDark ? Colors.grey[400] : Colors.black87;
 
     if (isCenter) {
       // Center AI Tutor button with special styling
@@ -139,7 +132,7 @@ class _NavItem extends StatelessWidget {
                     end: Alignment.bottomRight,
                   )
                 : null,
-            color: isActive ? null : (isDark ? const Color(0xFF2A2A40) : const Color(0xFFF0F0F5)),
+            color: isActive ? null : Colors.transparent,
             borderRadius: BorderRadius.circular(20),
             boxShadow: isActive
                 ? [
@@ -151,25 +144,23 @@ class _NavItem extends StatelessWidget {
                   ]
                 : null,
           ),
-          child: Row(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: 22,
+                size: 24, // Slightly larger icon
                 color: isActive ? Colors.white : inactiveColor,
               ),
-              if (isActive) ...[
-                const SizedBox(width: 6),
+                const SizedBox(height: 2), // Vertical spacing
                 Text(
                   label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
+                  style: TextStyle(
+                    color: isActive ? Colors.white : inactiveColor,
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
             ],
           ),
         ),
@@ -202,21 +193,19 @@ class _NavItem extends StatelessWidget {
             // Only show label when active
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
-              child: isActive
-                  ? Padding(
+              child: Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         label,
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
-                          color: primaryColor,
+                          color: isActive ? primaryColor : inactiveColor,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                    )
-                  : const SizedBox.shrink(),
+                    ),
             ),
           ],
         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'section_header.dart';
 
 class OpportunitiesSection extends StatefulWidget {
   const OpportunitiesSection({super.key});
@@ -146,26 +147,12 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Opportunities for You',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pushNamed(context, '/scholarship/list');
-                },
-                child: const Text('View All'),
-              ),
-            ],
-          ),
+        SectionHeader(
+          title: 'Opportunities for You',
+          icon: Icons.campaign_rounded,
+          iconColor: Colors.orange,
+          iconBgColor: Colors.orange.withOpacity(0.1),
+          onViewAll: () => Navigator.pushNamed(context, '/scholarship/list'),
         ),
         !_prefsLoaded
             ? const Center(child: Padding(
@@ -191,9 +178,21 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection> {
                     );
                   }
 
-                  // Filter opportunities by user preferences (require 3 matches)
+                  // Filter opportunities by user preferences (require 3 matches) AND exclude expired
+                  final now = DateTime.now();
                   final filteredOpportunities = snapshot.data!.docs.where((doc) {
                     final data = doc.data() as Map<String, dynamic>;
+                    
+                    // Filter expired
+                    final deadline = data['deadline'];
+                    if (deadline != null) {
+                         DateTime? dt;
+                         if (deadline is Timestamp) dt = deadline.toDate();
+                         else if (deadline is String) dt = DateTime.tryParse(deadline);
+                         
+                         if (dt != null && dt.add(const Duration(days: 1)).isBefore(now)) return false; // Allow expiring today
+                    }
+
                     return _matchesUserPreferences(data);
                   }).take(5).toList();
 
@@ -249,7 +248,7 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection> {
             title: data['title'] ?? 'Untitled',
             organization: data['organization'] ?? '',
             deadline: deadlineTimestamp,
-            imageUrl: data['thumbnailUrl'],
+            imageUrl: (data['thumbnailUrl'] as String?)?.replaceAll(RegExp(r'https://picsum\.photos/seed/\w+/\d+/\d+'), 'https://placehold.co/200'),
             tags: tags.take(3).toList(),
             isDark: isDark,
             onTap: () {

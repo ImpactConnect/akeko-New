@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/weakness_tracker_service.dart';
 import '../../routes/app_routes.dart';
+import 'section_header.dart'; // Import SectionHeader
 
 /// Homepage widget displaying My Learning Gap - compact card list
 class WeaknessAreasWidget extends StatefulWidget {
@@ -58,33 +59,14 @@ class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> with Automati
     return Column(
       children: [
         // Section Header
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'My Learning Gap',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-              ),
-              if (_weaknesses!.length > 3)
-                GestureDetector(
-                  onTap: () => Navigator.pushNamed(context, AppRoutes.weaknessAreas),
-                  child: Text(
-                    'View All',
-                    style: TextStyle(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        SectionHeader(
+          title: 'My Learning Gap',
+          icon: Icons.lightbulb,
+          iconColor: Colors.orange.shade700,
+          iconBgColor: Colors.orange.shade600.withOpacity(0.15),
+          onViewAll: (_weaknesses!.length > 3) 
+              ? () => Navigator.pushNamed(context, AppRoutes.weaknessAreas) 
+              : null,
         ),
 
         // List Card

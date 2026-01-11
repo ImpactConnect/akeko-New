@@ -10,6 +10,9 @@ import '../../widgets/home/opportunities_section.dart';
 import '../../widgets/home/trending_community.dart';
 import '../../widgets/home/mentor_spotlight.dart';
 import '../../widgets/home/learning_goals_widget.dart';
+import '../../widgets/home/study_heatmap_widget.dart';
+import '../../services/smart_learning_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class HomePageBody extends StatefulWidget {
   const HomePageBody({super.key});
@@ -45,7 +48,7 @@ class _HomePageBodyState extends State<HomePageBody> {
         child: ListView(
           padding: EdgeInsets.zero,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          children: const [
+          children: [
             // Alert banners (conditional)
             ProfileIncompleteBanner(),
             EmailVerificationBanner(),
@@ -60,17 +63,37 @@ class _HomePageBodyState extends State<HomePageBody> {
             // Featured content carousel
             FeaturedCarousel(),
             
-            SizedBox(height: 20),
+            SizedBox(height: 16),
+            
+            // Learning Goals / Smart Study Plan widget
+            // Moved up as requested for better visibility
+            LearningGoalsWidget(),
+            
+            SizedBox(height: 16),
 
             // Quick actions grid (4 items, 2x2)
             QuickActionsGrid(),
             
-            SizedBox(height: 8),
+            SizedBox(height: 16),
             
-            // Learning Goals / Smart Study Plan widget
-            LearningGoalsWidget(),
+            // Study Consistency Heatmap
+            FutureBuilder<Map<DateTime, int>>(
+              future: SmartLearningService().getStudyActivityHistory(
+                FirebaseAuth.instance.currentUser?.uid ?? '',
+              ),
+              builder: (context, snapshot) {
+                // Always show the heatmap, even if empty (all gray)
+                final activityData = snapshot.data ?? {};
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: StudyHeatmapWidget(
+                    activityData: activityData,
+                  ),
+                );
+              },
+            ),
             
-            SizedBox(height: 8),
+            SizedBox(height: 16),
             
             // Upcoming mentorship sessions (hidden when empty)
             MentorshipSessionsWidget(),
@@ -78,14 +101,11 @@ class _HomePageBodyState extends State<HomePageBody> {
             // Weakness areas to improve (hidden when empty)
             WeaknessAreasWidget(),
 
-            // Opportunities section
-            OpportunitiesSection(),
-            
             // Mentor spotlight
             MentorSpotlight(),
             
-            // Trending community
-            TrendingCommunity(),
+            // Opportunities section
+            OpportunitiesSection(),
             
             SizedBox(height: 24),
           ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
 import '../../services/smart_learning_service.dart';
 import '../../services/exam_prep_service.dart';
 import '../../widgets/common/gradient_scaffold.dart';
@@ -36,27 +37,13 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
   final Set<String> _prioritySubjects = {};
   
   // Step 3: Availability
-  final Map<String, int> _availableDays = {
-    'Monday': 0,
-    'Tuesday': 0,
-    'Wednesday': 0,
-    'Thursday': 0,
-    'Friday': 0,
-    'Saturday': 0,
-    'Sunday': 0,
-  };
+  // Stores hours available for each date (Key: yyyy-MM-dd)
+  final Map<String, int> _availableDays = {};
   String _preferredTime = 'afternoon';
 
   // Step 4: Daily Activities
-  final Map<String, Set<StudyTaskType>> _dailyActivities = {
-    'Monday': {},
-    'Tuesday': {},
-    'Wednesday': {},
-    'Thursday': {},
-    'Friday': {},
-    'Saturday': {},
-    'Sunday': {},
-  };
+  // Stores selected activities for each date (Key: yyyy-MM-dd)
+  final Map<String, Set<StudyTaskType>> _dailyActivities = {};
   
   // Configuration for specific activities (Key: "Day_TaskType")
   final Map<String, Map<String, dynamic>> _activityConfigs = {};
@@ -64,6 +51,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
   @override
   void initState() {
     super.initState();
+    _initializeDates();
     _loadExamTypes();
     
     if (widget.planToEdit != null) {
@@ -94,33 +82,59 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
         );
         
         // Group tasks by day and extract their types
-        const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-        
         for (final task in existingTasks) {
-          final dayIndex = task.date.difference(plan.weekStart).inDays;
-          if (dayIndex >= 0 && dayIndex < 7) {
-            final dayName = dayNames[dayIndex];
+            final dateKey = DateFormat('yyyy-MM-dd').format(task.date);
+            final dayName = DateFormat('EEEE').format(task.date); // For backward compatibility if needed
             
-            // Add task type to dailyActivities
-            _dailyActivities[dayName] ??= {};
-            _dailyActivities[dayName]!.add(task.taskType);
+            // Add task type to dailyActivities (using date key ideally)
+            // If existing plan used old keys, we might need to map them? 
+            // Better to stick to what the plan uses.
             
-            // Preserve config for the task
-            final configKey = '${dayName}_${task.taskType.name}';
-            if (!_activityConfigs.containsKey(configKey)) {
-              _activityConfigs[configKey] = {
-                'topic': task.topic,
-                'subject': task.subject,
-                if (task.metadata != null) ...task.metadata!,
-              };
+            // Use dateKey if it matches our initialized keys, else fallback?
+            // Actually, for editing, we rely on plan.availableDays keys.
+            // But we re-initialized _availableDays with THIS week's dates in _initializeDates.
+            // If editing an old plan, the dates might be in the past.
+            // EDIT MODE complication: If editing a past plan, we probably want to extend it or show past dates?
+            // User requested "select dates". If editing, we assume they want to modify schedule for current/future.
+            
+            // For now, map task to dateKey if it matches current week range
+            if (_dailyActivities.containsKey(dateKey)) {
+             _dailyActivities[dateKey]!.add(task.taskType);
+             
+              // Preserve config
+              final configKey = '${dateKey}_${task.taskType.name}';
+               if (!_activityConfigs.containsKey(configKey)) {
+                _activityConfigs[configKey] = {
+                  'topic': task.topic,
+                  'subject': task.subject,
+                  if (task.metadata != null) ...task.metadata!,
+                };
+              }
             }
-          }
         }
         
         if (mounted) setState(() {});
       }
     } catch (e) {
       debugPrint('Error loading existing tasks for edit: $e');
+    }
+  }
+
+  void _initializeDates() {
+    if (_isEditing) return; // Will be handled in _initializeEditMode
+    
+    final now = DateTime.now();
+    // Start from Today to match "Rolling Plan" logic
+    final weekStart = DateTime(now.year, now.month, now.day);
+    
+    _availableDays.clear();
+    _dailyActivities.clear();
+    
+    for (int i = 0; i < 7; i++) {
+      final date = weekStart.add(Duration(days: i));
+      final key = DateFormat('yyyy-MM-dd').format(date);
+      _availableDays[key] = 0;
+      _dailyActivities[key] = {};
     }
   }
 
@@ -769,10 +783,13 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
           ),
           const SizedBox(height: 24),
           
-          // Days selection
-          ...days.map((day) {
-            final hours = _availableDays[day] ?? 0;
+          // Days selection (Date based)
+          ..._availableDays.keys.map((dateKey) {
+            final date = DateTime.parse(dateKey);
+            final dayName = DateFormat('E, MMM d').format(date); // Mon, Oct 23
+            final hours = _availableDays[dateKey] ?? 0;
             final isActive = hours > 0;
+            final isPast = date.isBefore(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day));
             
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
@@ -788,9 +805,11 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                   SizedBox(
                     width: 100,
                     child: Text(
-                      day.substring(0, 3),
+                      dayName,
                       style: TextStyle(
                         fontWeight: isActive ? FontWeight.bold : null,
+                        color: isPast ? Colors.grey : null,
+                        fontSize: 13,
                       ),
                     ),
                   ),
@@ -798,14 +817,14 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                     child: Slider(
                       value: hours.toDouble(),
                       min: 0,
+                      onChanged: isPast ? null : (value) { // Disable past dates
+                        setState(() {
+                          _availableDays[dateKey] = value.toInt();
+                        });
+                      },
                       max: 4,
                       divisions: 4,
                       label: hours == 0 ? 'Rest' : '$hours hr${hours > 1 ? 's' : ''}',
-                      onChanged: (value) {
-                        setState(() {
-                          _availableDays[day] = value.toInt();
-                        });
-                      },
                     ),
                   ),
                   SizedBox(
@@ -954,7 +973,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          day,
+                          DateFormat('EEE, MMM d').format(DateTime.parse(day)),
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),

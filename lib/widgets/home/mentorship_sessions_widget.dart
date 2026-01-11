@@ -8,6 +8,7 @@ import '../../screens/mentorship/session_details_screen.dart';
 import '../../screens/mentorship/session_approval_screen.dart';
 import '../../screens/mentorship/student_mentorships_screen.dart';
 import '../../screens/mentorship/mentor_dashboard_screen.dart';
+import 'section_header.dart'; // Import SectionHeader
 
 class MentorshipSessionsWidget extends StatelessWidget {
   const MentorshipSessionsWidget({Key? key}) : super(key: key);
@@ -99,72 +100,35 @@ class MentorshipSessionsWidget extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Header
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary.withAlpha(25),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                Icons.calendar_today,
-                                color: Theme.of(context).colorScheme.primary,
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const Text(
-                              'Upcoming Sessions',
-                              style: TextStyle(
-                                fontSize: 16, // Slightly smaller to match other headers
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '${activeSessions.length}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
+                  // Section Header with Count
+                  SectionHeader(
+                    title: 'Upcoming Sessions',
+                    icon: Icons.calendar_today,
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${activeSessions.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
                         ),
-                        TextButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => isMentor 
-                                  ? const MentorDashboardScreen()
-                                  : const StudentMentorshipsScreen(),
-                              ),
-                            );
-                          },
-                          child: Text(
-                            'View All',
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
+                    onViewAll: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => isMentor 
+                            ? const MentorDashboardScreen()
+                            : const StudentMentorshipsScreen(),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   

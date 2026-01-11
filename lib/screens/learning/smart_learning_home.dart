@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fl_chart/fl_chart.dart';
+import 'package:intl/intl.dart';
 import '../../services/smart_learning_service.dart';
+import '../../models/study_task.dart';
 import '../../models/study_plan.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../routes/app_routes.dart';
@@ -23,6 +26,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
   int _totalHoursStudied = 0;
   Map<String, dynamic>? _recommendation;
   bool _isLoadingRecommendation = false;
+  List<StudyTask> _weeklyTasks = [];
 
   @override
   bool get wantKeepAlive => true;
@@ -63,9 +67,11 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
         });
       }
       
-      // Load recommendation in background
+      // Load recommendation and chart data in background
       if (plans.any((p) => p.status == 'active')) {
+        final activePlan = plans.firstWhere((p) => p.status == 'active');
         _loadRecommendation(user.uid);
+        _loadChartData(user.uid, activePlan);
       }
     } catch (e) {
       debugPrint('Error loading plans: $e');
@@ -86,8 +92,17 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
       }
     } catch (e) {
       debugPrint('Error loading recommendation: $e');
-    } finally {
-      if (mounted) setState(() => _isLoadingRecommendation = false);
+    }
+  }
+
+  Future<void> _loadChartData(String userId, StudyPlan plan) async {
+    try {
+      final tasks = await _service.getTasksForDateRange(userId, plan.weekStart, plan.weekEnd);
+      if (mounted) {
+        setState(() => _weeklyTasks = tasks);
+      }
+    } catch (e) {
+      debugPrint('Error loading chart data: $e');
     }
   }
 
@@ -131,6 +146,12 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
         // Quick stats row
         _buildQuickStats(theme, isDark),
         const SizedBox(height: 24),
+        
+        // Progress Chart
+        if (_weeklyTasks.isNotEmpty) ...[
+          _buildProgressChart(theme, isDark),
+          const SizedBox(height: 24),
+        ],
 
         // Active plans section
         _buildPlansSection(theme, isDark, 'Active Goals', _plans.where((p) => p.status == 'active').toList()),
@@ -340,6 +361,184 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
           const SizedBox(height: 8),
           Text(value, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
           Text(label, style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgressChart(ThemeData theme, bool isDark) {
+    // Process data for chart
+    // Display last 7 days or current week days
+    final now = DateTime.now();
+    final weekDays = List.generate(7, (i) {
+      // Assuming week starts on Monday as per service logic
+      final monday = now.subtract(Duration(days: now.weekday - 1));
+      return monday.add(Duration(days: i));
+    });
+
+    // Calculate max Y for scaling
+    double maxY = 4; // Minimum height
+    
+    final spots = <FlSpot>[];
+    
+    for (int i = 0; i < 7; i++) {
+        final date = weekDays[i];
+        final dayTasks = _weeklyTasks.where((t) => 
+            t.date.year == date.year && 
+            t.date.month == date.month && 
+            t.date.day == date.day
+        ).toList();
+        
+        final completed = dayTasks.where((t) => t.status == 'completed').length;
+        if (dayTasks.length > maxY) maxY = dayTasks.length.toDouble();
+        
+        spots.add(FlSpot(i.toDouble(), completed.toDouble()));
+    }
+
+    return Container(
+      height: 220,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: isDark ? null : [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 10, offset: const Offset(0, 4))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Weekly Progress',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withAlpha(25),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'This Week',
+                  style: TextStyle(
+                    color: theme.colorScheme.primary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Expanded(
+            child: LineChart(
+              LineChartData(
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: 1,
+                  getDrawingHorizontalLine: (value) {
+                    return FlLine(
+                      color: isDark ? Colors.white10 : Colors.grey.shade200,
+                      strokeWidth: 1,
+                    );
+                  },
+                ),
+                titlesData: FlTitlesData(
+                  show: true,
+                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 30,
+                      interval: 1,
+                      getTitlesWidget: (value, meta) {
+                        final index = value.toInt();
+                        if (index >= 0 && index < 7) {
+                           final date = weekDays[index];
+                           final isToday = date.day == now.day && date.month == now.month;
+                           return Padding(
+                             padding: const EdgeInsets.only(top: 8.0),
+                             child: Text(
+                               DateFormat('E').format(date)[0], // M, T, W...
+                               style: TextStyle(
+                                 color: isToday ? theme.colorScheme.primary : (isDark ? Colors.white54 : Colors.black54),
+                                 fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+                                 fontSize: 12,
+                               ),
+                             ),
+                           );
+                        }
+                        return const Text('');
+                      },
+                    ),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      interval: 1, // Step is 1 task
+                      reservedSize: 28,
+                      getTitlesWidget: (value, meta) {
+                        if (value % 1 == 0) {
+                          return Text(
+                            value.toInt().toString(),
+                            style: TextStyle(
+                              color: isDark ? Colors.white38 : Colors.black38,
+                              fontSize: 10,
+                            ),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
+                  ),
+                ),
+                borderData: FlBorderData(show: false),
+                minX: 0,
+                maxX: 6,
+                minY: 0,
+                maxY: maxY + 1,
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    isCurved: true,
+                    gradient: LinearGradient(
+                      colors: [
+                        theme.colorScheme.primary,
+                        theme.colorScheme.tertiary,
+                      ],
+                    ),
+                    barWidth: 3,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      getDotPainter: (spot, percent, barData, index) {
+                        return FlDotCirclePainter(
+                          radius: 4,
+                          color: isDark ? Colors.black : Colors.white,
+                          strokeWidth: 2,
+                          strokeColor: theme.colorScheme.primary,
+                        );
+                      },
+                    ),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      gradient: LinearGradient(
+                        colors: [
+                          theme.colorScheme.primary.withOpacity(0.3),
+                          theme.colorScheme.primary.withOpacity(0.0),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:intl/intl.dart';
 import '../models/study_plan.dart';
 import '../models/study_task.dart';
 
@@ -55,9 +56,9 @@ class SmartLearningService {
     Map<String, List<StudyTaskType>>? dailyActivities,
     Map<String, Map<String, dynamic>>? activityConfigs,
   }) async {
-    // Calculate week boundaries
+    // Calculate week boundaries - Start from TODAY to allow "Rolling" weekly plan
     final now = DateTime.now();
-    final weekStart = now.subtract(Duration(days: now.weekday - 1));
+    final weekStart = DateTime(now.year, now.month, now.day);
     final weekEnd = weekStart.add(const Duration(days: 6));
 
     // Note: We no longer deactivate existing plans automatically
@@ -171,7 +172,7 @@ class SmartLearningService {
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
 
-    // Days of the week
+    // Days of the week - used for fallback
     const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     
     // Calculate days until exam for intensity adjustment
@@ -179,12 +180,14 @@ class SmartLearningService {
     final isExamSoon = daysUntilExam <= 14;
 
     for (int dayIndex = 0; dayIndex < 7; dayIndex++) {
-      final dayName = dayNames[dayIndex];
-      final hoursAvailable = plan.availableDays[dayName] ?? 0;
+      final taskDate = plan.weekStart.add(Duration(days: dayIndex));
+      final dateKey = DateFormat('yyyy-MM-dd').format(taskDate);
+      final dayName = dayNames[taskDate.weekday - 1]; // weekday is 1-7
+      
+      // Check for specific date availability first, then fallback to generic day name
+      final hoursAvailable = plan.availableDays[dateKey] ?? plan.availableDays[dayName] ?? 0;
       
       if (hoursAvailable == 0) continue; // Rest day
-
-      final taskDate = plan.weekStart.add(Duration(days: dayIndex));
       
       // If regenerating (updating plan), only create tasks for today and future
       // We don't want to create pending tasks in the past
@@ -194,8 +197,8 @@ class SmartLearningService {
       
       final minutesAvailable = hoursAvailable * 60;
       
-      // Get activities for this day - use user-selected or fallback to automatic
-      final activitiesForDay = dailyActivities?[dayName] ?? [];
+      // Get activities for this day - check date specific then generic
+      final activitiesForDay = dailyActivities?[dateKey] ?? dailyActivities?[dayName] ?? [];
       
       // Determine subjects for this day
       final subjectsForDay = _getSubjectsForDay(
@@ -942,5 +945,54 @@ class SmartLearningService {
   Future<Map<String, dynamic>> refreshRecommendation(String userId) async {
     print('[SmartLearning] Force refreshing recommendation');
     return getRecommendation(userId);
+  }
+
+  /// Get study activity history for the heatmap (last 90 days)
+  Future<Map<DateTime, int>> getStudyActivityHistory(String userId) async {
+    final now = DateTime.now();
+    final startDate = now.subtract(const Duration(days: 366)); // Support up to 1 year
+    final activityMap = <DateTime, int>{};
+
+    try {
+      // 1. Fetch completed study tasks
+      final tasksQuery = await _tasksCollection
+          .where('userId', isEqualTo: userId)
+          .where('status', isEqualTo: 'completed')
+          .where('completedAt', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate))
+          .get();
+
+      for (final doc in tasksQuery.docs) {
+        final data = doc.data() as Map<String, dynamic>;
+        final completedAt = (data['completedAt'] as Timestamp?)?.toDate();
+        if (completedAt != null) {
+          final dateKey = DateTime(completedAt.year, completedAt.month, completedAt.day);
+          activityMap[dateKey] = (activityMap[dateKey] ?? 0) + 1;
+        }
+      }
+
+      // 2. Fetch completed exam prep sessions
+      final examsQuery = await _db.collection('exam_prep')
+          .doc('sessions')
+          .collection('items')
+          .where('user_id', isEqualTo: userId)
+          .where('status', isEqualTo: 'completed') // Or check if completed_at exists
+          .where('last_updated', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate))
+          .get();
+
+      for (final doc in examsQuery.docs) {
+        final data = doc.data();
+        final completedAt = (data['last_updated'] as Timestamp?)?.toDate();
+        if (completedAt != null) {
+          final dateKey = DateTime(completedAt.year, completedAt.month, completedAt.day);
+          // Exams count as 2 "points" of activity!
+          activityMap[dateKey] = (activityMap[dateKey] ?? 0) + 2;
+        }
+      }
+
+    } catch (e) {
+      print('Error fetching study activity: $e');
+    }
+
+    return activityMap;
   }
 }
