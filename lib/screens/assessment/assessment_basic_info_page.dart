@@ -18,11 +18,25 @@ class _AssessmentBasicInfoPageState extends State<AssessmentBasicInfoPage> {
   final _formKey = GlobalKey<FormState>();
 
   // Core fields
+  String? country;
   String? educationLevel;
   String? classLevel;
   String? fieldOfStudy;
   String? course;
   double performanceLevel = 5;
+
+  static const List<String> _countryOptions = [
+    'Nigeria',
+    'Ghana',
+    'Kenya',
+    'South Africa',
+    'Egypt',
+    'Tanzania',
+    'Uganda',
+    'Rwanda',
+    'Cameroon',
+    'Other',
+  ];
 
   // "Other" inputs
   final _educationOtherCtrl = TextEditingController();
@@ -70,6 +84,7 @@ class _AssessmentBasicInfoPageState extends State<AssessmentBasicInfoPage> {
       );
       if (!mounted || data == null) return;
       setState(() {
+        country = data['country'] as String?;
         educationLevel = data['education_level'] as String?;
         classLevel = data['class_level'] as String?;
         fieldOfStudy = data['field_of_study'] as String?;
@@ -122,6 +137,7 @@ class _AssessmentBasicInfoPageState extends State<AssessmentBasicInfoPage> {
       uid: uid,
       assessmentId: widget.assessmentId,
       data: {
+        'country': country,
         'education_level': resolvedEducation,
         'class_level': resolvedClass,
         'field_of_study': resolvedField,
@@ -237,6 +253,21 @@ class _AssessmentBasicInfoPageState extends State<AssessmentBasicInfoPage> {
                 child: Column(
                   children: [
                     DropdownButtonFormField<String>(
+                      value: country,
+                      decoration: const InputDecoration(
+                        labelText: 'Country',
+                        border: OutlineInputBorder(),
+                        filled: true,
+                      ),
+                      items: _countryOptions
+                          .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) => setState(() => country = v),
+                      validator: (v) => v == null ? 'Select country' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: educationLevel,
                       decoration: const InputDecoration(
                         labelText: 'Education Level',
                         border: OutlineInputBorder(),

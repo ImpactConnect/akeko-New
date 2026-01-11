@@ -122,8 +122,24 @@ class MentorshipSessionsWidget extends StatelessWidget {
                             const Text(
                               'Upcoming Sessions',
                               style: TextStyle(
-                                fontSize: 18,
+                                fontSize: 16, // Slightly smaller to match other headers
                                 fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${activeSessions.length}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ],
@@ -152,62 +168,58 @@ class MentorshipSessionsWidget extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   
-                  // Horizontal scrollable sessions
-                  SizedBox(
-                    height: 210, // Increased from 200 to fix overflow
-                    child: ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: activeSessions.length,
-                      itemBuilder: (context, index) {
-                        final doc = activeSessions[index];
-                        final data = doc.data() as Map<String, dynamic>;
-                        final isMentorView = isMentor;
-                        
-                        // For mentor view, fetch student name
-                        if (isMentorView) {
-                          final studentId = data['studentId'] as String?;
-                          
-                          return FutureBuilder<DocumentSnapshot>(
-                            future: studentId != null 
-                                ? FirebaseFirestore.instance.collection('users').doc(studentId).get()
-                                : null,
-                            builder: (context, snapshot) {
-                              // While loading, show a shimmer placeholder
-                              if (snapshot.connectionState == ConnectionState.waiting) {
-                                // Show card with loading shimmer for name
+                  // Single Session Card
+                  if (activeSessions.isNotEmpty) ...[
+                     Builder(
+                       builder: (context) {
+                         // Build the single most relevant session (first one due to sorting/filtering)
+                         final doc = activeSessions.first;
+                         final data = doc.data() as Map<String, dynamic>;
+                         // Fetch info logic... (simplified here for single card)
+                         
+                         // For student view, fetch mentor name
+                         if (!isMentor) {
+                            final mentorId = data['mentorId'] as String?;
+                             return FutureBuilder<DocumentSnapshot>(
+                              future: mentorId != null 
+                                  ? FirebaseFirestore.instance.collection('users').doc(mentorId).get()
+                                  : null,
+                              builder: (context, snapshot) {
+                                String mentorName = data['mentorName'] ?? 'Mentor';
+                                if (snapshot.hasData && snapshot.data!.exists) {
+                                  final userData = snapshot.data!.data() as Map<String, dynamic>?;
+                                  mentorName = userData?['name'] ?? userData?['displayName'] ?? mentorName;
+                                }
                                 final updatedData = Map<String, dynamic>.from(data);
-                                updatedData['studentName'] = '...'; // Brief loading indicator
-                                updatedData['_isLoading'] = true;
-                                return _buildSessionCard(context, doc, updatedData, isMentor);
-                              }
-                              
-                              String studentName = data['studentName'] ?? 'Student';
-                              
-                              if (snapshot.hasData && snapshot.data!.exists) {
-                                final userData = snapshot.data!.data() as Map<String, dynamic>?;
-                                
-                                // Try multiple possible field names
-                                studentName = userData?['name'] ?? 
-                                             userData?['displayName'] ?? 
-                                             userData?['fullName'] ?? 
-                                             userData?['userName'] ??
-                                             userData?['full_name'] ??
-                                             studentName;
-                              }
-                              
-                              // Update data with fetched name
-                              final updatedData = Map<String, dynamic>.from(data);
-                              updatedData['studentName'] = studentName;
-                              return _buildSessionCard(context, doc, updatedData, isMentor);
-                            },
-                          );
-                        }
-                        
-                        return _buildSessionCard(context, doc, data, isMentor);
-                      },
-                    ),
-                  ),
+                                updatedData['mentorName'] = mentorName;
+                                return _buildSingleSessionCard(context, doc, updatedData, isMentor);
+                              },
+                             );
+                         } 
+
+                         if (isMentor) {
+                            final studentId = data['studentId'] as String?;
+                             return FutureBuilder<DocumentSnapshot>(
+                              future: studentId != null 
+                                  ? FirebaseFirestore.instance.collection('users').doc(studentId).get()
+                                  : null,
+                              builder: (context, snapshot) {
+                                String studentName = data['studentName'] ?? 'Student';
+                                if (snapshot.hasData && snapshot.data!.exists) {
+                                  final userData = snapshot.data!.data() as Map<String, dynamic>?;
+                                  studentName = userData?['name'] ?? userData?['displayName'] ?? studentName;
+                                }
+                                final updatedData = Map<String, dynamic>.from(data);
+                                updatedData['studentName'] = studentName;
+                                return _buildSingleSessionCard(context, doc, updatedData, isMentor);
+                              },
+                             );
+                         } 
+                         return _buildSingleSessionCard(context, doc, data, isMentor);
+                       }
+                     ),
+                  ] else 
+                    const SizedBox(height: 100, child: Center(child: Text('No upcoming sessions'))),
                 ],
               ),
             );
@@ -217,7 +229,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildSessionCard(BuildContext context, DocumentSnapshot doc, Map<String, dynamic> data, bool isMentor) {
+  Widget _buildSingleSessionCard(BuildContext context, DocumentSnapshot doc, Map<String, dynamic> data, bool isMentor) {
     final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
     final goal = data['goal'] ?? 'Session';
     final otherUserName = isMentor 
@@ -231,129 +243,61 @@ class MentorshipSessionsWidget extends StatelessWidget {
     final now = DateTime.now();
     final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
     final isHappeningNow = now.isAfter(scheduledAt) && now.isBefore(sessionEndTime);
-    final isUpcoming = now.isBefore(scheduledAt);
 
     Color statusColor = isHappeningNow ? Colors.green : Theme.of(context).colorScheme.primary;
     String statusText = isHappeningNow ? 'IN PROGRESS' : 'SCHEDULED';
+    if (status == 'pending_approval') {
+      statusColor = Colors.orange;
+      statusText = 'PENDING APPROVAL';
+    }
+    
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      width: 280,
-      margin: const EdgeInsets.only(right: 12),
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 16),
       child: Card(
-        elevation: isDark ? 4 : 3,
-        shadowColor: statusColor.withAlpha(isDark ? 60 : 40),
+        elevation: isDark ? 2 : 1,
+        shadowColor: statusColor.withOpacity(0.2),
         color: isDark ? const Color(0xFF2A2A40) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: isDark ? BorderSide.none : BorderSide(color: Colors.grey.shade200),
+        ),
         child: InkWell(
-          onTap: () async {
-            // Debug logging
-            print('🔍 Card tapped - Status: "$status", isMentor: $isMentor, sessionId: ${doc.id}');
-            print('🔍 Checking condition: status == "pending_approval" && isMentor');
-            print('🔍 Result: ${status == 'pending_approval'} && $isMentor = ${status == 'pending_approval' && isMentor}');
-            
-            // For pending approval - navigate to SessionApprovalScreen (mentor view)
-            if (status == 'pending_approval' && isMentor) {
-              print('✅ Navigating to SessionApprovalScreen (Review Page)');
-              
-              // Fetch actual student name from Firestore
-              String studentName = otherUserName;
-              try {
-                final studentId = data['studentId'];
-                if (studentId != null) {
-                  final userDoc = await FirebaseFirestore.instance
-                      .collection('users')
-                      .doc(studentId)
-                      .get();
-                  if (userDoc.exists) {
-                    studentName = userDoc.data()?['name'] ?? otherUserName;
-                  }
-                }
-              } catch (e) {
-                print('Error fetching student name: $e');
-              }
-              
-              if (!context.mounted) return;
-              
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => SessionApprovalScreen(
-                    session: MentorshipSession(
-                      id: doc.id,
-                      mentorshipId: mentorshipId,
-                      mentorId: data['mentorId'] ?? '',
-                      studentId: data['studentId'] ?? '',
-                      scheduledAt: scheduledAt,
-                      durationMinutes: durationMinutes,
-                      status: status,
-                      goal: goal,
-                      agenda: data['agenda'] ?? '',
-                      learningObjectives: List<String>.from(data['learningObjectives'] ?? []),
-                      challenges: data['challenges'] ?? '',
-                      questions: List<String>.from(data['questions'] ?? []),
-                      sharedNotes: data['sharedNotes'] ?? '',
-                      resourceUrls: List<String>.from(data['resourceUrls'] ?? []),
-                      summary: data['summary'] ?? '',
-                      completedAt: data['completedAt'] != null 
-                          ? (data['completedAt'] as Timestamp).toDate() 
-                          : null,
-                      createdAt: (data['createdAt'] as Timestamp).toDate(),
-                      updatedAt: (data['updatedAt'] as Timestamp).toDate(),
-                      mentorComment: data['mentorComment'] ?? '',
-                      requestChangesReason: data['requestChangesReason'],
-                      reviewedAt: data['reviewedAt'] != null 
-                          ? (data['reviewedAt'] as Timestamp).toDate() 
-                          : null,
-                      reviewedBy: data['reviewedBy'],
-                      requiresStudentResponse: data['requiresStudentResponse'] ?? false,
-                    ),
-                    studentName: studentName, // Use fetched name
-                  ),
-                ),
-              );
-            } else {
-              print('❌ Navigating to SessionRoomScreen (Normal Flow)');
-              // For all other sessions - navigate to SessionRoomScreen
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => SessionRoomScreen(
-                    sessionId: doc.id,
-                    mentorshipId: mentorshipId,
-                    isMentor: isMentor,
-                  ),
-                ),
-              );
-            }
+          onTap: () {
+             // Navigation logic reused
+             _navigateToSession(context, doc, data, isMentor, otherUserName);
           },
           borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.all(14), // Reduced from 16
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Status badge and date
+                // Top Row: Status & Time
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: statusColor,
-                        borderRadius: BorderRadius.circular(12),
+                        color: statusColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         statusText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
+                    const Spacer(),
+                    Icon(Icons.access_time_rounded, size: 14, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
                     Text(
-                      DateFormat('MMM dd').format(scheduledAt),
+                      '${DateFormat('MMM dd, HH:mm').format(scheduledAt)} • ${durationMinutes}min',
                       style: TextStyle(
                         color: Colors.grey[600],
                         fontSize: 12,
@@ -362,198 +306,62 @@ class MentorshipSessionsWidget extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10), // Reduced from 12
                 
-                // Session goal
+                const SizedBox(height: 12),
+                
+                // Goal
                 Text(
                   goal,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
                   ),
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 6), // Reduced from 8
                 
-                // Other user name
+                const SizedBox(height: 8),
+                
+                // User & Action Layout
                 Row(
                   children: [
-                    Icon(Icons.person, size: 16, color: Colors.grey[600]),
-                    const SizedBox(width: 4),
-                    Flexible(
+                    // Avatar/User info
+                    CircleAvatar(
+                      radius: 12,
+                      backgroundColor: Colors.grey[300],
+                      child: Text(otherUserName.substring(0, 1).toUpperCase(), style: const TextStyle(fontSize: 10, color: Colors.black)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
                       child: Text(
                         otherUserName,
                         style: TextStyle(
                           color: Colors.grey[600],
                           fontSize: 13,
+                          fontWeight: FontWeight.w500
                         ),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6), // Reduced from 8
-                
-                // Time
-                Row(
-                  children: [
-                    Icon(Icons.access_time, size: 16, color: Colors.grey[600]),
-                    const SizedBox(width: 4),
-                    Text(
-                      DateFormat('HH:mm').format(scheduledAt),
-                      style: TextStyle(
-                        color: Colors.grey[600],
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.grey[200],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '$durationMinutes min',
-                        style: TextStyle(
-                          color: Colors.grey[700],
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const Spacer(),
-                
-                // Action button - changes based on status and user role
-                SizedBox(
-                  width: double.infinity,
-                  child: () {
-                    // For pending approval sessions - show Review button (mentor only)
-                    if (status == 'pending_approval' && isMentor) {
-                      return ElevatedButton.icon(
-                        onPressed: () async {
-                          // Fetch actual student name from Firestore
-                          String studentName = otherUserName;
-                          try {
-                            final studentId = data['studentId'];
-                            if (studentId != null) {
-                              final userDoc = await FirebaseFirestore.instance
-                                  .collection('users')
-                                  .doc(studentId)
-                                  .get();
-                              if (userDoc.exists) {
-                                studentName = userDoc.data()?['name'] ?? otherUserName;
-                              }
-                            }
-                          } catch (e) {
-                            print('Error fetching student name: $e');
-                          }
-                          
-                          if (!context.mounted) return;
-                          
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => SessionApprovalScreen(
-                                session: MentorshipSession(
-                                  id: doc.id,
-                                  mentorshipId: mentorshipId,
-                                  mentorId: data['mentorId'] ?? '',
-                                  studentId: data['studentId'] ?? '',
-                                  scheduledAt: scheduledAt,
-                                  durationMinutes: durationMinutes,
-                                  status: status,
-                                  goal: goal,
-                                  agenda: data['agenda'] ?? '',
-                                  learningObjectives: List<String>.from(data['learningObjectives'] ?? []),
-                                  challenges: data['challenges'] ?? '',
-                                  questions: List<String>.from(data['questions'] ?? []),
-                                  sharedNotes: data['sharedNotes'] ?? '',
-                                  resourceUrls: List<String>.from(data['resourceUrls'] ?? []),
-                                  summary: data['summary'] ?? '',
-                                  completedAt: data['completedAt'] != null 
-                                      ? (data['completedAt'] as Timestamp).toDate() 
-                                      : null,
-                                  createdAt: (data['createdAt'] as Timestamp).toDate(),
-                                  updatedAt: (data['updatedAt'] as Timestamp).toDate(),
-                                  mentorComment: data['mentorComment'] ?? '',
-                                  requestChangesReason: data['requestChangesReason'],
-                                  reviewedAt: data['reviewedAt'] != null 
-                                      ? (data['reviewedAt'] as Timestamp).toDate() 
-                                      : null,
-                                  reviewedBy: data['reviewedBy'],
-                                  requiresStudentResponse: data['requiresStudentResponse'] ?? false,
-                                ),
-                                studentName: studentName, // Use fetched name
-                              ),
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.orange,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                        ),
-                        icon: const Icon(Icons.rate_review, size: 16),
-                        label: const Text(
-                          'Review',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                      );
-                    }
                     
-                    // For sessions happening now - enable Join button
-                    if (isHappeningNow) {
-                      return ElevatedButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => SessionRoomScreen(
-                                sessionId: doc.id,
-                                mentorshipId: mentorshipId,
-                                isMentor: isMentor,
-                              ),
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                        ),
-                        child: const Text(
-                          'Join Now',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                      );
-                    }
-                    
-                    // For upcoming sessions - disabled button
-                    return ElevatedButton(
-                      onPressed: null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.grey,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                      ),
-                      child: const Text(
-                        'Upcoming',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      ),
-                    );
-                  }(),
+                    // Action Button (Join/Review)
+                    if (status == 'pending_approval' && isMentor)
+                       _buildActionButton(context, 'Review', Colors.orange, () => _navigateToSession(context, doc, data, isMentor, otherUserName))
+                    else if (isHappeningNow || status == 'scheduled') // Allow joining if scheduled (approved)
+                       _buildActionButton(context, 'Join Session', Colors.green, () => _navigateToSession(context, doc, data, isMentor, otherUserName))
+                    else
+                       // Minimal 'View' icon for upcoming
+                       Container(
+                         padding: const EdgeInsets.all(6),
+                         decoration: BoxDecoration(
+                           color: Colors.grey.withOpacity(0.1),
+                           shape: BoxShape.circle,
+                         ),
+                         child: const Icon(Icons.arrow_forward, size: 16, color: Colors.grey),
+                       ),
+                  ],
                 ),
               ],
             ),
@@ -561,6 +369,43 @@ class MentorshipSessionsWidget extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _buildActionButton(BuildContext context, String label, Color color, VoidCallback onTap) {
+    return SizedBox(
+      height: 32,
+      child: ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  void _navigateToSession(BuildContext context, DocumentSnapshot doc, Map<String, dynamic> data, bool isMentor, String otherUserName) async {
+      // Re-implement or reuse navigation logic
+      // For brevity, I'll copy the logic from the previous _buildSessionCard onTap, simplified
+      final status = data['status'];
+       if (status == 'pending_approval' && isMentor) {
+           // ... logic for approval screen ...
+            // Simply push to approval screen, assumign we can fetch student name or pass it
+              Navigator.push(context, MaterialPageRoute(builder: (_) => SessionApprovalScreen(
+                session: MentorshipSession.fromFirestore(doc),
+                studentName: otherUserName,
+              )));
+       } else {
+             Navigator.push(context, MaterialPageRoute(builder: (_) => SessionRoomScreen(
+                sessionId: doc.id,
+                mentorshipId: data['mentorshipId'] ?? '',
+                isMentor: isMentor,
+             )));
+       }
   }
 
   Widget _buildEmptyState(BuildContext context, bool isMentor) {

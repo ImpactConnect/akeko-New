@@ -201,37 +201,61 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    try {
-      await _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('tutor_sessions')
-          .doc(widget.sessionId)
-          .collection('messages')
-          .add({
-        'role': 'assistant',
-        'type': 'text',
-        'content': reply,
-        if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
-        'stage': stage,
-        'error': error,
-        'createdAt': FieldValue.serverTimestamp(),
-        'meta': {'source': source},
-      });
-      await _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('tutor_sessions')
-          .doc(widget.sessionId)
-          .update({'last_updated': FieldValue.serverTimestamp()});
-    } catch (_) {}
+    
+    // OPTIMIZATION: Update UI IMMEDIATELY (before Firestore writes)
+    // This makes the response feel instant
+    _aiTimeoutTimer?.cancel();
+    _initTimeoutTimer?.cancel();
+    
+    // Add to local cache immediately for instant UI update
+    final localMsg = {
+      'role': 'assistant',
+      'type': 'text',
+      'content': reply,
+      if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
+      'stage': stage,
+      'error': error,
+      'createdAt': DateTime.now().toIso8601String(),
+      'meta': {'source': source},
+    };
+    _cachedMessages = List<Map<String, dynamic>>.from(_cachedMessages)
+      ..add(Map<String, dynamic>.from(localMsg));
+    
     if (mounted) {
       setState(() {
         _awaitingAI = false;
       });
-      _aiTimeoutTimer?.cancel();
-      _initTimeoutTimer?.cancel();
     }
+    
+    // BACKGROUND: Fire-and-forget Firestore writes (don't block UI)
+    Future(() async {
+      try {
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .collection('messages')
+            .add({
+          'role': 'assistant',
+          'type': 'text',
+          'content': reply,
+          if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
+          'stage': stage,
+          'error': error,
+          'createdAt': FieldValue.serverTimestamp(),
+          'meta': {'source': source},
+        });
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .update({'last_updated': FieldValue.serverTimestamp()});
+      } catch (e) {
+        debugPrint('[EchoReply] Firestore write error: $e');
+      }
+    });
   }
 
   Future<void> _loadSessionMeta() async {
@@ -1005,10 +1029,12 @@ Just let me know how I can help!""";
                        
                        // Schedule the scroll for after layout
                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                         if (_listController.hasClients && mounted && scrollTarget != null) {
-                           // Scroll to where the new message starts, not the end
-                           _listController.animateTo(
-                             scrollTarget,
+                           if (_listController.hasClients && mounted && scrollTarget != null) {
+                             // Scroll to show the beginning of the new message content
+                             // Subtract offset to show more of the response (not just the border)
+                             final adjustedTarget = (scrollTarget - 40).clamp(0.0, scrollTarget);
+                             _listController.animateTo(
+                               adjustedTarget,
                              duration: const Duration(milliseconds: 400),
                              curve: Curves.easeOut,
                            );
@@ -1171,7 +1197,21 @@ Just let me know how I can help!""";
                               final content = (m['content'] as String?) ?? 
                                   (m['message'] as String?) ?? 
                                   (m['text'] as String?) ?? '';
+                              
+                              // DEBUG: Log message details for next topic debugging
+                              final msgRole = (m['role'] as String?) ?? (m['sender'] as String?) ?? 'unknown';
+                              debugPrint('[NextTopics DEBUG] Message #$i: role=$msgRole, isUser=$isUser, isSystem=$isSystem, contentLen=${content.length}');
+                              
                               final nextTopics = (!isUser && !isSystem) ? _extractNextTopics(content) : <String>[];
+                              
+                              if (!isUser && !isSystem) {
+                                debugPrint('[NextTopics DEBUG] Extracted ${nextTopics.length} topics: $nextTopics');
+                                if (nextTopics.isEmpty && content.length > 50) {
+                                  // Log last 300 chars to see what AI actually said
+                                  final suffix = content.length > 300 ? content.substring(content.length - 300) : content;
+                                  debugPrint('[NextTopics DEBUG] AI response ending: $suffix');
+                                }
+                              }
                               
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3273,63 +3313,116 @@ Just let me know how I can help!""";
   List<String> _extractNextTopics(String content) {
     final topics = <String>[];
     if (content.isEmpty) {
-      debugPrint('[NextTopics] Content is empty');
       return topics;
     }
     
-    debugPrint('[NextTopics] Parsing content (${content.length} chars)...');
-    
-    // Pattern 1: Look for "Next, you can explore/learn/study:" followed by items
+    // Pattern list: covers many AI response formats for "next topics" or "continue with"
     final nextPatterns = [
-      RegExp(r'[Nn]ext,?\s+(?:you\s+can\s+)?(?:explore|learn|study|try|consider)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      // EXACT phrases from Firestore tutor_response_prompt (PRIORITY)
+      // Matches: "here are some areas you might want to explore next:"
+      RegExp(r'[Hh]ere\s+are\s+(?:some\s+)?(?:areas?|topics?)\s+you\s+(?:should|might\s+want\s+to|may\s+want\s+to|can|could)\s+(?:learn|study|explore)(?:\s+next)?[:\s…\.]*(.+?)(?:\n\n|\*\*Feel free|\z)', dotAll: true),
+      // Matches: "Now that you understand this part, here are some areas..."
+      RegExp(r'[Nn]ow\s+that\s+you\s+understand.*?(?:areas?|topics?)\s+(?:you\s+(?:should|might\s+want\s+to|may\s+want\s+to|can)\s+)?(?:learn|study|explore)(?:\s+next)?[:\s…\.]*(.+?)(?:\n\n|\*\*Feel free|\z)', dotAll: true),
+      // Simple "explore next:" pattern (from Image 1)
+      RegExp(r'[Ee]xplore\s+next[:\s]+(.+?)(?:\n\n|\*\*Feel free|\z)', dotAll: true),
+      // Explicit "next" suggestions
+      RegExp(r'[Nn]ext,?\s+(?:you\s+can\s+)?(?:explore|learn|study|try|consider|look at|dive into)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
       RegExp(r'[Ss]uggested\s+(?:next\s+)?(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r"[Ww]hat's\s+next[:\?]?\s*(.+?)(?:\n\n|\z)", dotAll: true),
-      RegExp(r'[Cc]ontinue\s+with[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      // Additional patterns for common AI formats
-      RegExp(r'[Yy]ou\s+(?:can|might|could)\s+(?:also\s+)?(?:explore|learn|study)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Rr]elated\s+(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Ff]or\s+further\s+(?:study|learning)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r"[Ww]hat's\s+next[\:\?]?\s*(.+?)(?:\n\n|\z)", dotAll: true),
+      RegExp(r'[Cc]ontinue\s+(?:with|to)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Yy]ou\s+(?:can|might|could|should)\s+(?:also\s+)?(?:explore|learn|study|look at|try)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Rr]elated\s+(?:topics?|areas?|concepts?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Ff]or\s+(?:further|more|deeper)\s+(?:study|learning|understanding)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      // "Moving on" / "Let's explore" patterns
+      RegExp(r'[Mm]oving\s+(?:on|forward)[,\s]+(?:you\s+(?:can|might|could)\s+)?(?:explore|study|learn)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r"[Ll]et's\s+(?:now\s+)?(?:explore|look at|move on to|study)[:\s]+(.+?)(?:\n\n|\z)", dotAll: true),
+      // "Other areas/topics" patterns
+      RegExp(r'[Oo]ther\s+(?:topics?|areas?)\s+(?:you\s+can\s+)?(?:explore|study)?[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(r'[Aa]dditional\s+(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      // "Would you like to" patterns
+      RegExp(r'[Ww]ould\s+you\s+like\s+(?:me\s+)?to\s+(?:explain|cover|teach|explore)[:\s]+(.+?)(?:\?|\n\n|\z)', dotAll: true),
+      // Colon-based patterns (e.g., "Topics to explore:")
+      RegExp(r'(?:Topics?|Areas?)\s+to\s+(?:explore|study|learn)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
     ];
     
     for (int i = 0; i < nextPatterns.length; i++) {
       final pattern = nextPatterns[i];
       final match = pattern.firstMatch(content);
       if (match != null) {
-        debugPrint('[NextTopics] Pattern $i matched!');
         final section = match.group(1) ?? '';
-        debugPrint('[NextTopics] Section: ${section.substring(0, section.length.clamp(0, 100))}...');
         
-        // Extract items from bullet points or numbered lists
+        // Extract items from bullet points, numbered lists, or comma-separated
         final itemPattern = RegExp(r'[-•\*\d+\.]\s*\**([^*\n]+)\**');
         for (final itemMatch in itemPattern.allMatches(section)) {
           final topic = itemMatch.group(1)?.trim() ?? '';
-          if (topic.isNotEmpty && topic.length < 80) {
-            // Clean up the topic - remove markdown ** and extra punctuation
+          if (topic.isNotEmpty && topic.length < 80 && topic.length > 2) {
             final cleaned = topic
                 .replaceAll(RegExp(r'\*+'), '')
                 .replaceAll(RegExp(r'^[:\-\s]+'), '')
                 .replaceAll(RegExp(r'[:\-\s]+$'), '')
                 .trim();
-            if (cleaned.isNotEmpty && !topics.contains(cleaned)) {
-              debugPrint('[NextTopics] Found topic: $cleaned');
+            if (cleaned.isNotEmpty && cleaned.length > 2 && !topics.contains(cleaned)) {
               topics.add(cleaned);
             }
           }
         }
+        
+        // Also check for comma or "or" separated items if no bullets found
+        if (topics.isEmpty && section.length < 200) {
+          final items = section.split(RegExp(r',\s*|\s+or\s+'));
+          for (final item in items) {
+            final cleaned = item
+                .replaceAll(RegExp(r'\*+'), '')
+                .replaceAll(RegExp(r'^[:\-\s\d\.]+'), '')
+                .replaceAll(RegExp(r'[:\-\s\.]+$'), '')
+                .trim();
+            if (cleaned.isNotEmpty && cleaned.length > 3 && cleaned.length < 80 && !topics.contains(cleaned)) {
+              topics.add(cleaned);
+            }
+          }
+        }
+        
         if (topics.isNotEmpty) break;
       }
     }
     
-    if (topics.isEmpty) {
-      debugPrint('[NextTopics] No topics found from any pattern');
-      // Debug: print last 200 chars of content to see what's there
-      final endContent = content.length > 200 ? content.substring(content.length - 200) : content;
-      debugPrint('[NextTopics] End of content: $endContent');
+    // FALLBACK: If no patterns matched, look for bullet points in last 500 chars
+    // This catches AI responses that list topics WITHOUT a trigger phrase
+    if (topics.isEmpty && content.length > 100) {
+      final lastSection = content.length > 500 ? content.substring(content.length - 500) : content;
+      
+      // Look for bullet points that appear before "Feel free" or "Let me know" or "ask me"
+      final endPattern = RegExp(r'((?:[-•\*]\s*[^\n]+\n?)+)(?=\s*(?:Feel free|Let me know|ask me|Ask me|Just let me|let me know))', caseSensitive: false);
+      final endMatch = endPattern.firstMatch(lastSection);
+      
+      if (endMatch != null) {
+        final bulletSection = endMatch.group(1) ?? '';
+        debugPrint('[NextTopics FALLBACK] Found bullet section before closing phrase');
+        
+        final itemPattern = RegExp(r'[-•\*]\s*\**([^*\n]+)\**');
+        for (final itemMatch in itemPattern.allMatches(bulletSection)) {
+          final topic = itemMatch.group(1)?.trim() ?? '';
+          if (topic.isNotEmpty && topic.length > 5 && topic.length < 60) {
+            final cleaned = topic
+                .replaceAll(RegExp(r'\*+'), '')
+                .replaceAll(RegExp(r'^[:\-\s]+'), '')
+                .replaceAll(RegExp(r'[:\-\s\.]+$'), '')
+                .trim();
+            // Filter out generic phrases
+            if (cleaned.isNotEmpty && 
+                !cleaned.toLowerCase().contains('question') &&
+                !cleaned.toLowerCase().contains('explain') &&
+                !cleaned.toLowerCase().contains('help') &&
+                !topics.contains(cleaned)) {
+              topics.add(cleaned);
+            }
+          }
+        }
+      }
     }
     
     // Limit to 3 suggestions max
     final result = topics.take(3).toList();
-    debugPrint('[NextTopics] Returning ${result.length} topics');
     return result;
   }
 

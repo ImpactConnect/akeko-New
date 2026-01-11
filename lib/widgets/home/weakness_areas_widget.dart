@@ -11,7 +11,7 @@ class WeaknessAreasWidget extends StatefulWidget {
   State<WeaknessAreasWidget> createState() => _WeaknessAreasWidgetState();
 }
 
-class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> {
+class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> with AutomaticKeepAliveClientMixin {
   List<WeaknessItem>? _weaknesses;
   bool _isLoading = true;
 
@@ -43,7 +43,11 @@ class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> {
   }
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     if (_isLoading) return const SizedBox.shrink();
     if (_weaknesses == null || _weaknesses!.isEmpty) return const SizedBox.shrink();
 
@@ -51,109 +55,81 @@ class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Colors.orange.shade600.withOpacity(0.12),
-                  Colors.red.shade400.withOpacity(0.06),
-                ],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.shade600.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.lightbulb_outline,
-                    size: 16,
-                    color: Colors.orange.shade700,
-                  ),
+    return Column(
+      children: [
+        // Section Header
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'My Learning Gap',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black87,
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  'My Learning Gap',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.grey.shade800,
-                  ),
-                ),
-                const Spacer(),
-                if (_weaknesses!.length > 3)
-                  GestureDetector(
-                    onTap: () => Navigator.pushNamed(context, AppRoutes.weaknessAreas),
-                    child: Row(
-                      children: [
-                        Text(
-                          'View All',
-                          style: TextStyle(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_ios, size: 12, color: theme.colorScheme.primary),
-                      ],
+              ),
+              if (_weaknesses!.length > 3)
+                GestureDetector(
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.weaknessAreas),
+                  child: Text(
+                    'View All',
+                    style: TextStyle(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
                     ),
                   ),
-              ],
-            ),
-          ),
-
-          // Gap items - Subject: Topic format
-          ...displayItems.asMap().entries.map((entry) {
-            final index = entry.key;
-            final w = entry.value;
-            return Column(
-              children: [
-                _GapItemRow(
-                  weakness: w,
-                  onTap: () => _navigateToDetail(w),
                 ),
-                if (index < displayItems.length - 1)
-                  Divider(
-                    height: 1,
-                    indent: 16,
-                    endIndent: 16,
-                    color: isDark ? Colors.grey.shade800 : Colors.grey.shade100,
-                  ),
-              ],
-            );
-          }),
-        ],
-      ),
+            ],
+          ),
+        ),
+
+        // List Card
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              // Gap items
+              ...displayItems.asMap().entries.map((entry) {
+                final index = entry.key;
+                final w = entry.value;
+                return Column(
+                  children: [
+                    _GapItemRow(
+                      weakness: w,
+                      onTap: () => _navigateToDetail(w),
+                    ),
+                    if (index < displayItems.length - 1)
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: isDark ? Colors.grey.shade800 : Colors.grey.shade100,
+                      ),
+                  ],
+                );
+              }),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -207,30 +183,29 @@ class _GapItemRow extends StatelessWidget {
               
               // Subject: Topic
               Expanded(
-                child: RichText(
-                  text: TextSpan(
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDark ? Colors.white : Colors.grey.shade800,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Subject: ${weakness.subject}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade500,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                    children: [
-                      TextSpan(
-                        text: '${weakness.subject}: ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          color: Colors.grey.shade500,
-                        ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Weakness: ${weakness.topic}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: isDark ? Colors.white : Colors.grey.shade800,
+                        fontWeight: FontWeight.w600,
                       ),
-                      TextSpan(
-                        text: weakness.topic,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
 

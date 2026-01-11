@@ -44,7 +44,7 @@ class _HomePageBodyState extends State<HomePageBody> {
         color: theme.colorScheme.primary,
         child: ListView(
           padding: EdgeInsets.zero,
-          physics: const AlwaysScrollableScrollPhysics(),
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           children: const [
             // Alert banners (conditional)
             ProfileIncompleteBanner(),

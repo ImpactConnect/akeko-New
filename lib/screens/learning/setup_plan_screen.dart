@@ -71,7 +71,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
     }
   }
 
-  void _initializeEditMode() {
+  Future<void> _initializeEditMode() async {
     final plan = widget.planToEdit!;
     _isEditing = true;
     _selectedExamType = plan.examType;
@@ -81,10 +81,47 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
     _availableDays.addAll(plan.availableDays);
     _preferredTime = plan.preferredTime;
     
-    // We would ideally load _dailyActivities and _activityConfigs here from plan
-    // But currently StudyPlan doesn't store them directly in the simplified model
-    // For now we just allow editing the core settings, or we could fetch existing tasks to infer activities
-    // Assuming for MVP we start fresh on activities if editing, or just keep what we have
+    // Load existing tasks to reconstruct _dailyActivities and _activityConfigs
+    // This prevents tasks from being deleted when editing the plan
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final existingTasks = await SmartLearningService().getTasksForDateRange(
+          user.uid,
+          plan.weekStart,
+          plan.weekEnd,
+          planId: plan.id,
+        );
+        
+        // Group tasks by day and extract their types
+        const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        
+        for (final task in existingTasks) {
+          final dayIndex = task.date.difference(plan.weekStart).inDays;
+          if (dayIndex >= 0 && dayIndex < 7) {
+            final dayName = dayNames[dayIndex];
+            
+            // Add task type to dailyActivities
+            _dailyActivities[dayName] ??= {};
+            _dailyActivities[dayName]!.add(task.taskType);
+            
+            // Preserve config for the task
+            final configKey = '${dayName}_${task.taskType.name}';
+            if (!_activityConfigs.containsKey(configKey)) {
+              _activityConfigs[configKey] = {
+                'topic': task.topic,
+                'subject': task.subject,
+                if (task.metadata != null) ...task.metadata!,
+              };
+            }
+          }
+        }
+        
+        if (mounted) setState(() {});
+      }
+    } catch (e) {
+      debugPrint('Error loading existing tasks for edit: $e');
+    }
   }
 
   Future<void> _loadExamTypes() async {

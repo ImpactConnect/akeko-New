@@ -503,7 +503,6 @@ ${finalPrompt}`;
     // Enforce output format for 'init' stage per Firestore prompt without altering list content
     if (currentStage === 'init' && typeof llmText === 'string') {
       const introLine = 'For the topic you selected at your level, here are the key study areas you should focus on:';
-      const closingLine = 'Let me know if you want explanations for any of these areas.';
 
       // Remove legacy guidance line if present
       llmText = llmText.replace(/\s*Reply with the number or name of an area to start, or type a different area not listed\.?\s*/i, '').trim();
@@ -514,11 +513,8 @@ ${finalPrompt}`;
         llmText = `${introLine}\n\n${llmText}`.trim();
       }
 
-      // Append closing if missing
-      const hasClosing = llmText.toLowerCase().includes(closingLine.toLowerCase());
-      if (!hasClosing) {
-        llmText = `${llmText}\n\n${closingLine}`.trim();
-      }
+      // NOTE: Removed hardcoded closingLine - the Firestore prompt already includes
+      // "Let me know if you want explanations for any of these areas."
     }
 
     // Ensure the LLM output follows the Firestore prompt format exactly.

@@ -56,13 +56,13 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection> {
           }
         }
         
-        setState(() => _prefsLoaded = true);
+        if (mounted) setState(() => _prefsLoaded = true);
       } else {
-        setState(() => _prefsLoaded = true);
+        if (mounted) setState(() => _prefsLoaded = true);
       }
     } catch (e) {
       debugPrint('[OpportunitiesSection] Error loading preferences: $e');
-      setState(() => _prefsLoaded = true);
+      if (mounted) setState(() => _prefsLoaded = true);
     }
   }
 
