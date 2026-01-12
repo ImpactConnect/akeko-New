@@ -118,6 +118,7 @@ exports.generateStudyInsights = require('./generateStudyInsights').generateStudy
 exports.seedSmartLearningPrompts = require('./seedSmartLearningPrompts').seedSmartLearningPrompts;
 exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
 exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
+exports.updateAccountabilityOnTaskChange = require('./updateAccountability').updateAccountabilityOnTaskChange;
 
 // Learning Gap AI function
 exports.generateLearningGapAnalysis = require('./generateLearningGapAnalysis').generateLearningGapAnalysis;

@@ -37,9 +37,9 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
     _loadData();
   }
 
-  Future<void> _loadData() async {
-    // Skip reload if already loaded (preserves state on back navigation)
-    if (_hasLoadedOnce && !_isLoading) return;
+  Future<void> _loadData({bool forceRefresh = false}) async {
+    // Skip reload if already loaded and NOT forced
+    if (_hasLoadedOnce && !_isLoading && !forceRefresh) return;
     
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -47,13 +47,15 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
     if (mounted) setState(() => _isLoading = true);
 
     try {
-      final plans = await _service.getUserPlans(user.uid);
+      // Use cached plans unless forced
+      final plans = await _service.getUserPlans(user.uid, forceRefresh: forceRefresh);
       
       // Calculate aggregate metrics
       int totalCompleted = 0;
       int totalHours = 0;
       for (final plan in plans) {
-        final summary = await _service.getWeeklySummary(user.uid);
+        // Use cached summary unless forced
+        final summary = await _service.getWeeklySummary(user.uid, forceRefresh: forceRefresh);
         totalCompleted += (summary['tasksCompleted'] as int?) ?? 0;
         totalHours += ((summary['totalStudyMinutes'] as int?) ?? 0) ~/ 60;
       }
@@ -130,9 +132,11 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
   }
 
   Widget _buildContent(ThemeData theme, bool isDark) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return RefreshIndicator(
+      onRefresh: () => _loadData(forceRefresh: true),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
         // Welcome header
         _buildWelcomeHeader(theme, isDark),
         const SizedBox(height: 20),
@@ -163,6 +167,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
         
         const SizedBox(height: 80), // FAB space
       ],
+      ),
     );
   }
 
@@ -170,47 +175,106 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
     final activePlans = _plans.where((p) => p.status == 'active').length;
     
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24), // Increased padding
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [theme.colorScheme.primary, theme.colorScheme.secondary],
+          colors: [
+            theme.colorScheme.primary, 
+            theme.colorScheme.tertiary, // Use tertiary for more vibrant look
+          ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20), // More rounded
+        boxShadow: [
+          BoxShadow(
+            color: theme.colorScheme.primary.withOpacity(0.3),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
-              const SizedBox(width: 12),
-              Text(
-                'Smart Study',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.school_rounded, color: Colors.white, size: 28),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Smart Study Planner',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 22,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'AI-Powered Productivity',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white.withOpacity(0.9),
+                        fontSize: 12,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
           Text(
-            activePlans == 0
-                ? 'Start your learning journey!'
-                : 'You have $activePlans active goal${activePlans > 1 ? 's' : ''}',
-            style: const TextStyle(color: Colors.white70, fontSize: 16),
+            'Your personal AI study companion. Stay organized, track progress, and achieve your academic goals efficiently.',
+            style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.5),
           ),
-          if (activePlans == 0) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.pushNamed(context, AppRoutes.setupPlan).then((_) => _loadData()),
-              icon: const Icon(Icons.add, color: Colors.white),
-              label: const Text('Create Your First Plan', style: TextStyle(color: Colors.white)),
-              style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white54)),
+          const SizedBox(height: 24),
+          if (activePlans == 0)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.pushNamed(context, AppRoutes.setupPlan).then((_) => _loadData()),
+                icon: const Icon(Icons.add_circle, color: Colors.indigo), // Darker text for contrast
+                label: const Text('Create Your First Plan', style: TextStyle(color: Colors.indigo, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.indigo,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  elevation: 0,
+                ),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withOpacity(0.2)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.check_circle_outline, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    'You have $activePlans active goal${activePlans > 1 ? 's' : ''}',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
             ),
-          ],
         ],
       ),
     );

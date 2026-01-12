@@ -115,26 +115,10 @@ class _StudyHeatmapWidgetState extends State<StudyHeatmapWidget> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header & Filter
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                   Row(
-                    children: [
-                      Icon(
-                        Icons.local_fire_department_rounded,
-                        color: Colors.orange.shade400,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        widget.title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
+                  // Filter Dropdown
                   // Filter Dropdown
                   Container(
                     height: 32,

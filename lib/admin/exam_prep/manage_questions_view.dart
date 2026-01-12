@@ -472,11 +472,14 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   late TextEditingController _optionDController;
   late TextEditingController _explanationController;
   late TextEditingController _yearController;
+  late TextEditingController _imageUrlController; // New
+
   String _correctAnswer = 'A';
   String _questionType = 'MCQ';
   String? _mediaUrl;
   Uint8List? _newImageBytes;
   bool _isUploading = false;
+  bool _useUrlInput = false; // New
 
   @override
   void initState() {
@@ -494,6 +497,8 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
     _correctAnswer = widget.data['correct_answer'] ?? 'A';
     _questionType = widget.data['type'] ?? 'MCQ';
     _mediaUrl = widget.data['media_url'];
+    // Initialize controller if URL exists
+    _imageUrlController = TextEditingController(text: _mediaUrl ?? '');
   }
 
   @override
@@ -505,6 +510,7 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
     _optionDController.dispose();
     _explanationController.dispose();
     _yearController.dispose();
+    _imageUrlController.dispose();
     super.dispose();
   }
 
@@ -515,6 +521,7 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
       final bytes = await picked.readAsBytes(); // Web compatible
       setState(() {
         _newImageBytes = bytes;
+        _useUrlInput = false;
       });
     }
   }
@@ -535,6 +542,16 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
         
         await ref.putData(_newImageBytes!, SettableMetadata(contentType: 'image/png'));
         finalMediaUrl = await ref.getDownloadURL();
+      } else if (_useUrlInput && _imageUrlController.text.isNotEmpty) {
+        finalMediaUrl = _imageUrlController.text.trim();
+      } else if (_mediaUrl == null) {
+        // If user cleared the image (reset logic)
+        // If _mediaUrl was null initially, it stays null. 
+        // If it was not null, and they clicked Remove, _mediaUrl became null in setState.
+        // So finalMediaUrl should be null.
+        // But wait, my logic above: String? finalMediaUrl = _mediaUrl;
+        // _mediaUrl IS THE STATE VARIABLE. 
+        // So if they clicked Remove, _mediaUrl is null. finalMediaUrl is null. Correct.
       }
 
       await FirebaseFirestore.instance
@@ -626,30 +643,69 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                           decoration: BoxDecoration(
                             border: Border.all(color: Colors.grey),
                             borderRadius: BorderRadius.circular(8),
+                            color: Colors.grey[100],
                           ),
                           child: _newImageBytes != null
                               ? Image.memory(_newImageBytes!, fit: BoxFit.contain)
-                              : (_mediaUrl != null
-                                  ? Image.network(_mediaUrl!, fit: BoxFit.contain)
-                                  : const Center(child: Icon(Icons.image_not_supported, color: Colors.grey))),
+                              : (_useUrlInput && _imageUrlController.text.isNotEmpty)
+                                  ? Image.network(
+                                      _imageUrlController.text, 
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_,__,___) => const Icon(Icons.broken_image, color: Colors.grey),
+                                    )
+                                  : (_mediaUrl != null
+                                      ? Image.network(_mediaUrl!, fit: BoxFit.contain)
+                                      : const Center(child: Icon(Icons.image_not_supported, color: Colors.grey))),
                         ),
                         const SizedBox(width: 16),
-                        Column(
-                          children: [
-                            FilledButton.icon(
-                              onPressed: _pickImage,
-                              icon: const Icon(Icons.upload),
-                              label: const Text('Upload Image'),
-                            ),
-                            if (_mediaUrl != null || _newImageBytes != null)
-                              TextButton(
-                                onPressed: () => setState(() {
-                                  _mediaUrl = null;
-                                  _newImageBytes = null;
-                                }),
-                                child: const Text('Remove Image', style: TextStyle(color: Colors.red)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  ChoiceChip(
+                                    label: const Text('Upload'),
+                                    selected: !_useUrlInput,
+                                    onSelected: (s) => setState(() => _useUrlInput = false),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    label: const Text('URL'),
+                                    selected: _useUrlInput,
+                                    onSelected: (s) => setState(() => _useUrlInput = true),
+                                  ),
+                                ],
                               ),
-                          ],
+                              const SizedBox(height: 12),
+                              if (_useUrlInput)
+                                TextField(
+                                  controller: _imageUrlController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Image URL',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  onChanged: (v) => setState(() {}),
+                                )
+                              else
+                                FilledButton.icon(
+                                  onPressed: _pickImage,
+                                  icon: const Icon(Icons.upload),
+                                  label: const Text('Upload File'),
+                                ),
+                              const SizedBox(height: 8),
+                              if (_mediaUrl != null || _newImageBytes != null || (_useUrlInput && _imageUrlController.text.isNotEmpty))
+                                TextButton(
+                                  onPressed: () => setState(() {
+                                    _mediaUrl = null;
+                                    _newImageBytes = null;
+                                    _imageUrlController.clear();
+                                  }),
+                                  child: const Text('Remove/Reset Image', style: TextStyle(color: Colors.red)),
+                                ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

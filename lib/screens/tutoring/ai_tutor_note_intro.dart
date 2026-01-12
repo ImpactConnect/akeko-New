@@ -941,9 +941,10 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                       ],
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.center, // Center Column
                       children: [
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.center, // Center Row
                           children: [
                             Container(
                               padding: const EdgeInsets.all(8),
@@ -955,12 +956,15 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                   color: Colors.white, size: 24),
                             ),
                             const SizedBox(width: 12),
-                            const Text(
-                              'Study & Homework Assistant',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                            Flexible( // Fix Overflow
+                              child: const Text(
+                                'Study & Homework Assistant',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
@@ -973,6 +977,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                             color: Colors.white,
                             height: 1.5,
                           ),
+                          textAlign: TextAlign.center, // Center Text
                         ),
                       ],
                     ),

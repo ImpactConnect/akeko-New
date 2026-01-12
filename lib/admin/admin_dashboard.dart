@@ -4,6 +4,7 @@ import 'exam_prep/exam_prep_dashboard.dart';
 import 'mentorship/mentor_applications_view.dart';
 import 'opportunities/opportunities_management_view.dart';
 import 'users/users_management_view.dart';
+import 'cms/manage_carousel_view.dart';
 import 'admin_login_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -21,7 +22,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const UsersManagementView(),
     const MentorApplicationsView(),
     const OpportunitiesManagementView(),
-    const Center(child: Text('Settings (Coming Soon)')),
+    const ManageCarouselView(),
   ];
 
   Future<void> _logout() async {
@@ -121,8 +122,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 label: Text('Scholarships'),
               ),
               NavigationRailDestination(
-                icon: Icon(Icons.settings),
-                label: Text('Settings'),
+                icon: Icon(Icons.view_carousel),
+                label: Text('Carousel'),
               ),
             ],
           ),

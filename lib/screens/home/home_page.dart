@@ -11,6 +11,7 @@ import '../../widgets/home/trending_community.dart';
 import '../../widgets/home/mentor_spotlight.dart';
 import '../../widgets/home/learning_goals_widget.dart';
 import '../../widgets/home/study_heatmap_widget.dart';
+import '../../widgets/home/section_header.dart';
 import '../../services/smart_learning_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -84,11 +85,22 @@ class _HomePageBodyState extends State<HomePageBody> {
               builder: (context, snapshot) {
                 // Always show the heatmap, even if empty (all gray)
                 final activityData = snapshot.data ?? {};
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: StudyHeatmapWidget(
-                    activityData: activityData,
-                  ),
+                return Column(
+                  children: [
+                    SectionHeader(
+                      title: 'Study Consistency',
+                      icon: Icons.local_fire_department_rounded,
+                      iconColor: Colors.orange,
+                      iconBgColor: Colors.orange.withOpacity(0.1),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: StudyHeatmapWidget(
+                        activityData: activityData,
+                        title: 'Study Consistency', // Title is ignored now by widget logic but kept for param
+                      ),
+                    ),
+                  ],
                 );
               },
             ),

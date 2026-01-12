@@ -6,6 +6,7 @@ import '../../services/smart_learning_service.dart';
 import '../../models/study_plan.dart';
 import '../../models/study_task.dart';
 import '../../routes/app_routes.dart';
+import 'package:fl_chart/fl_chart.dart';
 
 /// Enhanced widget with animated multi-plan carousel, progress reports, and action buttons
 class LearningGoalsWidget extends StatefulWidget {
@@ -151,14 +152,22 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
     // Use current plan for countdown text
     final currentPlan = _plans.isNotEmpty ? _plans[_currentPlanIndex] : null;
 
-    // Build task list: Today's pending -> Today's completed -> Next 2 Upcoming
+    // Filter tasks: ONLY pending tasks are shown now
     final todaysPending = _todayTasks.where((t) => !t.isCompleted).toList();
-    final todaysCompleted = _todayTasks.where((t) => t.isCompleted).toList();
+    final todaysCompleted = _todayTasks.where((t) => t.isCompleted).toList(); // Define missing variable
+    // We don't show completed tasks in the list anymore
     
     final displayTasks = [
       ...todaysPending,
-      if (todaysPending.length < 3) ..._upcomingTasks.take(2),
+      if (todaysPending.length < 3) ..._upcomingTasks.take(3 - todaysPending.length),
     ].take(3).toList();
+
+    // Calculate Progress for Doughnut Chart
+    // (Total for today)
+    final totalToday = _todayTasks.length;
+    final completedToday = _todayTasks.where((t) => t.isCompleted).length;
+    // Prevent division by zero
+    final progress = totalToday > 0 ? completedToday / totalToday : 0.0;
 
     return Column(
       children: [
@@ -169,6 +178,50 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
           iconColor: const Color(0xFF10B981),
           iconBgColor: const Color(0xFF10B981).withOpacity(0.15),
           onViewAll: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
+        ),
+        
+        // Progress Bar (Outside Card)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+          child: Row(
+            children: [
+              Text(
+                '$totalToday Goals Set', 
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white70 : Colors.grey.shade700,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 6,
+                    backgroundColor: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      progress < 0.3
+                          ? Colors.red
+                          : progress < 0.7
+                              ? Colors.orange
+                              : Colors.green,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '${(progress * 100).toInt()}% Done',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
         ),
         
         // The Card
@@ -191,7 +244,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
         ),
         child: Column(
           children: [
-            // Header with Animated Countdown Text
+            // Header with Doughnut Chart & Countdown
             if (currentPlan != null)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -211,6 +264,21 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                 ),
                 child: Row(
                   children: [
+                    // Icon instead of Doughnut Chart
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.event,
+                        size: 20,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                    
+                    const SizedBox(width: 12),
 
                     Expanded(
                       child: Column(
@@ -265,22 +333,40 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                      // Section Title
                      Padding(
                        padding: const EdgeInsets.only(bottom: 12),
-                       child: Text(
-                         'My task',
-                         style: TextStyle(
-                           color: isDark ? Colors.white70 : Colors.grey.shade500,
-                           fontSize: 12, 
-                           fontWeight: FontWeight.w600
-                         ),
+                       child: Row(
+                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                         children: [
+                           Text(
+                             'My Tasks', // Fixed typo
+                             style: TextStyle(
+                               color: isDark ? Colors.white70 : Colors.grey.shade500,
+                               fontSize: 12, 
+                               fontWeight: FontWeight.w600
+                             ),
+                           ),
+                           if (totalToday > 0)
+                            Text(
+                              '$completedToday/$totalToday Done',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: isDark ? Colors.white30 : Colors.grey.shade400,
+                              ),
+                            ),
+                         ],
                        ),
                      ),
 
-                   if (displayTasks.isEmpty && todaysCompleted.isNotEmpty)
-                     _buildAllDoneRow(isDark)
+                   if (displayTasks.isEmpty && todaysPending.isEmpty && todaysCompleted.isNotEmpty)
+                     _buildAllDoneRow(isDark) // Use this if everything is done
                    else if (displayTasks.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(16.0),
-                        child: Center(child: Text('No tasks scheduled soon.')),
+                        child: Center(
+                          child: Text(
+                            'You do not have active task for this week, create new task for your plans',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
                       )
                    else
                      ...displayTasks.map((task) {
@@ -290,14 +376,14 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                   
                   const SizedBox(height: 10),
                   
-                  // Action buttons row (View All / New Plan)
+                  // Action buttons row (All Tasks / New Plan)
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
-                          icon: const Icon(Icons.calendar_today, size: 14),
-                          label: const Text('View Calendar', style: TextStyle(fontSize: 12)),
+                          icon: const Icon(Icons.list_alt, size: 14),
+                          label: const Text('All Tasks', style: TextStyle(fontSize: 12)), // Renamed
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 0, horizontal: 8),
                             visualDensity: VisualDensity.compact,

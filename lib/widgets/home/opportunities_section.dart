@@ -248,7 +248,7 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection> {
             title: data['title'] ?? 'Untitled',
             organization: data['organization'] ?? '',
             deadline: deadlineTimestamp,
-            imageUrl: (data['thumbnailUrl'] as String?)?.replaceAll(RegExp(r'https://picsum\.photos/seed/\w+/\d+/\d+'), 'https://placehold.co/200'),
+            imageUrl: (data['thumbnailUrl'] != null && !(data['thumbnailUrl'] as String).contains('picsum.photos')) ? data['thumbnailUrl'] as String : null,
             tags: tags.take(3).toList(),
             isDark: isDark,
             onTap: () {

@@ -8,12 +8,30 @@ import '../models/study_task.dart';
 class SmartLearningService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  // Collection references
+  // Cache storage
+  final Map<String, List<StudyPlan>> _cachedPlans = {};
+  final Map<String, DateTime> _cachedPlansTime = {};
+  final Map<String, List<StudyTask>> _cachedTasks = {};
+  final Map<String, DateTime> _cachedTasksTime = {};
+  
+  // Cache duration
+  static const Duration _cacheDuration = Duration(minutes: 5);
+
   CollectionReference get _plansCollection => _db.collection('study_plans');
   CollectionReference get _tasksCollection => _db.collection('study_tasks');
 
   /// Get the active study plan for a user
   Future<StudyPlan?> getActivePlan(String userId) async {
+    // Check cache first for plans
+    if (_cachedPlans.containsKey(userId)) {
+      final plans = _cachedPlans[userId]!;
+      try {
+        return plans.firstWhere((p) => p.status == 'active');
+      } catch (_) {
+        return null;
+      }
+    }
+    
     final query = await _plansCollection
         .where('userId', isEqualTo: userId)
         .where('status', isEqualTo: 'active')
@@ -25,16 +43,37 @@ class SmartLearningService {
     return StudyPlan.fromFirestore(query.docs.first);
   }
 
-  /// Get all plans for a user (sorted by createdAt client-side to avoid index requirement)
-  Future<List<StudyPlan>> getUserPlans(String userId) async {
+  /// Get all plans for a user with caching
+  Future<List<StudyPlan>> getUserPlans(String userId, {bool forceRefresh = false}) async {
+    // Use cache if available and fresh
+    if (!forceRefresh && 
+        _cachedPlans.containsKey(userId) && 
+        _cachedPlansTime[userId] != null &&
+        DateTime.now().difference(_cachedPlansTime[userId]!) < _cacheDuration) {
+      return _cachedPlans[userId]!;
+    }
+
     final query = await _plansCollection
         .where('userId', isEqualTo: userId)
         .get();
 
     final plans = query.docs.map((doc) => StudyPlan.fromFirestore(doc)).toList();
-    // Sort client-side to avoid composite index requirement
+    // Sort client-side
     plans.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    
+    // Update cache
+    _cachedPlans[userId] = plans;
+    _cachedPlansTime[userId] = DateTime.now();
+    
     return plans;
+  }
+
+  /// Invalidate cache (call this when modifying plans/tasks)
+  void invalidateCache(String userId) {
+    _cachedPlans.remove(userId);
+    _cachedPlansTime.remove(userId);
+    _cachedTasks.remove(userId);
+    _cachedTasksTime.remove(userId);
   }
 
   /// Get a specific plan by ID
@@ -328,7 +367,15 @@ class SmartLearningService {
   }
 
   /// Get today's tasks for a user
-  Future<List<StudyTask>> getTodaysTasks(String userId) async {
+  Future<List<StudyTask>> getTodaysTasks(String userId, {bool forceRefresh = false}) async {
+    // Check cache
+    if (!forceRefresh && 
+        _cachedTasks.containsKey(userId) && 
+        _cachedTasksTime[userId] != null &&
+        DateTime.now().difference(_cachedTasksTime[userId]!) < _cacheDuration) {
+      return _cachedTasks[userId]!;
+    }
+
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
     final todayEnd = todayStart.add(const Duration(days: 1));
@@ -340,8 +387,14 @@ class SmartLearningService {
         .orderBy('date')
         .orderBy('order')
         .get();
+        
+    final tasks = query.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
+    
+    // Update cache
+    _cachedTasks[userId] = tasks;
+    _cachedTasksTime[userId] = DateTime.now();
 
-    return query.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
+    return tasks;
   }
 
   /// Get tasks for a specific date range, optionally filtered by planId
@@ -368,6 +421,7 @@ class SmartLearningService {
   /// Mark a task as completed
   Future<void> markTaskComplete({
     required String taskId,
+    String? userId, // Add userId for cache invalidation
     int? score,
     int? totalQuestions,
     String? sessionId,
@@ -379,17 +433,32 @@ class SmartLearningService {
       if (totalQuestions != null) 'totalQuestions': totalQuestions,
       if (sessionId != null) 'sessionId': sessionId,
     });
+    
+    if (userId != null) invalidateCache(userId);
   }
 
   /// Skip a task
-  Future<void> skipTask(String taskId) async {
+  Future<void> skipTask(String taskId, {String? userId}) async {
     await _tasksCollection.doc(taskId).update({
       'status': 'skipped',
     });
+    if (userId != null) invalidateCache(userId);
   }
 
+  // Cache for weekly summary
+  final Map<String, Map<String, dynamic>> _cachedSummary = {};
+  final Map<String, DateTime> _cachedSummaryTime = {};
+
   /// Get weekly summary statistics
-  Future<Map<String, dynamic>> getWeeklySummary(String userId) async {
+  Future<Map<String, dynamic>> getWeeklySummary(String userId, {bool forceRefresh = false}) async {
+    // Check cache
+    if (!forceRefresh && 
+        _cachedSummary.containsKey(userId) && 
+        _cachedSummaryTime[userId] != null &&
+        DateTime.now().difference(_cachedSummaryTime[userId]!) < _cacheDuration) {
+      return _cachedSummary[userId]!;
+    }
+
     final plan = await getActivePlan(userId);
     if (plan == null) {
       return {
@@ -430,7 +499,7 @@ class SmartLearningService {
       }
     }
 
-    return {
+    final result = {
       'hasActivePlan': true,
       'planId': plan.id,
       'examType': plan.examType,
@@ -444,6 +513,12 @@ class SmartLearningService {
       'totalStudyMinutes': totalMinutes,
       'subjectStats': subjectStats,
     };
+
+    // Update cache
+    _cachedSummary[userId] = result;
+    _cachedSummaryTime[userId] = DateTime.now();
+
+    return result;
   }
 
   /// Get learning insights/notifications for homepage widget
@@ -908,21 +983,17 @@ class SmartLearningService {
           final lastRecommendation = data?['lastRecommendation'];
           final lastRecommendationAt = data?['lastRecommendationAt'];
           
-          if (lastRecommendation != null && lastRecommendationAt != null) {
-            final generatedAt = (lastRecommendationAt as Timestamp).toDate();
-            final age = DateTime.now().difference(generatedAt);
-            
-            // If cache is fresh, return it
-            if (age.inHours < _recommendationCacheTTLHours) {
-              print('[SmartLearning] Using cached recommendation (age: ${age.inMinutes} min)');
-              return Map<String, dynamic>.from(lastRecommendation);
-            }
-            print('[SmartLearning] Cache stale (age: ${age.inHours}h), regenerating...');
+          if (lastRecommendation != null) {
+            // Updated logic: Always use cached recommendation if available.
+            // Changes are now pushed by backend triggers (onTaskUpdate, etc.)
+            print('[SmartLearning] Using cached recommendation (persisted)');
+            return Map<String, dynamic>.from(lastRecommendation);
           }
         }
       }
       
-      // No cache or stale - generate new recommendation
+      // No recent cache - generate new recommendation
+      print('[SmartLearning] No cached recommendation found, generating new...');
       return await getRecommendation(userId);
     } catch (e) {
       print('[SmartLearning] Error in getSmartRecommendation: $e');
