@@ -109,6 +109,37 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   bool _isAudioPlayerVisible = false;
   int _prevMsgCount = 0;
 
+  void _showSubscriptionDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Insufficient Credits'),
+        content: const Text(
+            'You have used all your free AI credits. Please upgrade to continue using the Tutor, Exam Prep, and Resume tools.'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pop(context); // Exit chat
+            },
+            child: const Text('Maybe Later'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              // Navigate to subscription page (ToDo: Implement Payments)
+              ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Payment System Coming Soon!')));
+            },
+            icon: const Icon(Icons.star),
+            label: const Text('Upgrade to Pro'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -402,8 +433,13 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             } else if (resp.statusCode != 200 && _awaitingAI) {
                // Handle non-200 errors explicitly
                if (mounted) {
-                 // Trigger fallback instead of just snackbar
-                 _triggerFallbackMessage('init_error');
+                 if (resp.statusCode == 402) {
+                   setState(() => _awaitingAI = false);
+                   _showSubscriptionDialog();
+                 } else {
+                   // Trigger fallback instead of just snackbar
+                   _triggerFallbackMessage('init_error');
+                 }
                }
             }
           } catch (e) {
@@ -684,8 +720,14 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         } else if (resp.statusCode != 200 && _awaitingAI) {
              // Handle explicit server errors
              if (mounted) {
-               // Trigger fallback for actual server errors
-               _triggerFallbackMessage('server_error_${resp.statusCode}');
+               if (resp.statusCode == 402) {
+                 // Insufficient Credits
+                 setState(() => _awaitingAI = false);
+                 _showSubscriptionDialog();
+               } else {
+                 // Trigger fallback for other server errors
+                 _triggerFallbackMessage('server_error_${resp.statusCode}');
+               }
              }
         }
       } catch (e) {

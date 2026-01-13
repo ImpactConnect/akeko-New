@@ -11,6 +11,7 @@ import '../../widgets/common/gradient_scaffold.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:flutter_markdown/flutter_markdown.dart'; // Add markdown support
 
 class ExamPrepSummaryPage extends StatefulWidget {
   const ExamPrepSummaryPage({super.key});
@@ -40,6 +41,124 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   String? _weaknessTestTopic;
   String? _weaknessTestSubject;
   bool _isWeaknessTest = false;
+  
+  // Batch Evaluation
+  bool _evaluating = false;
+  bool _evaluationComplete = false;
+  Map<String, dynamic>? _theoryEvaluation; // Holds detailed per-question results
+
+  /// Check if this is a Standard Exam Theory session
+  bool get _isStandardTheory {
+    final standardExams = ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'];
+    return _examType != null &&
+        standardExams.any((e) => _examType!.toUpperCase().contains(e)) &&
+        _questionType?.toUpperCase() == 'THEORY';
+  }
+
+  Future<void> _evaluateBatchAnswers() async {
+    if (_evaluating || _answers.isEmpty) return;
+    setState(() => _evaluating = true);
+
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+      final sessionId = _sessionId ?? '';
+
+      if (_isStandardTheory) {
+        // Use the new Cloud Function for comprehensive grading
+        final result = await _ai.evaluateTheoryExam(
+          sessionId: sessionId,
+          uid: uid,
+          answers: _answers,
+          subject: _subject,
+          examType: _examType,
+        );
+        
+        if (result.isNotEmpty && result['questions'] != null) {
+          setState(() {
+            _theoryEvaluation = result;
+            _evaluating = false;
+            _evaluationComplete = true;
+          });
+          
+          // Save evaluation result
+          if (sessionId.isNotEmpty && uid.isNotEmpty) {
+            await _service.saveSessionData(
+              sessionId: sessionId,
+              uid: uid,
+              answers: _answers,
+            );
+          }
+          return;
+        }
+      }
+
+      // Fallback: Old per-answer evaluation logic (for MCQ or non-standard)
+      int gradedCount = 0;
+      for (int i = 0; i < _answers.length; i++) {
+        final ans = _answers[i];
+        
+        if (ans['isCorrect'] != null && ans['ai_feedback'] != null) continue;
+        if (ans['isCorrect'] == true) continue;
+        
+        if (ans['ai_feedback'] == null) {
+          final qText = ans['question']?.toString() ?? '';
+          final sAnswer = ans['student_answer']?.toString() ?? '';
+          if (qText.isEmpty || sAnswer.isEmpty) continue;
+
+          final passage = ans['passage']?.toString();
+          final imageUrl = ans['image_url']?.toString();
+          String contextQ = qText;
+          if (ans['sub_questions'] != null) {
+            final subs = (ans['sub_questions'] as List);
+            final subContext = subs.map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}").join('\n');
+            contextQ = "$qText\n\nReference Sub-Questions:\n$subContext";
+            if (ans['question_part'] != null) {
+              contextQ = "Focus on Part ${ans['question_part']}\n$contextQ";
+            }
+          }
+
+          final feedback = await _ai.evaluateAnswer(
+            uid: uid,
+            sessionId: sessionId,
+            question: contextQ,
+            options: const [],
+            correctOption: ans['correct_option']?.toString(),
+            studentAnswer: sAnswer,
+            subject: _subject,
+            examType: _examType ?? _mode,
+            passage: passage,
+            imageUrl: imageUrl,
+          );
+          
+          if (feedback.isNotEmpty) {
+            _answers[i]['ai_feedback'] = feedback;
+            _answers[i]['isCorrect'] = (feedback['is_correct'] == true);
+            gradedCount++;
+          }
+        }
+      }
+      
+      if (gradedCount > 0 && sessionId.isNotEmpty && uid.isNotEmpty) {
+        await _service.saveSessionData(
+          sessionId: sessionId,
+          uid: uid,
+          answers: _answers,
+        );
+        await _runAnalysis();
+      }
+      
+    } catch (e) {
+      debugPrint('Error evaluating answers: $e');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error grading answers: $e')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _evaluating = false;
+          _evaluationComplete = true;
+        });
+      }
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -88,15 +207,22 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
           _networkError =
               'Unable to connect, Please check your connection and try again';
         }
-        final raw = (data?['answers'] as List?) ?? const [];
-        final loaded = raw
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-        if (loaded.isNotEmpty) {
-          _answers = loaded;
-          debugPrint(
-            '[Summary] loaded answers from firestore by sessionId: ${_answers.length}',
-          );
+        if (data != null) {
+          final raw = (data['answers'] as List?) ?? const [];
+          final loaded = raw
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          if (loaded.isNotEmpty) {
+            _answers = loaded;
+            debugPrint(
+              '[Summary] loaded answers from firestore by sessionId: ${_answers.length}',
+            );
+          }
+          if (data['theory_evaluation'] != null) {
+            _theoryEvaluation = Map<String, dynamic>.from(data['theory_evaluation'] as Map);
+            _evaluationComplete = true;
+            debugPrint('[Summary] Loaded theory evaluation from Firestore');
+          }
         }
       } else {
         // Fallback: use latest session for current user
@@ -127,8 +253,10 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
               debugPrint(
                 '[Summary] loaded answers from latest session: ${_answers.length}',
               );
-            } else {
-              debugPrint('[Summary] latest session has no answers');
+            }
+            if (latest['theory_evaluation'] != null) {
+              _theoryEvaluation = Map<String, dynamic>.from(latest['theory_evaluation'] as Map);
+              _evaluationComplete = true;
             }
           } else {
             debugPrint('[Summary] no latest session found for user');
@@ -455,6 +583,267 @@ Return JSON:
                         ),
                       ],
                     ),
+                  const SizedBox(height: 16),
+
+                  // BATCH EVALUATION UI
+                  if (_evaluating)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: 12),
+                            Text('Evaluating your answers with AI... This may take a moment.'),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_answers.any((a) => a['ai_feedback'] == null && (a['isCorrect'] == null || a['isCorrect'] == false) && _questionType != 'MCQ') && _theoryEvaluation == null)
+                     // Check if we have ungraded theory (Non-Standard)
+                     Card(
+                       color: Theme.of(context).colorScheme.primaryContainer,
+                       child: Padding(
+                         padding: const EdgeInsets.all(16.0),
+                         child: Column(
+                            children: [
+                              Text(
+                                _isStandardTheory ? "Ready to grade your theory answers?" : "You have ungraded theory questions.",
+                                style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onPrimaryContainer),
+                              ),
+                              const SizedBox(height: 8),
+                              FilledButton.icon(
+                                onPressed: _evaluateBatchAnswers,
+                                icon: const Icon(Icons.auto_awesome),
+                                label: Text(_isStandardTheory ? "Evaluate My Answers" : "Evaluate My Answers"),
+                              ),
+                            ],
+                         ),
+                       ),
+                     ),
+
+                  const SizedBox(height: 16),
+
+                  // STANDARD THEORY EVALUATION RESULTS
+                  if (_theoryEvaluation != null) ...[
+                    // Overall Score Card (Percentage)
+                    Card(
+                      elevation: 4,
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Text('Overall Score', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer)),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${_theoryEvaluation!['percentage'] ?? 0}%',
+                              style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: Theme.of(context).colorScheme.onPrimaryContainer,
+                              ),
+                            ),
+                            Text(
+                              '${_theoryEvaluation!['total_score'] ?? 0} / ${_theoryEvaluation!['max_total'] ?? 100}',
+                              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer.withOpacity(0.7)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    
+                    // Overall Feedback
+                    if (_theoryEvaluation!['overall_feedback'] != null)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('AI Feedback', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 8),
+                              MarkdownBody(data: _theoryEvaluation!['overall_feedback'].toString()),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                    
+                    // Per-Question Breakdown
+                    Text('Question Breakdown', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    ...((_theoryEvaluation!['questions'] as List?) ?? []).map((q) {
+                      final qMap = q as Map<String, dynamic>;
+                      final questionIndex = qMap['question_index'] ?? 0;
+                      final score = qMap['score'] ?? 0;
+                      final maxScore = qMap['max_score'] ?? 5;
+                      final correctPoints = (qMap['correct_points'] as List?) ?? [];
+                      final incorrectPoints = (qMap['incorrect_points'] as List?) ?? [];
+                      final feedback = qMap['feedback']?.toString() ?? '';
+                      
+                      final questionText = questionIndex < _answers.length 
+                          ? _answers[questionIndex]['question']?.toString() ?? 'Question ${questionIndex + 1}'
+                          : 'Question ${questionIndex + 1}';
+                      
+                      return Card(
+                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        child: ExpansionTile(
+                          title: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: score >= maxScore * 0.7 ? Colors.green : (score >= maxScore * 0.4 ? Colors.orange : Colors.red),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text('$score/$maxScore', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(child: Text('Q${questionIndex + 1}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                            ],
+                          ),
+                          subtitle: Text(questionText.length > 60 ? '${questionText.substring(0, 60)}...' : questionText, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (correctPoints.isNotEmpty) ...[
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.check_circle, color: Colors.green, size: 18),
+                                        const SizedBox(width: 8),
+                                        Text('Correct Points', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green[700])),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    ...correctPoints.map((p) => Padding(
+                                      padding: const EdgeInsets.only(left: 26, bottom: 4),
+                                      child: Text('• $p', style: const TextStyle(color: Colors.green)),
+                                    )),
+                                    const SizedBox(height: 12),
+                                  ],
+                                  if (incorrectPoints.isNotEmpty) ...[
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.cancel, color: Colors.red, size: 18),
+                                        const SizedBox(width: 8),
+                                        Text('Needs Improvement', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red[700])),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    ...incorrectPoints.map((p) => Padding(
+                                      padding: const EdgeInsets.only(left: 26, bottom: 4),
+                                      child: Text('• $p', style: const TextStyle(color: Colors.red)),
+                                    )),
+                                    const SizedBox(height: 12),
+                                  ],
+                                  if (feedback.isNotEmpty) ...[
+                                    const Divider(),
+                                    const SizedBox(height: 8),
+                                    MarkdownBody(data: feedback),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                    const SizedBox(height: 16),
+                    
+                    // Weaknesses Section
+                    if ((_theoryEvaluation!['weaknesses'] as List?)?.isNotEmpty ?? false)
+                      Card(
+                        color: Colors.red.withOpacity(0.1),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.warning_amber_rounded, color: Colors.red[700]),
+                                  const SizedBox(width: 8),
+                                  Text('Areas to Improve', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.red[700])),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              ...((_theoryEvaluation!['weaknesses'] as List?) ?? []).map((w) => Padding(
+                                padding: const EdgeInsets.only(left: 32, bottom: 4),
+                                child: Text('• $w'),
+                              )),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+
+                  const SizedBox(height: 16),
+                  
+                  // DETAILED REVIEW SECTION
+                  if (_answers.any((a) => a['ai_feedback'] != null))
+                    ExpansionTile(
+                      title: const Text("Detailed Answer Review", style: TextStyle(fontWeight: FontWeight.bold)),
+                      initiallyExpanded: _evaluationComplete,
+                      children: _answers.map((ans) {
+                         final feedback = ans['ai_feedback'] as Map<String, dynamic>?;
+                         if (feedback == null) return const SizedBox.shrink();
+                         
+                         final isCorrect = feedback['is_correct'] == true;
+                         final explanation = feedback['explanation'] ?? '';
+                         final improvement = feedback['improvement'];
+                         
+                         return Card(
+                           margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                           child: Padding(
+                             padding: const EdgeInsets.all(12),
+                             child: Column(
+                               crossAxisAlignment: CrossAxisAlignment.start,
+                               children: [
+                                 Text("Question:", style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+                                 Text(ans['question'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                                 const SizedBox(height: 8),
+                                 Text("Your Answer:", style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+                                 Text(ans['student_answer'].toString()),
+                                 const SizedBox(height: 8),
+                                 Container(
+                                   padding: const EdgeInsets.all(8),
+                                   decoration: BoxDecoration(
+                                     color: isCorrect ? Colors.green.withOpacity(0.1) : Colors.red.withOpacity(0.1),
+                                     borderRadius: BorderRadius.circular(8),
+                                     border: Border.all(color: isCorrect ? Colors.green : Colors.red),
+                                   ),
+                                   child: Column(
+                                     crossAxisAlignment: CrossAxisAlignment.start,
+                                     children: [
+                                       Row(
+                                         children: [
+                                           Icon(isCorrect ? Icons.check_circle : Icons.cancel, color: isCorrect ? Colors.green : Colors.red, size: 16),
+                                           const SizedBox(width: 8),
+                                           Text(isCorrect ? "Correct" : "Needs Improvement", style: TextStyle(fontWeight: FontWeight.bold, color: isCorrect ? Colors.green : Colors.red)),
+                                         ],
+                                       ),
+                                       const SizedBox(height: 4),
+                                       MarkdownBody(data: explanation.toString()),
+                                       if (!isCorrect && improvement != null) ...[
+                                          const Divider(),
+                                          Text("Improvement Tip:", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber[800])),
+                                          MarkdownBody(data: improvement.toString()),
+                                       ]
+                                     ],
+                                   ),
+                                 ),
+                               ],
+                             ),
+                           ),
+                         );
+                      }).toList(),
+                    ),
+                    
                   const SizedBox(height: 12),
                   Card(
                     elevation: 3,

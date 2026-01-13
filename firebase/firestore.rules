@@ -577,13 +577,13 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Past Questions - Questions ingested from PDFs (read by app, written by Cloud Functions)
+    // Past Questions - Questions ingested from PDFs (read by app, written by Cloud Functions OR Admins)
     match /past_questions/{examType}/{subject}/{questionId} {
       // Authenticated users can read questions
       allow read: if isSignedIn();
       
-      // Only Cloud Functions (Admin SDK) can write questions
-      allow create, update, delete: if false;
+      // Admins can write questions (for manual entry)
+      allow create, update, delete: if isAdmin();
     }
   }
 }

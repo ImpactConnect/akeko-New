@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../providers/theme_provider.dart';
 import '../../routes/app_routes.dart';
 
@@ -25,6 +26,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   bool _wifiOnlyDownload = true;
   double _textScaleFactor = 1.0;
   String _selectedLanguage = 'English (US)';
+  
+  // ignore: unused_field
+  final _db = FirebaseFirestore.instance;
 
   @override
   void initState() {
@@ -111,6 +115,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            
+            // Subscription Section
+            _buildSubscriptionSection(user.uid, isDark, colors),
             const SizedBox(height: 16),
           ],
 
@@ -257,6 +265,113 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               ),
             ),
           const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubscriptionSection(String userId, bool isDark, ColorScheme colors) {
+    return StreamBuilder<DocumentSnapshot>(
+      stream: _db.collection('users').doc(userId).snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox.shrink();
+
+        final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+        final credits = data['ai_credits'] ?? 0;
+        final isUnlimited = data['ai_unlimited'] == true;
+
+        return _SettingsSection(
+          title: 'Subscription',
+          isDark: isDark,
+          children: [
+            _SettingsTile(
+              icon: Icons.auto_awesome,
+              title: 'AI Access Plan',
+              subtitle: isUnlimited ? 'Pro Plan Active' : '$credits Credits Remaining',
+              colors: colors,
+              isDark: isDark,
+              onTap: () => _showUpgradeDialog(context, isUnlimited),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isUnlimited ? Colors.amber.withOpacity(0.2) : colors.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isUnlimited ? Colors.amber : colors.primary.withOpacity(0.3),
+                  ),
+                ),
+                child: Text(
+                  isUnlimited ? 'PRO' : '$credits CR',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: isUnlimited ? Colors.amber[800] : colors.primary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showUpgradeDialog(BuildContext context, bool isUnlimited) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isUnlimited ? 'You are a Pro!' : 'Upgrade to Pro'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(isUnlimited 
+              ? 'You have unlimited access to all AI features.' 
+              : 'Get unlimited access to all AI features:'),
+            const SizedBox(height: 12),
+            if (!isUnlimited) ...[
+              const ListTile(
+                leading: Icon(Icons.check_circle, color: Colors.green),
+                title: Text('Unlimited AI Tutor Chat'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const ListTile(
+                leading: Icon(Icons.check_circle, color: Colors.green),
+                title: Text('Unlimited Resume Audits'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const ListTile(
+                leading: Icon(Icons.check_circle, color: Colors.green),
+                title: Text('Unlimited Exam Calculations'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Only \$9.99/month',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ] else
+              const Text('Enjoy your learning journey without limits!'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          if (!isUnlimited)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Payment System integration coming soon!')),
+                );
+              },
+              child: const Text('Subscribe Now'),
+            ),
         ],
       ),
     );

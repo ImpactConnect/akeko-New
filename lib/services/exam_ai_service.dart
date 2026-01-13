@@ -183,6 +183,43 @@ class ExamAIService {
     };
   }
 
+  /// Evaluate all theory answers in batch (Standard Exam)
+  Future<Map<String, dynamic>> evaluateTheoryExam({
+    required String sessionId,
+    required String uid,
+    required List<Map<String, dynamic>> answers,
+    String? subject,
+    String? examType,
+  }) async {
+    try {
+      debugPrint('[ExamAI] Calling evaluateTheoryExam for session $sessionId...');
+      final callable = FirebaseFunctions.instance.httpsCallable('evaluateTheoryExam');
+      final result = await callable.call({
+        'sessionId': sessionId,
+        'uid': uid,
+        'answers': answers,
+        'subject': subject,
+        'examType': examType,
+      });
+      final data = result.data;
+      if (data is Map) {
+        debugPrint('[ExamAI] Theory evaluation complete: ${data.keys}');
+        return Map<String, dynamic>.from(data);
+      }
+    } catch (e, stack) {
+      debugPrint('[ExamAI] evaluateTheoryExam failed: $e');
+      debugPrint('[ExamAI] Stack: $stack');
+    }
+    return {
+      'questions': const [],
+      'total_score': 0,
+      'max_total': 100,
+      'percentage': 0,
+      'overall_feedback': 'Evaluation failed. Please try again.',
+      'weaknesses': const [],
+    };
+  }
+
   Future<Map<String, dynamic>> predictCorrectAnswer({
     required String question,
     required List<String> options,

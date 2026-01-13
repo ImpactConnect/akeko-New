@@ -66,6 +66,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   bool _isLoading = false;
   bool _savedQuestionsOnce = false;
   final TextEditingController _theoryController = TextEditingController();
+  final TextEditingController _partController = TextEditingController(); // New: for specifying 1a, 1b etc
   
   // Passage display state
   bool _passageExpanded = false;
@@ -75,6 +76,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   Timer? _examTimer;
   int _remainingSeconds = 0;
   bool _timerWarningShown = false;
+
+  // Temporary storage for sub-question inputs
+  final Map<String, String> _subQuestionTextInputs = {};
 
   // Question grid tracking
   final Set<int> _answeredIndices = {};
@@ -652,8 +656,15 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Passage card (if question has a comprehension passage)
-                  if (current['passage'] != null && (current['passage'] as String).isNotEmpty)
-                    _buildPassageCard(current['passage'] as String, current['passage_id']),
+                  Builder(
+                    builder: (context) {
+                      final passage = current['section_text'] as String? ?? current['passage'] as String? ?? '';
+                      if (passage.isNotEmpty) {
+                        return _buildPassageCard(passage, current['passage_id']);
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
                   
                   // Question card
                   Card(
@@ -686,7 +697,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                   ),
                   
                   // Hints and Teach Me This buttons (before options, visible only in non-exam mode)
-                  if (!isExamMode)
+                  // HIDE for structured questions (sub_questions exist) - they have their own buttons
+                  if (!isExamMode && (current['sub_questions'] == null || (current['sub_questions'] as List).isEmpty))
                     Padding(
                       padding: const EdgeInsets.only(top: 12, bottom: 8),
                       child: Row(
@@ -725,40 +737,54 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                   const SizedBox(height: 16),
                   
                   // Options
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (!isTheory)
-                            ...opts.map(
-                              (o) => RadioListTile<String>(
-                                title: _buildRichContent(stripOptionPrefix(o)),
-                                value: o,
-                                groupValue: selectedOption,
-                                onChanged: (v) =>
-                                    setState(() => selectedOption = v),
+                  if (current['sub_questions'] != null && (current['sub_questions'] as List).isNotEmpty)
+                    _buildTheorySubQuestions(current, isExamMode)
+                  else
+                    Card(
+                      elevation: 3,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!isTheory)
+                              ...opts.map(
+                                (o) => RadioListTile<String>(
+                                  title: _buildRichContent(stripOptionPrefix(o)),
+                                  value: o,
+                                  groupValue: selectedOption,
+                                  onChanged: (v) =>
+                                      setState(() => selectedOption = v),
+                                ),
+                              )
+                            else ...[
+                              TextField(
+                                controller: _partController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Question Part (optional)',
+                                  hintText: 'e.g., 1a, 1b',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
                               ),
-                            )
-                          else
-                            TextField(
-                              controller: _theoryController,
-                              minLines: 4,
-                              maxLines: 10,
-                              decoration: const InputDecoration(
-                                hintText: 'Write your answer here...',
-                                border: OutlineInputBorder(),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _theoryController,
+                                minLines: 4,
+                                maxLines: 10,
+                                decoration: const InputDecoration(
+                                  hintText: 'Write your answer here...',
+                                  border: OutlineInputBorder(),
+                                ),
                               ),
-                            ),
-                        ],
+                            ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                   
                   const SizedBox(height: 24),
                   Row(
@@ -771,6 +797,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               setState(() {
                                 index = (index - 1).clamp(0, totalCount - 1);
                                 selectedOption = null;
+                                _theoryController.clear(); // Reset text field
+                                _partController.clear(); // Reset part field
                                 // Restore answer if available (logic omitted for brevity)
                               });
                             },
@@ -855,7 +883,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               }
                             }
                             // Theory practice: evaluate and show feedback
-                            if (!isExamMode && isTheory && _theoryController.text.trim().isNotEmpty) {
+                            // SKIP for Standard Exams (deferred to summary)
+                            final isStandard = widget.exam != null && 
+                                ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'].any((e) => widget.exam!.toUpperCase().contains(e));
+                            
+                            if (!isExamMode && isTheory && _theoryController.text.trim().isNotEmpty && !isStandard) {
                               final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
                               final sessionId = widget.sessionId ?? '';
                               setState(() => _busy = true);
@@ -865,7 +897,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 question: (current['question'] ?? current['q'] ?? '').toString(),
                                 options: const [],
                                 correctOption: null,
-                                studentAnswer: _theoryController.text.trim(),
+                                studentAnswer: _partController.text.trim().isNotEmpty
+                                    ? 'Part ${_partController.text.trim()}: ${_theoryController.text.trim()}'
+                                    : _theoryController.text.trim(),
                                 subject: widget.subject,
                                 examType: widget.exam,
                                 passage: current['passage'] as String?,
@@ -874,10 +908,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               );
                               if (mounted) setState(() => _busy = false);
                               final isCorrect = (feedback?['is_correct'] == true);
-                              final isLast = (index + 1 >= totalCount);
-                              final alreadyRetried = _retried[index] == true;
-                              
-                              if (!mounted) return;
+                              // ... dialog logic ...
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => AlertDialog(
@@ -892,7 +923,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                     ].join('\n')),
                                   ),
                                   actions: [
-                                    if (!isCorrect && !alreadyRetried)
+                                    if (!isCorrect && !(_retried[index] == true))
                                       TextButton(
                                         onPressed: () {
                                           _retried[index] = true;
@@ -922,16 +953,28 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 (currentAns != null && selectedOption == currentAns);
                             
                             // Record FINAL answer only once
+                            final studentAnswerText = isTheory
+                                ? (_partController.text.trim().isNotEmpty 
+                                    ? 'Part ${_partController.text.trim()}: ${_theoryController.text.trim()}'
+                                    : _theoryController.text.trim())
+                                : selectedOption;
+
                             final entry = {
                               'question': (current['question'] ?? current['q'])
                                   .toString(),
                               'options': opts,
                               'correct_option': currentAns,
-                              'student_answer': isTheory
-                                  ? _theoryController.text.trim()
-                                  : selectedOption,
+                              'student_answer': studentAnswerText,
+                              if (isTheory && _partController.text.isNotEmpty) 'question_part': _partController.text.trim(),
+                              if (isTheory && _subQuestionTextInputs.isNotEmpty) 'sub_answers': Map<String, dynamic>.from(_subQuestionTextInputs),
                               'isCorrect': isAnswerCorrect,
                               if (feedback != null) 'ai_feedback': feedback,
+                              // Save full question context for batch evaluation
+                              if (isTheory) ...{
+                                'passage': current['passage'],
+                                'image_url': mediaUrl,
+                                'sub_questions': current['sub_questions'], 
+                              },
                             };
                             if (_answers.length > index) {
                               _answers[index] = entry;
@@ -1013,6 +1056,160 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildTheorySubQuestions(Map<String, dynamic> current, bool isExamMode) {
+    // Safely cast the list
+    final List<dynamic> rawList = current['sub_questions'] is List ? current['sub_questions'] : [];
+    // Ensure we handle mixed types by explicitly casting to Map if possible
+    final subQuestions = rawList.map((e) {
+      if (e is Map) {
+        return Map<String, dynamic>.from(e);
+      }
+      return <String, dynamic>{};
+    }).toList();
+    
+    return Column(
+      children: subQuestions.map((sub) {
+        final label = sub['label'] ?? '';
+        final text = sub['text'] ?? '';
+        final imageUrl = sub['image_url'];
+        final answer = sub['answer']; // Model answer
+        final id = sub['id'] ?? label; // Use label as fallback ID if needed
+        
+        return Card(
+           margin: const EdgeInsets.only(bottom: 16),
+           elevation: 2,
+           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+           child: Padding(
+             padding: const EdgeInsets.all(12),
+             child: Column(
+               crossAxisAlignment: CrossAxisAlignment.start,
+               children: [
+                 Row(
+                   crossAxisAlignment: CrossAxisAlignment.start,
+                   children: [
+                     if (label.isNotEmpty) 
+                       Padding(
+                         padding: const EdgeInsets.only(right: 8, top: 2),
+                         child: Text('$label.', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                       ),
+                     Expanded(
+                       child: _buildRichContent(text, style: Theme.of(context).textTheme.bodyLarge),
+                     ),
+                   ],
+                 ),
+                 if (imageUrl != null && imageUrl.toString().isNotEmpty) ...[
+                   const SizedBox(height: 12),
+                   Center(child: ZoomableImageWidget(imageUrl: imageUrl, maxHeight: 200)),
+                 ],
+                 const SizedBox(height: 12),
+                 // Input Field
+                 TextFormField(
+                   key: ValueKey(id),
+                   initialValue: _subQuestionTextInputs[id.toString()],
+                   decoration: InputDecoration(
+                     hintText: 'Type your answer here...',
+                     filled: true,
+                     fillColor: Colors.grey[50], // Use a Safe color or Theme specific
+                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                     isDense: true,
+                   ),
+                   maxLines: 3,
+                   onChanged: (val) {
+                     _subQuestionTextInputs[id.toString()] = val;
+                   },
+                 ),
+                 
+                 // AI Buttons for each sub-question
+                 if (!isExamMode) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          ),
+                          onPressed: () async {
+                              setState(() => _busy = true);
+                              final mainQ = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
+                              
+                              // Build context including ALL sub-questions to handle references like "See 1a"
+                              final allSubContext = subQuestions.map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}").join('\n');
+                              
+                              final fullContext = "Focus on Sub-Question: $label\n$text\n\nMain Question Context:\n$mainQ\n\nAll Sub-Questions:\n$allSubContext";
+                              
+                              final res = await _ai.explainQuestion(
+                                question: fullContext,
+                                subject: widget.subject,
+                                options: const [], 
+                                passage: current['passage'] as String?,
+                                imageUrl: imageUrl != null && imageUrl.toString().isNotEmpty ? imageUrl.toString() : (current['media_url'] as String?),
+                              );
+                              if (mounted) setState(() => _busy = false);
+                              if (!mounted) return;
+                              _showMarkdownDialog(
+                                context: context,
+                                title: ' Hints ($label)',
+                                text: res,
+                              );
+                          },
+                          icon: const Icon(Icons.tips_and_updates, size: 16),
+                          label: const Text('Hints', style: TextStyle(fontSize: 12)),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          ),
+                          onPressed: _busy ? null : () {
+                             final mainQ = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
+                             final fullContext = "Sub-Question ID: $label\nSub-Question Text: $text\n\nContext from Main Question:\n$mainQ\n\nAll Sub-Questions:\n${subQuestions.map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}").join('\n')}";
+                             
+                             // Merge data to ensure we pass the correct specific image if available
+                             final combinedData = Map<String, dynamic>.from(current);
+                             if (imageUrl != null && imageUrl.toString().isNotEmpty) {
+                               combinedData['image_url'] = imageUrl.toString();
+                               combinedData['media_url'] = imageUrl.toString(); // Ensure fallback checks find it
+                             }
+                             
+                             _showTeachMeDialog(combinedData, const [], overrideQuestionText: fullContext);
+                          },
+                          icon: const Icon(Icons.school, size: 16),
+                          label: const Text('Teach Me', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                 ],
+
+                 // Practice Mode: Show Answer Button
+                 if (!isExamMode && answer != null && answer.toString().isNotEmpty) ...[
+                   const SizedBox(height: 8),
+                   ExpansionTile(
+                     title: const Text('Show Answer', style: TextStyle(fontSize: 14, color: Colors.blue)),
+                     childrenPadding: const EdgeInsets.all(12),
+                     children: [
+                       Container(
+                         width: double.infinity,
+                         padding: const EdgeInsets.all(12),
+                         decoration: BoxDecoration(
+                           color: Colors.green.withOpacity(0.1),
+                           borderRadius: BorderRadius.circular(8),
+                           border: Border.all(color: Colors.green.withOpacity(0.3)),
+                         ),
+                         child: _buildRichContent(answer),
+                       ),
+                     ],
+                   ),
+                 ],
+               ],
+             ),
+           ),
+        );
+      }).toList(),
     );
   }
 
@@ -1106,6 +1303,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     }
     _examTimer?.cancel();
     _theoryController.dispose();
+    _partController.dispose();
     super.dispose();
   }
 
@@ -1305,6 +1503,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                         index = i;
                         selectedOption = null;
                         _theoryController.clear();
+                        _partController.clear();
                       });
                     },
                     child: Container(
@@ -1357,8 +1556,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   }
 
   /// Show "Teach Me This Concept" dialog with topic detection
-  Future<void> _showTeachMeDialog(Map<String, dynamic> current, List<String> opts) async {
-    final questionText = (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
+  Future<void> _showTeachMeDialog(Map<String, dynamic> current, List<String> opts, {String? overrideQuestionText}) async {
+    final questionText = overrideQuestionText ?? (current['question'] ?? current['question_text'] ?? current['q'] ?? '').toString();
     final totalCount = _questions.length;
     
     // Show dialog immediately with loading state

@@ -131,3 +131,15 @@ exports.onMentorshipRequestUpdated = notificationsPhase1.onMentorshipRequestUpda
 exports.onMentorshipSessionCreated = notificationsPhase1.onMentorshipSessionCreated;
 exports.sessionReminder = notificationsPhase1.sessionReminder;
 exports.onNewChatMessage = notificationsPhase1.onNewChatMessage;
+
+// User Management Triggers
+const userTriggers = require('./userTriggers');
+exports.onUserCreated = userTriggers.onUserCreated;
+
+// Admin Tools
+const adminTools = require('./adminTools');
+exports.migrateUsersToCredits = adminTools.migrateUsersToCredits;
+
+// Theory Evaluation
+exports.evaluateTheoryExam = require('./evaluateTheoryExam').evaluateTheoryExam;
+exports.seedAppPrompts = require('./seedAppPrompts').seedAppPrompts;

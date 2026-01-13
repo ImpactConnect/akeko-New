@@ -3157,6 +3157,7 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
                             ),
                           ),
                         ),
+
                         
                         // My Mentors Section (Students Only - Own Profile)
                         _buildMyMentorsSection(),
@@ -3499,7 +3500,9 @@ class _ProfileViewPageState extends State<ProfileViewPage> with SingleTickerProv
     return 'Just now';
   }
 
-  // ==================== MENTORSHIP STATS HELPER ====================
+
+
+
   Future<Map<String, dynamic>> _getMentorshipStats() async {
     try {
       final userId = widget.userId;

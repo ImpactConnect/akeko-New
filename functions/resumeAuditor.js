@@ -27,6 +27,23 @@ exports.analyzeResumeVsJob = functions.https.onRequest((req, res) => {
             }
 
             const resumeData = resumeDoc.data() || {};
+
+            // AI Token System: Deduct 5 Credits for Resume Audit
+            const userId = resumeData.userId || resumeData.uid;
+            if (userId) {
+                const { checkAndDeductCredits } = require('./utils/creditHandler');
+                try {
+                    await checkAndDeductCredits(userId, 5);
+                } catch (creditErr) {
+                    if (creditErr.code === 'resource-exhausted') {
+                        return res.status(402).json({ error: creditErr.message, code: 'resource-exhausted' });
+                    }
+                    // Don't block if user lookup fails unexpectedly, or do?
+                    // Better to be strict for revenue protection.
+                    return res.status(500).json({ error: 'Credit check failed', details: creditErr.message });
+                }
+            }
+
             const analysis = await analyzeResume(resumeData);
 
             return res.status(200).json(analysis);

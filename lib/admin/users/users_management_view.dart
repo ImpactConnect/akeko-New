@@ -267,8 +267,45 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                 ),
               ),
               _roleChip(role),
+              const SizedBox(width: 8),
+              _buildAccessChip(data),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAccessChip(Map<String, dynamic> data) {
+    final isUnlimited = data['ai_unlimited'] == true;
+    final credits = data['ai_credits'] ?? 0;
+    
+    if (isUnlimited) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.purple.shade100,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: const Text('∞', style: TextStyle(color: Colors.purple, fontWeight: FontWeight.bold)),
+      );
+    }
+    
+    // Warn if low credits
+    final isLow = credits < 10;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: isLow ? Colors.red.shade50 : Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: isLow ? Colors.red.shade200 : Colors.blue.shade200),
+      ),
+      child: Text(
+        '$credits Cr',
+        style: TextStyle(
+          fontSize: 10, 
+          color: isLow ? Colors.red : Colors.blue.shade700,
+          fontWeight: FontWeight.w600
         ),
       ),
     );
@@ -365,6 +402,8 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            const SizedBox(width: 8),
+                            _buildAccessChip(data), // Reuse the chip
                         ],
                       ),
                     ],
@@ -392,6 +431,16 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                           Icon(verified ? Icons.cancel : Icons.verified),
                           const SizedBox(width: 8),
                           Text(verified ? 'Remove Verification' : 'Verify User'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'manage_access',
+                      child: Row(
+                        children: [
+                          Icon(Icons.token, color: Colors.deepPurple),
+                          SizedBox(width: 8),
+                          Text('Manage AI Access'),
                         ],
                       ),
                     ),
@@ -979,6 +1028,25 @@ class _UsersManagementViewState extends State<UsersManagementView> {
     if (_selectedUserId == null) return;
 
     switch (action) {
+      case 'manage_access':
+        await showDialog(
+          context: context,
+          builder: (ctx) => _ManageAccessDialog(
+            userId: _selectedUserId!,
+            userName: _selectedUserData!['fullName'] ?? _selectedUserData!['displayName'] ?? 'User',
+            userData: _selectedUserData!,
+          ),
+        );
+        
+        // Refresh user data to show updated values
+        final updatedDoc = await _db.collection('users').doc(_selectedUserId).get();
+        if (updatedDoc.exists && mounted) {
+          setState(() {
+            _selectedUserData = updatedDoc.data();
+          });
+        }
+        break;
+
       case 'toggle_role':
         final currentRole = _selectedUserData?['role']?.toString() ?? 'student';
         final newRole = currentRole == 'admin' ? 'student' : 'admin';
@@ -1062,5 +1130,110 @@ extension StringExtension on String {
   String capitalize() {
     if (isEmpty) return this;
     return '${this[0].toUpperCase()}${substring(1)}';
+  }
+}
+
+class _ManageAccessDialog extends StatefulWidget {
+  final String userId;
+  final String userName;
+  final Map<String, dynamic> userData;
+
+  const _ManageAccessDialog({
+    required this.userId,
+    required this.userName,
+    required this.userData,
+  });
+
+  @override
+  State<_ManageAccessDialog> createState() => _ManageAccessDialogState();
+}
+
+class _ManageAccessDialogState extends State<_ManageAccessDialog> {
+  late bool _isUnlimited;
+  late TextEditingController _creditsController;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _isUnlimited = widget.userData['ai_unlimited'] == true;
+    _creditsController = TextEditingController(text: (widget.userData['ai_credits'] ?? 0).toString());
+  }
+
+  @override
+  void dispose() {
+    _creditsController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _isLoading = true);
+    try {
+      final updates = {
+        'ai_unlimited': _isUnlimited,
+        'ai_credits': int.tryParse(_creditsController.text) ?? 0,
+        'updated_at': FieldValue.serverTimestamp(),
+      };
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.userId)
+          .set(updates, SetOptions(merge: true));
+
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Access updated successfully')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Manage AI Access: ${widget.userName}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            title: const Text('Unlimited Access'),
+            subtitle: const Text('Bypass all credit limits'),
+            value: _isUnlimited,
+            onChanged: (v) => setState(() => _isUnlimited = v),
+          ),
+          const SizedBox(height: 16),
+          if (!_isUnlimited)
+            TextField(
+              controller: _creditsController,
+              decoration: const InputDecoration(
+                labelText: 'AI Credits Balance',
+                helperText: '1 Credit = 1 Standard Request',
+                border: OutlineInputBorder(),
+                suffixText: 'Credits',
+              ),
+              keyboardType: TextInputType.number,
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isLoading ? null : _save,
+          child: Text(_isLoading ? 'Saving...' : 'Save'),
+        ),
+      ],
+    );
   }
 }

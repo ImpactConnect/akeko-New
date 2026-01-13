@@ -43,6 +43,18 @@ exports.generateTutorResponse = functions.https.onRequest({
       return res.status(404).json({ error: 'Session not found' });
     }
 
+    // AI Token System: Deduct 1 Credit for Chat
+    const { checkAndDeductCredits } = require('./utils/creditHandler');
+    try {
+      await checkAndDeductCredits(uid, 1);
+    } catch (creditErr) {
+      // Return 402 Payment Required for resource-exhausted
+      if (creditErr.code === 'resource-exhausted') {
+        return res.status(402).json({ error: creditErr.message, code: 'resource-exhausted' });
+      }
+      throw creditErr; // Re-throw other errors
+    }
+
     const session = sessionSnap.data() || {};
     const language = (session.language || req.body?.tts_language || 'en').toString();
     const messagesCol = sessionRef.collection('messages');

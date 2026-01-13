@@ -48,6 +48,10 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             query = query.where("type", "==", qType);
         }
 
+        // if (!isAllYears) {
+        //     query = query.orderBy("question_number", "asc");
+        // }
+
         let questions;
 
         if (isAllYears) {
@@ -76,7 +80,7 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             console.log("[FetchQuestions] Year distribution in result:", JSON.stringify(yearDistribution));
 
         } else {
-            // For specific year: just fetch and return
+            // For specific year: fetch and shuffle for theory questions
             query = query.limit(limit);
 
             console.log("[FetchQuestions] Executing query...");
@@ -87,6 +91,20 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
                 id: doc.id,
                 ...doc.data(),
             }));
+
+            // Shuffle theory questions to randomize order across sessions
+            const questionType = request.data.type;
+            if (questionType && questionType.toLowerCase() === 'theory') {
+                console.log("[FetchQuestions] Shuffling theory questions for randomization");
+                questions = shuffleArray(questions);
+            } else {
+                // Sort MCQs by question number for consistency
+                questions.sort((a, b) => {
+                    const numA = parseInt(a.question_number) || 0;
+                    const numB = parseInt(b.question_number) || 0;
+                    return numA - numB;
+                });
+            }
         }
 
         console.log("[FetchQuestions] SUCCESS! Returning", questions.length, "questions");
