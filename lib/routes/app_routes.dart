@@ -64,6 +64,7 @@ class AppRoutes {
   static const String examPrepSessionSetup = '/exam_prep/session_setup';
   static const String examPrepQuestion = '/exam_prep/question';
   static const String examPrepSummary = '/exam_prep/summary';
+  static const String theoryAssessment = '/exam_prep/theory_assessment';
   static const String examPrepCustomMethod = '/exam_prep/custom_method';
   static const String examPrepTopicSelect = '/exam_prep/topic_select';
   static const String examPrepCourseTopicForm = '/exam_prep/course_topic_form';

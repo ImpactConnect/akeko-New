@@ -11,7 +11,11 @@ import '../../widgets/common/gradient_scaffold.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:flutter_markdown/flutter_markdown.dart'; // Add markdown support
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_markdown/flutter_markdown.dart';
 
 class ExamPrepSummaryPage extends StatefulWidget {
   const ExamPrepSummaryPage({super.key});
@@ -187,6 +191,7 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
       rawAnswers.map((e) => Map<String, dynamic>.from((e as Map))),
     );
     debugPrint('[Summary] mapped answers length: ${_answers.length}');
+    debugPrint('[Summary] _isStandardTheory check: examType=$_examType, questionType=$_questionType');
     _argsLoaded = true;
     _init();
   }
@@ -268,6 +273,12 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     }
     await _runAnalysis();
     if (mounted) setState(() => _loading = false);
+    
+    // Auto-trigger evaluation for Standard Theory exams
+    if (_isStandardTheory && _theoryEvaluation == null && _answers.isNotEmpty) {
+      debugPrint('[Summary] Auto-triggering evaluation for Standard Theory');
+      _evaluateBatchAnswers();
+    }
   }
 
   Future<void> _runAnalysis() async {
@@ -489,6 +500,8 @@ Return JSON:
                 else if (_analysis == null)
                   const Text('No summary available for this session.')
                 else ...[
+                  // Only show old Score/Answered card for non-Standard Theory
+                  if (!_isStandardTheory)
                   Card(
                     elevation: 4,
                     shape: RoundedRectangleBorder(
@@ -532,6 +545,7 @@ Return JSON:
                       ),
                     ),
                   ),
+                  if (!_isStandardTheory)
                   const SizedBox(height: 16),
                   if (false)
                     Row(
@@ -586,7 +600,31 @@ Return JSON:
                   const SizedBox(height: 16),
 
                   // BATCH EVALUATION UI
-                  if (_evaluating)
+                  // For Standard Theory: Show loading state automatically (no button)
+                  if (_isStandardTheory && _evaluating)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Column(
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: 16),
+                            Text(
+                              'Grading your answers with AI...',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'This may take a moment. We\'re analyzing each answer in detail.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  // For non-Standard Theory: Show the old evaluate button
+                  else if (!_isStandardTheory && _evaluating)
                     const Card(
                       child: Padding(
                         padding: EdgeInsets.all(16),
@@ -599,8 +637,8 @@ Return JSON:
                         ),
                       ),
                     )
-                  else if (_answers.any((a) => a['ai_feedback'] == null && (a['isCorrect'] == null || a['isCorrect'] == false) && _questionType != 'MCQ') && _theoryEvaluation == null)
-                     // Check if we have ungraded theory (Non-Standard)
+                  else if (!_isStandardTheory && _answers.any((a) => a['ai_feedback'] == null && (a['isCorrect'] == null || a['isCorrect'] == false) && _questionType != 'MCQ') && _theoryEvaluation == null)
+                     // Check if we have ungraded theory (Non-Standard only)
                      Card(
                        color: Theme.of(context).colorScheme.primaryContainer,
                        child: Padding(
@@ -608,14 +646,14 @@ Return JSON:
                          child: Column(
                             children: [
                               Text(
-                                _isStandardTheory ? "Ready to grade your theory answers?" : "You have ungraded theory questions.",
+                                "You have ungraded theory questions.",
                                 style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onPrimaryContainer),
                               ),
                               const SizedBox(height: 8),
                               FilledButton.icon(
                                 onPressed: _evaluateBatchAnswers,
                                 icon: const Icon(Icons.auto_awesome),
-                                label: Text(_isStandardTheory ? "Evaluate My Answers" : "Evaluate My Answers"),
+                                label: const Text("Evaluate My Answers"),
                               ),
                             ],
                          ),
@@ -844,6 +882,8 @@ Return JSON:
                       }).toList(),
                     ),
                     
+                  // OLD UI - Only show for non-Standard Theory sessions
+                  if (!_isStandardTheory) ...[
                   const SizedBox(height: 12),
                   Card(
                     elevation: 3,
@@ -890,6 +930,9 @@ Return JSON:
                       ),
                     ),
                   ),
+                  ],
+                  // Suggested Focus Areas - Also hide for Standard Theory
+                  if (!_isStandardTheory) ...[
                   const SizedBox(height: 12),
                   Card(
                     elevation: 3,
@@ -916,6 +959,7 @@ Return JSON:
                     ),
                   ),
                   const SizedBox(height: 24),
+                  ],
                 ],
               ],
             ),
@@ -1306,125 +1350,266 @@ Return JSON:
   }
 
   Future<void> _exportPdf() async {
-    final doc = pw.Document();
-    final titleStyle = pw.TextStyle(
-      fontSize: 20,
-      fontWeight: pw.FontWeight.bold,
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Generating PDF...')),
     );
-    final sectionTitle = pw.TextStyle(
-      fontSize: 14,
-      fontWeight: pw.FontWeight.bold,
-    );
-    final bodyStyle = pw.TextStyle(fontSize: 12);
+    
+    try {
+      final doc = pw.Document();
+      final scoreCount = _analysis?['score'] ?? 0;
+      final totalCount = _analysis?['total'] ?? _answers.length;
+      final percentage = totalCount > 0 ? ((scoreCount / totalCount) * 100).toInt() : 0;
+      
+      final strengths = (_analysis?['strengths'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      final weaknesses = (_analysis?['weaknesses'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(32),
+          build: (context) {
+            return [
+              // Header
+              pw.Header(
+                level: 0,
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text('Akeko Exam Summary', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 18)),
+                    pw.Text('Date: ${DateTime.now().toString().split(" ")[0]}', style: const pw.TextStyle(fontSize: 12)),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 10),
+              
+              // Info Block
+              pw.Container(
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.grey100,
+                  borderRadius: pw.BorderRadius.circular(8),
+                ),
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('Subject: $_subject'),
+                        pw.Text('Mode: $_mode'),
+                        if (_year != null) pw.Text('Year: $_year'),
+                        if (_examType != null) pw.Text('Type: $_examType'),
+                      ],
+                    ),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text('$percentage%', style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold, color: percentage >= 50 ? PdfColors.green700 : PdfColors.red700)),
+                        pw.Text('$scoreCount / $totalCount Correct'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 20),
+              
+              // Analysis
+              if (strengths.isNotEmpty || weaknesses.isNotEmpty) ...[
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    if (strengths.isNotEmpty)
+                      pw.Expanded(
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text('Strengths', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.green700)),
+                            ...strengths.map((s) => pw.Bullet(text: s, style: const pw.TextStyle(fontSize: 10))),
+                          ],
+                        ),
+                      ),
+                    if (weaknesses.isNotEmpty)
+                      pw.Expanded(
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text('Weaknesses', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.red700)),
+                            ...weaknesses.map((s) => pw.Bullet(text: s, style: const pw.TextStyle(fontSize: 10))),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                pw.SizedBox(height: 20),
+              ],
+              
+              // Questions List
+              pw.Text('Detailed Review', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+              pw.Divider(),
+              pw.SizedBox(height: 10),
+              
+              ..._answers.asMap().entries.map((entry) {
+                final i = entry.key;
+                final ans = entry.value;
+                final questionText = ans['question']?.toString() ?? 'Question ${i + 1}';
+                final options = (ans['options'] as List?)?.map((e) => e.toString()).toList();
+                final studentAns = ans['student_answer']?.toString();
+                final correctAns = ans['correct_option']?.toString() ?? ans['answer']?.toString();
+                
+                // Determine correctness locally if not present (logic copied from build)
+                bool isCorrect = ans['isCorrect'] == true;
+                if (!isCorrect && studentAns != null && correctAns != null) {
+                  isCorrect = studentAns.trim().toLowerCase() == correctAns.trim().toLowerCase();
+                }
+                
+                final feedback = ans['ai_feedback'] != null 
+                    ? (ans['ai_feedback'] is Map ? ans['ai_feedback']['feedback'] : ans['ai_feedback'].toString())
+                    : null;
 
-    final strengths =
-        (_analysis?['strengths'] as List?)?.map((e) => e.toString()).toList() ??
-        [];
-    final weaknesses =
-        (_analysis?['weaknesses'] as List?)
-            ?.map((e) => e.toString())
-            .toList() ??
-        [];
-    final focusAreas =
-        (_analysis?['focusAreas'] as List?)
-            ?.map((e) => e.toString())
-            .toList() ??
-        [];
-    final score = _analysis?['score']?.toString() ?? '0';
-    final total = _analysis?['total']?.toString() ?? _answers.length.toString();
-
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        build: (context) => [
-          pw.Text('Exam Session Summary', style: titleStyle),
-          pw.SizedBox(height: 8),
-          pw.Text('Mode: $_mode', style: bodyStyle),
-          pw.Text('Subject: $_subject', style: bodyStyle),
-          pw.Text('Score: $score/$total', style: bodyStyle),
-          pw.SizedBox(height: 12),
-          pw.Text('Areas of Strength', style: sectionTitle),
-          pw.SizedBox(height: 4),
-          if (strengths.isEmpty)
-            pw.Text('—', style: bodyStyle)
-          else
-            pw.Column(
-              children: strengths.map((s) => pw.Bullet(text: s)).toList(),
-            ),
-          pw.SizedBox(height: 12),
-          pw.Text('Areas of Weakness', style: sectionTitle),
-          pw.SizedBox(height: 4),
-          if (weaknesses.isEmpty)
-            pw.Text('—', style: bodyStyle)
-          else
-            pw.Column(
-              children: weaknesses.map((s) => pw.Bullet(text: s)).toList(),
-            ),
-          pw.SizedBox(height: 12),
-          pw.Text('Suggested Focus Areas', style: sectionTitle),
-          pw.SizedBox(height: 4),
-          if (focusAreas.isEmpty)
-            pw.Text('—', style: bodyStyle)
-          else
-            pw.Column(
-              children: focusAreas.map((s) => pw.Bullet(text: s)).toList(),
-            ),
-          pw.SizedBox(height: 16),
-          pw.Text('Questions & Answers', style: sectionTitle),
-          pw.SizedBox(height: 6),
-          if (_answers.isEmpty)
-            pw.Text('No responses captured.', style: bodyStyle)
-          else
-            pw.Column(
-              children: [
-                for (int i = 0; i < _answers.length; i++)
-                  pw.Column(
+                return pw.Container(
+                  margin: const pw.EdgeInsets.only(bottom: 16),
+                  padding: const pw.EdgeInsets.all(10),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey300),
+                    borderRadius: pw.BorderRadius.circular(6),
+                  ),
+                  child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(
-                        'Q${i + 1}: ${_answers[i]['question'] ?? ''}',
-                        style: bodyStyle,
-                      ),
-                      if ((_answers[i]['options'] as List?)?.isNotEmpty == true)
-                        pw.Text(
-                          'Options: ${(_answers[i]['options'] as List).join(', ')}',
-                          style: bodyStyle,
+                      // Question
+                      pw.Text('Q${i + 1}: ${questionText.replaceAll('null', 'Question').isEmpty ? 'Question ${i+1}' : questionText}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                      pw.SizedBox(height: 6),
+                      
+                      // Options (if MCQ)
+                      if (options != null && options.isNotEmpty)
+                        ...options.map((opt) {
+                          // Clean option text (sometimes comes as "A. text" or just "text")
+                          // Check if this option matches correct or student
+                          
+                          // Normalize strings for comparison
+                          final optClean = opt.toString().trim().replaceAll(RegExp(r'^[A-E]\.\s*'), ''); // Remove "A. " for checking
+                          final studentClean = studentAns?.trim().replaceAll(RegExp(r'^[A-E]\.\s*'), '');
+                          final correctClean = correctAns?.trim().replaceAll(RegExp(r'^[A-E]\.\s*'), '');
+                          
+                          // Logic:
+                          // 1. Is this the CORRECT answer? -> GREEN (Always)
+                          // 2. Is this the SELECTED answer?
+                          //    - If it's correct -> GREEN (Covered by 1)
+                          //    - If it's WRONG -> RED
+                          
+                          // Robust check: Does the option string CONTAIN the clean answer text?
+                          // Or does the clean answer text match the option letter? (e.g. correct="A", option="A. Apple")
+                          final optLetter = opt.trim().split('.').first;
+                          
+                          final isTheAnswer = (correctAns != null && opt.contains(correctAns)) || 
+                                              (correctClean != null && optClean == correctClean) ||
+                                              (correctAns != null && correctAns.length == 1 && optLetter == correctAns); // Letter match
+                                              
+                          final isSelected = (studentAns != null && opt.contains(studentAns)) ||
+                                             (studentClean != null && optClean == studentClean) ||
+                                             (studentAns != null && studentAns.length == 1 && optLetter == studentAns);
+
+                          PdfColor textColor = PdfColors.black;
+                          pw.FontWeight fontWeight = pw.FontWeight.normal;
+                          String prefix = '[ ] ';
+                          
+                          if (isTheAnswer) {
+                            textColor = PdfColors.green700;
+                            fontWeight = pw.FontWeight.bold;
+                            prefix = '[✓] '; // Checkmark for correct
+                          } else if (isSelected) {
+                            // If we selected this but it's NOT the answer (handled by 'else'), it's wrong -> Red
+                            textColor = PdfColors.red700;
+                            fontWeight = pw.FontWeight.bold;
+                            prefix = '[X] '; // X for wrong selection
+                          }
+                          
+                          return pw.Padding(
+                            padding: const pw.EdgeInsets.only(left: 10, bottom: 2),
+                            child: pw.Text(
+                              '$prefix$opt',
+                              style: pw.TextStyle(color: textColor, fontWeight: fontWeight),
+                            ),
+                          );
+                        })
+                      else ...[
+                        // Non-MCQ / Theory Custom
+                        pw.Text('Your Answer:', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                        pw.Text(studentAns ?? '(No answer)', style: const pw.TextStyle(fontSize: 11)),
+                        pw.SizedBox(height: 4),
+                        pw.Text('Correct / Expected:', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                        pw.Text(correctAns ?? 'N/A', style: const pw.TextStyle(fontSize: 11)),
+                      ],
+                      
+                      if (feedback != null) ...[
+                        pw.SizedBox(height: 6),
+                        pw.Container(
+                          padding: const pw.EdgeInsets.all(6),
+                          color: PdfColors.blue50,
+                          child: pw.Column(
+                             crossAxisAlignment: pw.CrossAxisAlignment.start,
+                             children: [
+                               pw.Text('AI Feedback:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.blue800)),
+                               pw.Text(feedback.toString(), style: const pw.TextStyle(fontSize: 10, color: PdfColors.blue900)),
+                             ],
+                          ),
                         ),
-                      pw.Text(
-                        'Correct: ${_answers[i]['correct_option'] ?? _answers[i]['answer'] ?? ''}',
-                        style: bodyStyle,
-                      ),
-                      pw.Text(
-                        'Your Answer: ${_answers[i]['student_answer'] ?? ''}',
-                        style: bodyStyle,
-                      ),
-                      pw.SizedBox(height: 8),
+                      ],
                     ],
                   ),
-              ],
-            ),
-        ],
-      ),
-    );
+                );
+              }),
+            ];
+          },
+        ),
+      );
 
-    final bytes = await doc.save();
-    final name = 'exam_summary_${_subject.replaceAll(' ', '_')}.pdf';
-    final savedPath = await FileSaver.instance.saveFile(
-      name: name,
-      bytes: bytes,
-      mimeType: MimeType.pdf,
-    );
-    if (savedPath != null && savedPath.isNotEmpty) {
-      await OpenFilex.open(savedPath);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Saved PDF: $savedPath')));
+      final bytes = await doc.save();
+      final fileName = 'Summary_${_subject.replaceAll(" ", "_")}_${DateTime.now().toIso8601String().split("T")[0]}.pdf';
+
+      // Save logic (Android Downloads + Fallback)
+      if (kIsWeb) {
+         await FileSaver.instance.saveFile(name: fileName, bytes: bytes, mimeType: MimeType.pdf);
+      } else if (Platform.isAndroid) {
+        Directory? directory = Directory('/storage/emulated/0/Download');
+        if (!await directory.exists()) {
+          directory = await getExternalStorageDirectory();
+        }
+        
+        if (directory != null) {
+          try {
+            var status = await Permission.storage.status;
+            if (!status.isGranted) {
+               await Permission.storage.request();
+            }
+            final filePath = '${directory.path}/$fileName';
+            final file = File(filePath);
+            await file.writeAsBytes(bytes);
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to Downloads: $fileName')));
+            }
+          } catch (e) {
+             debugPrint('Direct/Permission save failed: $e');
+             await FileSaver.instance.saveFile(name: fileName, bytes: bytes, mimeType: MimeType.pdf);
+             if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved using FileSaver')));
+          }
+        } else {
+             await FileSaver.instance.saveFile(name: fileName, bytes: bytes, mimeType: MimeType.pdf);
+        }
+      } else {
+         final dir = await getApplicationDocumentsDirectory();
+         final file = File('${dir.path}/$fileName');
+         await file.writeAsBytes(bytes);
+         if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to Documents: $fileName')));
+         }
       }
-    } else if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Failed to save PDF')));
+
+    } catch (e) {
+      debugPrint('Export PDF Error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export failed: $e')));
+      }
     }
   }
 }

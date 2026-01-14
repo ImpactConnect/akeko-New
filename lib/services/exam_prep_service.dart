@@ -58,10 +58,13 @@ class ExamPrepService {
     }
 
     return {
-      'exam': mode,
+      'exam': s['exam_type']?.toString() ?? s['examType']?.toString() ?? mode,
       'subject': subject,
       'progress': progress,
       'date': dateStr,
+      'mode': mode,
+      'questionType': s['question_type']?.toString() ?? s['questionType']?.toString() ?? '',
+      'year': s['year']?.toString() ?? '',
     };
   }
 
@@ -122,7 +125,8 @@ class ExamPrepService {
       'user_id': uid,
       'created_at': FieldValue.serverTimestamp(),
       'last_updated': FieldValue.serverTimestamp(),
-      'mode': exam,
+      'mode': mode, // Practice or Exam mode
+      'exam_type': exam, // WAEC, JAMB, NECO, etc.
       'subject': subject,
       'question_count': questionCount,
       'question_type': questionType,

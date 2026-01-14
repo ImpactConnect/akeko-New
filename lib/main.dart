@@ -56,6 +56,7 @@ import 'screens/exam_prep/note_summary_page.dart';
 import 'screens/exam_prep/note_question_page.dart';
 import 'screens/exam_prep/custom_course_topic_page.dart';
 import 'screens/exam_prep/custom_focus_practice_page.dart';
+import 'screens/exam_prep/theory_assessment_page.dart';
 import 'widgets/common/toolkits_sheet.dart';
 // Resume Builder
 import 'screens/resume/resume_home_page.dart';
@@ -366,6 +367,11 @@ class MyApp extends StatelessWidget {
               case AppRoutes.examPrepSummary:
                 return MaterialPageRoute(
                   builder: (_) => const ExamPrepSummaryPage(),
+                  settings: settings,
+                );
+              case AppRoutes.theoryAssessment:
+                return MaterialPageRoute(
+                  builder: (_) => const TheoryAssessmentPage(),
                   settings: settings,
                 );
               case AppRoutes.careerShortlist:

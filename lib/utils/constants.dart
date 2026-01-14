@@ -31,6 +31,8 @@ class Constants {
       '/examPredictCorrectAnswer';
   static const String examExplainQuestionEndpoint = '/examExplainQuestion';
   static const String examGenerateQuestionsEndpoint = '/examGenerateQuestions';
+  // Theory evaluation uses Cloud Run v2 format (full URL)
+  static const String examEvaluateTheoryUrl = 'https://evaluatetheoryexamhttp-3l5v3jaqqa-uc.a.run.app';
   static const String examGenerateFocusAreasEndpoint =
       '/examGenerateFocusAreas';
   static const String examSummarizeNotesEndpoint = '/examSummarizeNotes';

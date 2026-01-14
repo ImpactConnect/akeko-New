@@ -191,8 +191,9 @@ class ExamAIService {
     String? subject,
     String? examType,
   }) async {
+    // First try Cloud Function
     try {
-      debugPrint('[ExamAI] Calling evaluateTheoryExam for session $sessionId...');
+      debugPrint('[ExamAI] Calling evaluateTheoryExam Cloud Function for session $sessionId...');
       final callable = FirebaseFunctions.instance.httpsCallable('evaluateTheoryExam');
       final result = await callable.call({
         'sessionId': sessionId,
@@ -203,19 +204,52 @@ class ExamAIService {
       });
       final data = result.data;
       if (data is Map) {
-        debugPrint('[ExamAI] Theory evaluation complete: ${data.keys}');
+        debugPrint('[ExamAI] Theory evaluation complete via CF: ${data.keys}');
         return Map<String, dynamic>.from(data);
       }
-    } catch (e, stack) {
-      debugPrint('[ExamAI] evaluateTheoryExam failed: $e');
-      debugPrint('[ExamAI] Stack: $stack');
+    } catch (cfError) {
+      debugPrint('[ExamAI] Cloud Function failed: $cfError');
+      debugPrint('[ExamAI] Falling back to HTTP endpoint...');
+      
+      // Fallback to HTTP endpoint (Cloud Run URL)
+      try {
+        final url = Uri.parse(Constants.examEvaluateTheoryUrl);
+        final payload = {
+          'sessionId': sessionId,
+          'uid': uid,
+          'answers': answers,
+          'subject': subject,
+          'examType': examType,
+        };
+        
+        final res = await http.post(
+          url,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        );
+        
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          if (data is Map) {
+            debugPrint('[ExamAI] Theory evaluation complete via HTTP: ${data.keys}');
+            return Map<String, dynamic>.from(data);
+          }
+        } else {
+          debugPrint('[ExamAI] HTTP fallback failed with status: ${res.statusCode}');
+          debugPrint('[ExamAI] Response body: ${res.body}');
+        }
+      } catch (httpError) {
+        debugPrint('[ExamAI] HTTP fallback also failed: $httpError');
+      }
     }
+    
+    // Return error result if both methods fail
     return {
       'questions': const [],
       'total_score': 0,
       'max_total': 100,
       'percentage': 0,
-      'overall_feedback': 'Evaluation failed. Please try again.',
+      'overall_feedback': 'Evaluation failed. Please check your internet connection and try again.',
       'weaknesses': const [],
     };
   }

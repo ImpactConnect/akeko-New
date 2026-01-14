@@ -306,17 +306,46 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                         final sessionId = s['sessionId'];
                                         if (status == 'completed' &&
                                             sessionId != null) {
-                                          // Navigate to summary for completed sessions
-                                          Navigator.pushNamed(
-                                            context,
-                                            AppRoutes.examPrepSummary,
-                                            arguments: {
-                                              'sessionId': sessionId,
-                                              'mode': s['mode'] ?? 'Practice',
-                                              'subject': s['subject'],
-                                              'examType': s['exam'],
-                                            },
-                                          );
+                                          // Fetch full session data to get accurate question_type
+                                          final sessionData = await _service.getSession(sessionId: sessionId);
+                                          final savedAnswers = sessionData?['answers'] as List? ?? [];
+                                          
+                                          // Check if this is a Standard Theory exam
+                                          final exam = (sessionData?['exam_type'] ?? sessionData?['examType'] ?? s['exam'] ?? '').toString().toUpperCase();
+                                          final questionType = (sessionData?['question_type'] ?? sessionData?['questionType'] ?? s['questionType'] ?? '').toString().toLowerCase();
+                                          final isStandardExam = exam.contains('WAEC') || exam.contains('NECO') || exam.contains('JAMB');
+                                          final isTheory = questionType == 'theory';
+                                          final isStandardTheory = isStandardExam && isTheory;
+                                          
+                                          debugPrint('[ExamIntro] Completed session: exam=$exam, questionType=$questionType, isStandardTheory=$isStandardTheory');
+                                          
+                                          if (isStandardTheory) {
+                                            // Navigate to Theory Assessment for Standard Theory exams
+                                            Navigator.pushNamed(
+                                              context,
+                                              AppRoutes.theoryAssessment,
+                                              arguments: {
+                                                'sessionId': sessionId,
+                                                'subject': s['subject'],
+                                                'examType': exam,
+                                                'year': sessionData?['year'] ?? s['year'],
+                                                'answers': savedAnswers,
+                                                'questionType': 'theory',
+                                              },
+                                            );
+                                          } else {
+                                            // Navigate to summary for other completed sessions
+                                            Navigator.pushNamed(
+                                              context,
+                                              AppRoutes.examPrepSummary,
+                                              arguments: {
+                                                'sessionId': sessionId,
+                                                'mode': s['mode'] ?? 'Practice',
+                                                'subject': s['subject'],
+                                                'examType': exam,
+                                              },
+                                            );
+                                          }
                                         } else if (sessionId != null) {
                                           // Resume in-progress session
                                           final sessionData = await _service.getSession(sessionId: sessionId);

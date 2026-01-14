@@ -213,23 +213,28 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     );
     
     if (!mounted) return;
-    Navigator.pushNamed(
-      context,
-      AppRoutes.examPrepSummary,
-      arguments: {
-        'mode': widget.mode,
-        'answers': _answers,
-        'subject': widget.subject,
-        'sessionId': sessionId,
-        'score': correctCount,
-        'total': totalCount,
-        'examType': widget.exam,
-        'year': widget.year,
-        'questionType': widget.questionType,
-        'questionCount': widget.questionCount,
-      },
-    );
-  }
+  
+  // Determine if this is Standard Theory (WAEC/NECO/JAMB with questionType 'Theory')
+  final isStandardTheory = ['waec', 'neco', 'jamb'].contains(widget.exam?.toLowerCase()) && 
+                           widget.questionType?.toLowerCase() == 'theory';
+  
+  Navigator.pushNamed(
+    context,
+    isStandardTheory ? AppRoutes.theoryAssessment : AppRoutes.examPrepSummary,
+    arguments: {
+      'mode': widget.mode,
+      'answers': _answers,
+      'subject': widget.subject,
+      'sessionId': sessionId,
+      'score': correctCount,
+      'total': totalCount,
+      'examType': widget.exam,
+      'year': widget.year,
+      'questionType': widget.questionType,
+      'questionCount': widget.questionCount,
+    },
+  );
+}
 
   String _formatTimer(int totalSeconds) {
     final mins = totalSeconds ~/ 60;
@@ -1008,9 +1013,14 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 );
                               }
                               if (!mounted) return;
+                              
+                              // Determine if Standard Theory
+                              final isStandardTheory = ['waec', 'neco', 'jamb'].contains(widget.exam?.toLowerCase()) &&
+                                                       widget.questionType?.toLowerCase() == 'theory';
+                              
                               Navigator.pushNamed(
                                 context,
-                                AppRoutes.examPrepSummary,
+                                isStandardTheory ? AppRoutes.theoryAssessment : AppRoutes.examPrepSummary,
                                 arguments: {
                                   'mode': widget.mode,
                                   'answers': _answers,
