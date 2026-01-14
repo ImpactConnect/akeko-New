@@ -142,4 +142,5 @@ exports.migrateUsersToCredits = adminTools.migrateUsersToCredits;
 
 // Theory Evaluation
 exports.evaluateTheoryExam = require('./evaluateTheoryExam').evaluateTheoryExam;
+exports.evaluateTheoryExamHttp = require('./evaluateTheoryExam').evaluateTheoryExamHttp;
 exports.seedAppPrompts = require('./seedAppPrompts').seedAppPrompts;
