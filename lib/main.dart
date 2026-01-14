@@ -79,23 +79,38 @@ import 'screens/learning/weakness_areas_page.dart';
 import 'screens/learning/learning_gap_detail_page.dart';
 import 'models/study_plan.dart';
 
-import 'utils/seed_resume_config.dart'; // TEMPORARY: Seed Resume Config
+
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
-  // Enable App Check debug providers in development to avoid callable failures
+  // Enable App Check with platform-specific providers
+  // Android: Production-ready with Play Integrity
+  // iOS: Debug-only (to be configured before iOS release)
   try {
-    await FirebaseAppCheck.instance.activate(
-      androidProvider: AndroidProvider.debug,
-      appleProvider: AppleProvider.debug,
-    );
-  } catch (_) {
+    if (kIsWeb) {
+      // Web provider (if needed in future)
+      // await FirebaseAppCheck.instance.activate(
+      //   webProvider: ReCaptchaV3Provider('site-key'),
+      // );
+    } else {
+      await FirebaseAppCheck.instance.activate(
+        // Android: Use Play Integrity in release, debug in development
+        androidProvider: kDebugMode 
+          ? AndroidProvider.debug 
+          : AndroidProvider.playIntegrity,
+        // iOS: Keep debug for now (configure before iOS release)
+        appleProvider: AppleProvider.debug,
+      );
+    }
+  } catch (e) {
     // Safe to ignore if platform/provider not available
+    if (kDebugMode) {
+      debugPrint('App Check activation error: $e');
+    }
   }
 
-  // TEMPORARY: Seed Resume AI Configuration
-  seedResumeProviders().then((_) => print('Seeding complete'));
+
   // Ensure persistent auth on web so users stay signed in across sessions
   if (kIsWeb) {
     try {
@@ -181,10 +196,14 @@ class MyApp extends StatelessWidget {
           onGenerateRoute: (settings) {
             // Handle routes with non-Map arguments first
             if (settings.name == '/profile/view') {
-              print('🟢🟢🟢 ROUTING TO: ProfileViewPage (NEW DESIGN) via /profile/view');
+              if (kDebugMode) {
+                debugPrint('🟢🟢🟢 ROUTING TO: ProfileViewPage (NEW DESIGN) via /profile/view');
+              }
               final userId = settings.arguments as String?;
-              print('🟢 userId argument: $userId');
-              print('🟢 Stack trace: ${StackTrace.current}');
+              if (kDebugMode) {
+                debugPrint('🟢 userId argument: $userId');
+                debugPrint('🟢 Stack trace: ${StackTrace.current}');
+              }
               if (userId == null) return null;
               return MaterialPageRoute(
                 builder: (_) => ProfileViewPage(userId: userId),
@@ -431,17 +450,23 @@ class MyApp extends StatelessWidget {
                 );
               case '/mentor/profile': // Using string literal as AppRoutes.mentorDetail might be named differently
                 try {
-                  print('=== ROUTE HANDLER DEBUG: /mentor/profile ===');
-                  print('args type: ${settings.arguments?.runtimeType}');
-                  print('args: ${settings.arguments}');
+                  if (kDebugMode) {
+                    debugPrint('=== ROUTE HANDLER DEBUG: /mentor/profile ===');
+                    debugPrint('args type: ${settings.arguments?.runtimeType}');
+                    debugPrint('args: ${settings.arguments}');
+                  }
                   final mentorId = args?['mentorId'] as String?;
                   final mentorData = args?['mentorData'] as Map<String, dynamic>?;
-                  print('mentorId: $mentorId');
-                  print('mentorData keys: ${mentorData?.keys.toList()}');
-                  print('Creating MentorProfileScreen...');
+                  if (kDebugMode) {
+                    debugPrint('mentorId: $mentorId');
+                    debugPrint('mentorData keys: ${mentorData?.keys.toList()}');
+                    debugPrint('Creating MentorProfileScreen...');
+                  }
                   return MaterialPageRoute(
                     builder: (_) {
-                      print('Building MentorProfileScreen widget...');
+                      if (kDebugMode) {
+                        debugPrint('Building MentorProfileScreen widget...');
+                      }
                       return MentorProfileScreen(
                         mentorId: mentorId ?? '',
                         mentorData: mentorData ?? {},
@@ -449,9 +474,11 @@ class MyApp extends StatelessWidget {
                     },
                   );
                 } catch (e, stackTrace) {
-                  print('=== ROUTE HANDLER ERROR: /mentor/profile ===');
-                  print('Error: $e');
-                  print('StackTrace: $stackTrace');
+                  if (kDebugMode) {
+                    debugPrint('=== ROUTE HANDLER ERROR: /mentor/profile ===');
+                    debugPrint('Error: $e');
+                    debugPrint('StackTrace: $stackTrace');
+                  }
                   rethrow;
                 }
             }
