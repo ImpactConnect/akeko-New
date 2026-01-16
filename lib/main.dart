@@ -80,6 +80,7 @@ import 'screens/learning/weakness_areas_page.dart';
 import 'screens/learning/learning_gap_detail_page.dart';
 import 'models/study_plan.dart';
 import 'screens/study_goals/goals_home_screen.dart';
+import 'screens/study_goals/goal_detail_screen.dart';
 import 'screens/settings/app_settings_screen.dart';
 
 
@@ -201,6 +202,19 @@ class MyApp extends StatelessWidget {
             '/study-goals': (_) => const GoalsHomeScreen(),
           },
           onGenerateRoute: (settings) {
+            // Handle task notification navigation
+            if (settings.name == '/study-goals/task') {
+              final args = settings.arguments as Map<String, dynamic>?;
+              if (args != null) {
+                final goalId = args['goalId'] as String;
+                final taskId = args['taskId'] as String;
+                // Navigate to goal detail which will show the task
+                return MaterialPageRoute(
+                  builder: (_) => GoalDetailScreen(goalId: goalId),
+                );
+              }
+            }
+            
             // Handle routes with non-Map arguments first
             if (settings.name == '/profile/view') {
               if (kDebugMode) {

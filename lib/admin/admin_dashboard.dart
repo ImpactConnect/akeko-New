@@ -5,6 +5,7 @@ import 'mentorship/mentor_applications_view.dart';
 import 'opportunities/opportunities_management_view.dart';
 import 'users/users_management_view.dart';
 import 'cms/manage_carousel_view.dart';
+import 'notifications/notifications_management_view.dart';
 import 'admin_login_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -23,6 +24,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const MentorApplicationsView(),
     const OpportunitiesManagementView(),
     const ManageCarouselView(),
+    const NotificationsManagementView(),
   ];
 
   Future<void> _logout() async {
@@ -124,6 +126,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
               NavigationRailDestination(
                 icon: Icon(Icons.view_carousel),
                 label: Text('Carousel'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.notifications_active),
+                label: Text('Notifications'),
               ),
             ],
           ),

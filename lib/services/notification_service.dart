@@ -124,18 +124,31 @@ class NotificationService {
         case 'chat_message':
           Navigator.pushNamed(context, '/my-mentors');
           break;
-        // Smart Learning notifications
+        // Smart Learning notifications (redirect to study goals)
         case 'study_task_reminder':
         case 'daily_study_digest':
         case 'exam_countdown':
-          Navigator.pushNamed(context, '/smart-learning');
+          Navigator.pushNamed(context, '/study-goals');
           break;
         // Study Goals notifications
         case 'weekly_report_ready':
         case 'goal_at_risk':
         case 'goal_insights_ready':
-        case 'goal_task_reminder':
           Navigator.pushNamed(context, '/study-goals');
+          break;
+        case 'goal_task_reminder':
+          // Navigate to study goals with task data for start/reschedule
+          final goalId = data['goalId'] as String?;
+          final taskId = data['taskId'] as String?;
+          if (goalId != null && taskId != null) {
+            Navigator.pushNamed(context, '/study-goals/task', arguments: {
+              'goalId': goalId,
+              'taskId': taskId,
+              'action': 'start', // Default to start action
+            });
+          } else {
+            Navigator.pushNamed(context, '/study-goals');
+          }
           break;
         default:
           // Fallback to route if available

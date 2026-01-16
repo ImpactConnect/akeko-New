@@ -67,14 +67,10 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Study Goals',
+            title: 'Smart Study Planner',
             icon: Icons.flag_rounded,
             iconColor: Colors.green,
             iconBgColor: Colors.green.withOpacity(0.15),
-            trailing: TextButton(
-              onPressed: () => Navigator.pushNamed(context, '/study-goals'),
-              child: const Text('View All'),
-            ),
           ),
           
           if (_isLoading)
@@ -201,16 +197,6 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    if (_upcomingTasks.length > 2)
-                      TextButton(
-                        onPressed: () => Navigator.pushNamed(context, '/study-goals'),
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text('View All', style: TextStyle(fontSize: 12)),
-                      ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -220,6 +206,19 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
                 else
                   ..._upcomingTasks.take(2).map((task) => 
                     _buildTaskItem(task, theme, isDark, primaryColor)),
+                
+                // View All link at bottom
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.pushNamed(context, '/study-goals'),
+                    icon: const Icon(Icons.arrow_forward, size: 16),
+                    label: const Text('View All Goals & Tasks'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: primaryColor,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

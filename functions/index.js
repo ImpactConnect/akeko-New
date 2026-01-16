@@ -162,3 +162,9 @@ exports.generateWeeklyGoalReport = studyGoalsAI.generateWeeklyGoalReport;
 exports.goalTaskReminder = studyGoalsAI.goalTaskReminder;
 exports.getStudyGoalsCoachInsight = studyGoalsAI.getStudyGoalsCoachInsight;
 exports.getGoalDetailCoachInsight = studyGoalsAI.getGoalDetailCoachInsight;
+
+// ==================== ADMIN NOTIFICATIONS ====================
+// Admin broadcast notification system
+const adminNotifications = require('./adminNotifications');
+exports.sendAdminNotification = adminNotifications.sendAdminNotification;
+

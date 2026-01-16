@@ -9,7 +9,6 @@ import '../../widgets/home/quick_actions_grid.dart';
 import '../../widgets/home/opportunities_section.dart';
 import '../../widgets/home/trending_community.dart';
 import '../../widgets/home/mentor_spotlight.dart';
-import '../../widgets/home/learning_goals_widget.dart';
 import '../../widgets/home/study_goals_summary_widget.dart';
 import '../../widgets/home/study_heatmap_widget.dart';
 import '../../widgets/home/section_header.dart';
@@ -64,12 +63,6 @@ class _HomePageBodyState extends State<HomePageBody> {
             
             // Featured content carousel
             FeaturedCarousel(),
-            
-            SizedBox(height: 16),
-            
-            // Learning Goals / Smart Study Plan widget
-            // Moved up as requested for better visibility
-            LearningGoalsWidget(),
             
             SizedBox(height: 16),
             

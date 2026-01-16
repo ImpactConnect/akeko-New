@@ -612,7 +612,9 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
 
   void _addToPlan() {
     final w = widget.weakness;
-    Navigator.pushNamed(context, AppRoutes.setupPlan, arguments: {
+    // Navigate to study goals with prefill data for creating a goal
+    Navigator.pushNamed(context, '/study-goals', arguments: {
+      'action': 'create_goal',
       'prefillSubject': w.subject,
       'prefillTopic': w.topic,
       'source': 'learning_gap',

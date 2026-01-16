@@ -429,4 +429,28 @@ class StudyGoalsService {
       'dailyData': dailyData,
     };
   }
+
+  /// Reschedule a task to a new date and time
+  Future<void> rescheduleTask({
+    required String goalId,
+    required String taskId,
+    required DateTime newDate,
+    required String newTime,
+  }) async {
+    await _db
+        .collection('studyGoals')
+        .doc(goalId)
+        .collection('tasks')
+        .doc(taskId)
+        .update({
+      'date': Timestamp.fromDate(newDate),
+      'scheduledTime': newTime,
+      'remindersSent': {}, // Reset reminder flags for new schedule
+      'rescheduledAt': FieldValue.serverTimestamp(),
+      'rescheduledCount': FieldValue.increment(1),
+    });
+    
+    debugPrint('Task $taskId rescheduled to $newDate at $newTime');
+  }
 }
+

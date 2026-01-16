@@ -325,12 +325,15 @@ async function sendWeeklyReportNotification(userId, goalTitle, completionRate, g
 
 // ==================== GOAL TASK REMINDER ====================
 /**
- * Scheduled function that runs every 30 minutes
- * Sends reminder notifications for upcoming goal tasks
+ * Scheduled function that runs every 5 minutes
+ * Sends reminder notifications for upcoming goal tasks at:
+ * - 30 minutes before
+ * - 10 minutes before
+ * - At task time (Start now!)
  */
 exports.goalTaskReminder = onSchedule(
     {
-        schedule: '*/30 * * * *', // Every 30 minutes
+        schedule: '*/5 * * * *', // Every 5 minutes for better timing accuracy
         timeZone: 'Africa/Lagos',
         retryCount: 1,
     },
@@ -339,7 +342,6 @@ exports.goalTaskReminder = onSchedule(
 
         try {
             const now = new Date();
-            const inOneHour = new Date(now.getTime() + 60 * 60 * 1000);
 
             // Get all active goals
             const goalsSnapshot = await db.collection('studyGoals')
@@ -369,21 +371,32 @@ exports.goalTaskReminder = onSchedule(
                 for (const taskDoc of tasksSnapshot.docs) {
                     const task = taskDoc.data();
                     const [hour, minute] = task.scheduledTime.split(':').map(Number);
-
                     const taskTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute);
+                    const timeDiffMs = taskTime.getTime() - now.getTime();
+                    const timeDiffMin = Math.round(timeDiffMs / (60 * 1000));
 
-                    // Check if task is within the next 30-60 minutes
-                    const timeDiff = taskTime.getTime() - now.getTime();
-                    if (timeDiff > 30 * 60 * 1000 && timeDiff <= 60 * 60 * 1000) {
-                        // Check if reminder already sent (using metadata)
-                        if (task.reminderSent) continue;
+                    // Initialize reminder tracking
+                    const reminders = task.remindersSent || {};
 
-                        // Send reminder
-                        await sendTaskReminder(goal.userId, task, goal.title, goalId, taskDoc.id);
+                    // 30 minute reminder (25-35 min window)
+                    if (timeDiffMin >= 25 && timeDiffMin <= 35 && !reminders['30min']) {
+                        await sendTaskReminder(goal.userId, task, goal.title, goalId, taskDoc.id, '30min');
+                        await taskDoc.ref.update({ 'remindersSent.30min': true });
+                        console.log(`Sent 30-min reminder for ${task.subject}`);
+                    }
 
-                        // Mark reminder as sent
-                        await taskDoc.ref.update({ reminderSent: true });
-                        console.log(`Sent task reminder for ${task.subject} at ${task.scheduledTime}`);
+                    // 10 minute reminder (7-15 min window)
+                    if (timeDiffMin >= 7 && timeDiffMin <= 15 && !reminders['10min']) {
+                        await sendTaskReminder(goal.userId, task, goal.title, goalId, taskDoc.id, '10min');
+                        await taskDoc.ref.update({ 'remindersSent.10min': true });
+                        console.log(`Sent 10-min reminder for ${task.subject}`);
+                    }
+
+                    // On-time reminder (-2 to +5 min window)
+                    if (timeDiffMin >= -2 && timeDiffMin <= 5 && !reminders['now']) {
+                        await sendTaskReminder(goal.userId, task, goal.title, goalId, taskDoc.id, 'now');
+                        await taskDoc.ref.update({ 'remindersSent.now': true });
+                        console.log(`Sent START NOW reminder for ${task.subject}`);
                     }
                 }
             }
@@ -396,8 +409,8 @@ exports.goalTaskReminder = onSchedule(
     }
 );
 
-// Helper: Send task reminder notification
-async function sendTaskReminder(userId, task, goalTitle, goalId, taskId) {
+// Helper: Send task reminder notification with action buttons
+async function sendTaskReminder(userId, task, goalTitle, goalId, taskId, reminderType) {
     const tokensSnapshot = await db.collection('users').doc(userId)
         .collection('fcmTokens').get();
 
@@ -405,27 +418,82 @@ async function sendTaskReminder(userId, task, goalTitle, goalId, taskId) {
 
     const tokens = tokensSnapshot.docs.map(d => d.data().token);
 
+    // Configure notification based on reminder type
+    let title, body, urgency;
+    switch (reminderType) {
+        case '30min':
+            title = `📅 30 min: ${task.subject}`;
+            body = `Your ${task.activityType.replace('_', ' ')} starts at ${task.scheduledTime}. Get ready!`;
+            urgency = 'low';
+            break;
+        case '10min':
+            title = `⏰ 10 min: ${task.subject}`;
+            body = `Almost time! Your study session starts at ${task.scheduledTime}`;
+            urgency = 'normal';
+            break;
+        case 'now':
+            title = `🚀 Start Now: ${task.subject}`;
+            body = `Time to begin! Your ${task.activityType.replace('_', ' ')} session is starting now.`;
+            urgency = 'high';
+            break;
+        default:
+            title = `⏰ Study Time: ${task.subject}`;
+            body = `Your session starts at ${task.scheduledTime}`;
+            urgency = 'normal';
+    }
+
     const messaging = admin.messaging();
+
+    // Send push notification with action buttons (Android)
     await messaging.sendEachForMulticast({
         tokens,
         notification: {
-            title: `⏰ Study Time: ${task.subject}`,
-            body: `Your ${task.activityType.replace('_', ' ')} session starts at ${task.scheduledTime}`,
+            title,
+            body,
         },
         data: {
             type: 'goal_task_reminder',
+            reminderType,
             goalId,
             taskId,
+            subject: task.subject,
+            activityType: task.activityType,
+            scheduledTime: task.scheduledTime,
             click_action: 'FLUTTER_NOTIFICATION_CLICK',
+        },
+        android: {
+            priority: urgency === 'high' ? 'high' : 'normal',
+            notification: {
+                channelId: 'study_reminders',
+                priority: urgency === 'high' ? 'max' : 'default',
+                defaultSound: true,
+                defaultVibrateTimings: true,
+                clickAction: 'FLUTTER_NOTIFICATION_CLICK',
+            },
+        },
+        apns: {
+            payload: {
+                aps: {
+                    sound: 'default',
+                    badge: 1,
+                    category: 'TASK_REMINDER', // For iOS action buttons
+                },
+            },
         },
     });
 
-    // Create in-app notification
+    // Create in-app notification with actions
     await db.collection('users').doc(userId).collection('notifications').add({
-        title: `⏰ Upcoming: ${task.subject}`,
-        body: `Time to prepare for your ${task.activityType.replace('_', ' ')} session at ${task.scheduledTime}`,
+        title,
+        body,
         type: 'goal_task_reminder',
+        reminderType,
         referenceId: goalId,
+        taskId,
+        subject: task.subject,
+        activityType: task.activityType,
+        scheduledTime: task.scheduledTime,
+        actions: ['start', 'reschedule'],
         read: false,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
@@ -602,6 +670,36 @@ exports.getGoalDetailCoachInsight = onCall(
         console.log(`Getting AI Coach insight for goal: ${goalId}`);
 
         try {
+            // Fetch the prompt template from Firestore
+            const promptDoc = await db.collection('ai_prompts').doc('study_goal_coach').get();
+            let promptTemplate;
+
+            if (promptDoc.exists && promptDoc.data()?.template) {
+                promptTemplate = promptDoc.data().template;
+            } else {
+                // Default prompt template (should be stored in Firestore)
+                promptTemplate = `Role: AI Study Accountability Partner & Coach
+
+Context: You are a serious but supportive accountability partner for a student. Your job is to review their study progress and give them a "reality check" or encouragement based on their actual performance. You are NOT just a cheerleader; you point out if they are slacking off, but you also celebrate genuine consistency.
+
+Inputs:
+Metric: Missed Days: {{daysMissed}} (Number of days with no activity in the last week)
+Metric: Completion Rate: {{completionRate}}% (Of assigned tasks)
+Metric: Streak: {{streak}} (Current daily streak)
+Upcoming: {{upcomingTaskCount}} tasks scheduled for today/tomorrow.
+Exam Status: {{daysUntilExam}} days until {{examName}}.
+
+Output Requirements:
+Length: Short! Max 2-3 sentences.
+Tone: "Tough Love" if slacking, "Coach" if doing well.
+Content:
+If daysMissed > 2: Call them out. Ask if they are serious about the exam. Tell them to get back to it today.
+If completionRate < 50%: Point out the backlog. "You're falling behind."
+If streak > 3 AND completionRate > 80%: High praise. "You're a machine! Keep this rhythm."
+If daysUntilExam < 14: Urgency! "Crunch time. No excuses."
+If no data/new plan: "Let's build a habit. Start with one task today."`;
+            }
+
             // Fetch the goal
             const goalDoc = await db.collection('studyGoals').doc(goalId).get();
             if (!goalDoc.exists) {
@@ -609,39 +707,61 @@ exports.getGoalDetailCoachInsight = onCall(
             }
 
             const goal = goalDoc.data();
-            const daysRemaining = Math.ceil((goal.deadline.toDate() - new Date()) / (1000 * 60 * 60 * 24));
+            const daysUntilExam = Math.ceil((goal.deadline.toDate() - new Date()) / (1000 * 60 * 60 * 24));
+            const examName = goal.examType === 'custom' ? (goal.customExamName || 'your exam') : goal.examType;
 
             // Fetch all tasks
             const tasksSnapshot = await db.collection('studyGoals').doc(goalId)
                 .collection('tasks').orderBy('date').get();
 
             const now = new Date();
-            const tasks = tasksSnapshot.docs.map(t => {
-                const data = t.data();
-                return {
-                    subject: data.subject,
-                    type: data.activityType,
-                    status: data.status,
-                    date: data.date.toDate(),
-                    isUpcoming: data.date.toDate() > now && data.status === 'pending',
-                };
+            const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+            const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+            // Calculate metrics
+            let completed = 0;
+            let missed = 0;
+            let totalTasks = 0;
+            let upcomingTaskCount = 0;
+            const daysWithActivity = new Set();
+
+            tasksSnapshot.docs.forEach(t => {
+                const task = t.data();
+                const taskDate = task.date.toDate();
+
+                if (task.status === 'completed') {
+                    completed++;
+                    // Track days with completed tasks in last week
+                    if (taskDate >= oneWeekAgo && taskDate <= now) {
+                        daysWithActivity.add(taskDate.toDateString());
+                    }
+                } else if (task.status === 'missed') {
+                    missed++;
+                }
+
+                totalTasks++;
+
+                // Count upcoming tasks (today and tomorrow)
+                if (task.status === 'pending' && taskDate >= now && taskDate <= tomorrow) {
+                    upcomingTaskCount++;
+                }
             });
 
-            const completed = tasks.filter(t => t.status === 'completed').length;
-            const missed = tasks.filter(t => t.status === 'missed').length;
-            const pending = tasks.filter(t => t.status === 'pending').length;
-            const upcomingTasks = tasks.filter(t => t.isUpcoming).slice(0, 5);
+            // Calculate days missed in last 7 days
+            const daysMissed = 7 - daysWithActivity.size;
+            const completionRate = totalTasks > 0 ? Math.round((completed / totalTasks) * 100) : 0;
+            const streak = goal.currentStreak || 0;
 
             // Generate cache key
             const crypto = require('crypto');
             const dataHash = crypto.createHash('md5')
                 .update(JSON.stringify({
                     goalId,
-                    completed,
-                    missed,
-                    pending,
-                    currentStreak: goal.currentStreak || 0,
-                    daysRemaining
+                    daysMissed,
+                    completionRate,
+                    streak,
+                    upcomingTaskCount,
+                    daysUntilExam
                 }))
                 .digest('hex');
 
@@ -654,60 +774,37 @@ exports.getGoalDetailCoachInsight = onCall(
                 return { insight: cacheDoc.data().insight, cached: true };
             }
 
-            // Build prompt
-            const upcomingContext = upcomingTasks.length > 0
-                ? upcomingTasks.map(t => `- ${t.subject} (${t.type}) on ${t.date.toLocaleDateString()}`).join('\n')
-                : 'No upcoming tasks scheduled';
-
-            const prompt = `You are a study accountability partner providing assessment for a specific study goal.
-
-GOAL: "${goal.title}"
-EXAM: ${goal.examType === 'custom' ? goal.customExamName : goal.examType}
-DEADLINE: ${daysRemaining} days remaining
-OBJECTIVES: ${(goal.objectives || []).join('; ')}
-
-TASK PROGRESS:
-- Completed: ${completed}
-- Missed: ${missed}  
-- Pending: ${pending}
-- Current streak: ${goal.currentStreak || 0} days
-- Best streak: ${goal.longestStreak || 0} days
-
-UPCOMING TASKS:
-${upcomingContext}
-
-Provide 2-3 concise, actionable assessments and recommendations as an accountability partner. Be specific about:
-- Compliance assessment (based on completed vs missed)
-- Timeline assessment (can they finish on time at current pace?)
-- Specific next steps
-
-Format: Return ONLY a JSON array of 2-3 insight strings (max 120 chars each).`;
+            // Replace variables in template
+            const prompt = promptTemplate
+                .replace(/\{\{daysMissed\}\}/g, daysMissed)
+                .replace(/\{\{completionRate\}\}/g, completionRate)
+                .replace(/\{\{streak\}\}/g, streak)
+                .replace(/\{\{upcomingTaskCount\}\}/g, upcomingTaskCount)
+                .replace(/\{\{daysUntilExam\}\}/g, daysUntilExam)
+                .replace(/\{\{examName\}\}/g, examName);
 
             // Call LLM
             const modelCfg = await loadTutorProviderConfig();
             const response = await callLLMProvider(modelCfg, [{ role: 'user', content: prompt }]);
 
-            // Parse insights
-            let insights = [];
-            try {
-                const jsonMatch = response.match(/\[[\s\S]*\]/);
-                if (jsonMatch) {
-                    insights = JSON.parse(jsonMatch[0]);
-                }
-            } catch (e) {
-                insights = [response.trim().slice(0, 200)];
-            }
+            // Clean up response - just get the insight text (2-3 sentences)
+            let insightText = response.trim();
 
-            const insightText = insights.slice(0, 3).join('\n\n');
+            // Remove any markdown formatting or extra content
+            insightText = insightText.replace(/^["']|["']$/g, '').trim();
+            if (insightText.length > 300) {
+                insightText = insightText.slice(0, 300) + '...';
+            }
 
             // Cache the result
             await cacheRef.set({
                 insight: insightText,
                 hash: dataHash,
+                metrics: { daysMissed, completionRate, streak, upcomingTaskCount, daysUntilExam },
                 updatedAt: admin.firestore.FieldValue.serverTimestamp(),
             });
 
-            console.log(`Generated new insight for goal ${goalId}`);
+            console.log(`Generated new insight for goal ${goalId}: daysMissed=${daysMissed}, completionRate=${completionRate}%`);
             return { insight: insightText, cached: false };
 
         } catch (error) {
@@ -716,4 +813,5 @@ Format: Return ONLY a JSON array of 2-3 insight strings (max 120 chars each).`;
         }
     }
 );
+
 
