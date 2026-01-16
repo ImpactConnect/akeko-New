@@ -10,6 +10,7 @@ import '../../widgets/home/opportunities_section.dart';
 import '../../widgets/home/trending_community.dart';
 import '../../widgets/home/mentor_spotlight.dart';
 import '../../widgets/home/learning_goals_widget.dart';
+import '../../widgets/home/study_goals_summary_widget.dart';
 import '../../widgets/home/study_heatmap_widget.dart';
 import '../../widgets/home/section_header.dart';
 import '../../services/smart_learning_service.dart';
@@ -71,6 +72,9 @@ class _HomePageBodyState extends State<HomePageBody> {
             LearningGoalsWidget(),
             
             SizedBox(height: 16),
+            
+            // Study Goals Summary with upcoming tasks
+            StudyGoalsSummaryWidget(),
 
             // Quick actions grid (4 items, 2x2)
             QuickActionsGrid(),

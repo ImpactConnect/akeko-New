@@ -67,6 +67,7 @@ import 'screens/resume/resume_existing_optimize_page.dart';
 import 'screens/mentorship/mentor_list_screen.dart';
 import 'screens/mentorship/mentor_profile_screen.dart';
 import 'screens/mentorship/mentor_dashboard_screen.dart';
+import 'screens/mentorship/student_mentorships_screen.dart';
 import 'screens/community/community_feed_screen.dart';
 import 'screens/messaging/direct_chat_screen.dart';
 import 'screens/messaging/inbox_screen.dart';
@@ -78,6 +79,8 @@ import 'screens/learning/study_plan_detail.dart';
 import 'screens/learning/weakness_areas_page.dart';
 import 'screens/learning/learning_gap_detail_page.dart';
 import 'models/study_plan.dart';
+import 'screens/study_goals/goals_home_screen.dart';
+import 'screens/settings/app_settings_screen.dart';
 
 
 
@@ -188,10 +191,14 @@ class MyApp extends StatelessWidget {
             // Mentorship
             AppRoutes.mentorList: (_) => const MentorListScreen(),
             '/mentor/dashboard': (_) => const MentorDashboardScreen(),
+            '/my-mentors': (_) => const StudentMentorshipsScreen(),
+            '/settings': (_) => const AppSettingsScreen(),
             // Community
             AppRoutes.community: (_) => const CommunityFeedScreen(),
             // Smart Learning
             AppRoutes.smartLearningHome: (_) => const SmartLearningHome(),
+            // Study Goals (new)
+            '/study-goals': (_) => const GoalsHomeScreen(),
           },
           onGenerateRoute: (settings) {
             // Handle routes with non-Map arguments first

@@ -197,9 +197,9 @@ exports.onMentorshipRequestUpdated = onDocumentUpdated(
     }
 );
 
-// ==================== SESSION SCHEDULED NOTIFICATION ====================
+// ==================== SESSION CREATED (Request or Scheduled) ====================
 exports.onMentorshipSessionCreated = onDocumentCreated(
-    'mentorship_sessions/{sessionId}',
+    'mentorshipSessions/{sessionId}',
     async (event) => {
         const data = event.data.data();
         const mentorId = data.mentorId;
@@ -208,40 +208,182 @@ exports.onMentorshipSessionCreated = onDocumentCreated(
         const mentorName = data.mentorName || 'Your mentor';
         const scheduledAt = data.scheduledAt?.toDate();
         const sessionId = event.params.sessionId;
+        const status = data.status || 'pending_approval'; // Default to pending if missing
 
         const dateStr = scheduledAt
             ? `${scheduledAt.getDate()}/${scheduledAt.getMonth() + 1} at ${scheduledAt.getHours()}:${String(scheduledAt.getMinutes()).padStart(2, '0')}`
             : 'soon';
 
         try {
-            // Notify mentor
-            await sendToUser(mentorId, {
-                title: '📅 New Session Scheduled',
-                body: `${studentName} scheduled a session for ${dateStr}`,
-            }, {
-                type: 'session_scheduled',
-                sessionId: sessionId,
-                route: '/mentor/dashboard',
-                click_action: 'FLUTTER_NOTIFICATION_CLICK',
-            });
-            await createInAppNotification(mentorId, '📅 New Session Scheduled', `${studentName} scheduled a session for ${dateStr}`, 'session_scheduled', sessionId);
+            if (status === 'pending_approval') {
+                // CASE 1: New Session Request (Needs Approval)
 
-            // Also notify student (confirmation)
-            await sendToUser(studentId, {
-                title: '📅 Session Confirmed',
-                body: `Your session with ${mentorName} is scheduled for ${dateStr}`,
-            }, {
-                type: 'session_scheduled',
-                sessionId: sessionId,
-                route: '/my-mentors',
-                click_action: 'FLUTTER_NOTIFICATION_CLICK',
-            });
-            await createInAppNotification(studentId, '📅 Session Confirmed', `Your session with ${mentorName} is scheduled for ${dateStr}`, 'session_scheduled', sessionId);
+                // Notify Mentor (Action Required)
+                await sendToUser(mentorId, {
+                    title: '📅 New Session Request',
+                    body: `${studentName} requested a session for ${dateStr}`,
+                }, {
+                    type: 'session_request',
+                    sessionId: sessionId,
+                    route: '/mentor/dashboard', // Or specific session approval page
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                await createInAppNotification(mentorId, '📅 New Session Request', `${studentName} requested a session for ${dateStr}`, 'session_request', sessionId);
 
-            console.log('Session notifications sent for:', sessionId);
+                // Notify Student (Acknowledgement)
+                await sendToUser(studentId, {
+                    title: '⏳ Session Requested',
+                    body: `Your request with ${mentorName} for ${dateStr} is pending approval`,
+                }, {
+                    type: 'session_request_sent',
+                    sessionId: sessionId,
+                    route: '/my-mentors',
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                await createInAppNotification(studentId, '⏳ Session Requested', `Your request with ${mentorName} for ${dateStr} is pending approval`, 'session_request_sent', sessionId);
+
+            } else {
+                // CASE 2: Directly Scheduled (e.g. by Mentor or Auto-approved)
+
+                // Notify Mentor
+                await sendToUser(mentorId, {
+                    title: '📅 New Session Scheduled',
+                    body: `${studentName} scheduled a session for ${dateStr}`,
+                }, {
+                    type: 'session_scheduled',
+                    sessionId: sessionId,
+                    route: '/mentor/dashboard',
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                await createInAppNotification(mentorId, '📅 New Session Scheduled', `${studentName} scheduled a session for ${dateStr}`, 'session_scheduled', sessionId);
+
+                // Notify Student
+                await sendToUser(studentId, {
+                    title: '✅ Session Confirmed',
+                    body: `Your session with ${mentorName} is scheduled for ${dateStr}`,
+                }, {
+                    type: 'session_scheduled',
+                    sessionId: sessionId,
+                    route: '/my-mentors',
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                await createInAppNotification(studentId, '✅ Session Confirmed', `Your session with ${mentorName} is scheduled for ${dateStr}`, 'session_scheduled', sessionId);
+            }
+
+            console.log(`Session creation notifications sent for: ${sessionId} (Status: ${status})`);
             return null;
         } catch (error) {
             console.error('Error sending session notification:', error);
+            return null;
+        }
+    }
+);
+
+// ==================== SESSION UPDATED (Approval/Rejection) ====================
+exports.onMentorshipSessionUpdated = onDocumentUpdated(
+    'mentorshipSessions/{sessionId}',
+    async (event) => {
+        const before = event.data.before.data();
+        const after = event.data.after.data();
+        const sessionId = event.params.sessionId;
+
+        // Skip if status didn't change
+        if (before.status === after.status) return null;
+
+        const studentId = after.studentId;
+        const mentorName = after.mentorName || 'Your mentor';
+        const scheduledAt = after.scheduledAt?.toDate();
+        const dateStr = scheduledAt
+            ? `${scheduledAt.getDate()}/${scheduledAt.getMonth() + 1} at ${scheduledAt.getHours()}:${String(scheduledAt.getMinutes()).padStart(2, '0')}`
+            : 'soon';
+
+        console.log(`Session ${sessionId} status changed: ${before.status} -> ${after.status}`);
+
+        try {
+            // CASE 1: Approved (pending -> scheduled)
+            if (before.status === 'pending_approval' && after.status === 'scheduled') {
+                await sendToUser(studentId, {
+                    title: '✅ Session Approved!',
+                    body: `${mentorName} accepted your session for ${dateStr}`,
+                }, {
+                    type: 'session_approved',
+                    sessionId: sessionId,
+                    route: '/my-mentors', // Or session details
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                await createInAppNotification(studentId, '✅ Session Approved!', `${mentorName} accepted your session for ${dateStr}`, 'session_approved', sessionId);
+            }
+
+            // CASE 2: Declined/Cancelled
+            else if (after.status === 'cancelled' && before.status !== 'cancelled') {
+                const reason = after.requestChangesReason || after.cancellationReason || 'No reason provided';
+                const cancelledBy = after.cancelledBy;
+
+                if (cancelledBy === studentId) {
+                    // Cancelled by Student -> Notify Mentor
+                    await sendToUser(mentorId, {
+                        title: '❌ Session Cancelled',
+                        body: `${studentName} cancelled the session. Reason: ${reason}`,
+                    }, {
+                        type: 'session_cancelled',
+                        sessionId: sessionId,
+                        route: '/mentor/dashboard',
+                        click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                    });
+                    await createInAppNotification(mentorId, '❌ Session Cancelled', `${studentName} cancelled the session. Reason: ${reason}`, 'session_cancelled', sessionId);
+                } else {
+                    // Cancelled by Mentor (or others/default) -> Notify Student
+                    await sendToUser(studentId, {
+                        title: '❌ Session Cancelled',
+                        body: `${mentorName} cancelled the session. Reason: ${reason}`,
+                    }, {
+                        type: 'session_cancelled',
+                        sessionId: sessionId,
+                        route: '/my-mentors',
+                        click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                    });
+                    await createInAppNotification(studentId, '❌ Session Cancelled', `${mentorName} cancelled the session. Reason: ${reason}`, 'session_cancelled', sessionId);
+                }
+            }
+
+            // CASE 3: Changes Requested
+            else if (after.status === 'changes_requested') {
+                await sendToUser(studentId, {
+                    title: '📝 Session Update Requested',
+                    body: `${mentorName} requested changes to your session.`,
+                }, {
+                    type: 'session_changes',
+                    sessionId: sessionId,
+                    route: '/my-mentors',
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                await createInAppNotification(studentId, '📝 Session Update Requested', `${mentorName} requested changes to your session.`, 'session_changes', sessionId);
+            }
+
+            // CASE 4: Incoming Call (Call Started)
+            else if (!before.callId && after.callId && after.status === 'in_progress') {
+                const callerId = after.callStartedBy;
+                const receiverId = (callerId === studentId) ? after.mentorId : studentId;
+                const callerName = (callerId === studentId) ? studentName : mentorName;
+
+                // Notify Receiver
+                await sendToUser(receiverId, {
+                    title: '📞 Incoming Call',
+                    body: `${callerName} started the session call`,
+                }, {
+                    type: 'session_call',
+                    sessionId: sessionId,
+                    route: '/my-mentors', // Should ideally open call screen directly
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+                });
+                // We don't save "Incoming Call" as persistent in-app notification usually, 
+                // but let's do it for history if missed.
+                await createInAppNotification(receiverId, '📞 Missed Call', `${callerName} started a call`, 'session_call', sessionId);
+            }
+
+            return null;
+        } catch (error) {
+            console.error('Error sending session update notification:', error);
             return null;
         }
     }
@@ -254,7 +396,7 @@ exports.sessionReminder = onSchedule('every 1 hours', async (event) => {
     const twoHoursLater = new Date(now.getTime() + 65 * 60 * 1000); // 65 min from now
 
     try {
-        const sessions = await db.collection('mentorship_sessions')
+        const sessions = await db.collection('mentorshipSessions')
             .where('status', '==', 'scheduled')
             .where('scheduledAt', '>=', admin.firestore.Timestamp.fromDate(oneHourLater))
             .where('scheduledAt', '<=', admin.firestore.Timestamp.fromDate(twoHoursLater))

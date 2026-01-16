@@ -106,6 +106,7 @@ class StudyTask {
   final String planId;
   final String userId;
   final DateTime date;
+  final String? scheduledTime; // Time in HH:mm format (e.g., '14:30')
   final String subject;
   final String? topic;
   final StudyTaskType taskType;
@@ -123,6 +124,7 @@ class StudyTask {
     required this.planId,
     required this.userId,
     required this.date,
+    this.scheduledTime,
     required this.subject,
     this.topic,
     required this.taskType,
@@ -143,6 +145,7 @@ class StudyTask {
       planId: data['planId'] ?? '',
       userId: data['userId'] ?? '',
       date: (data['date'] as Timestamp).toDate(),
+      scheduledTime: data['scheduledTime'],
       subject: data['subject'] ?? '',
       topic: data['topic'],
       taskType: StudyTaskType.values.firstWhere(
@@ -167,6 +170,7 @@ class StudyTask {
       'planId': planId,
       'userId': userId,
       'date': Timestamp.fromDate(date),
+      'scheduledTime': scheduledTime,
       'subject': subject,
       'topic': topic,
       'taskType': taskType.name,
@@ -185,6 +189,7 @@ class StudyTask {
     String? planId,
     String? userId,
     DateTime? date,
+    String? scheduledTime,
     String? subject,
     String? topic,
     StudyTaskType? taskType,
@@ -201,6 +206,7 @@ class StudyTask {
       planId: planId ?? this.planId,
       userId: userId ?? this.userId,
       date: date ?? this.date,
+      scheduledTime: scheduledTime ?? this.scheduledTime,
       subject: subject ?? this.subject,
       topic: topic ?? this.topic,
       taskType: taskType ?? this.taskType,

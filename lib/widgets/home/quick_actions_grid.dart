@@ -16,7 +16,7 @@ class QuickActionsGrid extends StatelessWidget {
         label: 'Smart Study\nPlanner',
         subtitle: 'Your plan',
         gradient: const [Color(0xFF059669), Color(0xFF10B981)],
-        onTap: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
+        onTap: () => Navigator.pushNamed(context, '/study-goals'),
       ),
       _ActionItem(
         icon: Icons.people_alt_rounded,

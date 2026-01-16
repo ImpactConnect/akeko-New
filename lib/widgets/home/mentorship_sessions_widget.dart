@@ -152,7 +152,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
                                 String mentorName = data['mentorName'] ?? 'Mentor';
                                 if (snapshot.hasData && snapshot.data!.exists) {
                                   final userData = snapshot.data!.data() as Map<String, dynamic>?;
-                                  mentorName = userData?['name'] ?? userData?['displayName'] ?? mentorName;
+                                  mentorName = userData?['fullName'] ?? userData?['name'] ?? userData?['displayName'] ?? mentorName;
                                 }
                                 final updatedData = Map<String, dynamic>.from(data);
                                 updatedData['mentorName'] = mentorName;
@@ -171,7 +171,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
                                 String studentName = data['studentName'] ?? 'Student';
                                 if (snapshot.hasData && snapshot.data!.exists) {
                                   final userData = snapshot.data!.data() as Map<String, dynamic>?;
-                                  studentName = userData?['name'] ?? userData?['displayName'] ?? studentName;
+                                  studentName = userData?['fullName'] ?? userData?['name'] ?? userData?['displayName'] ?? studentName;
                                 }
                                 final updatedData = Map<String, dynamic>.from(data);
                                 updatedData['studentName'] = studentName;

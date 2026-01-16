@@ -55,13 +55,20 @@ class BottomNavGlobal extends StatelessWidget {
               ),
               _NavItem(
                 icon: Icons.quiz_rounded,
-                label: 'AI Exam Prep',
+                label: 'Exam Prep',
                 isActive: currentIndex == 3,
                 onTap: () => _navigate(context, 3),
                 theme: theme,
                 isDark: isDark,
               ),
-
+              _NavItem(
+                icon: Icons.settings_rounded,
+                label: 'Settings',
+                isActive: currentIndex == 4,
+                onTap: () => _navigate(context, 4),
+                theme: theme,
+                isDark: isDark,
+              ),
             ],
           ),
         ),
@@ -84,7 +91,7 @@ class BottomNavGlobal extends StatelessWidget {
         Navigator.pushNamed(context, AppRoutes.examPrepIntro);
         break;
       case 4:
-        Navigator.pushNamed(context, AppRoutes.community);
+        Navigator.pushNamed(context, '/settings');
         break;
     }
   }

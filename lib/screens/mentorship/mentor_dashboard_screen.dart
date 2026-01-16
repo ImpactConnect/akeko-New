@@ -75,13 +75,8 @@ class _MentorDashboardScreenState extends State<MentorDashboardScreen> with Sing
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mentor Dashboard'),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
           isScrollable: true,
           tabs: const [
             Tab(text: 'Overview'),
@@ -821,7 +816,13 @@ class _SessionsTab extends StatelessWidget {
     
     if (confirm == true) {
       try {
-        await FirebaseFirestore.instance.collection('mentorshipSessions').doc(sessionId).update({'status': 'cancelled'});
+        final userId = FirebaseAuth.instance.currentUser!.uid;
+        await FirebaseFirestore.instance.collection('mentorshipSessions').doc(sessionId).update({
+          'status': 'cancelled', 
+          'cancelledBy': userId,
+          'cancelledAt': FieldValue.serverTimestamp(),
+          'cancellationReason': 'Cancelled from dashboard',
+        });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session cancelled')));
       } catch (e) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));

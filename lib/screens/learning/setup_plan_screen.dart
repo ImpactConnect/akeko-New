@@ -66,8 +66,46 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
     _examDate = plan.examDate;
     _selectedSubjects.addAll(plan.subjects);
     _prioritySubjects.addAll(plan.prioritySubjects);
-    _availableDays.addAll(plan.availableDays);
     _preferredTime = plan.preferredTime;
+    
+    // Handle old plans that use day names (e.g., 'Monday') vs new plans with date keys (e.g., '2026-01-15')
+    // Check if the plan's availableDays keys are valid dates or day names
+    final planDays = plan.availableDays;
+    bool hasOldFormat = false;
+    
+    if (planDays.isNotEmpty) {
+      final firstKey = planDays.keys.first;
+      // Try to parse first key as date - if it fails, it's the old format
+      try {
+        DateTime.parse(firstKey);
+      } catch (e) {
+        hasOldFormat = true;
+      }
+    }
+    
+    if (hasOldFormat) {
+      // Old format with day names - initialize fresh dates for the plan's week
+      _availableDays.clear();
+      _dailyActivities.clear();
+      
+      // Use the plan's weekStart as reference
+      for (int i = 0; i < 7; i++) {
+        final date = plan.weekStart.add(Duration(days: i));
+        final dateKey = DateFormat('yyyy-MM-dd').format(date);
+        final dayName = DateFormat('EEEE').format(date); // Monday, Tuesday, etc.
+        
+        // Try to match old day name to get the hours
+        _availableDays[dateKey] = planDays[dayName] ?? 0;
+        _dailyActivities[dateKey] = {};
+      }
+    } else {
+      // New format with date keys - use directly
+      _availableDays.addAll(planDays);
+      // Ensure dailyActivities has entries for all days
+      for (final key in planDays.keys) {
+        _dailyActivities[key] ??= {};
+      }
+    }
     
     // Load existing tasks to reconstruct _dailyActivities and _activityConfigs
     // This prevents tasks from being deleted when editing the plan
@@ -84,20 +122,8 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
         // Group tasks by day and extract their types
         for (final task in existingTasks) {
             final dateKey = DateFormat('yyyy-MM-dd').format(task.date);
-            final dayName = DateFormat('EEEE').format(task.date); // For backward compatibility if needed
             
-            // Add task type to dailyActivities (using date key ideally)
-            // If existing plan used old keys, we might need to map them? 
-            // Better to stick to what the plan uses.
-            
-            // Use dateKey if it matches our initialized keys, else fallback?
-            // Actually, for editing, we rely on plan.availableDays keys.
-            // But we re-initialized _availableDays with THIS week's dates in _initializeDates.
-            // If editing an old plan, the dates might be in the past.
-            // EDIT MODE complication: If editing a past plan, we probably want to extend it or show past dates?
-            // User requested "select dates". If editing, we assume they want to modify schedule for current/future.
-            
-            // For now, map task to dateKey if it matches current week range
+            // Use dateKey if it exists in our initialized keys
             if (_dailyActivities.containsKey(dateKey)) {
              _dailyActivities[dateKey]!.add(task.taskType);
              
@@ -1135,11 +1161,23 @@ class _ActivityConfigDialogState extends State<ActivityConfigDialog> {
   Map<String, List<String>> _weaknessAreas = {}; // Subject -> Areas
   String? _statusMessage;
   String? _selectedSubject;
+  TimeOfDay? _selectedTime;
 
   @override
   void initState() {
     super.initState();
     _config = Map.from(widget.initialConfig);
+    
+    // Initialize scheduled time if present
+    if (_config.containsKey('scheduledTime') && _config['scheduledTime'] != null) {
+      final timeParts = (_config['scheduledTime'] as String).split(':');
+      if (timeParts.length == 2) {
+        _selectedTime = TimeOfDay(
+          hour: int.tryParse(timeParts[0]) ?? 9,
+          minute: int.tryParse(timeParts[1]) ?? 0,
+        );
+      }
+    }
     
     // Initialize per-subject config if multiple subjects
     if (widget.subjects.length > 1) {
@@ -1206,6 +1244,65 @@ class _ActivityConfigDialogState extends State<ActivityConfigDialog> {
           children: [
             Text('Details for ${widget.day}'),
             const SizedBox(height: 16),
+            
+            // Time picker for scheduling notifications
+            InkWell(
+              onTap: () async {
+                final time = await showTimePicker(
+                  context: context,
+                  initialTime: _selectedTime ?? const TimeOfDay(hour: 9, minute: 0),
+                );
+                if (time != null) {
+                  setState(() {
+                    _selectedTime = time;
+                    _config['scheduledTime'] = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+                  });
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade400),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.access_time, size: 20),
+                    const SizedBox(width: 12),
+                    Text(
+                      _selectedTime != null
+                          ? 'Scheduled: ${_selectedTime!.format(context)}'
+                          : 'Set Study Time (optional)',
+                      style: TextStyle(
+                        color: _selectedTime != null ? null : Colors.grey.shade600,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (_selectedTime != null)
+                      IconButton(
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () {
+                          setState(() {
+                            _selectedTime = null;
+                            _config.remove('scheduledTime');
+                          });
+                        },
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      )
+                    else
+                      const Icon(Icons.chevron_right, size: 20),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Set a time for notification reminders',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 16),
+            
             if (_isLoading)
               const Center(child: CircularProgressIndicator())
             else

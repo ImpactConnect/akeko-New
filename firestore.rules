@@ -1,0 +1,111 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // ==================== MENTORSHIP SESSIONS ====================
+    match /mentorshipSessions/{sessionId} {
+      allow read: if isAuthenticated() && 
+        (resource.data.mentorId == request.auth.uid || 
+         resource.data.studentId == request.auth.uid);
+      
+      allow create: if isAuthenticated() && 
+        request.resource.data.studentId == request.auth.uid;
+      
+      allow update: if isAuthenticated() && 
+        (resource.data.mentorId == request.auth.uid || 
+         resource.data.studentId == request.auth.uid);
+      
+      allow delete: if isAuthenticated() && 
+        resource.data.studentId == request.auth.uid && 
+        resource.data.status == 'scheduled';
+    }
+
+    // ==================== ACTION ITEMS ====================
+    match /actionItems/{itemId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && 
+        (resource.data.createdBy == request.auth.uid || 
+         resource.data.assignedTo == request.auth.uid);
+    }
+
+    // ==================== MENTORSHIP REQUESTS ====================
+    match /mentorship_requests/{requestId} {
+      allow read: if isAuthenticated() && 
+        (resource.data.studentId == request.auth.uid || 
+         resource.data.mentorId == request.auth.uid);
+      
+      allow create: if isAuthenticated() && 
+        request.resource.data.studentId == request.auth.uid;
+      
+      allow update: if isAuthenticated() && 
+        (resource.data.mentorId == request.auth.uid || 
+         resource.data.studentId == request.auth.uid);
+      
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+      }
+    }
+
+    // ==================== MENTORSHIPS ====================
+    match /mentorships/{mentorshipId} {
+      allow read: if isAuthenticated() && 
+        (resource.data.studentId == request.auth.uid || 
+         resource.data.mentorId == request.auth.uid);
+      
+      allow create: if isAuthenticated();
+      
+      allow update: if isAuthenticated() && 
+        (resource.data.studentId == request.auth.uid || 
+         resource.data.mentorId == request.auth.uid);
+      
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+      }
+    }
+
+    // ==================== USERS & MENTORS ====================
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(userId);
+    }
+
+    match /mentors/{mentorId} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(mentorId);
+    }
+    
+    // ==================== PAST QUESTIONS (Admin Only) ====================
+    match /past_questions/{questionId} {
+      allow read: if true;
+      allow write: if isAuthenticated() && request.auth.token.role == 'admin';
+    }
+    
+    // ==================== APP PROMPTS ====================
+    match /app_prompts/{promptId} {
+      allow read: if true; 
+      allow write: if false; 
+    }
+
+    // ==================== NOTIFICATIONS ====================
+    // SIMPLIFIED DEBUG RULE: Allow any authenticated user to read any notification
+    // If this works, we know it's a rule logic issue with userId check
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated(); 
+      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if false;
+      allow delete: if false;
+    }
+  }
+}

@@ -208,7 +208,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
 
     if (confirmed == true && mounted) {
       try {
-        await _sessionService.cancelSession(widget.sessionId);
+        final userId = FirebaseAuth.instance.currentUser!.uid;
+        await _sessionService.cancelSession(widget.sessionId, userId, reason: 'Cancelled by user');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Session cancelled')),
@@ -575,7 +576,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
         children: [
           Row(
             children: [
-              const Icon(Icons.notes, size: 20, color: Colors.deepPurple),
+              const Icon(Icons.notes, size: 20),
               const SizedBox(width: 8),
               const Text(
                 'Shared Notes',
@@ -635,7 +636,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              const Icon(Icons.checklist, size: 20, color: Colors.deepPurple),
+              const Icon(Icons.checklist, size: 20),
               const SizedBox(width: 8),
               const Text(
                 'Action Items',
@@ -951,7 +952,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.flag, color: isDark ? Colors.blue : Colors.deepPurple, size: 20),
+                        Icon(Icons.flag, color: Theme.of(context).colorScheme.primary, size: 20),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -986,8 +987,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
               // Tabs
               TabBar(
                 controller: _tabController,
-                labelColor: Colors.deepPurple,
-                indicatorColor: Colors.deepPurple,
+                labelColor: Theme.of(context).colorScheme.primary,
+                indicatorColor: Theme.of(context).colorScheme.primary,
                 tabs: const [
                   Tab(text: 'Notes'),
                   Tab(text: 'Action Items'),
@@ -1009,13 +1010,13 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
 
               // Bottom Action Bar
               if (!isCompleted)
-                Container(
+              Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.1),
+                        color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
                         blurRadius: 4,
                         offset: const Offset(0, -2),
                       ),
@@ -1026,15 +1027,36 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                     children: [
                       // Join Call and Convo Room buttons in same row - Always show
                       () {
-                        // Calculate if session time has passed
-                        final sessionEndTime = session.scheduledAt.add(
+                        // Calculate session time window
+                        final now = DateTime.now();
+                        final sessionStart = session.scheduledAt;
+                        final sessionEnd = session.scheduledAt.add(
                           Duration(minutes: session.durationMinutes),
                         );
-                        final canJoinCall = DateTime.now().isBefore(sessionEndTime) && !isCompleted;
+                        
+                        // Session is active only during its scheduled window
+                        final isSessionTimeActive = now.isAfter(sessionStart.subtract(const Duration(minutes: 5))) && 
+                                                    now.isBefore(sessionEnd);
+                        final hasSessionEnded = now.isAfter(sessionEnd);
                         
                         // For mentees - disable if session is not approved yet
                         final isApproved = session.status == 'scheduled' || session.status == 'in_progress';
                         final canAccessSession = widget.isMentor || isApproved;
+                        
+                        // Final button state: active only if session time is active AND approved
+                        final canUseButtons = isSessionTimeActive && canAccessSession && !isCompleted;
+                        
+                        // Determine button label
+                        String buttonLabel;
+                        if (!canAccessSession) {
+                          buttonLabel = 'Awaiting Approval';
+                        } else if (hasSessionEnded) {
+                          buttonLabel = 'Session Ended';
+                        } else if (!isSessionTimeActive) {
+                          buttonLabel = 'Not Yet Time';
+                        } else {
+                          buttonLabel = isInProgress ? 'Join Call' : 'Start Call';
+                        }
                         
                         return Column(
                           children: [
@@ -1044,7 +1066,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                 Expanded(
                                   flex: 2,
                                   child: ElevatedButton.icon(
-                                    onPressed: (canJoinCall && canAccessSession) ? () async {
+                                    onPressed: canUseButtons ? () async {
                                       // Fetch the other user's name
                                       String otherUserName = 'User';
                                       try {
@@ -1055,7 +1077,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                           .get();
                                         if (userDoc.exists) {
                                           final userData = userDoc.data()!;
-                                          otherUserName = userData['name'] ?? (widget.isMentor ? 'Student' : 'Mentor');
+                                          otherUserName = userData['fullName'] ?? userData['name'] ?? (widget.isMentor ? 'Student' : 'Mentor');
                                         }
                                       } catch (e) {
                                         print('Error fetching user name: $e');
@@ -1073,19 +1095,15 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                       );
                                     } : null,
                                     icon: Icon(
-                                      canJoinCall ? Icons.phone : Icons.phone_disabled,
+                                      canUseButtons ? Icons.phone : Icons.phone_disabled,
                                       size: 20,
                                     ),
                                     label: Text(
-                                      !canAccessSession 
-                                        ? 'Awaiting Approval'
-                                        : (canJoinCall 
-                                          ? (isInProgress ? 'Join Call' : 'Start Call')
-                                          : 'Session Ended'),
+                                      buttonLabel,
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                                     ),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: (canJoinCall && canAccessSession) ? Colors.green : Colors.grey,
+                                      backgroundColor: canUseButtons ? Colors.green : (isDark ? Colors.grey[800] : Colors.grey[400]),
                                       foregroundColor: Colors.white,
                                       padding: const EdgeInsets.symmetric(vertical: 14),
                                       shape: RoundedRectangleBorder(
@@ -1098,7 +1116,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                 // Convo Room button - disabled for mentees if not approved
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: canAccessSession ? () {
+                                    onPressed: canUseButtons ? () {
                                       Navigator.push(
                                         context,
                                         MaterialPageRoute(
@@ -1113,7 +1131,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                     icon: const Icon(Icons.chat_bubble_outline, size: 18),
                                     label: const Text('Convo'),
                                     style: OutlinedButton.styleFrom(
-                                      foregroundColor: canAccessSession ? Colors.deepPurple : Colors.grey,
+                                      foregroundColor: canUseButtons ? Theme.of(context).colorScheme.primary : (isDark ? Colors.grey[600] : Colors.grey),
+                                      side: BorderSide(color: canUseButtons ? Theme.of(context).colorScheme.primary : (isDark ? Colors.grey[700]! : Colors.grey[400]!)),
                                       padding: const EdgeInsets.symmetric(vertical: 14),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
@@ -1128,48 +1147,50 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         );
                       }(),
 
-                      // Bottom buttons row
+                      // Bottom buttons row - styled more compactly
                       Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _cancelSession,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.red,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                        children: [
+                          // Cancel button (smaller)
+                          TextButton.icon(
+                            onPressed: _cancelSession,
+                            icon: const Icon(Icons.close, size: 18),
+                            label: const Text('Cancel'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.red[400],
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
                           ),
-                          child: const Text('Cancel Session'),
-                        ),
+                          const Spacer(),
+                          if (isScheduled)
+                            ElevatedButton.icon(
+                              onPressed: _startSession,
+                              icon: const Icon(Icons.play_arrow, size: 20),
+                              label: const Text('Start Session'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Theme.of(context).colorScheme.primary,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          if (isInProgress)
+                            ElevatedButton.icon(
+                              onPressed: _completeSession,
+                              icon: const Icon(Icons.check_circle_outline, size: 20),
+                              label: const Text('Complete'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(width: 12),
-                      if (isScheduled)
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: _startSession,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: const Text('Start Session'),
-                          ),
-                        ),
-                      if (isInProgress)
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: _completeSession,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.green,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: const Text('Mark Complete'),
-                          ),
-                        ),
-                    ],
-                  ),
                     ],
                   ),
                 ),

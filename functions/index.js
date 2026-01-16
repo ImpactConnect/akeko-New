@@ -129,6 +129,7 @@ const notificationsPhase1 = require('./notificationsPhase1');
 exports.onMentorshipRequestCreated = notificationsPhase1.onMentorshipRequestCreated;
 exports.onMentorshipRequestUpdated = notificationsPhase1.onMentorshipRequestUpdated;
 exports.onMentorshipSessionCreated = notificationsPhase1.onMentorshipSessionCreated;
+exports.onMentorshipSessionUpdated = notificationsPhase1.onMentorshipSessionUpdated;
 exports.sessionReminder = notificationsPhase1.sessionReminder;
 exports.onNewChatMessage = notificationsPhase1.onNewChatMessage;
 
@@ -144,3 +145,20 @@ exports.migrateUsersToCredits = adminTools.migrateUsersToCredits;
 exports.evaluateTheoryExam = require('./evaluateTheoryExam').evaluateTheoryExam;
 exports.evaluateTheoryExamHttp = require('./evaluateTheoryExam').evaluateTheoryExamHttp;
 exports.seedAppPrompts = require('./seedAppPrompts').seedAppPrompts;
+
+// ==================== SMART LEARNING NOTIFICATIONS ====================
+// Scheduled notifications for study reminders, daily digest, and exam countdown
+const smartLearningNotifications = require('./notificationsSmartLearning');
+exports.studyTaskReminder = smartLearningNotifications.studyTaskReminder;
+exports.dailyStudyDigest = smartLearningNotifications.dailyStudyDigest;
+exports.examCountdownReminder = smartLearningNotifications.examCountdownReminder;
+
+// ==================== STUDY GOALS AI ====================
+// AI features for goal analysis, progress tracking, and weekly reports
+const studyGoalsAI = require('./studyGoalsAI');
+exports.analyzeStudyGoal = studyGoalsAI.analyzeStudyGoal;
+exports.trackGoalProgress = studyGoalsAI.trackGoalProgress;
+exports.generateWeeklyGoalReport = studyGoalsAI.generateWeeklyGoalReport;
+exports.goalTaskReminder = studyGoalsAI.goalTaskReminder;
+exports.getStudyGoalsCoachInsight = studyGoalsAI.getStudyGoalsCoachInsight;
+exports.getGoalDetailCoachInsight = studyGoalsAI.getGoalDetailCoachInsight;

@@ -45,6 +45,8 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
       body: Column(
@@ -52,7 +54,7 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
           // Filters
           Container(
             padding: const EdgeInsets.all(16),
-            color: Colors.deepPurple.shade50,
+            color: isDark ? const Color(0xFF1E1E2E) : Colors.deepPurple.shade50,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -66,13 +68,13 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
                     Expanded(
                       child: _buildFilterChip('Category', _selectedCategory, _categories, (value) {
                         setState(() => _selectedCategory = value);
-                      }),
+                      }, isDark),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: _buildFilterChip('Difficulty', _selectedDifficulty, _difficulties, (value) {
                         setState(() => _selectedDifficulty = value);
-                      }),
+                      }, isDark),
                     ),
                   ],
                 ),
@@ -99,11 +101,11 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.school_outlined, size: 64, color: Colors.grey[400]),
+                        Icon(Icons.school_outlined, size: 64, color: isDark ? Colors.grey[600] : Colors.grey[400]),
                         const SizedBox(height: 16),
                         Text(
                           'No learning paths found',
-                          style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                          style: TextStyle(fontSize: 16, color: isDark ? Colors.grey[400] : Colors.grey[600]),
                         ),
                       ],
                     ),
@@ -136,7 +138,7 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
               },
               icon: const Icon(Icons.add),
               label: const Text('Create Path'),
-              backgroundColor: Colors.deepPurple,
+              backgroundColor: primaryColor,
             )
           : null,
     );
@@ -234,14 +236,17 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
     );
   }
 
-  Widget _buildFilterChip(String label, String selected, List<String> options, Function(String) onSelected) {
+  Widget _buildFilterChip(String label, String selected, List<String> options, Function(String) onSelected, bool isDark) {
     return DropdownButtonFormField<String>(
       value: selected,
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        filled: true,
+        fillColor: isDark ? const Color(0xFF2A2A40) : Colors.white,
       ),
+      dropdownColor: isDark ? const Color(0xFF2A2A40) : Colors.white,
       items: options.map((option) {
         return DropdownMenuItem(value: option, child: Text(option));
       }).toList(),
@@ -347,7 +352,7 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
                             ? null
                             : () => _enrollInPath(path.id, user.uid),
                         style: FilledButton.styleFrom(
-                          backgroundColor: isEnrolled ? Colors.grey : Colors.deepPurple,
+                          backgroundColor: isEnrolled ? Colors.grey : Theme.of(context).colorScheme.primary,
                         ),
                         child: Text(isEnrolled ? 'Enrolled' : 'Enroll Now'),
                       ),

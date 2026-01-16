@@ -1024,6 +1024,8 @@ class _GoalsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = Theme.of(context).colorScheme.primary;
 
     if (user == null) {
       return const Center(child: Text('Please sign in'));
@@ -1034,21 +1036,21 @@ class _GoalsTab extends StatelessWidget {
         // Header with Add Goal button
         Container(
           padding: const EdgeInsets.all(16),
-          color: Colors.deepPurple.shade50,
+          color: isDark ? const Color(0xFF1E1E2E) : Colors.deepPurple.shade50,
           child: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'My Goals',
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                     ),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
                       'Track your progress toward your mentorship goals',
-                      style: TextStyle(fontSize: 13, color: Colors.black54),
+                      style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[400] : Colors.black54),
                     ),
                   ],
                 ),
@@ -1057,7 +1059,7 @@ class _GoalsTab extends StatelessWidget {
                 onPressed: () => _showCreateGoalDialog(context, user.uid),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('Add Goal'),
-                style: FilledButton.styleFrom(backgroundColor: Colors.deepPurple),
+                style: FilledButton.styleFrom(backgroundColor: primaryColor),
               ),
             ],
           ),

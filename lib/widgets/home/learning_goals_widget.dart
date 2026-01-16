@@ -46,21 +46,22 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
     }
 
     try {
-      final plans = await _service.getUserPlans(user.uid);
-      final activePlans = plans.where((p) => p.status == 'active').toList();
-      final todayTasks = await _service.getTodaysTasks(user.uid);
+      // Parallelize all Firestore queries for faster loading
+      final start = DateTime.now().add(const Duration(days: 1));
+      final end = DateTime.now().add(const Duration(days: 3));
       
-      // Load upcoming tasks for "Up Next" section if needed
-      // We can fetch a few days ahead to find next tasks
-      List<StudyTask> upcoming = [];
-      if (activePlans.isNotEmpty) {
-          // Simple logic: fetch tasks for next 3 days
-          final start = DateTime.now().add(const Duration(days: 1));
-          final end = DateTime.now().add(const Duration(days: 3));
-          
-          final allUpcoming = await _service.getTasksForDateRange(user.uid, start, end);
-          upcoming = allUpcoming.where((t) => !t.isCompleted).take(3).toList();
-      }
+      final results = await Future.wait([
+        _service.getUserPlans(user.uid),
+        _service.getTodaysTasks(user.uid),
+        _service.getTasksForDateRange(user.uid, start, end),
+      ]);
+      
+      final plans = results[0] as List<StudyPlan>;
+      final todayTasks = results[1] as List<StudyTask>;
+      final allUpcoming = results[2] as List<StudyTask>;
+      
+      final activePlans = plans.where((p) => p.status == 'active').toList();
+      final upcoming = allUpcoming.where((t) => !t.isCompleted).take(3).toList();
       
       if (mounted) {
         setState(() {
@@ -395,7 +396,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                         child: ElevatedButton.icon(
                           onPressed: () => Navigator.pushNamed(context, AppRoutes.setupPlan),
                           icon: const Icon(Icons.add_circle_outline, size: 14),
-                          label: const Text('New Plan', style: TextStyle(fontSize: 12)),
+                          label: const Text('New Goal', style: TextStyle(fontSize: 12)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: theme.colorScheme.primary,
                             foregroundColor: Colors.white,

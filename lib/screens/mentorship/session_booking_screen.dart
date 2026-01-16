@@ -153,7 +153,7 @@ class _SessionBookingScreenState extends State<SessionBookingScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
+                    color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
@@ -163,7 +163,7 @@ class _SessionBookingScreenState extends State<SessionBookingScreen> {
                         'What happens next?',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade900,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -214,8 +214,8 @@ class _SessionBookingScreenState extends State<SessionBookingScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Book Session'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -230,12 +230,15 @@ class _SessionBookingScreenState extends State<SessionBookingScreen> {
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[850] : Colors.blue.shade50,
+                        color: isDark ? Colors.grey[850] : Theme.of(context).colorScheme.primary.withOpacity(0.08),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.primary.withOpacity(0.2),
+                        ),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.person, color: Colors.blue, size: 32),
+                          Icon(Icons.person, color: Theme.of(context).colorScheme.primary, size: 32),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -416,7 +419,7 @@ class _SessionBookingScreenState extends State<SessionBookingScreen> {
                       child: ElevatedButton(
                         onPressed: _bookSession,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue,
+                          backgroundColor: Theme.of(context).colorScheme.primary,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.all(16),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -441,10 +444,10 @@ class _SessionBookingScreenState extends State<SessionBookingScreen> {
         children: [
           CircleAvatar(
             radius: 12,
-            backgroundColor: Colors.blue.shade200,
+            backgroundColor: Theme.of(context).colorScheme.primary.withOpacity(0.2),
             child: Text(
               number,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
             ),
           ),
           const SizedBox(width: 8),

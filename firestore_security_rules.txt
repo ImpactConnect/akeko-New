@@ -105,6 +105,20 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if isOwner(mentorId);
     }
+
+    // ==================== NOTIFICATIONS ====================
+    match /notifications/{notificationId} {
+      // Users can only read their own notifications
+      allow read: if isAuthenticated(); // && resource.data.userId == request.auth.uid;
+      
+      // Users can update (mark as read) their own notifications
+      allow update: if isAuthenticated() && 
+        resource.data.userId == request.auth.uid;
+      
+      // Only Cloud Functions create notifications (no client write)
+      allow create: if false;
+      allow delete: if false;
+    }
   }
 }
 

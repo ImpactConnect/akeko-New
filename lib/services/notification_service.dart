@@ -89,17 +89,186 @@ class NotificationService {
   }
 
   void _handleMessage(RemoteMessage message, BuildContext context) {
-    if (message.data['route'] != null) {
-      // Handle specific routes with arguments if needed
-      final route = message.data['route'];
-      
+    final data = message.data;
+    final type = data['type'] as String?;
+    final sessionId = data['sessionId'] as String?;
+    final route = data['route'] as String?;
+
+    debugPrint('[NotificationService] Handling message: type=$type, sessionId=$sessionId, route=$route');
+
+    // Navigate based on notification type
+    if (type != null) {
+      switch (type) {
+        case 'session_request':
+        case 'session_approved':
+        case 'session_cancelled':
+        case 'session_changes':
+        case 'session_call':
+        case 'session_reminder':
+          // Navigate to mentor dashboard or my-mentors based on route
+          if (route == '/mentor/dashboard') {
+            Navigator.pushNamed(context, '/mentor/dashboard');
+          } else {
+            Navigator.pushNamed(context, '/my-mentors');
+          }
+          break;
+        case 'session_request_sent':
+        case 'session_scheduled':
+          Navigator.pushNamed(context, '/my-mentors');
+          break;
+        case 'mentorship_request':
+        case 'mentorship_approved':
+        case 'mentorship_response':
+          Navigator.pushNamed(context, '/my-mentors');
+          break;
+        case 'chat_message':
+          Navigator.pushNamed(context, '/my-mentors');
+          break;
+        // Smart Learning notifications
+        case 'study_task_reminder':
+        case 'daily_study_digest':
+        case 'exam_countdown':
+          Navigator.pushNamed(context, '/smart-learning');
+          break;
+        // Study Goals notifications
+        case 'weekly_report_ready':
+        case 'goal_at_risk':
+        case 'goal_insights_ready':
+        case 'goal_task_reminder':
+          Navigator.pushNamed(context, '/study-goals');
+          break;
+        default:
+          // Fallback to route if available
+          if (route != null && route.isNotEmpty) {
+            Navigator.pushNamed(context, route);
+          }
+      }
+    } else if (route != null && route.isNotEmpty) {
+      // Fallback to route-based navigation
       if (route.startsWith('/chat/')) {
-        // Extract mentorshipId
-        final mentorshipId = route.split('/').last;
-        // We might need to fetch user details to navigate properly, 
-        // or we can navigate to a loading screen that fetches details.
-        // For now, let's just navigate to the list or dashboard
-        Navigator.pushNamed(context, '/my-mentors'); 
+        Navigator.pushNamed(context, '/my-mentors');
+      } else {
+        Navigator.pushNamed(context, route);
+      }
+    }
+  }
+
+  // ==================== IN-APP NOTIFICATIONS ====================
+
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  /// Stream of notifications for the current user, ordered by createdAt descending
+  Stream<List<Map<String, dynamic>>> getNotificationsStream() {
+    final user = FirebaseAuth.instance.currentUser;
+    debugPrint('Getting notifications for User: ${user?.uid}');
+    if (user == null) {
+      debugPrint('User is NULL, returning empty stream');
+      return Stream.value([]);
+    }
+
+    debugPrint('Querying collection: notifications, userId: ${user.uid}');
+    return _db
+        .collection('notifications')
+        .where('userId', isEqualTo: user.uid)
+        .orderBy('createdAt', descending: true)
+        .limit(50)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data();
+              data['id'] = doc.id;
+              return data;
+            }).toList());
+  }
+
+  /// Mark a notification as read
+  Future<void> markAsRead(String notificationId) async {
+    await _db.collection('notifications').doc(notificationId).update({
+      'read': true,
+    });
+  }
+
+  /// Mark all notifications as read for the current user
+  Future<void> markAllAsRead() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final batch = _db.batch();
+    final unreadDocs = await _db
+        .collection('notifications')
+        .where('userId', isEqualTo: user.uid)
+        .where('read', isEqualTo: false)
+        .get();
+
+    for (final doc in unreadDocs.docs) {
+      batch.update(doc.reference, {'read': true});
+    }
+    await batch.commit();
+  }
+
+  /// Stream of unread notification count for badge display
+  Stream<int> getUnreadCountStream() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return Stream.value(0);
+
+    return _db
+        .collection('notifications')
+        .where('userId', isEqualTo: user.uid)
+        .where('read', isEqualTo: false)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.length);
+  }
+
+  /// Navigate to appropriate screen based on notification type
+  void handleNotificationTap(BuildContext context, Map<String, dynamic> notification) {
+    final route = notification['route'] as String?;
+    final type = notification['type'] as String?;
+    // referenceId available in notification['referenceId'] if needed for specific routing
+
+    // Mark as read
+    if (notification['id'] != null) {
+      markAsRead(notification['id']);
+    }
+
+    debugPrint('[NotificationService] Handling tap: type=$type, route=$route');
+
+    // Navigate based on type
+    if (type != null) {
+      switch (type) {
+        case 'session_request':
+        case 'session_approved':
+        case 'session_cancelled':
+        case 'session_changes':
+        case 'session_call':
+        case 'session_reminder':
+          // Navigate to mentor dashboard or my-mentors based on route
+          if (route == '/mentor/dashboard') {
+            Navigator.pushNamed(context, '/mentor/dashboard');
+          } else {
+            Navigator.pushNamed(context, '/my-mentors');
+          }
+          break;
+        case 'session_request_sent':
+        case 'session_scheduled':
+          Navigator.pushNamed(context, '/my-mentors');
+          break;
+        case 'mentorship_request':
+        case 'mentorship_approved':
+        case 'mentorship_response':
+          Navigator.pushNamed(context, '/my-mentors');
+          break;
+        case 'chat_message':
+          Navigator.pushNamed(context, '/my-mentors');
+          break;
+        default:
+          // Fallback to route if available
+          if (route != null && route.isNotEmpty) {
+            Navigator.pushNamed(context, route);
+          }
+      }
+    } else if (route != null && route.isNotEmpty) {
+      // Fallback to route-based navigation
+      if (route.startsWith('/chat/')) {
+        Navigator.pushNamed(context, '/my-mentors');
       } else {
         Navigator.pushNamed(context, route);
       }

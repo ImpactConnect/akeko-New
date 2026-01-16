@@ -578,16 +578,19 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const Scaffold(body: Center(child: Text('Please sign in')));
+    
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
       appBar: AppBar(
         title: Row(
           children: [
             CircleAvatar(
-              backgroundColor: Colors.white,
+              backgroundColor: isDark ? primaryColor.withOpacity(0.2) : Colors.white,
               child: Text(
                 widget.otherUserName.isNotEmpty ? widget.otherUserName[0].toUpperCase() : '?',
-                style: const TextStyle(color: Colors.deepPurple),
+                style: TextStyle(color: primaryColor),
               ),
             ),
             const SizedBox(width: 12),
@@ -608,8 +611,6 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
             ),
           ],
         ),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
         actions: [
           IconButton(
             icon: const Icon(Icons.flag),
@@ -638,11 +639,11 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey[300]),
+                        Icon(Icons.chat_bubble_outline, size: 64, color: isDark ? Colors.grey[700] : Colors.grey[300]),
                         const SizedBox(height: 16),
                         Text(
                           'Start the conversation!',
-                          style: TextStyle(color: Colors.grey[500]),
+                          style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[500]),
                         ),
                       ],
                     ),
@@ -670,7 +671,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                           maxWidth: MediaQuery.of(context).size.width * 0.75,
                         ),
                         decoration: BoxDecoration(
-                          color: isMe ? Colors.deepPurple : Colors.grey[200],
+                          color: isMe ? primaryColor : (isDark ? const Color(0xFF2A2A40) : Colors.grey[200]),
                           borderRadius: BorderRadius.only(
                             topLeft: const Radius.circular(16),
                             topRight: const Radius.circular(16),
@@ -686,7 +687,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                               Text(
                                 data['text'] ?? '',
                                 style: TextStyle(
-                                  color: isMe ? Colors.white : Colors.black87,
+                                  color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
                                   fontSize: 16,
                                 ),
                               )
@@ -818,10 +819,10 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
+                  color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
                   blurRadius: 10,
                   offset: const Offset(0, -5),
                 ),
@@ -874,7 +875,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                 borderSide: BorderSide.none,
                               ),
                               filled: true,
-                              fillColor: Colors.grey[100],
+                              fillColor: isDark ? const Color(0xFF2A2A40) : Colors.grey[100],
                               contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                             ),
                             onSubmitted: (_) => _sendMessage(),

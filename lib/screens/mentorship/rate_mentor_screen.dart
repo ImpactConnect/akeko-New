@@ -98,11 +98,12 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('Rate Your Mentor'),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -115,12 +116,12 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
                 children: [
                   CircleAvatar(
                     radius: 40,
-                    backgroundColor: Colors.deepPurple.shade100,
+                    backgroundColor: primaryColor.withOpacity(0.2),
                     child: Text(
                       widget.mentorName.isNotEmpty ? widget.mentorName[0].toUpperCase() : 'M',
                       style: TextStyle(
                         fontSize: 32,
-                        color: Colors.deepPurple.shade900,
+                        color: primaryColor,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -133,7 +134,7 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'How was your mentorship experience?',
-                    style: TextStyle(color: Colors.grey[600]),
+                    style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
                   ),
                 ],
               ),
@@ -167,7 +168,7 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
                 child: Text(
                   _getRatingText(_rating),
                   style: TextStyle(
-                    color: Colors.deepPurple.shade700,
+                    color: primaryColor,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -191,7 +192,7 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 filled: true,
-                fillColor: Colors.grey[50],
+                fillColor: isDark ? const Color(0xFF2A2A40) : Colors.grey[50],
               ),
             ),
 
@@ -207,14 +208,14 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
                       title: const Text('Was this mentorship helpful?'),
                       value: _wasHelpful,
                       onChanged: (value) => setState(() => _wasHelpful = value),
-                      activeColor: Colors.deepPurple,
+                      activeColor: primaryColor,
                     ),
                     const Divider(),
                     SwitchListTile(
                       title: const Text('Would you recommend this mentor?'),
                       value: _wouldRecommend,
                       onChanged: (value) => setState(() => _wouldRecommend = value),
-                      activeColor: Colors.deepPurple,
+                      activeColor: primaryColor,
                     ),
                   ],
                 ),
@@ -227,7 +228,7 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
             ElevatedButton(
               onPressed: _submitting ? null : _submitReview,
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.deepPurple,
+                backgroundColor: primaryColor,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(

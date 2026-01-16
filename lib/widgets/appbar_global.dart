@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../routes/app_routes.dart';
+import '../services/notification_service.dart';
+import '../screens/notifications/notifications_page.dart';
 
 class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
   const AppbarGlobal({super.key});
@@ -123,22 +125,8 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
               ),
               const SizedBox(width: 12),
               
-              // Settings Button
-              GestureDetector(
-                onTap: () => Navigator.pushNamed(context, AppRoutes.settings),
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.settings_outlined,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    size: 22,
-                  ),
-                ),
-              ),
+              // Notification Bell with Badge
+              _NotificationBell(isDark: isDark),
             ],
           ),
         ),
@@ -224,5 +212,75 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
         }
         break;
     }
+  }
+}
+
+// Notification Bell Widget with Badge
+class _NotificationBell extends StatelessWidget {
+  final bool isDark;
+  
+  const _NotificationBell({required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const NotificationsPage()),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: StreamBuilder<int>(
+          stream: NotificationService().getUnreadCountStream(),
+          builder: (context, snapshot) {
+            final count = snapshot.data ?? 0;
+            
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  Icons.notifications_outlined,
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  size: 22,
+                ),
+                if (count > 0)
+                  Positioned(
+                    right: -6,
+                    top: -6,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.error,
+                        shape: BoxShape.circle,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 16,
+                        minHeight: 16,
+                      ),
+                      child: Text(
+                        count > 9 ? '9+' : count.toString(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 }

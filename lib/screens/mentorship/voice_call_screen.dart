@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hmssdk_flutter/hmssdk_flutter.dart';
 import '../../models/mentorship_session.dart';
 import '../../services/voice_call_service.dart';
+import '../../services/mentorship_session_service.dart';
 
 class VoiceCallScreen extends StatefulWidget {
   final MentorshipSession session;
@@ -24,6 +25,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     implements HMSUpdateListener, HMSActionResultListener {
   
   final VoiceCallService _voiceService = VoiceCallService();
+  final MentorshipSessionService _sessionService = MentorshipSessionService();
   HMSSDK? _hmsSDK;
   
   bool _isConnected = false;
@@ -57,11 +59,20 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       final userId = currentUser.uid;
       final userName = currentUser.displayName ?? 'User';
 
-      await _voiceService.joinCall(
+      final roomId = await _voiceService.joinCall(
         sessionId: sessionId,
         userId: userId,
         userName: userName,
       );
+
+      // Update session status if starting the call
+      if (widget.session.callId == null || widget.session.callId!.isEmpty) {
+        await _sessionService.startCall(
+          sessionId: sessionId,
+          callId: roomId,
+          startedBy: userId,
+        );
+      }
 
       if (mounted) {
         setState(() {

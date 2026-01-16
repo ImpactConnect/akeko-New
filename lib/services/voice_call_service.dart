@@ -121,7 +121,7 @@ class VoiceCallService {
   }
 
   /// Join a voice call
-  Future<void> joinCall({
+  Future<String> joinCall({
     required String sessionId,
     required String userId,
     required String userName,
@@ -163,6 +163,7 @@ class VoiceCallService {
       onConnectionChanged?.call(true);
       
       print('✅ Successfully joined call');
+      return roomId;
     } catch (e) {
       print('❌ Failed to join call: $e');
       _isInCall = false;

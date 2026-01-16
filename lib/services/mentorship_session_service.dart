@@ -167,8 +167,13 @@ class MentorshipSessionService {
   }
 
   /// Cancel session
-  Future<void> cancelSession(String sessionId) async {
-    await updateSession(sessionId, {'status': 'cancelled'});
+  Future<void> cancelSession(String sessionId, String cancelledBy, {String reason = ''}) async {
+    await updateSession(sessionId, {
+      'status': 'cancelled',
+      'cancelledBy': cancelledBy,
+      'cancelledAt': FieldValue.serverTimestamp(),
+      'cancellationReason': reason,
+    });
   }
 
   /// Reschedule session
@@ -342,11 +347,13 @@ class MentorshipSessionService {
   Future<void> startCall({
     required String sessionId,
     required String callId,
+    required String startedBy,
   }) async {
     try {
       await _sessionsCollection.doc(sessionId).update({
         'callId': callId,
         'callStartedAt': FieldValue.serverTimestamp(),
+        'callStartedBy': startedBy,
         'status': 'in_progress',
       });
     } catch (e) {
