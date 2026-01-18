@@ -41,15 +41,17 @@ class WeaknessTrackerService {
   /// Get all weaknesses aggregated from exam sessions (on-the-fly computation)
   Future<List<WeaknessItem>> getAggregatedWeaknesses(String userId) async {
     try {
-      // Get recent exam sessions with analysis results
+      // Get recent exam sessions with analysis results - increased limit to capture more
       final sessionsQuery = await _db
           .collection('exam_prep')
           .doc('sessions')
           .collection('items')
           .where('user_id', isEqualTo: userId)
           .orderBy('last_updated', descending: true)
-          .limit(20)
+          .limit(50)
           .get();
+
+      print('[WeaknessTracker] Found ${sessionsQuery.docs.length} sessions for user');
 
       // Get resolved weaknesses to filter them out (fail gracefully if permissions denied)
       Set<String> resolvedTopics = {};
@@ -72,27 +74,54 @@ class WeaknessTrackerService {
 
       // Aggregate weaknesses from sessions
       final weaknessMap = <String, _WeaknessAggregator>{};
+      int sessionsWithAnalysis = 0;
 
       for (final doc in sessionsQuery.docs) {
         final data = doc.data();
         final subject = data['subject'] as String? ?? 'Unknown';
         final analysis = data['analysis_result'] as Map<String, dynamic>?;
         
-        if (analysis == null) continue;
+        if (analysis == null) {
+          print('[WeaknessTracker] Session ${doc.id} has no analysis_result');
+          continue;
+        }
+        
+        sessionsWithAnalysis++;
 
-        // Extract weakness areas from analysis
+        // Extract weakness areas from analysis - check multiple field names
         final areas = analysis['weaknesses'] ?? 
                       analysis['weak_areas'] ?? 
                       analysis['areas_to_improve'] ??
                       [];
 
-        if (areas is! List) continue;
+        if (areas is! List) {
+          print('[WeaknessTracker] Session ${doc.id} has invalid weaknesses format: ${areas.runtimeType}');
+          continue;
+        }
+        
+        print('[WeaknessTracker] Session ${doc.id} ($subject) has ${areas.length} weaknesses');
 
         final sessionDate = (data['last_updated'] as Timestamp?)?.toDate() ?? 
                            DateTime.now();
 
         for (final area in areas) {
-          final topicName = area.toString().trim();
+          // Handle both Map objects and strings
+          String topicName;
+          if (area is Map) {
+            // Extract topic from map if present
+            topicName = (area['topic'] ?? area['name'] ?? area.toString()).toString().trim();
+          } else {
+            topicName = area.toString().trim();
+          }
+          
+          // Parse stringified map format like "{topic: Chemistry, issues: ...}"
+          if (topicName.startsWith('{') && topicName.contains('topic:')) {
+            final match = RegExp(r'topic:\s*([^,}]+)').firstMatch(topicName);
+            if (match != null) {
+              topicName = match.group(1)?.trim() ?? topicName;
+            }
+          }
+          
           if (topicName.isEmpty) continue;
           
           // Skip if already resolved
@@ -124,6 +153,8 @@ class WeaknessTrackerService {
 
       // Sort by severity (highest first)
       weaknesses.sort((a, b) => b.severity.compareTo(a.severity));
+      
+      print('[WeaknessTracker] Summary: $sessionsWithAnalysis sessions with analysis, ${weaknesses.length} unique weaknesses found');
 
       return weaknesses;
     } catch (e) {

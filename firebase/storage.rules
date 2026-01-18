@@ -62,5 +62,12 @@ service firebase.storage {
       allow write: if request.auth != null
         && request.resource.size < 50 * 1024 * 1024; // 50MB limit for PDFs
     }
+
+    // Admin uploads folder - for notification images uploaded by admins
+    match /admin_uploads/{fileName} {
+      allow read: if true; // Public read for notification images
+      allow write: if request.auth != null
+        && request.resource.size < 5 * 1024 * 1024; // 5MB limit for images
+    }
   }
 }

@@ -692,7 +692,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                   final itemMap = Map<String, dynamic>.from(item as Map);
                   return Card(
                     margin: const EdgeInsets.only(bottom: 8, top: 4),
-                    color: Colors.grey[100],
+                    color: Theme.of(context).cardColor,
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Column(
@@ -702,7 +702,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                             padding: const EdgeInsets.only(bottom: 6),
                             child: RichText(
                               text: TextSpan(
-                                style: const TextStyle(color: Colors.black87, fontSize: 14),
+                                style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 14),
                                 children: [
                                   TextSpan(
                                     text: '${_formatTitle(e.key)}: ',
@@ -743,7 +743,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: RichText(
                   text: TextSpan(
-                    style: const TextStyle(color: Colors.black87, fontSize: 14),
+                    style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 14),
                     children: [
                       TextSpan(
                         text: '${_formatTitle(x.key)}: ',

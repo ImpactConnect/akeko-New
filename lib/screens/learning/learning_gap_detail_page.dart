@@ -326,8 +326,7 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : Colors.grey.shade800,
                       ),
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+                      // No maxLines - show full text
                     ),
                   ],
                 ),

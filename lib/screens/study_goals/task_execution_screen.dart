@@ -114,7 +114,7 @@ class _TaskExecutionScreenState extends State<TaskExecutionScreen>
           children: [
             Icon(Icons.celebration, color: Colors.amber),
             SizedBox(width: 8),
-            Text('Session Complete!'),
+            Flexible(child: Text('Session Complete!')),
           ],
         ),
         content: Column(

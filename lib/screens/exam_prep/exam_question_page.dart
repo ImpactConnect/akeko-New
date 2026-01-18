@@ -814,6 +814,18 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       Expanded(
                         child: ElevatedButton(
                           onPressed: () async {
+                            // MCQ: Require option selection before proceeding
+                            if (!isTheory && selectedOption == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Please select an option before proceeding.'),
+                                  backgroundColor: Colors.orange,
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                              return;
+                            }
+                            
                             // Determine correct answer once - check all possible field names
                             final currentAns =
                                 (current['correct_answer'] ?? current['correct_option'] ?? current['answer'])

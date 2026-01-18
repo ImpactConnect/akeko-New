@@ -34,6 +34,7 @@ async function getUserTokens(userId) {
 
 /**
  * Helper: Send notification to multiple tokens and cleanup invalid ones
+ * Uses DATA-ONLY messages so Flutter controls display (prevents double notifications)
  */
 async function sendToUser(userId, notification, data) {
     const tokens = await getUserTokens(userId);
@@ -43,18 +44,24 @@ async function sendToUser(userId, notification, data) {
         return;
     }
 
+    // DATA-ONLY message: Flutter handles display via flutter_local_notifications
+    // This prevents double notification (system + local)
     const response = await messaging.sendEachForMulticast({
         tokens: tokens,
-        notification: notification,
-        data: data,
+        // NO 'notification' key - data only message
+        data: {
+            ...data,
+            // Include title/body in data so Flutter can display it
+            title: notification.title || '',
+            body: notification.body || '',
+        },
         android: {
             priority: 'high',
         },
         apns: {
             payload: {
                 aps: {
-                    sound: 'default',
-                    badge: 1,
+                    'content-available': 1, // Enable background processing on iOS
                 },
             },
         },
@@ -230,7 +237,9 @@ exports.onMentorshipSessionCreated = onDocumentCreated(
                 });
                 await createInAppNotification(mentorId, '📅 New Session Request', `${studentName} requested a session for ${dateStr}`, 'session_request', sessionId);
 
-                // Notify Student (Acknowledgement)
+                // Notify Student (Acknowledgement) - In-App Only
+                // Push notification removed to reduce spam/redundancy (Student knows they sent it)
+                /* 
                 await sendToUser(studentId, {
                     title: '⏳ Session Requested',
                     body: `Your request with ${mentorName} for ${dateStr} is pending approval`,
@@ -240,6 +249,7 @@ exports.onMentorshipSessionCreated = onDocumentCreated(
                     route: '/my-mentors',
                     click_action: 'FLUTTER_NOTIFICATION_CLICK',
                 });
+                */
                 await createInAppNotification(studentId, '⏳ Session Requested', `Your request with ${mentorName} for ${dateStr} is pending approval`, 'session_request_sent', sessionId);
 
             } else {
@@ -291,7 +301,9 @@ exports.onMentorshipSessionUpdated = onDocumentUpdated(
         if (before.status === after.status) return null;
 
         const studentId = after.studentId;
+        const mentorId = after.mentorId; // FIXED: Was missing!
         const mentorName = after.mentorName || 'Your mentor';
+        const studentName = after.studentName || 'A student'; // FIXED: Was missing!
         const scheduledAt = after.scheduledAt?.toDate();
         const dateStr = scheduledAt
             ? `${scheduledAt.getDate()}/${scheduledAt.getMonth() + 1} at ${scheduledAt.getHours()}:${String(scheduledAt.getMinutes()).padStart(2, '0')}`
@@ -308,19 +320,19 @@ exports.onMentorshipSessionUpdated = onDocumentUpdated(
                 }, {
                     type: 'session_approved',
                     sessionId: sessionId,
-                    route: '/my-mentors', // Or session details
+                    route: '/my-mentors',
                     click_action: 'FLUTTER_NOTIFICATION_CLICK',
                 });
                 await createInAppNotification(studentId, '✅ Session Approved!', `${mentorName} accepted your session for ${dateStr}`, 'session_approved', sessionId);
             }
 
-            // CASE 2: Declined/Cancelled
+            // CASE 2: Cancelled - Notify the OTHER party only
             else if (after.status === 'cancelled' && before.status !== 'cancelled') {
                 const reason = after.requestChangesReason || after.cancellationReason || 'No reason provided';
                 const cancelledBy = after.cancelledBy;
 
                 if (cancelledBy === studentId) {
-                    // Cancelled by Student -> Notify Mentor
+                    // Student cancelled -> Notify MENTOR only
                     await sendToUser(mentorId, {
                         title: '❌ Session Cancelled',
                         body: `${studentName} cancelled the session. Reason: ${reason}`,
@@ -331,8 +343,8 @@ exports.onMentorshipSessionUpdated = onDocumentUpdated(
                         click_action: 'FLUTTER_NOTIFICATION_CLICK',
                     });
                     await createInAppNotification(mentorId, '❌ Session Cancelled', `${studentName} cancelled the session. Reason: ${reason}`, 'session_cancelled', sessionId);
-                } else {
-                    // Cancelled by Mentor (or others/default) -> Notify Student
+                } else if (cancelledBy === mentorId) {
+                    // Mentor cancelled -> Notify STUDENT only
                     await sendToUser(studentId, {
                         title: '❌ Session Cancelled',
                         body: `${mentorName} cancelled the session. Reason: ${reason}`,
@@ -344,6 +356,7 @@ exports.onMentorshipSessionUpdated = onDocumentUpdated(
                     });
                     await createInAppNotification(studentId, '❌ Session Cancelled', `${mentorName} cancelled the session. Reason: ${reason}`, 'session_cancelled', sessionId);
                 }
+                // If cancelledBy is neither, don't notify anyone (edge case)
             }
 
             // CASE 3: Changes Requested

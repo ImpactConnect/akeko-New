@@ -25,10 +25,8 @@ async function getUserTokens(userId) {
 
     const tokens = [];
     tokensSnapshot.forEach(doc => {
-        const data = doc.data();
-        if (data.token) {
-            tokens.push({ id: doc.id, token: data.token });
-        }
+        // Use document ID as token (safer schema)
+        tokens.push({ id: doc.id, token: doc.id });
     });
     return tokens;
 }

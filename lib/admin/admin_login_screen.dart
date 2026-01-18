@@ -63,9 +63,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         });
       }
     } finally {
-      setState(() {
-        _isSettingUpAdmin = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isSettingUpAdmin = false;
+        });
+      }
     }
   }
 

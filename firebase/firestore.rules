@@ -5,10 +5,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Admin determination via users/{uid}.role == 'admin'
+    // Admin determination via users/{uid}.role == 'admin' OR presence in admins collection
     function isAdmin() {
-      return isSignedIn() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      return isSignedIn() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
     function isPostOwner(post) {
@@ -639,6 +642,14 @@ service cloud.firestore {
     // ==================== APP PROMPTS ====================
     match /app_prompts/{promptId} {
       allow read: if true;
+      allow write: if false;
+    }
+
+    // ==================== ADMIN NOTIFICATIONS ====================
+    match /admin_notifications/{notificationId} {
+      // Only admins can read notification history
+      allow read: if isAdmin();
+      // Written by Cloud Functions only
       allow write: if false;
     }
   }

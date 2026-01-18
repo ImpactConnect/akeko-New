@@ -416,7 +416,7 @@ async function sendTaskReminder(userId, task, goalTitle, goalId, taskId, reminde
 
     if (tokensSnapshot.empty) return;
 
-    const tokens = tokensSnapshot.docs.map(d => d.data().token);
+    const tokens = tokensSnapshot.docs.map(d => d.id);
 
     // Configure notification based on reminder type
     let title, body, urgency;

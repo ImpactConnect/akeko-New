@@ -136,6 +136,7 @@ class MyApp extends StatelessWidget {
       create: (_) => ThemeProvider(),
       child: Builder(
         builder: (context) => MaterialApp(
+          navigatorKey: navigatorKey, // Global navigator key for notification routing
           title: 'Akeko+',
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,

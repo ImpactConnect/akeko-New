@@ -1,4 +1,4 @@
-const { onCall } = require('firebase-functions/v2/https');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -8,25 +8,44 @@ const db = admin.firestore();
  * Called from admin panel with title, body, audience, and optional action data
  */
 exports.sendAdminNotification = onCall(
-    { region: 'us-central1' },
+    {
+        region: 'us-central1',
+        cors: true,
+        // Allow public invocation - auth is enforced inside the function
+        invoker: 'public',
+    },
     async (request) => {
         // Verify admin authentication
         if (!request.auth) {
-            throw new Error('Authentication required');
+            throw new HttpsError('unauthenticated', 'Authentication required');
         }
 
         const adminUid = request.auth.uid;
 
         // Check if user is admin
+        // Check if user is admin
+        let isAdmin = false;
+
+        // 1. Check strict 'admins' collection
         const adminDoc = await db.collection('admins').doc(adminUid).get();
-        if (!adminDoc.exists) {
-            throw new Error('Admin access required');
+        if (adminDoc.exists) {
+            isAdmin = true;
+        } else {
+            // 2. Check 'users' collection for role='admin'
+            const userDoc = await db.collection('users').doc(adminUid).get();
+            if (userDoc.exists && userDoc.data().role === 'admin') {
+                isAdmin = true;
+            }
+        }
+
+        if (!isAdmin) {
+            throw new HttpsError('permission-denied', 'Admin access required');
         }
 
         const { title, body, audience, actionLabel, actionRoute, imageUrl } = request.data;
 
         if (!title || !body) {
-            throw new Error('Title and body are required');
+            throw new HttpsError('invalid-argument', 'Title and body are required');
         }
 
         console.log(`Admin ${adminUid} sending notification to audience: ${audience}`);
@@ -56,11 +75,10 @@ exports.sendAdminNotification = onCall(
                     .get();
 
                 tokensSnapshot.docs.forEach(t => {
-                    if (t.data()?.token) {
-                        tokens.push(t.data().token);
-                        if (!userIds.includes(userDoc.id)) {
-                            userIds.push(userDoc.id);
-                        }
+                    // Use document ID as token (safer as it always exists)
+                    tokens.push(t.id);
+                    if (!userIds.includes(userDoc.id)) {
+                        userIds.push(userDoc.id);
                     }
                 });
             }
@@ -109,22 +127,25 @@ exports.sendAdminNotification = onCall(
             for (let i = 0; i < tokens.length; i += batchSize) {
                 const batchTokens = tokens.slice(i, i + batchSize);
 
+                // DATA-ONLY message: Flutter handles display via flutter_local_notifications
+                // This prevents double notification (system + local)
                 const message = {
-                    notification,
-                    data,
+                    // NOTE: NO 'notification' key - data only message
+                    data: {
+                        ...data,
+                        // Include title/body in data so Flutter can display it
+                        title: title,
+                        body: body,
+                        imageUrl: imageUrl || '',
+                    },
                     tokens: batchTokens,
                     android: {
                         priority: 'high',
-                        notification: {
-                            channelId: 'admin_broadcasts',
-                            defaultSound: true,
-                        },
                     },
                     apns: {
                         payload: {
                             aps: {
-                                sound: 'default',
-                                badge: 1,
+                                'content-available': 1, // Enable background processing
                             },
                         },
                     },
@@ -196,7 +217,7 @@ exports.sendAdminNotification = onCall(
                 error: error.message,
             });
 
-            throw new Error(`Failed to send notification: ${error.message}`);
+            throw new HttpsError('internal', `Failed to send notification: ${error.message}`);
         }
     }
 );

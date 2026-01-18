@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../widgets/common/gradient_scaffold.dart';
@@ -189,6 +190,29 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
             _evaluating = false;
           });
           debugPrint('[TheoryAssessment] Evaluation complete: ${_evaluation?.keys}');
+          
+          // Save analysis_result to Firestore so WeaknessTrackerService can pick it up
+          try {
+            await FirebaseFirestore.instance
+                .collection('exam_prep')
+                .doc('sessions')
+                .collection('items')
+                .doc(_sessionId)
+                .update({
+              'analysis_result': {
+                'weaknesses': _evaluation!['weaknesses'] ?? [],
+                'percentage': _evaluation!['percentage'],
+                'total_score': _evaluation!['total_score'],
+                'overall_feedback': _evaluation!['overall_feedback'],
+              },
+              'status': 'completed',
+              'last_updated': FieldValue.serverTimestamp(),
+            });
+            debugPrint('[TheoryAssessment] Saved analysis_result to Firestore');
+          } catch (e) {
+            debugPrint('[TheoryAssessment] Failed to save analysis_result: $e');
+          }
+          
           return;
         }
       } else {

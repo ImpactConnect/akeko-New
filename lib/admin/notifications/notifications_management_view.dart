@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 
 /// Admin panel view for sending notifications to users
 class NotificationsManagementView extends StatefulWidget {
@@ -21,6 +24,7 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
 
   String _selectedAudience = 'all';
   bool _isSending = false;
+  bool _isUploading = false;
 
   final List<Map<String, String>> _audienceOptions = [
     {'value': 'all', 'label': 'All Users'},
@@ -31,11 +35,11 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
   final List<Map<String, String>> _routeOptions = [
     {'value': '', 'label': 'None (Default)'},
     {'value': '/study-goals', 'label': 'Study Goals'},
-    {'value': '/opportunities', 'label': 'Opportunities'},
+    {'value': '/scholarship/list', 'label': 'Opportunities'},
     {'value': '/mentor/list', 'label': 'Find Mentors'},
     {'value': '/my-mentors', 'label': 'My Mentors'},
-    {'value': '/exam-prep', 'label': 'Exam Prep'},
-    {'value': '/ai-tutor', 'label': 'AI Tutor'},
+    {'value': '/exam_prep/intro', 'label': 'Exam Prep'},
+    {'value': '/tutor/home', 'label': 'AI Tutor'},
     {'value': '/community', 'label': 'Community'},
     {'value': '/resume/builder', 'label': 'Resume Builder'},
   ];
@@ -50,21 +54,92 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
     super.dispose();
   }
 
+  Future<void> _pickAndUploadImage() async {
+    final picker = ImagePicker();
+    final XFile? image = await picker.pickImage(source: ImageSource.gallery);
+    
+    if (image == null) return;
+
+    setState(() => _isUploading = true);
+
+    try {
+      final storageRef = FirebaseStorage.instance
+          .ref()
+          .child('admin_uploads/${DateTime.now().millisecondsSinceEpoch}_${image.name}');
+      
+      final bytes = await image.readAsBytes();
+      await storageRef.putData(bytes);
+
+      final url = await storageRef.getDownloadURL();
+      
+      if (mounted) {
+        setState(() {
+          _imageUrlController.text = url;
+          _isUploading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Image uploaded successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Upload failed: $e');
+      if (mounted) {
+        setState(() => _isUploading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Upload failed: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _sendNotification() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSending = true);
 
+    // Debug: Log current user
+    final currentUser = FirebaseAuth.instance.currentUser;
+    debugPrint('[AdminNotification] Current user UID: ${currentUser?.uid}');
+    debugPrint('[AdminNotification] Current user email: ${currentUser?.email}');
+
+    if (currentUser == null) {
+      debugPrint('[AdminNotification] ERROR: No authenticated user!');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Error: Not authenticated. Please log in again.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        setState(() => _isSending = false);
+      }
+      return;
+    }
+
+    final payload = {
+      'title': _titleController.text.trim(),
+      'body': _bodyController.text.trim(),
+      'audience': _selectedAudience,
+      'actionLabel': _actionLabelController.text.trim(),
+      'actionRoute': _routeController.text.trim(),
+      'imageUrl': _imageUrlController.text.trim(),
+    };
+    debugPrint('[AdminNotification] Sending payload: $payload');
+
     try {
-      final callable = FirebaseFunctions.instance.httpsCallable('sendAdminNotification');
-      final result = await callable.call({
-        'title': _titleController.text.trim(),
-        'body': _bodyController.text.trim(),
-        'audience': _selectedAudience,
-        'actionLabel': _actionLabelController.text.trim(),
-        'actionRoute': _routeController.text.trim(),
-        'imageUrl': _imageUrlController.text.trim(),
-      });
+      final callable = FirebaseFunctions.instance.httpsCallable(
+        'sendAdminNotification',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
+      );
+      debugPrint('[AdminNotification] Calling Cloud Function with 30s timeout...');
+      final result = await callable.call(payload);
+      debugPrint('[AdminNotification] Result: ${result.data}');
 
       final data = result.data as Map<String, dynamic>;
       final recipientCount = data['recipientCount'] ?? 0;
@@ -78,7 +153,22 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
         );
         _clearForm();
       }
-    } catch (e) {
+    } on FirebaseFunctionsException catch (e) {
+      debugPrint('[AdminNotification] FirebaseFunctionsException:');
+      debugPrint('  code: ${e.code}');
+      debugPrint('  message: ${e.message}');
+      debugPrint('  details: ${e.details}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed: [${e.code}] ${e.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e, stackTrace) {
+      debugPrint('[AdminNotification] Unexpected error: $e');
+      debugPrint('[AdminNotification] Stack trace: $stackTrace');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -258,6 +348,15 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
                   prefixIcon: Icon(Icons.image),
                 ),
               ),
+              const SizedBox(height: 8),
+              if (_isUploading)
+                const LinearProgressIndicator()
+              else
+                OutlinedButton.icon(
+                  onPressed: _pickAndUploadImage,
+                  icon: const Icon(Icons.upload_file),
+                  label: const Text('Upload Image'),
+                ),
               const SizedBox(height: 32),
 
               // Preview Card

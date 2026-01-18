@@ -98,6 +98,12 @@ service cloud.firestore {
       allow write: if false; 
     }
 
+    // ==================== OPPORTUNITIES ====================
+    match /opportunities/{opportunityId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
     // ==================== NOTIFICATIONS ====================
     // SIMPLIFIED DEBUG RULE: Allow any authenticated user to read any notification
     // If this works, we know it's a rule logic issue with userId check
@@ -107,5 +113,10 @@ service cloud.firestore {
       allow create: if false;
       allow delete: if false;
     }
-  }
-}
+
+    // ==================== ADMIN NOTIFICATIONS ====================
+    match /admin_notifications/{notificationId} {
+      allow read: if isAuthenticated() && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      allow write: if false; // Only written by Cloud Functions (Admin SDK)
+    }

@@ -1438,7 +1438,8 @@ class _BottomBarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isPrimary ? Theme.of(context).primaryColor : Colors.black87;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = isPrimary ? Theme.of(context).primaryColor : (isDark ? Colors.white : Colors.black87);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),

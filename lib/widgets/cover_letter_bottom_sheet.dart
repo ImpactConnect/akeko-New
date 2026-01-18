@@ -51,6 +51,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
   String _selectedTone = 'professional';
   bool _loading = false;
   bool _generated = false;
+  bool _regenerating = false;
 
   @override
   void initState() {
@@ -186,8 +187,9 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
   Future<void> _generateCoverLetter() async {
     if (_jobTitleController.text.trim().isEmpty ||
         _companyController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter job title and company')),
+      _showSnackBar(
+        'Please enter job title and company',
+        backgroundColor: Colors.orange,
       );
       return;
     }
@@ -247,18 +249,17 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
     } catch (e) {
       debugPrint('Error generating cover letter: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Failed to generate: ${e.toString().contains('SocketException') ? 'Network error' : e.toString()}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
-          ),
+        _showSnackBar(
+          '❌ Failed to generate: ${e.toString().contains('SocketException') ? 'Network error' : e.toString()}',
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 4),
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() {
+        _loading = false;
+        _regenerating = false;
+      });
     }
   }
 
@@ -393,22 +394,18 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
   void _copyCoverLetter() {
     Clipboard.setData(ClipboardData(text: _coverLetterController.text));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('✅ Cover letter copied to clipboard!'),
-          backgroundColor: Colors.green,
-          duration: Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          margin: EdgeInsets.only(bottom: 100, left: 16, right: 16),
-        ),
+      _showSnackBar(
+        '✅ Cover letter copied to clipboard!',
+        backgroundColor: Colors.green,
       );
     }
   }
 
   Future<void> _exportCoverLetterAsPdf() async {
     if (_coverLetterController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No cover letter to export')),
+      _showSnackBar(
+        'No cover letter to export',
+        backgroundColor: Colors.orange,
       );
       return;
     }
@@ -465,35 +462,70 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
       await file.writeAsBytes(bytes);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✅ Saved to Downloads/$fileName'),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
-            action: SnackBarAction(
-              label: 'OK',
-              textColor: Colors.white,
-              onPressed: () {},
-            ),
-          ),
+        _showSnackBar(
+          '✅ Saved to Downloads/$fileName',
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 3),
         );
       }
     } catch (e) {
       debugPrint('Error exporting PDF: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Export failed: ${e.toString().contains('permission') ? 'Storage permission denied' : 'Error saving file'}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
-          ),
+        _showSnackBar(
+          '❌ Export failed: ${e.toString().contains('permission') ? 'Storage permission denied' : 'Error saving file'}',
+          backgroundColor: Colors.red,
         );
       }
     }
+  }
+
+  /// Show snackbar above the bottom sheet
+  void _showSnackBar(String message, {Color? backgroundColor, Duration? duration}) {
+    // Close any existing snackbar first
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    
+    // Use overlay to show above bottom sheet
+    final overlay = Overlay.of(context);
+    late OverlayEntry overlayEntry;
+    
+    overlayEntry = OverlayEntry(
+      builder: (context) => Positioned(
+        top: MediaQuery.of(context).padding.top + 16,
+        left: 16,
+        right: 16,
+        child: Material(
+          elevation: 6,
+          borderRadius: BorderRadius.circular(8),
+          color: backgroundColor ?? Colors.black87,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    message,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => overlayEntry.remove(),
+                  child: const Icon(Icons.close, color: Colors.white70, size: 18),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    
+    overlay.insert(overlayEntry);
+    
+    // Auto-remove after duration
+    Future.delayed(duration ?? const Duration(seconds: 3), () {
+      if (overlayEntry.mounted) {
+        overlayEntry.remove();
+      }
+    });
   }
 
   @override
@@ -739,14 +771,18 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
                                   ),
                         ),
                         TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _generated = false;
-                              _coverLetterController.clear();
-                            });
+                          onPressed: _regenerating ? null : () async {
+                            setState(() => _regenerating = true);
+                            await _generateCoverLetter();
                           },
-                          icon: const Icon(Icons.restart_alt, size: 18),
-                          label: const Text('New'),
+                          icon: _regenerating
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.restart_alt, size: 18),
+                          label: Text(_regenerating ? 'Regenerating...' : 'New'),
                         ),
                       ],
                     ),

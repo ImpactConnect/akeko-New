@@ -58,15 +58,13 @@ class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> with Automati
 
     return Column(
       children: [
-        // Section Header
+        // Section Header - Always show View All
         SectionHeader(
           title: 'My Learning Gap',
           icon: Icons.lightbulb,
           iconColor: Colors.orange.shade700,
           iconBgColor: Colors.orange.shade600.withOpacity(0.15),
-          onViewAll: (_weaknesses!.length > 3) 
-              ? () => Navigator.pushNamed(context, AppRoutes.weaknessAreas) 
-              : null,
+          onViewAll: () => Navigator.pushNamed(context, AppRoutes.weaknessAreas),
         ),
 
         // List Card
@@ -124,7 +122,7 @@ class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> with Automati
   }
 }
 
-class _GapItemRow extends StatelessWidget {
+class _GapItemRow extends StatefulWidget {
   final WeaknessItem weakness;
   final VoidCallback onTap;
 
@@ -134,9 +132,17 @@ class _GapItemRow extends StatelessWidget {
   });
 
   @override
+  State<_GapItemRow> createState() => _GapItemRowState();
+}
+
+class _GapItemRowState extends State<_GapItemRow> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final weakness = widget.weakness;
 
     final severityColor = weakness.severity >= 0.7
         ? Colors.red
@@ -144,21 +150,28 @@ class _GapItemRow extends StatelessWidget {
             ? Colors.orange
             : Colors.amber;
 
+    // Check if text is long (more than ~50 chars typically wraps to 2+ lines)
+    final isLongText = weakness.topic.length > 50;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Severity dot
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: severityColor,
-                  shape: BoxShape.circle,
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: severityColor,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -184,9 +197,35 @@ class _GapItemRow extends StatelessWidget {
                         color: isDark ? Colors.white : Colors.grey.shade800,
                         fontWeight: FontWeight.w600,
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: _expanded ? null : 2,
+                      overflow: _expanded ? null : TextOverflow.ellipsis,
                     ),
+                    // Expand/collapse button for long text
+                    if (isLongText)
+                      GestureDetector(
+                        onTap: () => setState(() => _expanded = !_expanded),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _expanded ? 'Show less' : 'Show more',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              Icon(
+                                _expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                                size: 16,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),

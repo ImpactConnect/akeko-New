@@ -75,9 +75,11 @@ dependencies:
   permission_handler: ^12.0.1
   image: ^4.0.17  # For profile picture compression
   timeago: ^3.7.1
+  flutter_local_notifications: ^18.0.1
   # Audio calling with 100ms
   hmssdk_flutter: ^1.10.0
   fl_chart: ^0.68.0
+  http: ^1.6.0
   # Voice calling (audio-only)
 
 
