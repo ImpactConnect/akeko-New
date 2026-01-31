@@ -27,6 +27,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return Icons.alarm;
       case 'new_review':
         return Icons.star;
+      case 'opportunity_match':
+        return Icons.school;
+      case 'credit_warning':
+        return Icons.warning_amber;
+      case 'achievement':
+        return Icons.emoji_events;
+      case 'weakness_nudge':
+        return Icons.trending_up;
       default:
         return Icons.notifications;
     }
@@ -46,6 +54,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return Colors.red;
       case 'new_review':
         return Colors.amber;
+      case 'opportunity_match':
+        return Colors.deepPurple;
+      case 'credit_warning':
+        return Colors.orange;
+      case 'achievement':
+        return Colors.amber;
+      case 'weakness_nudge':
+        return Colors.teal;
       default:
         return Colors.grey;
     }

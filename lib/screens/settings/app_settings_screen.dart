@@ -290,7 +290,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               subtitle: isUnlimited ? 'Pro Plan Active' : '$credits Credits Remaining',
               colors: colors,
               isDark: isDark,
-              onTap: () => _showUpgradeDialog(context, isUnlimited),
+              onTap: () => Navigator.pushNamed(context, AppRoutes.aiCreditPurchase),
               trailing: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -313,67 +313,6 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
           ],
         );
       },
-    );
-  }
-
-  void _showUpgradeDialog(BuildContext context, bool isUnlimited) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isUnlimited ? 'You are a Pro!' : 'Upgrade to Pro'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(isUnlimited 
-              ? 'You have unlimited access to all AI features.' 
-              : 'Get unlimited access to all AI features:'),
-            const SizedBox(height: 12),
-            if (!isUnlimited) ...[
-              const ListTile(
-                leading: Icon(Icons.check_circle, color: Colors.green),
-                title: Text('Unlimited AI Tutor Chat'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              const ListTile(
-                leading: Icon(Icons.check_circle, color: Colors.green),
-                title: Text('Unlimited Resume Audits'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              const ListTile(
-                leading: Icon(Icons.check_circle, color: Colors.green),
-                title: Text('Unlimited Exam Calculations'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Only \$9.99/month',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-            ] else
-              const Text('Enjoy your learning journey without limits!'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-          if (!isUnlimited)
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Payment System integration coming soon!')),
-                );
-              },
-              child: const Text('Subscribe Now'),
-            ),
-        ],
-      ),
     );
   }
 

@@ -11,7 +11,8 @@ class StudyGoalsSummaryWidget extends StatefulWidget {
   const StudyGoalsSummaryWidget({super.key});
 
   @override
-  State<StudyGoalsSummaryWidget> createState() => _StudyGoalsSummaryWidgetState();
+  State<StudyGoalsSummaryWidget> createState() =>
+      _StudyGoalsSummaryWidgetState();
 }
 
 class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
@@ -35,8 +36,11 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
 
     try {
       final goals = await _goalsService.getActiveGoals(userId);
-      final tasks = await _goalsService.getUpcomingTasksForUser(userId, limit: 3);
-      
+      final tasks = await _goalsService.getUpcomingTasksForUser(
+        userId,
+        limit: 3,
+      );
+
       if (mounted) {
         setState(() {
           _goals = goals;
@@ -72,7 +76,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
             iconColor: Colors.green,
             iconBgColor: Colors.green.withOpacity(0.15),
           ),
-          
+
           if (_isLoading)
             _buildLoadingState(isDark)
           else
@@ -89,9 +93,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? Colors.white10 : Colors.grey[200]!,
-        ),
+        border: Border.all(color: isDark ? Colors.white10 : Colors.grey[200]!),
       ),
       child: const Center(
         child: SizedBox(
@@ -108,31 +110,38 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
     int totalTasks = 0;
     int completedTasks = 0;
     int activeGoalsCount = _goals.length;
-    
+
     for (final goal in _goals) {
       totalTasks += goal.totalTasksCount;
       completedTasks += goal.completedTasksCount;
     }
-    
-    final progressPercent = totalTasks > 0 
-        ? (completedTasks / totalTasks * 100).round() 
+
+    final progressPercent = totalTasks > 0
+        ? (completedTasks > totalTasks
+              ? 100
+              : (completedTasks / totalTasks * 100).round())
         : 0;
+
+    // Sanitize display value for "Completed" text
+    final displayCompleted = completedTasks > totalTasks
+        ? totalTasks
+        : completedTasks;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? Colors.white10 : Colors.grey[200]!,
-        ),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: isDark ? Colors.white10 : Colors.grey[200]!),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Column(
         children: [
@@ -168,20 +177,20 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
                 _buildStatItem(
                   icon: Icons.check_circle,
                   label: 'Completed',
-                  value: '$completedTasks/$totalTasks',
+                  value: '$displayCompleted/$totalTasks',
                   color: Colors.blue,
                   theme: theme,
                 ),
               ],
             ),
           ),
-          
+
           // Divider
           Container(
             height: 1,
             color: isDark ? Colors.white10 : Colors.grey[200],
           ),
-          
+
           // Upcoming Tasks
           Padding(
             padding: const EdgeInsets.all(16),
@@ -200,23 +209,26 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                
+
                 if (_upcomingTasks.isEmpty)
                   _buildNoTasksMessage(theme, isDark)
                 else
-                  ..._upcomingTasks.take(2).map((task) => 
-                    _buildTaskItem(task, theme, isDark, primaryColor)),
-                
+                  ..._upcomingTasks
+                      .take(2)
+                      .map(
+                        (task) =>
+                            _buildTaskItem(task, theme, isDark, primaryColor),
+                      ),
+
                 // View All link at bottom
                 const SizedBox(height: 8),
                 Center(
                   child: TextButton.icon(
-                    onPressed: () => Navigator.pushNamed(context, '/study-goals'),
+                    onPressed: () =>
+                        Navigator.pushNamed(context, '/study-goals'),
                     icon: const Icon(Icons.arrow_forward, size: 16),
                     label: const Text('View All Goals & Tasks'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: primaryColor,
-                    ),
+                    style: TextButton.styleFrom(foregroundColor: primaryColor),
                   ),
                 ),
               ],
@@ -282,16 +294,23 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
     );
   }
 
-  Widget _buildTaskItem(GoalTask task, ThemeData theme, bool isDark, Color primaryColor) {
+  Widget _buildTaskItem(
+    GoalTask task,
+    ThemeData theme,
+    bool isDark,
+    Color primaryColor,
+  ) {
     final isToday = _isToday(task.date);
-    
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[50],
         borderRadius: BorderRadius.circular(12),
-        border: isToday ? Border.all(color: primaryColor.withOpacity(0.5)) : null,
+        border: isToday
+            ? Border.all(color: primaryColor.withOpacity(0.5))
+            : null,
       ),
       child: Row(
         children: [
@@ -349,10 +368,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
           else
             Text(
               task.displayTime,
-              style: TextStyle(
-                color: Colors.grey[500],
-                fontSize: 11,
-              ),
+              style: TextStyle(color: Colors.grey[500], fontSize: 11),
             ),
         ],
       ),
@@ -361,7 +377,9 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
 
   bool _isToday(DateTime date) {
     final now = DateTime.now();
-    return date.year == now.year && date.month == now.month && date.day == now.day;
+    return date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day;
   }
 
   IconData _getActivityIcon(GoalActivityType type) {

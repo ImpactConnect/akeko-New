@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+import '../routes/app_routes.dart';
 
 /// Global navigator key for navigation from notification actions
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -315,9 +316,10 @@ class NotificationService {
         case 'daily_study_digest':
         case 'exam_countdown':
         case 'weekly_report_ready':
-        case 'goal_at_risk':
-        case 'goal_insights_ready':
-          navigator.pushNamed('/study-goals');
+          final goalId = data['goalId'] as String?;
+          if (goalId != null) {
+            navigator.pushNamed(AppRoutes.weeklyReport, arguments: {'goalId': goalId});
+          }
           break;
         case 'goal_task_reminder':
           final goalId = data['goalId'] as String?;
@@ -336,6 +338,23 @@ class NotificationService {
           if (route != null && route.isNotEmpty && route != 'None (Default)') {
             navigator.pushNamed(route);
           }
+          break;
+        case 'opportunity_match':
+          final opportunityId = data['opportunityId'] as String? ?? data['referenceId'] as String?;
+          if (opportunityId != null) {
+            navigator.pushNamed('/opportunity/detail', arguments: {'id': opportunityId});
+          } else {
+            navigator.pushNamed('/opportunities');
+          }
+          break;
+        case 'credit_warning':
+          navigator.pushNamed(AppRoutes.aiCreditPurchase);
+          break;
+        case 'achievement':
+          navigator.pushNamed('/profile/view', arguments: FirebaseAuth.instance.currentUser?.uid);
+          break;
+        case 'weakness_nudge':
+          navigator.pushNamed('/smart-learning');
           break;
         default:
           if (route != null && route.isNotEmpty && route != 'None (Default)') {

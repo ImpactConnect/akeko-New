@@ -48,6 +48,10 @@ if (EXAM_ONLY) {
     // Resume Optimizer
     exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
 
+    // Credit Management
+    exports.redeemSponsorCode = require('./credits/redemption').redeemSponsorCode;
+    exports.verifyPaystackPayment = require('./credits/payment').verifyPaystackPayment;
+
     // Carousel seeder
     exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
@@ -84,18 +88,7 @@ if (EXAM_ONLY) {
     // exports.evaluateAnswerRag = require('./evaluateAnswerRag').evaluateAnswerRag;
 }
 
-// Mentorship Notifications (V4+ API)
-// const mentorshipNotifications = require('./mentorshipNotifications');
-// exports.onMentorshipRequestCreated = mentorshipNotifications.onMentorshipRequestCreated;
-// exports.onMentorshipRequestApproved = mentorshipNotifications.onMentorshipRequestApproved;
-// exports.onNewChatMessage = mentorshipNotifications.onNewChatMessage;
-// exports.onNewReview = mentorshipNotifications.onNewReview;
 
-// Session & Enhanced Mentorship Notifications
-// const sessionNotifications = require('./sendMentorshipNotification');
-// exports.onSessionCreated = sessionNotifications.onSessionCreated;
-// exports.onMentorshipRequestUpdated = sessionNotifications.onMentorshipRequestUpdated;
-// exports.sessionReminder = sessionNotifications.sessionReminder;
 
 // Agora Token Generation
 const { generateAgoraToken } = require('./generateAgoraToken');
@@ -152,6 +145,7 @@ const smartLearningNotifications = require('./notificationsSmartLearning');
 exports.studyTaskReminder = smartLearningNotifications.studyTaskReminder;
 exports.dailyStudyDigest = smartLearningNotifications.dailyStudyDigest;
 exports.examCountdownReminder = smartLearningNotifications.examCountdownReminder;
+exports.weaknessNudge = smartLearningNotifications.weaknessNudge;
 
 // ==================== STUDY GOALS AI ====================
 // AI features for goal analysis, progress tracking, and weekly reports
@@ -167,4 +161,9 @@ exports.getGoalDetailCoachInsight = studyGoalsAI.getGoalDetailCoachInsight;
 // Admin broadcast notification system
 const adminNotifications = require('./adminNotifications');
 exports.sendAdminNotification = adminNotifications.sendAdminNotification;
+
+// ==================== OPPORTUNITY NOTIFICATIONS ====================
+// Notify users when new opportunities match their preferences
+const opportunityNotifications = require('./notificationsOpportunity');
+exports.onOpportunityCreated = opportunityNotifications.onOpportunityCreated;
 

@@ -81,4 +81,7 @@ class AppRoutes {
   static const String learningGapDetail = '/learning/gap_detail';
   // Community
   static const String community = '/community';
+  static const String weeklyReport = '/study/weekly_report';
+  // Credits
+  static const String aiCreditPurchase = '/credits/purchase';
 }

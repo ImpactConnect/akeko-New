@@ -1,5 +1,6 @@
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
+const { sendLowCreditWarning, LOW_CREDIT_WARNING } = require('./creditNotifications');
 
 /**
  * Checks if user has enough credits and deducts them.
@@ -12,7 +13,10 @@ async function checkAndDeductCredits(uid, cost) {
     const db = admin.firestore();
     const userRef = db.collection('users').doc(uid);
 
-    return db.runTransaction(async (transaction) => {
+    // Variable to store new balance for notification after transaction
+    let newBalanceAfterDeduction = null;
+
+    const result = await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(userRef);
         if (!doc.exists) {
             throw new functions.https.HttpsError('not-found', 'User profile not found.');
@@ -24,7 +28,7 @@ async function checkAndDeductCredits(uid, cost) {
 
         // Bypass for unlimited users
         if (isUnlimited) {
-            return true;
+            return { success: true, newBalance: null };
         }
 
         if (currentCredits < cost) {
@@ -35,13 +39,25 @@ async function checkAndDeductCredits(uid, cost) {
         }
 
         // Deduct credits
+        const newBalance = currentCredits - cost;
         transaction.update(userRef, {
-            ai_credits: currentCredits - cost,
+            ai_credits: newBalance,
             last_ai_usage: admin.firestore.FieldValue.serverTimestamp()
         });
 
-        return true;
+        return { success: true, newBalance };
     });
+
+    // After transaction completes, check if we need to send low credit warning
+    // This is done outside the transaction to not block the AI response
+    if (result.newBalance !== null && result.newBalance <= LOW_CREDIT_WARNING && result.newBalance > 0) {
+        // Fire and forget - don't await to avoid slowing down the AI response
+        sendLowCreditWarning(uid, result.newBalance).catch(err => {
+            console.error('[CreditHandler] Failed to send low credit warning:', err);
+        });
+    }
+
+    return true;
 }
 
 module.exports = { checkAndDeductCredits };

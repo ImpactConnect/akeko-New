@@ -57,7 +57,7 @@ class StudyGoalsService {
     required DateTime deadline,
   }) async {
     final docRef = _db.collection('studyGoals').doc();
-    
+
     final goal = StudyGoal(
       id: docRef.id,
       userId: userId,
@@ -71,7 +71,7 @@ class StudyGoalsService {
 
     await docRef.set(goal.toFirestore());
     debugPrint('Created goal: ${docRef.id}');
-    
+
     return docRef.id;
   }
 
@@ -99,11 +99,11 @@ class StudyGoalsService {
         .doc(goalId)
         .collection('tasks')
         .get();
-    
+
     for (final doc in tasksSnapshot.docs) {
       await doc.reference.delete();
     }
-    
+
     // Delete the goal
     await _db.collection('studyGoals').doc(goalId).delete();
     debugPrint('Deleted goal and ${tasksSnapshot.docs.length} tasks');
@@ -132,7 +132,7 @@ class StudyGoalsService {
 
     // Get all active goals
     final goals = await getActiveGoals(userId);
-    
+
     final allTasks = <GoalTask>[];
     for (final goal in goals) {
       final snapshot = await _db
@@ -144,7 +144,7 @@ class StudyGoalsService {
           .orderBy('date')
           .orderBy('scheduledTime')
           .get();
-      
+
       allTasks.addAll(snapshot.docs.map((doc) => GoalTask.fromFirestore(doc)));
     }
 
@@ -174,14 +174,17 @@ class StudyGoalsService {
   }
 
   /// Get upcoming tasks across ALL active goals for a user
-  Future<List<GoalTask>> getUpcomingTasksForUser(String userId, {int limit = 5}) async {
+  Future<List<GoalTask>> getUpcomingTasksForUser(
+    String userId, {
+    int limit = 5,
+  }) async {
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
     final end = start.add(const Duration(days: 7));
 
     // Get all active goals
     final goals = await getActiveGoals(userId);
-    
+
     final allTasks = <GoalTask>[];
     for (final goal in goals) {
       final snapshot = await _db
@@ -195,7 +198,7 @@ class StudyGoalsService {
           .orderBy('scheduledTime')
           .limit(limit)
           .get();
-      
+
       allTasks.addAll(snapshot.docs.map((doc) => GoalTask.fromFirestore(doc)));
     }
 
@@ -205,7 +208,7 @@ class StudyGoalsService {
       if (dateCompare != 0) return dateCompare;
       return a.scheduledTime.compareTo(b.scheduledTime);
     });
-    
+
     return allTasks.take(limit).toList();
   }
 
@@ -262,7 +265,7 @@ class StudyGoalsService {
           .doc(goalId)
           .collection('tasks')
           .doc();
-      
+
       batch.set(docRef, task.copyWith(id: docRef.id).toFirestore());
     }
 
@@ -278,28 +281,28 @@ class StudyGoalsService {
   /// Mark a task as completed
   Future<void> completeTask(String goalId, String taskId) async {
     final now = DateTime.now();
-    
+
     await _db
         .collection('studyGoals')
         .doc(goalId)
         .collection('tasks')
         .doc(taskId)
         .update({
-      'status': 'completed',
-      'completedAt': Timestamp.fromDate(now),
-    });
+          'status': 'completed',
+          'completedAt': Timestamp.fromDate(now),
+        });
 
     // Update goal progress and streak
     final goalDoc = await _db.collection('studyGoals').doc(goalId).get();
     final goalData = goalDoc.data() as Map<String, dynamic>;
-    
+
     final lastStudyDate = goalData['lastStudyDate'] != null
         ? (goalData['lastStudyDate'] as Timestamp).toDate()
         : null;
-    
+
     int currentStreak = goalData['currentStreak'] ?? 0;
     int longestStreak = goalData['longestStreak'] ?? 0;
-    
+
     // Check if this continues the streak (studied yesterday or first time)
     final today = DateTime(now.year, now.month, now.day);
     if (lastStudyDate != null) {
@@ -309,7 +312,7 @@ class StudyGoalsService {
         lastStudyDate.day,
       );
       final daysDiff = today.difference(lastDate).inDays;
-      
+
       if (daysDiff == 1) {
         // Consecutive day - increase streak
         currentStreak++;
@@ -322,7 +325,7 @@ class StudyGoalsService {
       // First study - start streak
       currentStreak = 1;
     }
-    
+
     if (currentStreak > longestStreak) {
       longestStreak = currentStreak;
     }
@@ -338,40 +341,82 @@ class StudyGoalsService {
 
   /// Mark a task as missed
   Future<void> markTaskMissed(String goalId, String taskId) async {
-    await _db
+    // Check if it was previously completed
+    final taskDoc = await _db
         .collection('studyGoals')
         .doc(goalId)
         .collection('tasks')
         .doc(taskId)
-        .update({
+        .get();
+
+    if (!taskDoc.exists) return;
+    final wasCompleted = taskDoc.data()?['status'] == 'completed';
+
+    await taskDoc.reference.update({
       'status': 'missed',
+      'updatedAt': FieldValue.serverTimestamp(),
     });
+
+    // Decrement completion count if it was previously completed
+    if (wasCompleted) {
+      await _db.collection('studyGoals').doc(goalId).update({
+        'completedTasksCount': FieldValue.increment(-1),
+      });
+    }
   }
 
   /// Skip a task
   Future<void> skipTask(String goalId, String taskId) async {
-    await _db
+    // Check if it was previously completed
+    final taskDoc = await _db
         .collection('studyGoals')
         .doc(goalId)
         .collection('tasks')
         .doc(taskId)
-        .update({
+        .get();
+
+    if (!taskDoc.exists) return;
+    final wasCompleted = taskDoc.data()?['status'] == 'completed';
+
+    await taskDoc.reference.update({
       'status': 'skipped',
+      'updatedAt': FieldValue.serverTimestamp(),
     });
+
+    // Decrement completion count if it was previously completed
+    if (wasCompleted) {
+      await _db.collection('studyGoals').doc(goalId).update({
+        'completedTasksCount': FieldValue.increment(-1),
+      });
+    }
   }
 
   /// Delete a task
   Future<void> deleteTask(String goalId, String taskId) async {
-    await _db
+    // Get task first to check status
+    final taskDoc = await _db
         .collection('studyGoals')
         .doc(goalId)
         .collection('tasks')
         .doc(taskId)
-        .delete();
+        .get();
 
-    await _db.collection('studyGoals').doc(goalId).update({
+    if (!taskDoc.exists) return;
+    final taskData = taskDoc.data()!;
+    final wasCompleted = taskData['status'] == 'completed';
+
+    await taskDoc.reference.delete();
+
+    // Update counts
+    final updates = <String, dynamic>{
       'totalTasksCount': FieldValue.increment(-1),
-    });
+    };
+
+    if (wasCompleted) {
+      updates['completedTasksCount'] = FieldValue.increment(-1);
+    }
+
+    await _db.collection('studyGoals').doc(goalId).update(updates);
   }
 
   // ==================== STATS ====================
@@ -379,12 +424,12 @@ class StudyGoalsService {
   /// Get progress stats for a goal
   Future<Map<String, dynamic>> getGoalStats(String goalId) async {
     final tasks = await getTasksForGoal(goalId);
-    
+
     final completed = tasks.where((t) => t.status == 'completed').length;
     final missed = tasks.where((t) => t.status == 'missed').length;
     final pending = tasks.where((t) => t.status == 'pending').length;
     final total = tasks.length;
-    
+
     return {
       'completed': completed,
       'missed': missed,
@@ -408,19 +453,21 @@ class StudyGoalsService {
         .where('date', isLessThan: Timestamp.fromDate(weekEnd))
         .get();
 
-    final tasks = snapshot.docs.map((doc) => GoalTask.fromFirestore(doc)).toList();
-    
+    final tasks = snapshot.docs
+        .map((doc) => GoalTask.fromFirestore(doc))
+        .toList();
+
     final completed = tasks.where((t) => t.status == 'completed').length;
     final missed = tasks.where((t) => t.status == 'missed').length;
     final pending = tasks.where((t) => t.status == 'pending').length;
-    
+
     // Group by day for chart data
     final dailyData = <String, int>{};
     for (final task in tasks.where((t) => t.status == 'completed')) {
       final dayKey = '${task.date.month}/${task.date.day}';
       dailyData[dayKey] = (dailyData[dayKey] ?? 0) + 1;
     }
-    
+
     return {
       'completed': completed,
       'missed': missed,
@@ -443,14 +490,13 @@ class StudyGoalsService {
         .collection('tasks')
         .doc(taskId)
         .update({
-      'date': Timestamp.fromDate(newDate),
-      'scheduledTime': newTime,
-      'remindersSent': {}, // Reset reminder flags for new schedule
-      'rescheduledAt': FieldValue.serverTimestamp(),
-      'rescheduledCount': FieldValue.increment(1),
-    });
-    
+          'date': Timestamp.fromDate(newDate),
+          'scheduledTime': newTime,
+          'remindersSent': {}, // Reset reminder flags for new schedule
+          'rescheduledAt': FieldValue.serverTimestamp(),
+          'rescheduledCount': FieldValue.increment(1),
+        });
+
     debugPrint('Task $taskId rescheduled to $newDate at $newTime');
   }
 }
-

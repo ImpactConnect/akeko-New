@@ -58,6 +58,7 @@ dependencies:
   intl: ^0.20.2
   url_launcher: ^6.2.5
   shared_preferences: ^2.2.2
+  package_info_plus: ^8.1.0
   google_fonts: ^6.2.1
   share_plus: ^12.0.1
   webview_flutter: ^4.7.0
@@ -80,6 +81,7 @@ dependencies:
   hmssdk_flutter: ^1.10.0
   fl_chart: ^0.68.0
   http: ^1.6.0
+  flutter_paystack_plus: ^2.4.0
   # Voice calling (audio-only)
 
 
@@ -93,6 +95,23 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.3
+  flutter_native_splash: ^2.4.4
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/images/launcher_icon.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/images/launcher_icon.png"
+  min_sdk_android: 21
+
+flutter_native_splash:
+  color: "#FFFFFF"
+  # image: "assets/images/splash_logo.png"
+  android_12:
+    # image: "assets/images/splash_logo.png"
+    color: "#FFFFFF"
 
 dependency_overrides:
   # Ensure compatible Linux implementation for record plugin to fix startStream interface error
@@ -112,6 +131,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/icons/
+    - assets/images/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

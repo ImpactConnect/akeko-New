@@ -51,7 +51,7 @@ class WeaknessTrackerService {
           .limit(50)
           .get();
 
-      print('[WeaknessTracker] Found ${sessionsQuery.docs.length} sessions for user');
+      // print('[WeaknessTracker] Found ${sessionsQuery.docs.length} sessions for user');
 
       // Get resolved weaknesses to filter them out (fail gracefully if permissions denied)
       Set<String> resolvedTopics = {};
@@ -69,7 +69,7 @@ class WeaknessTrackerService {
             .toSet();
       } catch (e) {
         // Permission denied or collection doesn't exist - continue without filtering
-        print('[WeaknessTracker] Could not fetch resolved topics (will show all): $e');
+        // print('[WeaknessTracker] Could not fetch resolved topics (will show all): $e');
       }
 
       // Aggregate weaknesses from sessions
@@ -82,7 +82,7 @@ class WeaknessTrackerService {
         final analysis = data['analysis_result'] as Map<String, dynamic>?;
         
         if (analysis == null) {
-          print('[WeaknessTracker] Session ${doc.id} has no analysis_result');
+          // print('[WeaknessTracker] Session ${doc.id} has no analysis_result');
           continue;
         }
         
@@ -95,11 +95,11 @@ class WeaknessTrackerService {
                       [];
 
         if (areas is! List) {
-          print('[WeaknessTracker] Session ${doc.id} has invalid weaknesses format: ${areas.runtimeType}');
+          // print('[WeaknessTracker] Session ${doc.id} has invalid weaknesses format: ${areas.runtimeType}');
           continue;
         }
         
-        print('[WeaknessTracker] Session ${doc.id} ($subject) has ${areas.length} weaknesses');
+        // print('[WeaknessTracker] Session ${doc.id} ($subject) has ${areas.length} weaknesses');
 
         final sessionDate = (data['last_updated'] as Timestamp?)?.toDate() ?? 
                            DateTime.now();
@@ -154,11 +154,11 @@ class WeaknessTrackerService {
       // Sort by severity (highest first)
       weaknesses.sort((a, b) => b.severity.compareTo(a.severity));
       
-      print('[WeaknessTracker] Summary: $sessionsWithAnalysis sessions with analysis, ${weaknesses.length} unique weaknesses found');
+      // print('[WeaknessTracker] Summary: $sessionsWithAnalysis sessions with analysis, ${weaknesses.length} unique weaknesses found');
 
       return weaknesses;
     } catch (e) {
-      print('[WeaknessTracker] Error fetching weaknesses: $e');
+      // print('[WeaknessTracker] Error fetching weaknesses: $e');
       return [];
     }
   }
@@ -192,9 +192,9 @@ class WeaknessTrackerService {
         'resolvedSessionId': sessionId,
       }, SetOptions(merge: true));
 
-      print('[WeaknessTracker] Marked $topic as resolved (score: ${(score * 100).toInt()}%)');
+      // print('[WeaknessTracker] Marked $topic as resolved (score: ${(score * 100).toInt()}%)');
     } catch (e) {
-      print('[WeaknessTracker] Error marking resolved: $e');
+      // print('[WeaknessTracker] Error marking resolved: $e');
     }
   }
 

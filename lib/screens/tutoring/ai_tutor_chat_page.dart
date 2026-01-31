@@ -110,34 +110,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   int _prevMsgCount = 0;
 
   void _showSubscriptionDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Insufficient Credits'),
-        content: const Text(
-            'You have used all your free AI credits. Please upgrade to continue using the Tutor, Exam Prep, and Resume tools.'),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.pop(context); // Exit chat
-            },
-            child: const Text('Maybe Later'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              // Navigate to subscription page (ToDo: Implement Payments)
-              ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Payment System Coming Soon!')));
-            },
-            icon: const Icon(Icons.star),
-            label: const Text('Upgrade to Pro'),
-          ),
-        ],
-      ),
-    );
+    // Navigate directly to credits page instead of showing dialog
+    Navigator.pop(context); // Exit chat
+    Navigator.pushNamed(context, AppRoutes.aiCreditPurchase);
   }
 
   @override

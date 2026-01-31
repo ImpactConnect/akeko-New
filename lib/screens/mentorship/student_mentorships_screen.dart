@@ -13,12 +13,14 @@ import '../../models/mentorship_goal.dart';
 import 'goal_details_screen.dart';
 import 'monthly_review_screen.dart';
 import '../learning/paths_browser_screen.dart';
+import 'mentorship_dashboard_screen.dart';
 
 class StudentMentorshipsScreen extends StatefulWidget {
   const StudentMentorshipsScreen({Key? key}) : super(key: key);
 
   @override
-  State<StudentMentorshipsScreen> createState() => _StudentMentorshipsScreenState();
+  State<StudentMentorshipsScreen> createState() =>
+      _StudentMentorshipsScreenState();
 }
 
 class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
@@ -75,7 +77,7 @@ class _StudentMentorshipsScreenState extends State<StudentMentorshipsScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Mentorships'),
@@ -151,7 +153,9 @@ class _MentorsTab extends StatelessWidget {
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.search),
                   label: const Text('Find a Mentor'),
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.deepPurple,
+                  ),
                 ),
               ],
             ),
@@ -168,115 +172,146 @@ class _MentorsTab extends StatelessWidget {
             return Card(
               elevation: 2,
               margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 30,
-                          backgroundColor: Colors.deepPurple.shade100,
-                          child: Text(
-                            (data['mentorName'] ?? 'M')[0].toUpperCase(),
-                            style: TextStyle(
-                              color: Colors.deepPurple.shade900,
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MentorshipDashboardScreen(
+                        mentorshipId: doc.id,
+                        mentorId: data['mentorId'],
+                        mentorName: data['mentorName'] ?? 'Mentor',
+                      ),
+                    ),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 30,
+                            backgroundColor: Colors.deepPurple.shade100,
+                            child: Text(
+                              (data['mentorName'] ?? 'M')[0].toUpperCase(),
+                              style: TextStyle(
+                                color: Colors.deepPurple.shade900,
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                data['mentorName'] ?? 'Unknown Mentor',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.green.shade100,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  'Active',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.green.shade700,
-                                    fontWeight: FontWeight.w600,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  data['mentorName'] ?? 'Unknown Mentor',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.rate_review, color: Colors.amber),
-                          tooltip: 'Rate Mentor',
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => RateMentorScreen(
-                                  mentorId: data['mentorId'],
-                                  mentorName: data['mentorName'] ?? 'Mentor',
-                                  mentorshipId: doc.id,
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.shade100,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    'Active',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.green.shade700,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.rate_review,
+                              color: Colors.amber,
+                            ),
+                            tooltip: 'Rate Mentor',
                             onPressed: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => MentorshipChatScreen(
-                                    mentorshipId: doc.id,
-                                    otherUserName: data['mentorName'] ?? 'Mentor',
-                                    otherUserId: data['mentorId'],
-                                  ),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                            label: const Text('Message'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => SessionBookingScreen(
-                                    mentorshipId: doc.id,
+                                  builder: (_) => RateMentorScreen(
                                     mentorId: data['mentorId'],
                                     mentorName: data['mentorName'] ?? 'Mentor',
+                                    mentorshipId: doc.id,
                                   ),
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.calendar_month, size: 18),
-                            label: const Text('Book Session'),
-                            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => MentorshipDashboardScreen(
+                                      mentorshipId: doc.id,
+                                      mentorId: data['mentorId'],
+                                      mentorName:
+                                          data['mentorName'] ?? 'Mentor',
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.dashboard_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Dashboard'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => SessionBookingScreen(
+                                      mentorshipId: doc.id,
+                                      mentorId: data['mentorId'],
+                                      mentorName:
+                                          data['mentorName'] ?? 'Mentor',
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.calendar_month, size: 18),
+                              label: const Text('Book Session'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.deepPurple,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -312,7 +347,10 @@ class _SessionsTab extends StatelessWidget {
               children: [
                 Icon(Icons.calendar_today, size: 64, color: Colors.grey[300]),
                 const SizedBox(height: 16),
-                Text('No sessions scheduled', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
+                Text(
+                  'No sessions scheduled',
+                  style: TextStyle(color: Colors.grey[500], fontSize: 16),
+                ),
                 const SizedBox(height: 8),
                 const Text(
                   'Book a session with your mentor!',
@@ -324,58 +362,81 @@ class _SessionsTab extends StatelessWidget {
         }
 
         final docs = snapshot.data!.docs;
-        
+
         // Auto-complete expired sessions
         final now = DateTime.now();
         for (var doc in docs) {
           final data = doc.data() as Map<String, dynamic>;
           final status = data['status'];
-          
+
           // Only check scheduled or in_progress sessions
           if (status == 'scheduled' || status == 'in_progress') {
             final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
             final durationMinutes = data['durationMinutes'] ?? 60;
-            final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
-            
+            final sessionEndTime = scheduledAt.add(
+              Duration(minutes: durationMinutes),
+            );
+
             // If session time has passed, mark as completed
             if (now.isAfter(sessionEndTime)) {
               // Update to completed (you may want to do this via a service)
               FirebaseFirestore.instance
-                .collection('mentorshipSessions')
-                .doc(doc.id)
-                .update({'status': 'completed'});
+                  .collection('mentorshipSessions')
+                  .doc(doc.id)
+                  .update({'status': 'completed'});
             }
           }
         }
-        
+
         // Filter sessions by status
-        final pending = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'pending_approval').toList();
-        final changesRequested = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'changes_requested').toList();
-        
+        final pending = docs
+            .where(
+              (d) =>
+                  (d.data() as Map<String, dynamic>)['status'] ==
+                  'pending_approval',
+            )
+            .toList();
+        final changesRequested = docs
+            .where(
+              (d) =>
+                  (d.data() as Map<String, dynamic>)['status'] ==
+                  'changes_requested',
+            )
+            .toList();
+
         // For upcoming and in_progress, check if time has passed
         final upcoming = docs.where((d) {
           final data = d.data() as Map<String, dynamic>;
           if (data['status'] != 'scheduled') return false;
-          
+
           final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
           final durationMinutes = data['durationMinutes'] ?? 60;
-          final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+          final sessionEndTime = scheduledAt.add(
+            Duration(minutes: durationMinutes),
+          );
           return now.isBefore(sessionEndTime);
         }).toList();
-        
+
         final inProgress = docs.where((d) {
           final data = d.data() as Map<String, dynamic>;
           if (data['status'] != 'in_progress') return false;
-          
+
           final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
           final durationMinutes = data['durationMinutes'] ?? 60;
-          final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+          final sessionEndTime = scheduledAt.add(
+            Duration(minutes: durationMinutes),
+          );
           return now.isBefore(sessionEndTime);
         }).toList();
-        
-        final completed = docs.where((d) => (d.data() as Map<String, dynamic>)['status'] == 'completed').toList();
+
+        final completed = docs
+            .where(
+              (d) =>
+                  (d.data() as Map<String, dynamic>)['status'] == 'completed',
+            )
+            .toList();
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        
+
         return Container(
           color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
           child: ListView(
@@ -384,7 +445,10 @@ class _SessionsTab extends StatelessWidget {
               // Pending Approval Section
               if (pending.isNotEmpty) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.orange.shade50,
                     borderRadius: BorderRadius.circular(8),
@@ -392,7 +456,11 @@ class _SessionsTab extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.pending_actions, color: Colors.orange.shade700, size: 20),
+                      Icon(
+                        Icons.pending_actions,
+                        color: Colors.orange.shade700,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         'Pending Mentor Approval (${pending.length})',
@@ -406,14 +474,19 @@ class _SessionsTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                ...pending.map((doc) => _buildPendingSessionCard(context, doc, 'pending')),
+                ...pending.map(
+                  (doc) => _buildPendingSessionCard(context, doc, 'pending'),
+                ),
                 const SizedBox(height: 24),
               ],
-              
+
               // Changes Requested Section
               if (changesRequested.isNotEmpty) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.amber.shade50,
                     borderRadius: BorderRadius.circular(8),
@@ -421,7 +494,11 @@ class _SessionsTab extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.edit_note, color: Colors.amber.shade700, size: 20),
+                      Icon(
+                        Icons.edit_note,
+                        color: Colors.amber.shade700,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         'Changes Requested (${changesRequested.length})',
@@ -435,26 +512,59 @@ class _SessionsTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                ...changesRequested.map((doc) => _buildPendingSessionCard(context, doc, 'changes_requested')),
+                ...changesRequested.map(
+                  (doc) => _buildPendingSessionCard(
+                    context,
+                    doc,
+                    'changes_requested',
+                  ),
+                ),
                 const SizedBox(height: 24),
               ],
-              
+
               if (inProgress.isNotEmpty) ...[
-                Text('In Progress', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black)),
+                Text(
+                  'In Progress',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
                 const SizedBox(height: 12),
-                ...inProgress.map((doc) => _buildSessionCard(context, doc, 'in_progress')),
+                ...inProgress.map(
+                  (doc) => _buildSessionCard(context, doc, 'in_progress'),
+                ),
                 const SizedBox(height: 24),
               ],
               if (upcoming.isNotEmpty) ...[
-                Text('Upcoming Sessions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black)),
+                Text(
+                  'Upcoming Sessions',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
                 const SizedBox(height: 12),
-                ...upcoming.map((doc) => _buildSessionCard(context, doc, 'upcoming')),
+                ...upcoming.map(
+                  (doc) => _buildSessionCard(context, doc, 'upcoming'),
+                ),
                 const SizedBox(height: 24),
               ],
               if (completed.isNotEmpty) ...[
-                const Text('Completed Sessions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey)),
+                const Text(
+                  'Completed Sessions',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey,
+                  ),
+                ),
                 const SizedBox(height: 12),
-                ...completed.map((doc) => _buildSessionCard(context, doc, 'completed')),
+                ...completed.map(
+                  (doc) => _buildSessionCard(context, doc, 'completed'),
+                ),
               ],
             ],
           ),
@@ -468,9 +578,9 @@ class _SessionsTab extends StatelessWidget {
     if (storedName == 'Mentor' && mentorId != null) {
       try {
         final mentorDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(mentorId as String)
-          .get();
+            .collection('users')
+            .doc(mentorId as String)
+            .get();
         if (mentorDoc.exists) {
           return (mentorDoc.data()?['name'] as String?) ?? storedName;
         }
@@ -481,7 +591,11 @@ class _SessionsTab extends StatelessWidget {
     return storedName;
   }
 
-  Widget _buildSessionCard(BuildContext context, DocumentSnapshot doc, String type) {
+  Widget _buildSessionCard(
+    BuildContext context,
+    DocumentSnapshot doc,
+    String type,
+  ) {
     final data = doc.data() as Map<String, dynamic>;
     final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
     final mentorName = data['mentorName'] ?? 'Mentor';
@@ -490,7 +604,7 @@ class _SessionsTab extends StatelessWidget {
     final mentorshipId = data['mentorshipId'] ?? '';
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     Color badgeColor;
     String badgeText;
     IconData sessionIcon;
@@ -544,7 +658,7 @@ class _SessionsTab extends StatelessWidget {
                 child: Icon(sessionIcon, color: badgeColor, size: 24),
               ),
               const SizedBox(width: 16),
-              
+
               // Session details
               Expanded(
                 child: Column(
@@ -562,7 +676,7 @@ class _SessionsTab extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
-                    
+
                     // Mentor name
                     FutureBuilder<String>(
                       future: _getMentorName(mentorName, data['mentorId']),
@@ -570,12 +684,21 @@ class _SessionsTab extends StatelessWidget {
                         final displayName = snapshot.data ?? mentorName;
                         return Row(
                           children: [
-                            Icon(Icons.person, size: 14, color: isDark ? Colors.grey : Colors.grey[600]),
+                            Icon(
+                              Icons.person,
+                              size: 14,
+                              color: isDark ? Colors.grey : Colors.grey[600],
+                            ),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
                                 displayName,
-                                style: TextStyle(fontSize: 13, color: isDark ? Colors.grey : Colors.grey[600]),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: isDark
+                                      ? Colors.grey
+                                      : Colors.grey[600],
+                                ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -584,29 +707,48 @@ class _SessionsTab extends StatelessWidget {
                       },
                     ),
                     const SizedBox(height: 8),
-                    
+
                     // Date, time, and duration
                     Row(
                       children: [
-                        Icon(Icons.access_time, size: 14, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                        Icon(
+                          Icons.access_time,
+                          size: 14,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            DateFormat('MMM dd, yyyy • HH:mm').format(scheduledAt),
-                            style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                            DateFormat(
+                              'MMM dd, yyyy • HH:mm',
+                            ).format(scheduledAt),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? Colors.grey[400]
+                                  : Colors.grey[600],
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: isDark ? Colors.grey[700] : Colors.grey[300],
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             '$durationMinutes min',
-                            style: TextStyle(fontSize: 10, color: isDark ? Colors.grey[300] : Colors.grey[700]),
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : Colors.grey[700],
+                            ),
                           ),
                         ),
                       ],
@@ -614,10 +756,13 @@ class _SessionsTab extends StatelessWidget {
                   ],
                 ),
               ),
-              
+
               // Status badge on right
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: badgeColor,
                   borderRadius: BorderRadius.circular(12),
@@ -638,7 +783,11 @@ class _SessionsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildPendingSessionCard(BuildContext context, DocumentSnapshot doc, String type) {
+  Widget _buildPendingSessionCard(
+    BuildContext context,
+    DocumentSnapshot doc,
+    String type,
+  ) {
     final data = doc.data() as Map<String, dynamic>;
     final scheduledAt = (data['scheduledAt'] as Timestamp).toDate();
     final mentorName = data['mentorName'] ?? 'Mentor';
@@ -702,13 +851,19 @@ class _SessionsTab extends StatelessWidget {
                   Expanded(
                     child: Text(
                       goal,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: badgeColor.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(12),
@@ -716,7 +871,11 @@ class _SessionsTab extends StatelessWidget {
                     ),
                     child: Text(
                       badgeText,
-                      style: TextStyle(fontSize: 11, color: badgeColor, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: badgeColor,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],
@@ -726,7 +885,10 @@ class _SessionsTab extends StatelessWidget {
                 children: [
                   Icon(Icons.person, size: 16, color: Colors.grey[600]),
                   const SizedBox(width: 4),
-                  Text(mentorName, style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+                  Text(
+                    mentorName,
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  ),
                   const SizedBox(width: 16),
                   Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
                   const SizedBox(width: 4),
@@ -737,96 +899,115 @@ class _SessionsTab extends StatelessWidget {
                   const SizedBox(width: 8),
                   Icon(Icons.timer, size: 14, color: Colors.grey[600]),
                   const SizedBox(width: 4),
-                  Text('${durationMinutes}min', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+                  Text(
+                    '${durationMinutes}min',
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  ),
                 ],
               ),
               if (type != 'completed') ...[
                 const SizedBox(height: 12),
                 // Check if session time has passed
                 () {
-                  final sessionEndTime = scheduledAt.add(Duration(minutes: durationMinutes));
+                  final sessionEndTime = scheduledAt.add(
+                    Duration(minutes: durationMinutes),
+                  );
                   final canJoinCall = DateTime.now().isBefore(sessionEndTime);
 
                   return Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: (type != 'completed' && (type != 'in_progress' || canJoinCall))
-                            ? () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => SessionRoomScreen(
-                                      sessionId: doc.id,
-                                      mentorshipId: mentorshipId,
-                                      isMentor: false,
-                                    ),
-                                  ),
-                                );
-                              }
-                            : null,
-                        icon: Icon(
-                          type == 'in_progress' 
-                            ? (canJoinCall ? Icons.phone : Icons.phone_disabled)
-                            : Icons.visibility
-                        ),
-                        label: Text(
-                          type == 'in_progress' 
-                            ? (canJoinCall ? 'Join Call' : 'Time Passed')
-                            : 'View Session'
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: type == 'in_progress' 
-                            ? (canJoinCall ? Colors.green : Colors.grey)
-                            : Colors.blue,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                    // Add Edit button for changes_requested
-                    if (type == 'changes_requested') ...[
-                      const SizedBox(width: 12),
+                    children: [
                       Expanded(
-                        child: FutureBuilder<DocumentSnapshot>(
-                          future: FirebaseFirestore.instance
-                              .collection('users')
-                              .doc(data['mentorId'])
-                              .get(),
-                          builder: (context, mentorSnapshot) {
-                            final mentorName = mentorSnapshot.hasData &&
-                                    mentorSnapshot.data!.exists
-                                ? (mentorSnapshot.data!.data()
-                                        as Map<String, dynamic>)['fullName'] ??
-                                    'Mentor'
-                                : 'Mentor';
-
-                            return OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => SessionEditScreen(
-                                      session:
-                                          MentorshipSession.fromFirestore(doc),
-                                      mentorName: mentorName,
+                        child: FilledButton.icon(
+                          onPressed:
+                              (type != 'completed' &&
+                                  (type != 'in_progress' || canJoinCall))
+                              ? () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => SessionRoomScreen(
+                                        sessionId: doc.id,
+                                        mentorshipId: mentorshipId,
+                                        isMentor: false,
+                                      ),
                                     ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(Icons.edit),
-                              label: const Text('Edit'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.amber,
-                                side: BorderSide(color: Colors.amber.shade300),
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                              ),
-                            );
-                          },
+                                  );
+                                }
+                              : null,
+                          icon: Icon(
+                            type == 'in_progress'
+                                ? (canJoinCall
+                                      ? Icons.phone
+                                      : Icons.phone_disabled)
+                                : Icons.visibility,
+                          ),
+                          label: Text(
+                            type == 'in_progress'
+                                ? (canJoinCall ? 'Join Call' : 'Time Passed')
+                                : 'View Session',
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: type == 'in_progress'
+                                ? (canJoinCall ? Colors.green : Colors.grey)
+                                : Colors.blue,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
                         ),
                       ),
+                      // Add Edit button for changes_requested
+                      if (type == 'changes_requested') ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FutureBuilder<DocumentSnapshot>(
+                            future: FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(data['mentorId'])
+                                .get(),
+                            builder: (context, mentorSnapshot) {
+                              final mentorName =
+                                  mentorSnapshot.hasData &&
+                                      mentorSnapshot.data!.exists
+                                  ? (mentorSnapshot.data!.data()
+                                            as Map<
+                                              String,
+                                              dynamic
+                                            >)['fullName'] ??
+                                        'Mentor'
+                                  : 'Mentor';
+
+                              return OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => SessionEditScreen(
+                                        session:
+                                            MentorshipSession.fromFirestore(
+                                              doc,
+                                            ),
+                                        mentorName: mentorName,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.edit),
+                                label: const Text('Edit'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.amber,
+                                  side: BorderSide(
+                                    color: Colors.amber.shade300,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                );
+                  );
                 }(),
               ],
             ],
@@ -862,7 +1043,10 @@ class _TasksTab extends StatelessWidget {
               children: [
                 Icon(Icons.task_alt, size: 64, color: Colors.grey[300]),
                 const SizedBox(height: 16),
-                Text('No action items yet', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
+                Text(
+                  'No action items yet',
+                  style: TextStyle(color: Colors.grey[500], fontSize: 16),
+                ),
                 const SizedBox(height: 8),
                 const Text(
                   'Book a session first to get action items',
@@ -874,13 +1058,18 @@ class _TasksTab extends StatelessWidget {
         }
 
         // Get all session IDs for this student
-        final sessionIds = sessionSnapshot.data!.docs.map((doc) => doc.id).toList();
+        final sessionIds = sessionSnapshot.data!.docs
+            .map((doc) => doc.id)
+            .toList();
 
         // Now query action items from these sessions that are assigned to student
         return StreamBuilder<QuerySnapshot>(
           stream: FirebaseFirestore.instance
               .collection('actionItems')
-              .where('sessionId', whereIn: sessionIds.isEmpty ? ['none'] : sessionIds)
+              .where(
+                'sessionId',
+                whereIn: sessionIds.isEmpty ? ['none'] : sessionIds,
+              )
               .where('assignedTo', isEqualTo: 'student')
               .orderBy('dueDate', descending: false)
               .snapshots(),
@@ -896,7 +1085,10 @@ class _TasksTab extends StatelessWidget {
                   children: [
                     Icon(Icons.task_alt, size: 64, color: Colors.grey[300]),
                     const SizedBox(height: 16),
-                    Text('No action items yet', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
+                    Text(
+                      'No action items yet',
+                      style: TextStyle(color: Colors.grey[500], fontSize: 16),
+                    ),
                     const SizedBox(height: 8),
                     const Text(
                       'Action items from sessions will appear here',
@@ -908,20 +1100,37 @@ class _TasksTab extends StatelessWidget {
             }
 
             final docs = snapshot.data!.docs;
-            final pending = docs.where((d) => !(d.data() as Map<String, dynamic>)['isCompleted']).toList();
-            final completed = docs.where((d) => (d.data() as Map<String, dynamic>)['isCompleted']).toList();
+            final pending = docs
+                .where(
+                  (d) => !(d.data() as Map<String, dynamic>)['isCompleted'],
+                )
+                .toList();
+            final completed = docs
+                .where((d) => (d.data() as Map<String, dynamic>)['isCompleted'])
+                .toList();
 
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 if (pending.isNotEmpty) ...[
-                  Text('To Do', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  Text(
+                    'To Do',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   ...pending.map((doc) => _buildTaskCard(context, doc, false)),
                   const SizedBox(height: 24),
                 ],
                 if (completed.isNotEmpty) ...[
-                  Text('Completed', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.grey)),
+                  Text(
+                    'Completed',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   ...completed.map((doc) => _buildTaskCard(context, doc, true)),
                 ],
@@ -933,11 +1142,17 @@ class _TasksTab extends StatelessWidget {
     );
   }
 
-  Widget _buildTaskCard(BuildContext context, DocumentSnapshot doc, bool isCompleted) {
+  Widget _buildTaskCard(
+    BuildContext context,
+    DocumentSnapshot doc,
+    bool isCompleted,
+  ) {
     final data = doc.data() as Map<String, dynamic>;
     final title = data['title'] ?? 'Task';
     final description = data['description'] ?? '';
-    final dueDate = data['dueDate'] != null ? (data['dueDate'] as Timestamp).toDate() : null;
+    final dueDate = data['dueDate'] != null
+        ? (data['dueDate'] as Timestamp).toDate()
+        : null;
     final now = DateTime.now();
     final isOverdue = dueDate != null && now.isAfter(dueDate) && !isCompleted;
 
@@ -949,10 +1164,13 @@ class _TasksTab extends StatelessWidget {
           value: isCompleted,
           onChanged: (value) {
             if (value != null) {
-              FirebaseFirestore.instance.collection('actionItems').doc(doc.id).update({
-                'isCompleted': value,
-                'completedAt': value ? FieldValue.serverTimestamp() : null,
-              });
+              FirebaseFirestore.instance
+                  .collection('actionItems')
+                  .doc(doc.id)
+                  .update({
+                    'isCompleted': value,
+                    'completedAt': value ? FieldValue.serverTimestamp() : null,
+                  });
             }
           },
         ),
@@ -992,7 +1210,10 @@ class _TasksTab extends StatelessWidget {
                   if (isOverdue) ...[
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.red.shade100,
                         borderRadius: BorderRadius.circular(8),
@@ -1045,12 +1266,18 @@ class _GoalsTab extends StatelessWidget {
                   children: [
                     const Text(
                       'My Goals',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Track your progress toward your mentorship goals',
-                      style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[400] : Colors.black54),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark ? Colors.grey[400] : Colors.black54,
+                      ),
                     ),
                   ],
                 ),
@@ -1074,16 +1301,22 @@ class _GoalsTab extends StatelessWidget {
                 .where('status', isEqualTo: 'approved')
                 .snapshots(),
             builder: (context, mentorshipSnapshot) {
-              if (mentorshipSnapshot.connectionState == ConnectionState.waiting) {
+              if (mentorshipSnapshot.connectionState ==
+                  ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
 
-              if (!mentorshipSnapshot.hasData || mentorshipSnapshot.data!.docs.isEmpty) {
+              if (!mentorshipSnapshot.hasData ||
+                  mentorshipSnapshot.data!.docs.isEmpty) {
                 return Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.people_outline, size: 64, color: Colors.grey[400]),
+                      Icon(
+                        Icons.people_outline,
+                        size: 64,
+                        color: Colors.grey[400],
+                      ),
                       const SizedBox(height: 16),
                       Text(
                         'No active mentorships yet',
@@ -1095,7 +1328,9 @@ class _GoalsTab extends StatelessWidget {
               }
 
               // Get all mentorship IDs
-              final mentorshipIds = mentorshipSnapshot.data!.docs.map((doc) => doc.id).toList();
+              final mentorshipIds = mentorshipSnapshot.data!.docs
+                  .map((doc) => doc.id)
+                  .toList();
 
               // Stream goals for all mentorships
               return StreamBuilder<QuerySnapshot>(
@@ -1105,25 +1340,37 @@ class _GoalsTab extends StatelessWidget {
                     .orderBy('createdAt', descending: true)
                     .snapshots(),
                 builder: (context, goalsSnapshot) {
-                  if (goalsSnapshot.connectionState == ConnectionState.waiting) {
+                  if (goalsSnapshot.connectionState ==
+                      ConnectionState.waiting) {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  if (!goalsSnapshot.hasData || goalsSnapshot.data!.docs.isEmpty) {
+                  if (!goalsSnapshot.hasData ||
+                      goalsSnapshot.data!.docs.isEmpty) {
                     return Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.emoji_events_outlined, size: 64, color: Colors.grey[400]),
+                          Icon(
+                            Icons.emoji_events_outlined,
+                            size: 64,
+                            color: Colors.grey[400],
+                          ),
                           const SizedBox(height: 16),
                           Text(
                             'No goals yet',
-                            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Colors.grey[600],
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(
                             'Create your first goal to start tracking progress',
-                            style: TextStyle(fontSize: 13, color: Colors.grey[500]),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey[500],
+                            ),
                           ),
                         ],
                       ),
@@ -1198,7 +1445,9 @@ class _GoalsTab extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            decoration: isCompleted ? TextDecoration.lineThrough : null,
+                            decoration: isCompleted
+                                ? TextDecoration.lineThrough
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -1216,7 +1465,10 @@ class _GoalsTab extends StatelessWidget {
                   // Status badge
                   if (isCompleted)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.green.shade100,
                         borderRadius: BorderRadius.circular(12),
@@ -1224,7 +1476,11 @@ class _GoalsTab extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.check_circle, size: 14, color: Colors.green.shade700),
+                          Icon(
+                            Icons.check_circle,
+                            size: 14,
+                            color: Colors.green.shade700,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             'Completed',
@@ -1254,7 +1510,10 @@ class _GoalsTab extends StatelessWidget {
                       ),
                       Text(
                         '${goal.progressPercentage.toStringAsFixed(0)}%',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
@@ -1275,7 +1534,11 @@ class _GoalsTab extends StatelessWidget {
               // Milestones and target date
               Row(
                 children: [
-                  Icon(Icons.check_circle_outline, size: 16, color: Colors.grey[600]),
+                  Icon(
+                    Icons.check_circle_outline,
+                    size: 16,
+                    color: Colors.grey[600],
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     '${goal.completedMilestones}/${goal.totalMilestones} milestones',
@@ -1368,14 +1631,21 @@ class _GoalsTab extends StatelessWidget {
                   maxLength: 500,
                 ),
                 const SizedBox(height: 16),
-                const Text('Category', style: TextStyle(fontWeight: FontWeight.w500)),
+                const Text(
+                  'Category',
+                  style: TextStyle(fontWeight: FontWeight.w500),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
-                  children: ['academic', 'career', 'skill', 'personal'].map((category) {
+                  children: ['academic', 'career', 'skill', 'personal'].map((
+                    category,
+                  ) {
                     final isSelected = category == selectedCategory;
                     return ChoiceChip(
-                      label: Text(category[0].toUpperCase() + category.substring(1)),
+                      label: Text(
+                        category[0].toUpperCase() + category.substring(1),
+                      ),
                       selected: isSelected,
                       onSelected: (selected) {
                         if (selected) {
@@ -1396,7 +1666,9 @@ class _GoalsTab extends StatelessWidget {
                       context: context,
                       initialDate: targetDate,
                       firstDate: DateTime.now(),
-                      lastDate: DateTime.now().add(const Duration(days: 1095)), // 3 years
+                      lastDate: DateTime.now().add(
+                        const Duration(days: 1095),
+                      ), // 3 years
                     );
                     if (picked != null) {
                       setState(() => targetDate = picked);
@@ -1458,9 +1730,9 @@ class _GoalsTab extends StatelessWidget {
                     ),
                   );
                 } catch (e) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error: $e')),
-                  );
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('Error: $e')));
                 }
               },
               child: const Text('Create'),

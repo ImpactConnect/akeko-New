@@ -398,6 +398,19 @@ exports.goalTaskReminder = onSchedule(
                         await taskDoc.ref.update({ 'remindersSent.now': true });
                         console.log(`Sent START NOW reminder for ${task.subject}`);
                     }
+
+                    // Missed task reminder (-15 to -5 min window, i.e., 5-15 mins late)
+                    if (timeDiffMin >= -15 && timeDiffMin <= -5 && !reminders['missed']) {
+                        // Mark as missed in Firestore
+                        await taskDoc.ref.update({
+                            status: 'missed',
+                            'remindersSent.missed': true
+                        });
+
+                        // Send notification
+                        await sendTaskReminder(goal.userId, task, goal.title, goalId, taskDoc.id, 'missed');
+                        console.log(`Sent MISSED reminder for ${task.subject}`);
+                    }
                 }
             }
 
@@ -435,6 +448,11 @@ async function sendTaskReminder(userId, task, goalTitle, goalId, taskId, reminde
             title = `🚀 Start Now: ${task.subject}`;
             body = `Time to begin! Your ${task.activityType.replace('_', ' ')} session is starting now.`;
             urgency = 'high';
+            break;
+        case 'missed':
+            title = `⚠️ Missed Task: ${task.subject}`;
+            body = `You missed your ${task.activityType.replace('_', ' ')} session. Ready to reschedule?`;
+            urgency = 'normal';
             break;
         default:
             title = `⏰ Study Time: ${task.subject}`;

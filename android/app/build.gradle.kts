@@ -18,7 +18,7 @@ if (keystorePropertiesFile.exists()) {
 android {
     namespace = "com.akeko.app"
     compileSdk = 36
-    ndkVersion = "27.3.13750724"
+    ndkVersion = "27.2.12479018"
 
     compileOptions {
         // AGP 8.x requires Java 17

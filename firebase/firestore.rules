@@ -82,6 +82,12 @@ service cloud.firestore {
         allow read, write: if isSignedIn() && request.auth.uid == uid;
       }
 
+      // Transaction History - owner only read
+      match /transaction_history/{txnId} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow create: if false; // Only Cloud Functions
+      }
+
       // Career Assessments per user (owner-only, admin can read)
       match /career_assessments/{assessmentId} {
         allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
@@ -639,9 +645,32 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ==================== CREDITS & SUBSCRIPTIONS ====================
+    // Credit Plans - Public read, Admin write
+    match /credit_plans/{planId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Sponsor Codes - Admin read/write, Users read (for redemption check)
+    match /sponsor_codes/{codeId} {
+      // Allow admins to manage codes
+      // Allow users to read codes to check validity (or via Cloud Function)
+      // For security, checking usually done via Cloud Function, but if client reads:
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
     // ==================== APP PROMPTS ====================
     match /app_prompts/{promptId} {
       allow read: if true;
+      allow write: if false;
+    }
+
+    // ==================== CONFIGURATION ====================
+    match /config/{docId} {
+      // Allow reading payment config for public keys
+      allow read: if isSignedIn(); 
       allow write: if false;
     }
 

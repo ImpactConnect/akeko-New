@@ -412,3 +412,146 @@ exports.examCountdownReminder = onSchedule(
         }
     }
 );
+
+// ==================== WEAKNESS NUDGE ====================
+/**
+ * Runs daily at 6:00 PM to remind users about neglected weak topics
+ * Prioritizes by severity and days since last studied
+ */
+exports.weaknessNudge = onSchedule(
+    {
+        schedule: '0 18 * * *', // 6:00 PM every day
+        timeZone: 'Africa/Lagos', // WAT timezone
+        retryCount: 1,
+    },
+    async (event) => {
+        console.log('=== weaknessNudge TRIGGERED ===');
+
+        const now = new Date();
+        const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+
+        try {
+            // Get all users with active study plans
+            const plansSnapshot = await db.collection('studyPlans')
+                .where('status', '==', 'active')
+                .get();
+
+            if (plansSnapshot.empty) {
+                console.log('No active study plans found');
+                return null;
+            }
+
+            // Get unique user IDs
+            const userIds = new Set();
+            plansSnapshot.forEach(doc => {
+                const plan = doc.data();
+                if (plan.userId) userIds.add(plan.userId);
+            });
+
+            console.log(`Found ${userIds.size} users with active plans`);
+
+            for (const userId of userIds) {
+                try {
+                    // Check if we already sent a nudge today
+                    const userRef = db.collection('users').doc(userId);
+                    const userDoc = await userRef.get();
+
+                    if (userDoc.exists) {
+                        const userData = userDoc.data();
+                        const lastNudge = userData.lastWeaknessNudge?.toDate();
+                        if (lastNudge && lastNudge.toDateString() === now.toDateString()) {
+                            console.log(`Already sent nudge to ${userId} today, skipping`);
+                            continue;
+                        }
+                    }
+
+                    // Get user's weakness data
+                    const weaknessSnapshot = await userRef
+                        .collection('weakness_data')
+                        .orderBy('severity', 'desc')
+                        .limit(10)
+                        .get();
+
+                    if (weaknessSnapshot.empty) {
+                        console.log(`No weakness data for user ${userId}`);
+                        continue;
+                    }
+
+                    // Find the most urgent weakness (high severity + not studied recently)
+                    let bestWeakness = null;
+                    let daysSinceStudied = 0;
+
+                    for (const doc of weaknessSnapshot.docs) {
+                        const weakness = doc.data();
+                        const lastStudied = weakness.last_studied?.toDate();
+
+                        // Skip if studied within 3 days
+                        if (lastStudied && lastStudied > threeDaysAgo) {
+                            continue;
+                        }
+
+                        // Calculate days since last studied
+                        let days = 7; // Default if never studied
+                        if (lastStudied) {
+                            days = Math.floor((now - lastStudied) / (24 * 60 * 60 * 1000));
+                        }
+
+                        // Take the first one that passes the filter (already sorted by severity)
+                        if (!bestWeakness) {
+                            bestWeakness = { id: doc.id, ...weakness };
+                            daysSinceStudied = days;
+                            break;
+                        }
+                    }
+
+                    if (!bestWeakness) {
+                        console.log(`No neglected weaknesses for user ${userId}`);
+                        continue;
+                    }
+
+                    const topic = bestWeakness.topic || bestWeakness.id || 'a topic';
+                    const subject = bestWeakness.subject || 'Study';
+                    const daysText = daysSinceStudied === 7
+                        ? 'a while'
+                        : `${daysSinceStudied} day${daysSinceStudied > 1 ? 's' : ''}`;
+
+                    // Send push notification
+                    await sendToUser(userId, {
+                        title: `🎯 Time to tackle ${topic}!`,
+                        body: `You haven't reviewed ${subject} - ${topic} in ${daysText}. A quick session can help!`,
+                    }, {
+                        type: 'weakness_nudge',
+                        topic,
+                        subject,
+                        route: '/smart-learning',
+                    });
+
+                    // Create in-app notification
+                    await createInAppNotification(
+                        userId,
+                        `🎯 Time to tackle ${topic}!`,
+                        `You haven't reviewed ${subject} - ${topic} in ${daysText}. A quick session can help!`,
+                        'weakness_nudge',
+                        bestWeakness.id
+                    );
+
+                    // Mark nudge as sent today
+                    await userRef.update({
+                        lastWeaknessNudge: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+
+                    console.log(`Sent weakness nudge to ${userId}: ${topic} (${daysText})`);
+
+                } catch (userError) {
+                    console.error(`Error processing user ${userId}:`, userError);
+                    // Continue to next user
+                }
+            }
+
+            return null;
+        } catch (error) {
+            console.error('Error in weaknessNudge:', error);
+            return null;
+        }
+    }
+);

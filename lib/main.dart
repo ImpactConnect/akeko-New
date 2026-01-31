@@ -7,9 +7,10 @@ import 'theme/app_theme.dart';
 import 'widgets/appbar_global.dart';
 import 'screens/home/home_page.dart';
 import 'routes/app_routes.dart';
+import 'screens/study_goals/weekly_report_screen.dart';
+import 'screens/credits/ai_credit_purchase_screen.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/auth/welcome_screen.dart';
-import 'screens/auth/sign_in_screen.dart';
 import 'screens/auth/sign_up_screen.dart';
 import 'screens/auth/password_reset_screen.dart';
 import 'screens/auth/role_selection_screen.dart';
@@ -57,7 +58,7 @@ import 'screens/exam_prep/note_question_page.dart';
 import 'screens/exam_prep/custom_course_topic_page.dart';
 import 'screens/exam_prep/custom_focus_practice_page.dart';
 import 'screens/exam_prep/theory_assessment_page.dart';
-import 'widgets/common/toolkits_sheet.dart';
+// Resume Builder
 // Resume Builder
 import 'screens/resume/resume_home_page.dart';
 import 'screens/resume/resume_guided_form_page.dart';
@@ -72,6 +73,9 @@ import 'screens/community/community_feed_screen.dart';
 import 'screens/messaging/direct_chat_screen.dart';
 import 'screens/messaging/inbox_screen.dart';
 import 'services/notification_service.dart';
+import 'services/announcement_service.dart';
+import 'widgets/announcement_dialog.dart';
+import 'models/announcement_model.dart';
 // Smart Learning
 import 'screens/learning/smart_learning_home.dart';
 import 'screens/learning/setup_plan_screen.dart';
@@ -82,8 +86,6 @@ import 'models/study_plan.dart';
 import 'screens/study_goals/goals_home_screen.dart';
 import 'screens/study_goals/goal_detail_screen.dart';
 import 'screens/settings/app_settings_screen.dart';
-
-
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,9 +102,9 @@ Future<void> main() async {
     } else {
       await FirebaseAppCheck.instance.activate(
         // Android: Use Play Integrity in release, debug in development
-        androidProvider: kDebugMode 
-          ? AndroidProvider.debug 
-          : AndroidProvider.playIntegrity,
+        androidProvider: kDebugMode
+            ? AndroidProvider.debug
+            : AndroidProvider.playIntegrity,
         // iOS: Keep debug for now (configure before iOS release)
         appleProvider: AppleProvider.debug,
       );
@@ -113,7 +115,6 @@ Future<void> main() async {
       debugPrint('App Check activation error: $e');
     }
   }
-
 
   // Ensure persistent auth on web so users stay signed in across sessions
   if (kIsWeb) {
@@ -136,7 +137,8 @@ class MyApp extends StatelessWidget {
       create: (_) => ThemeProvider(),
       child: Builder(
         builder: (context) => MaterialApp(
-          navigatorKey: navigatorKey, // Global navigator key for notification routing
+          navigatorKey:
+              navigatorKey, // Global navigator key for notification routing
           title: 'Akeko+',
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
@@ -197,6 +199,18 @@ class MyApp extends StatelessWidget {
             '/settings': (_) => const AppSettingsScreen(),
             // Community
             AppRoutes.community: (_) => const CommunityFeedScreen(),
+            // Smart Learning - Weekly Report
+            AppRoutes.weeklyReport: (context) {
+              final args =
+                  ModalRoute.of(context)!.settings.arguments
+                      as Map<String, dynamic>;
+              return WeeklyReportScreen(
+                goalId: args['goalId'],
+                weekId: args['weekId'],
+              );
+            },
+            // Credits
+            AppRoutes.aiCreditPurchase: (_) => const AICreditPurchaseScreen(),
             // Smart Learning
             AppRoutes.smartLearningHome: (_) => const SmartLearningHome(),
             // Study Goals (new)
@@ -215,11 +229,13 @@ class MyApp extends StatelessWidget {
                 );
               }
             }
-            
+
             // Handle routes with non-Map arguments first
             if (settings.name == '/profile/view') {
               if (kDebugMode) {
-                debugPrint('🟢🟢🟢 ROUTING TO: ProfileViewPage (NEW DESIGN) via /profile/view');
+                debugPrint(
+                  '🟢🟢🟢 ROUTING TO: ProfileViewPage (NEW DESIGN) via /profile/view',
+                );
               }
               final userId = settings.arguments as String?;
               if (kDebugMode) {
@@ -231,7 +247,7 @@ class MyApp extends StatelessWidget {
                 builder: (_) => ProfileViewPage(userId: userId),
               );
             }
-            
+
             // DM routes
             if (settings.name == '/dm/chat') {
               final args = settings.arguments as Map<String, dynamic>?;
@@ -243,13 +259,11 @@ class MyApp extends StatelessWidget {
                 ),
               );
             }
-            
+
             if (settings.name == '/dm/inbox') {
-              return MaterialPageRoute(
-                builder: (_) => const InboxScreen(),
-              );
+              return MaterialPageRoute(builder: (_) => const InboxScreen());
             }
-            
+
             final args = settings.arguments as Map<String, dynamic>?;
             switch (settings.name) {
               case AppRoutes.portfolio:
@@ -259,7 +273,8 @@ class MyApp extends StatelessWidget {
                 );
               case AppRoutes.resumeGuided:
                 final resumeId = args?['resumeId'] as String?;
-                final initialData = args?['initialData'] as Map<String, dynamic>?;
+                final initialData =
+                    args?['initialData'] as Map<String, dynamic>?;
                 return MaterialPageRoute(
                   builder: (_) => ResumeGuidedFormPage(
                     resumeId: resumeId,
@@ -365,7 +380,7 @@ class MyApp extends StatelessWidget {
                 final year = args?['year'] as String?;
                 final durationMinutes = args?['durationMinutes'] as int?;
                 final providedQuestions = args?['questions'] as List<dynamic>?;
-                
+
                 // Resume parameters
                 final startIndex = args?['startIndex'] as int?;
                 final remainingSeconds = args?['remaining_seconds'] as int?;
@@ -376,7 +391,7 @@ class MyApp extends StatelessWidget {
                 final savedAnswers = savedAnswersRaw
                     ?.map((e) => Map<String, dynamic>.from(e as Map))
                     .toList();
-                    
+
                 return MaterialPageRoute(
                   builder: (_) => ExamPrepQuestionPage(
                     exam: exam,
@@ -443,16 +458,12 @@ class MyApp extends StatelessWidget {
               case AppRoutes.planDetail:
                 final planId = args?['planId'] as String?;
                 return MaterialPageRoute(
-                  builder: (_) => StudyPlanDetailScreen(
-                    planId: planId ?? '',
-                  ),
+                  builder: (_) => StudyPlanDetailScreen(planId: planId ?? ''),
                 );
               case AppRoutes.setupPlan:
                 final plan = args?['plan'] as StudyPlan?;
                 return MaterialPageRoute(
-                  builder: (_) => SetupPlanScreen(
-                    planToEdit: plan,
-                  ),
+                  builder: (_) => SetupPlanScreen(planToEdit: plan),
                 );
               case AppRoutes.weaknessAreas:
                 return MaterialPageRoute(
@@ -478,7 +489,8 @@ class MyApp extends StatelessWidget {
                     debugPrint('args: ${settings.arguments}');
                   }
                   final mentorId = args?['mentorId'] as String?;
-                  final mentorData = args?['mentorData'] as Map<String, dynamic>?;
+                  final mentorData =
+                      args?['mentorData'] as Map<String, dynamic>?;
                   if (kDebugMode) {
                     debugPrint('mentorId: $mentorId');
                     debugPrint('mentorData keys: ${mentorData?.keys.toList()}');
@@ -538,6 +550,22 @@ class _MyHomePageState extends State<MyHomePage> {
     super.initState();
     // Initialize Notifications
     NotificationService().initialize(context);
+
+    // Check for Announcements
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAnnouncements());
+  }
+
+  Future<void> _checkAnnouncements() async {
+    final announcement = await AnnouncementService().getActiveAnnouncement();
+    if (announcement != null && mounted) {
+      showDialog(
+        context: context,
+        barrierDismissible:
+            announcement.priority != AnnouncementPriority.critical,
+        builder: (context) =>
+            AnnouncementDialog(announcement: announcement, onDismiss: () {}),
+      );
+    }
   }
 
   @override

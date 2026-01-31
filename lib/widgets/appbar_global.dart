@@ -36,9 +36,9 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
               StreamBuilder<DocumentSnapshot>(
                 stream: FirebaseAuth.instance.currentUser != null
                     ? FirebaseFirestore.instance
-                        .collection('users')
-                        .doc(FirebaseAuth.instance.currentUser!.uid)
-                        .snapshots()
+                          .collection('users')
+                          .doc(FirebaseAuth.instance.currentUser!.uid)
+                          .snapshots()
                     : null,
                 builder: (context, snapshot) {
                   final data = snapshot.hasData && snapshot.data!.exists
@@ -65,8 +65,12 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
                       ),
                       child: CircleAvatar(
                         radius: 20,
-                        backgroundColor: isDark ? const Color(0xFF2A2A40) : Colors.white,
-                        backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                        backgroundColor: isDark
+                            ? const Color(0xFF2A2A40)
+                            : Colors.white,
+                        backgroundImage: photoUrl != null
+                            ? NetworkImage(photoUrl)
+                            : null,
                         child: photoUrl == null
                             ? Text(
                                 initial,
@@ -83,7 +87,7 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
                 },
               ),
               const SizedBox(width: 12),
-              
+
               // Search Bar
               Expanded(
                 child: GestureDetector(
@@ -94,10 +98,14 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
                     height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF2A2A40) : const Color(0xFFF5F5F8),
+                      color: isDark
+                          ? const Color(0xFF2A2A40)
+                          : const Color(0xFFF5F5F8),
                       borderRadius: BorderRadius.circular(22),
                       border: Border.all(
-                        color: isDark ? Colors.white.withAlpha(15) : Colors.black.withAlpha(8),
+                        color: isDark
+                            ? Colors.white.withAlpha(15)
+                            : Colors.black.withAlpha(8),
                       ),
                     ),
                     child: Row(
@@ -113,7 +121,9 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
                             'Search mentors, forums, scho...',
                             style: TextStyle(
                               fontSize: 14,
-                              color: isDark ? Colors.grey[500] : Colors.grey[400],
+                              color: isDark
+                                  ? Colors.grey[500]
+                                  : Colors.grey[400],
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -124,7 +134,7 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              
+
               // Notification Bell with Badge
               _NotificationBell(isDark: isDark),
             ],
@@ -134,7 +144,11 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  PopupMenuItem<String> _buildMenuItem(IconData icon, String label, String value) {
+  PopupMenuItem<String> _buildMenuItem(
+    IconData icon,
+    String label,
+    String value,
+  ) {
     return PopupMenuItem(
       value: value,
       child: Row(
@@ -165,7 +179,8 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
         final role = (userData['role'] ?? '').toString().toLowerCase();
 
         if ((role == 'mentor' || role == 'admin') &&
-            (!userData.containsKey('fullName') || !userData.containsKey('currentJobTitle'))) {
+            (!userData.containsKey('fullName') ||
+                !userData.containsKey('currentJobTitle'))) {
           try {
             final mentorDoc = await FirebaseFirestore.instance
                 .collection('mentors')
@@ -218,13 +233,13 @@ class AppbarGlobal extends StatelessWidget implements PreferredSizeWidget {
 // Notification Bell Widget with Badge
 class _NotificationBell extends StatelessWidget {
   final bool isDark;
-  
+
   const _NotificationBell({required this.isDark});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -242,7 +257,7 @@ class _NotificationBell extends StatelessWidget {
           stream: NotificationService().getUnreadCountStream(),
           builder: (context, snapshot) {
             final count = snapshot.data ?? 0;
-            
+
             return Stack(
               clipBehavior: Clip.none,
               children: [

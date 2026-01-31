@@ -6,7 +6,9 @@ import 'opportunities/opportunities_management_view.dart';
 import 'users/users_management_view.dart';
 import 'cms/manage_carousel_view.dart';
 import 'notifications/notifications_management_view.dart';
-import 'admin_login_screen.dart';
+import 'credits/credits_management_view.dart';
+import 'announcements/announcements_management_view.dart';
+import '../screens/admin/admin_hubs_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -25,6 +27,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const OpportunitiesManagementView(),
     const ManageCarouselView(),
     const NotificationsManagementView(),
+    const CreditsManagementView(),
+    const AnnouncementsManagementView(),
+    const AdminHubsScreen(),
   ];
 
   Future<void> _logout() async {
@@ -56,87 +61,121 @@ class _AdminDashboardState extends State<AdminDashboard> {
   @override
   Widget build(BuildContext context) {
     final currentUser = FirebaseAuth.instance.currentUser;
-    
+
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (int index) {
-              setState(() {
-                _selectedIndex = index;
-              });
-            },
-            labelType: NavigationRailLabelType.all,
-            backgroundColor: const Color(0xFF2C3E50),
-            selectedIconTheme: const IconThemeData(color: Colors.white),
-            unselectedIconTheme: const IconThemeData(color: Colors.white70),
-            selectedLabelTextStyle: const TextStyle(color: Colors.white),
-            unselectedLabelTextStyle: const TextStyle(color: Colors.white70),
-            leading: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Column(
-                children: [
-                  const Icon(Icons.admin_panel_settings, color: Colors.white, size: 40),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Admin',
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  if (currentUser?.email != null)
-                    Text(
-                      currentUser!.email!.split('@')[0],
-                      style: const TextStyle(color: Colors.white70, fontSize: 11),
-                      overflow: TextOverflow.ellipsis,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: IntrinsicHeight(
+                    child: NavigationRail(
+                      selectedIndex: _selectedIndex,
+                      onDestinationSelected: (int index) {
+                        setState(() {
+                          _selectedIndex = index;
+                        });
+                      },
+                      labelType: NavigationRailLabelType.all,
+                      backgroundColor: const Color(0xFF2C3E50),
+                      selectedIconTheme: const IconThemeData(
+                        color: Colors.white,
+                      ),
+                      unselectedIconTheme: const IconThemeData(
+                        color: Colors.white70,
+                      ),
+                      selectedLabelTextStyle: const TextStyle(
+                        color: Colors.white,
+                      ),
+                      unselectedLabelTextStyle: const TextStyle(
+                        color: Colors.white70,
+                      ),
+                      leading: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Column(
+                          children: [
+                            const Icon(
+                              Icons.admin_panel_settings,
+                              color: Colors.white,
+                              size: 40,
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Admin',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            if (currentUser?.email != null)
+                              Text(
+                                currentUser!.email!.split('@')[0],
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                      ),
+                      trailing: Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: IconButton(
+                          icon: const Icon(Icons.logout, color: Colors.white70),
+                          tooltip: 'Logout',
+                          onPressed: _logout,
+                        ),
+                      ),
+                      destinations: const [
+                        NavigationRailDestination(
+                          icon: Icon(Icons.library_books),
+                          label: Text('Exam Prep'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.people),
+                          label: Text('Users'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.verified_user),
+                          label: Text('Mentors'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.school),
+                          label: Text('Scholarships'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.view_carousel),
+                          label: Text('Carousel'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.notifications_active),
+                          label: Text('Notifications'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.monetization_on),
+                          label: Text('Credits'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.campaign),
+                          label: Text('Announcements'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.group),
+                          label: Text('Community'),
+                        ),
+                      ],
                     ),
-                ],
-              ),
-            ),
-            trailing: Expanded(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: IconButton(
-                    icon: const Icon(Icons.logout, color: Colors.white70),
-                    tooltip: 'Logout',
-                    onPressed: _logout,
                   ),
                 ),
-              ),
-            ),
-            destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.library_books),
-                label: Text('Exam Prep'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.people),
-                label: Text('Users'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.verified_user),
-                label: Text('Mentors'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.school),
-                label: Text('Scholarships'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.view_carousel),
-                label: Text('Carousel'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.notifications_active),
-                label: Text('Notifications'),
-              ),
-            ],
+              );
+            },
           ),
           const VerticalDivider(thickness: 1, width: 1),
-          Expanded(
-            child: _pages[_selectedIndex],
-          ),
+          Expanded(child: _pages[_selectedIndex]),
         ],
       ),
     );

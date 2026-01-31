@@ -112,7 +112,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      appBar: AppBar(title: const Text('Welcome')),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -121,40 +120,27 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             child: Column(
               children: [
                 // Hero / Intro Section
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 24,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1E1E1E)
-                        : const Color(0xFFEAF4FB),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFDADADA)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Welcome to Akeko+',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              color: isDark
-                                  ? AppColors.white
-                                  : AppColors.primaryDarkBlue,
-                              fontWeight: FontWeight.bold,
-                            ),
+                // Hero / Intro Section
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/images/welcome_logo.png',
+                      height: 100,
+                      fit: BoxFit.contain,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Learn, connect, and grow — discover mentors, classrooms, forums, and scholarships.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: isDark ? AppColors.lightGray : AppColors.gray,
+                        fontStyle: FontStyle.italic,
+                        fontSize: 16,
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Learn, connect, and grow — discover mentors, classrooms, forums, and scholarships.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: isDark ? AppColors.lightGray : AppColors.gray,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 // Sign-in Card
@@ -175,7 +161,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                         children: [
                           Text(
                             'Sign in to continue',
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
                                   color: isDark
                                       ? AppColors.white
                                       : AppColors.primaryDarkBlue,
@@ -206,7 +193,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                       : Icons.visibility,
                                 ),
                                 onPressed: () {
-                                  setState(() => _obscurePassword = !_obscurePassword);
+                                  setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  );
                                 },
                               ),
                             ),
@@ -226,9 +215,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                               onPressed: _isLoading
                                   ? null
                                   : () => Navigator.pushNamed(
-                                        context,
-                                        AppRoutes.passwordReset,
-                                      ),
+                                      context,
+                                      AppRoutes.passwordReset,
+                                    ),
                               child: const Text('Forgot Password?'),
                             ),
                           ),
@@ -264,7 +253,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                               height: 20,
                             ),
                             label: Text(
-                              _isLoading ? 'Signing in...' : 'Continue with Google',
+                              _isLoading
+                                  ? 'Signing in...'
+                                  : 'Continue with Google',
                             ),
                             style: OutlinedButton.styleFrom(
                               backgroundColor: isDark
@@ -281,9 +272,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                 onPressed: _isLoading
                                     ? null
                                     : () => Navigator.pushNamed(
-                                          context,
-                                          AppRoutes.signUp,
-                                        ),
+                                        context,
+                                        AppRoutes.signUp,
+                                      ),
                                 child: const Text('Sign Up'),
                               ),
                             ],
