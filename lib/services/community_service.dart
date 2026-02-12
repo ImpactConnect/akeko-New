@@ -1,57 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/community_hub_model.dart';
+import '../models/hub_resource_model.dart'; // [NEW]
+import '../models/hub_event_model.dart';
+import '../models/moderation_report_model.dart'; // [NEW]
 import 'package:flutter/foundation.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:file_picker/file_picker.dart';
+import 'dart:io';
 
 class CommunityService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-
-  // Mock Data for seeding
-  final List<CommunityHub> _seedHubs = [
-    CommunityHub(
-      id: 'software-engineering',
-      name: 'Software Engineering',
-      description: 'Discuss code, architecture, and tech careers.',
-      iconUrl: 'https://cdn-icons-png.flaticon.com/512/1005/1005141.png',
-      coverImageUrl:
-          'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80',
-      memberCount: 1250,
-      topics: ['Web Dev', 'Mobile', 'DevOps', 'System Design'],
-      createdAt: DateTime.now(),
-    ),
-    CommunityHub(
-      id: 'data-analytics',
-      name: 'Data Analytics',
-      description: 'Big data, visualization, and insights.',
-      iconUrl: 'https://cdn-icons-png.flaticon.com/512/2779/2779775.png',
-      coverImageUrl:
-          'https://images.unsplash.com/photo-1551288049-bebda4e38f71?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80',
-      memberCount: 840,
-      topics: ['Python', 'SQL', 'Tableau', 'Machine Learning'],
-      createdAt: DateTime.now(),
-    ),
-    CommunityHub(
-      id: 'scholarships',
-      name: 'Scholarship Seekers',
-      description: 'Share opportunities and essay tips.',
-      iconUrl: 'https://cdn-icons-png.flaticon.com/512/2232/2232688.png',
-      coverImageUrl:
-          'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80',
-      memberCount: 3200,
-      topics: ['Study Abroad', 'Funding', 'Application Tips'],
-      createdAt: DateTime.now(),
-    ),
-    CommunityHub(
-      id: 'product-design',
-      name: 'Product Design',
-      description: 'UI/UX discussion and portfolio reviews.',
-      iconUrl: 'https://cdn-icons-png.flaticon.com/512/1260/1260111.png',
-      coverImageUrl:
-          'https://images.unsplash.com/photo-1561070791-2526d30994b5?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80',
-      memberCount: 650,
-      topics: ['Figma', 'User Research', 'Prototyping'],
-      createdAt: DateTime.now(),
-    ),
-  ];
+  final FirebaseStorage _storage = FirebaseStorage.instance;
 
   /// Fetch hubs from Firestore. Seeds if empty.
   Future<List<CommunityHub>> getHubs() async {
@@ -59,8 +19,7 @@ class CommunityService {
       final snapshot = await _firestore.collection('communityHubs').get();
 
       if (snapshot.docs.isEmpty) {
-        await _seedFirestore();
-        return _seedHubs;
+        return [];
       }
 
       return snapshot.docs.map((doc) {
@@ -76,27 +35,10 @@ class CommunityService {
         );
       }).toList();
     } catch (e) {
-      debugPrint('Error fetching hubs: $e');
+      debugPrint('❌ FAILED TO FETCH HUBS: $e');
+      debugPrint('User ID: ${FirebaseAuth.instance.currentUser?.uid}');
       return [];
     }
-  }
-
-  Future<void> _seedFirestore() async {
-    debugPrint('Seeding community hubs...');
-    final batch = _firestore.batch();
-    for (final hub in _seedHubs) {
-      final docRef = _firestore.collection('communityHubs').doc(hub.id);
-      batch.set(docRef, {
-        'name': hub.name,
-        'description': hub.description,
-        'iconUrl': hub.iconUrl,
-        'coverImageUrl': hub.coverImageUrl,
-        'memberCount': hub.memberCount,
-        'topics': hub.topics,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    }
-    await batch.commit();
   }
 
   /// Join a hub
@@ -164,25 +106,202 @@ class CommunityService {
     return doc.exists;
   }
 
-  /// Get resources for a hub
-  Future<List<Map<String, dynamic>>> getHubResources(String hubId) async {
+  /// Get resources stream for a hub
+  Stream<List<HubResource>> getHubResourcesStream(String hubId) {
+    return _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('resources')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => HubResource.fromFirestore(doc))
+              .toList(),
+        );
+  }
+
+  /// Upload a file resource to a Hub
+  Future<void> uploadHubResource(
+    String hubId,
+    String title,
+    PlatformFile file,
+    String userId,
+  ) async {
     try {
-      final snapshot = await _firestore
+      String? downloadUrl;
+      String? storagePath;
+      String? fileSize; // e.g. "2.5 MB"
+
+      // 1. Upload file to Storage
+      // Path: community_hubs/{hubId}/resources/{timestamp}_{filename}
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      storagePath = 'community_hubs/$hubId/resources/${timestamp}_${file.name}';
+      final ref = _storage.ref().child(storagePath);
+
+      if (kIsWeb) {
+        if (file.bytes != null) {
+          await ref.putData(file.bytes!);
+          fileSize = _formatBytes(file.bytes!.length);
+        } else {
+          throw Exception('File bytes are null on web');
+        }
+      } else {
+        if (file.path != null) {
+          final ioFile = File(file.path!);
+          await ref.putFile(ioFile);
+          fileSize = _formatBytes(await ioFile.length());
+        } else {
+          throw Exception('File path is null on mobile');
+        }
+      }
+
+      downloadUrl = await ref.getDownloadURL();
+
+      // 2. Determine type
+      ResourceType type = ResourceType.other;
+      final ext = file.extension?.toLowerCase();
+      if (['pdf'].contains(ext)) {
+        type = ResourceType.pdf;
+      } else if (['png', 'jpg', 'jpeg', 'gif'].contains(ext)) {
+        type = ResourceType.image;
+      } else if (['mp4', 'mov'].contains(ext)) {
+        type = ResourceType.video;
+      }
+
+      // 3. Create Resource Document
+      final docRef = _firestore
           .collection('communityHubs')
           .doc(hubId)
           .collection('resources')
-          .get();
+          .doc();
 
-      if (snapshot.docs.isEmpty) {
-        // Do not auto-seed for users as it requires admin permissions
-        return [];
+      final resource = HubResource(
+        id: docRef.id,
+        title: title,
+        type: type,
+        url: downloadUrl,
+        storagePath: storagePath,
+        uploadedBy: userId,
+        size: fileSize,
+        createdAt: DateTime.now(),
+      );
+
+      await docRef.set(resource.toMap());
+    } catch (e) {
+      debugPrint('❌ FAILED TO UPLOAD RESOURCE: $e');
+      rethrow;
+    }
+  }
+
+  /// Add a Link Resource
+  Future<void> addHubLinkResource(
+    String hubId,
+    String title,
+    String url,
+    String userId,
+  ) async {
+    final docRef = _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('resources')
+        .doc();
+
+    ResourceType type = ResourceType.link;
+
+    // Simple check for YouTube/Vimeo
+    final lowerUrl = url.toLowerCase();
+    if (lowerUrl.contains('youtube.com') ||
+        lowerUrl.contains('youtu.be') ||
+        lowerUrl.contains('vimeo.com')) {
+      type = ResourceType.video;
+    }
+
+    final resource = HubResource(
+      id: docRef.id,
+      title: title,
+      type: type,
+      url: url,
+      uploadedBy: userId,
+      createdAt: DateTime.now(),
+    );
+
+    await docRef.set(resource.toMap());
+  }
+
+  /// Delete a Resource
+  Future<void> deleteHubResource(String hubId, HubResource resource) async {
+    try {
+      // 1. Delete from Storage if it has a path
+      if (resource.storagePath != null) {
+        await _storage.ref().child(resource.storagePath!).delete();
       }
 
-      return snapshot.docs.map((doc) => doc.data()).toList();
+      // 2. Delete document
+      await _firestore
+          .collection('communityHubs')
+          .doc(hubId)
+          .collection('resources')
+          .doc(resource.id)
+          .delete();
     } catch (e) {
-      debugPrint('Error fetching resources: $e');
-      return [];
+      debugPrint('❌ FAILED TO DELETE RESOURCE: $e');
+      rethrow;
     }
+  }
+
+  String _formatBytes(int bytes, {int decimals = 2}) {
+    if (bytes <= 0) return "0 B";
+    const suffixes = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
+    // more accurate log10
+    // i = (log(bytes) / log(1024)).floor();
+    // But simple loop is fine or math lib
+    // Simple implementation:
+    double size = bytes.toDouble();
+    int suffixIndex = 0;
+    while (size >= 1024 && suffixIndex < suffixes.length - 1) {
+      size /= 1024;
+      suffixIndex++;
+    }
+    return '${size.toStringAsFixed(decimals)} ${suffixes[suffixIndex]}';
+  }
+
+  // ==================== EVENTS METHODS ====================
+
+  /// Get events stream for a hub
+  Stream<List<HubEvent>> getHubEventsStream(String hubId) {
+    return _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('events')
+        .orderBy(
+          'startTime',
+          descending: false,
+        ) // Upcoming first (needs filter)
+        .snapshots()
+        .map(
+          (snapshot) =>
+              snapshot.docs.map((doc) => HubEvent.fromFirestore(doc)).toList(),
+        );
+  }
+
+  /// Create a Hub Event
+  Future<void> createHubEvent(String hubId, HubEvent event) async {
+    await _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('events')
+        .add(event.toMap());
+  }
+
+  /// Delete a Hub Event
+  Future<void> deleteHubEvent(String hubId, String eventId) async {
+    await _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('events')
+        .doc(eventId)
+        .delete();
   }
 
   // ==================== ADMIN METHODS ====================
@@ -194,17 +313,48 @@ class CommunityService {
     required String iconUrl,
     required String coverImageUrl,
     required List<String> topics,
+    bool isPrivate = false,
+    String? creatorId,
   }) async {
-    final docRef = _firestore.collection('communityHubs').doc();
-    await docRef.set({
-      'name': name,
-      'description': description,
-      'iconUrl': iconUrl,
-      'coverImageUrl': coverImageUrl,
-      'memberCount': 0,
-      'topics': topics,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    try {
+      final docRef = _firestore.collection('communityHubs').doc();
+      await docRef.set({
+        'name': name,
+        'description': description,
+        'iconUrl': iconUrl,
+        'coverImageUrl': coverImageUrl,
+        'memberCount': 0,
+        'topics': topics,
+        'createdAt': FieldValue.serverTimestamp(),
+        'isPrivate': isPrivate,
+        'creatorId': creatorId,
+      });
+
+      // If there is a creator, add them as a member immediately with 'admin' role
+      if (creatorId != null) {
+        // We manually add them to members subcollection and user's joinedHubs
+        // Similar to joinHub but with 'admin' role
+        final batch = _firestore.batch();
+        final userHubRef = _firestore
+            .collection('users')
+            .doc(creatorId)
+            .collection('joinedHubs')
+            .doc(docRef.id);
+        final hubMemberRef = docRef.collection('members').doc(creatorId);
+
+        batch.set(userHubRef, {'joinedAt': FieldValue.serverTimestamp()});
+        batch.set(hubMemberRef, {
+          'joinedAt': FieldValue.serverTimestamp(),
+          'role': 'admin', // Creator is an admin of the hub
+        });
+        batch.update(docRef, {'memberCount': FieldValue.increment(1)});
+        await batch.commit();
+      }
+    } catch (e) {
+      debugPrint('❌ FAILED TO CREATE HUB: $e');
+      debugPrint('User ID: ${FirebaseAuth.instance.currentUser?.uid}');
+      rethrow;
+    }
   }
 
   /// Update an existing hub
@@ -292,14 +442,38 @@ class CommunityService {
     return members;
   }
 
-  /// Get posts for a specific hub (Enclosed Discussion)
-  Stream<QuerySnapshot> getHubPostsStream(String hubId) {
+  /// Get aggregated posts for a Hub (Subcollection)
+  Stream<List<Map<String, dynamic>>> getHubMentorsStream(String hubId) {
     return _firestore
         .collection('communityHubs')
         .doc(hubId)
-        .collection('posts')
-        .orderBy('createdAt', descending: true)
-        .snapshots();
+        .collection('members')
+        .where('role', isEqualTo: 'mentor')
+        .snapshots()
+        .asyncMap((snapshot) async {
+          final mentors = <Map<String, dynamic>>[];
+          for (var doc in snapshot.docs) {
+            final userId = doc.id;
+            // Fetch user profile
+            final userDoc = await _firestore
+                .collection('users')
+                .doc(userId)
+                .get();
+            if (userDoc.exists) {
+              final userData = userDoc.data()!;
+              mentors.add({
+                ...userData, // key fix: Include all user data
+                'userId': userId,
+                'role': 'mentor',
+                // Ensure specific fields key names if they differ, but spread operator should cover most
+                'yearsExperience':
+                    userData['yearsOfExperience'] ??
+                    userData['yearsExperience'],
+              });
+            }
+          }
+          return mentors;
+        });
   }
 
   /// Get a stream of hub IDs the user has joined
@@ -310,5 +484,272 @@ class CommunityService {
         .collection('joinedHubs')
         .snapshots()
         .map((snapshot) => snapshot.docs.map((doc) => doc.id).toList());
+  }
+
+  /// Get stream of joined hubs (fully resolved)
+  Stream<List<CommunityHub>> getJoinedHubsStream(String userId) {
+    return _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('joinedHubs')
+        .orderBy('joinedAt', descending: true)
+        .snapshots()
+        .asyncMap((snapshot) async {
+          final hubIds = snapshot.docs.map((doc) => doc.id).toList();
+          if (hubIds.isEmpty) return [];
+
+          final hubs = <CommunityHub>[];
+          // Note: For production with many hubs, consider caching or optimized queries
+          for (final id in hubIds) {
+            final hubDoc = await _firestore
+                .collection('communityHubs')
+                .doc(id)
+                .get();
+            if (hubDoc.exists) {
+              final data = hubDoc.data()!;
+              hubs.add(
+                CommunityHub(
+                  id: hubDoc.id,
+                  name: data['name'],
+                  description: data['description'],
+                  iconUrl: data['iconUrl'],
+                  coverImageUrl: data['coverImageUrl'],
+                  memberCount: data['memberCount'] ?? 0,
+                  topics: List<String>.from(data['topics'] ?? []),
+                  createdAt: (data['createdAt'] as Timestamp).toDate(),
+                  isPrivate: data['isPrivate'] ?? false,
+                  creatorId: data['creatorId'],
+                ),
+              );
+            }
+          }
+          return hubs;
+        });
+  }
+  // ==================== JOIN REQUESTS (Private Hubs) ====================
+
+  /// Request to join a private hub
+  Future<void> requestJoinHub(String userId, String hubId) async {
+    // Check if already joined or requested
+    final isJoined = await isHubJoined(userId, hubId);
+    if (isJoined) return;
+
+    final requestRef = _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('joinRequests')
+        .doc(userId);
+
+    await requestRef.set({
+      'requestedAt': FieldValue.serverTimestamp(),
+      'status': 'pending',
+    });
+  }
+
+  /// Check if user has a pending request
+  Future<bool> hasPendingRequest(String userId, String hubId) async {
+    final doc = await _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('joinRequests')
+        .doc(userId)
+        .get();
+    return doc.exists;
+  }
+
+  /// Get pending join requests for a hub
+  Stream<QuerySnapshot> getJoinRequestsStream(String hubId) {
+    return _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('joinRequests')
+        .orderBy('requestedAt', descending: true)
+        .snapshots();
+  }
+
+  /// Approve a join request
+  Future<void> approveJoinRequest(String hubId, String userId) async {
+    // 1. Add to members (using existing joinHub logic but we need to bypass checks if possible, or just call it)
+    await joinHub(userId, hubId);
+
+    // 2. Delete the request
+    await _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('joinRequests')
+        .doc(userId)
+        .delete();
+  }
+
+  /// Reject a join request
+  Future<void> rejectJoinRequest(String hubId, String userId) async {
+    await _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('joinRequests')
+        .doc(userId)
+        .delete();
+  }
+
+  /// Assign a Mentor to a Hub (Admin Action)
+  /// This adds the mentor as a member with 'mentor' role (or 'admin' if desired, but 'mentor' implies specific duties)
+  Future<void> assignMentorToHub(String hubId, String mentorId) async {
+    // Logic similar to joinHub but sets role to 'mentor'
+    final userHubRef = _firestore
+        .collection('users')
+        .doc(mentorId)
+        .collection('joinedHubs')
+        .doc(hubId);
+    final hubRef = _firestore.collection('communityHubs').doc(hubId);
+    final hubMemberRef = hubRef.collection('members').doc(mentorId);
+
+    // Check if already member
+    final doc = await hubMemberRef.get();
+
+    final batch = _firestore.batch();
+
+    if (!doc.exists) {
+      // New join logic
+      batch.set(userHubRef, {'joinedAt': FieldValue.serverTimestamp()});
+      batch.set(hubMemberRef, {
+        'joinedAt': FieldValue.serverTimestamp(),
+        'role': 'mentor', // Assigned role
+      });
+      batch.update(hubRef, {'memberCount': FieldValue.increment(1)});
+    } else {
+      // Just update role if already member
+      batch.update(hubMemberRef, {'role': 'mentor'});
+    }
+
+    await batch.commit();
+  }
+
+  /// Add a Member to a Hub (Admin/Mentor Action)
+  Future<void> addMemberToHub(String hubId, String userId) async {
+    final userHubRef = _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('joinedHubs')
+        .doc(hubId);
+    final hubRef = _firestore.collection('communityHubs').doc(hubId);
+    final hubMemberRef = hubRef.collection('members').doc(userId);
+
+    // Check if already member
+    final doc = await hubMemberRef.get();
+    if (doc.exists) return; // Already a member
+
+    final batch = _firestore.batch();
+
+    // 1. Add to user's joined hubs
+    batch.set(userHubRef, {'joinedAt': FieldValue.serverTimestamp()});
+    // 2. Add to hub's members
+    batch.set(hubMemberRef, {
+      'joinedAt': FieldValue.serverTimestamp(),
+      'role': 'member',
+    });
+    // 3. Increment member count
+    batch.update(hubRef, {'memberCount': FieldValue.increment(1)});
+
+    await batch.commit();
+  }
+
+  /// Get aggregated posts for a Hub (Subcollection)
+  Stream<QuerySnapshot> getHubPostsStream(String hubId) {
+    return _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('posts')
+        .orderBy('isPinned', descending: true)
+        .orderBy('createdAt', descending: true)
+        .snapshots();
+  }
+
+  /// Toggle Pin Status of a Post (Admin/Mentor)
+  Future<void> togglePinStatus(
+    String hubId,
+    String postId,
+    bool currentStatus,
+  ) async {
+    await _firestore
+        .collection('communityHubs')
+        .doc(hubId)
+        .collection('posts')
+        .doc(postId)
+        .update({'isPinned': !currentStatus});
+  }
+
+  /// Toggle Pin Status of a Global Post (Admin/Mentor)
+  Future<void> toggleGlobalPostPinStatus(
+    String postId,
+    bool currentStatus,
+  ) async {
+    await _firestore.collection('posts').doc(postId).update({
+      'isPinned': !currentStatus,
+    });
+  }
+
+  // ==================== MODERATION METHODS ====================
+
+  /// Submit a moderation report
+  Future<void> submitReport(ModerationReport report) async {
+    await _firestore
+        .collection('moderation_reports')
+        .doc(report.id)
+        .set(report.toMap());
+  }
+
+  /// Get reports (filtered by status)
+  Stream<List<ModerationReport>> getReportsStream({String status = 'pending'}) {
+    return _firestore
+        .collection('moderation_reports')
+        .where('status', isEqualTo: status)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => ModerationReport.fromFirestore(doc))
+              .toList(),
+        );
+  }
+
+  /// Resolve a report
+  Future<void> resolveReport(
+    String reportId,
+    String action,
+    String adminId, {
+    String? adminNotes,
+  }) async {
+    await _firestore.collection('moderation_reports').doc(reportId).update({
+      'status': 'resolved',
+      'resolvedBy': adminId,
+      'resolvedAt': FieldValue.serverTimestamp(),
+      'adminNotes': adminNotes, // Could log the action taken here
+    });
+  }
+
+  /// Delete content (General purpose delete for posts/hubs primarily)
+  /// Note: identifying hubId for a post is tricky if not stored in report.
+  /// For now, we assume reported content info includes necessary parent IDs if applicable.
+  Future<void> adminDeleteContent(
+    String type,
+    String id, {
+    String? hubId,
+  }) async {
+    if (type == 'post') {
+      if (hubId != null) {
+        // Delete post from hub
+        await _firestore
+            .collection('communityHubs')
+            .doc(hubId)
+            .collection('posts')
+            .doc(id)
+            .delete();
+      } else {
+        // Global post
+        await _firestore.collection('posts').doc(id).delete();
+      }
+    } else if (type == 'hub') {
+      await deleteHub(id);
+    }
   }
 }

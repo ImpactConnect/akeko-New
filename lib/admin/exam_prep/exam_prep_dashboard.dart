@@ -12,7 +12,8 @@ class ExamPrepDashboard extends StatefulWidget {
   State<ExamPrepDashboard> createState() => _ExamPrepDashboardState();
 }
 
-class _ExamPrepDashboardState extends State<ExamPrepDashboard> with SingleTickerProviderStateMixin {
+class _ExamPrepDashboardState extends State<ExamPrepDashboard>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
   @override
@@ -122,7 +123,7 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
   Future<void> _addSubject() async {
     final name = _subjectController.text.trim();
     if (name.isEmpty || _selectedExamType == null) return;
-    
+
     await _service.addSubject(_selectedExamType!, name);
     _subjectController.clear();
     await _loadSubjects();
@@ -135,26 +136,34 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
 
   Future<void> _deleteSubject(String subject) async {
     if (_selectedExamType == null) return;
-    
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Subject?'),
-        content: Text('Are you sure you want to delete "$subject"?\nThis will NOT delete existing questions.'),
+        content: Text(
+          'Are you sure you want to delete "$subject"?\nThis will NOT delete existing questions.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
-    
+
     if (confirm == true) {
       await _service.deleteSubject(_selectedExamType!, subject);
       await _loadSubjects();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Deleted "$subject"')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Deleted "$subject"')));
       }
     }
   }
@@ -162,16 +171,16 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
   Future<void> _createExamType() async {
     final name = _newExamController.text.trim().toUpperCase();
     if (name.isEmpty) return;
-    
+
     await _service.createExamType(name);
     _newExamController.clear();
     await _loadExamTypes();
     setState(() => _selectedExamType = name);
     await _loadSubjects();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Created exam type "$name"')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Created exam type "$name"')));
     }
   }
 
@@ -195,18 +204,34 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Exam Types', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text(
+                      'Exam Types',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    ...(_examTypes.map((exam) => ListTile(
-                      title: Text(exam),
-                      selected: exam == _selectedExamType,
-                      selectedTileColor: Colors.blue.shade50,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      onTap: () {
-                        setState(() => _selectedExamType = exam);
-                        _loadSubjects();
-                      },
-                    ))),
+                    Expanded(
+                      child: ListView(
+                        children: _examTypes
+                            .map(
+                              (exam) => ListTile(
+                                title: Text(exam),
+                                selected: exam == _selectedExamType,
+                                selectedTileColor: Colors.blue.shade50,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                onTap: () {
+                                  setState(() => _selectedExamType = exam);
+                                  _loadSubjects();
+                                },
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
                     const Divider(),
                     const SizedBox(height: 8),
                     TextField(
@@ -233,9 +258,9 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
               ),
             ),
           ),
-          
+
           const SizedBox(width: 32),
-          
+
           // Right: Subjects for selected exam
           Expanded(
             child: Card(
@@ -248,14 +273,20 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
                       children: [
                         Text(
                           'Subjects for ${_selectedExamType ?? "..."}',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         const Spacer(),
-                        Text('${_subjects.length} subject(s)', style: TextStyle(color: Colors.grey.shade600)),
+                        Text(
+                          '${_subjects.length} subject(s)',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 16),
-                    
+
                     // Add subject form
                     Row(
                       children: [
@@ -278,10 +309,10 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
                         ),
                       ],
                     ),
-                    
+
                     const SizedBox(height: 24),
                     const Divider(),
-                    
+
                     // Subject list
                     Expanded(
                       child: _subjects.isEmpty
@@ -289,14 +320,22 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.subject, size: 64, color: Colors.grey.shade300),
+                                  Icon(
+                                    Icons.subject,
+                                    size: 64,
+                                    color: Colors.grey.shade300,
+                                  ),
                                   const SizedBox(height: 16),
                                   Text(
                                     'No subjects configured for $_selectedExamType',
-                                    style: TextStyle(color: Colors.grey.shade600),
+                                    style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                    ),
                                   ),
                                   const SizedBox(height: 8),
-                                  const Text('Add subjects above to get started'),
+                                  const Text(
+                                    'Add subjects above to get started',
+                                  ),
                                 ],
                               ),
                             )
@@ -308,7 +347,10 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
                                   leading: const Icon(Icons.menu_book),
                                   title: Text(subject),
                                   trailing: IconButton(
-                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.red,
+                                    ),
                                     onPressed: () => _deleteSubject(subject),
                                   ),
                                 );
@@ -395,64 +437,84 @@ class _BulkUploadViewState extends State<BulkUploadView> {
   }
 
   Future<void> _uploadAndProcess() async {
-    if (_selectedFile == null || _selectedExamType == null || _selectedSubject == null) return;
+    if (_selectedFile == null ||
+        _selectedExamType == null ||
+        _selectedSubject == null)
+      return;
     final year = _yearController.text.trim();
 
     setState(() {
       _uploading = true;
-      _statusMessage = 'Uploading ${_selectedFile!.extension?.toUpperCase() ?? "File"}...';
+      _statusMessage =
+          'Uploading ${_selectedFile!.extension?.toUpperCase() ?? "File"}...';
     });
 
     debugPrint('[ExamUpload] Starting upload...');
-    debugPrint('[ExamUpload] File: ${_selectedFile!.name}, Size: ${_selectedFile!.size} bytes');
-    debugPrint('[ExamUpload] Exam Type: $_selectedExamType, Subject: $_selectedSubject, Year: $year, Type: $_questionType');
+    debugPrint(
+      '[ExamUpload] File: ${_selectedFile!.name}, Size: ${_selectedFile!.size} bytes',
+    );
+    debugPrint(
+      '[ExamUpload] Exam Type: $_selectedExamType, Subject: $_selectedSubject, Year: $year, Type: $_questionType',
+    );
 
     try {
       debugPrint('[ExamUpload] Step 1: Uploading to Firebase Storage...');
-      final storageRef = FirebaseStorage.instance
-          .ref()
-          .child('exam_uploads/${DateTime.now().millisecondsSinceEpoch}_${_selectedFile!.name}');
-      
+      final storageRef = FirebaseStorage.instance.ref().child(
+        'exam_uploads/${DateTime.now().millisecondsSinceEpoch}_${_selectedFile!.name}',
+      );
+
       if (_selectedFile!.bytes != null) {
-        debugPrint('[ExamUpload] Uploading ${_selectedFile!.bytes!.length} bytes...');
+        debugPrint(
+          '[ExamUpload] Uploading ${_selectedFile!.bytes!.length} bytes...',
+        );
         // Correct content type
         final metadata = SettableMetadata(
-          contentType: _selectedFile!.extension == 'json' ? 'application/json' : 'application/pdf',
+          contentType: _selectedFile!.extension == 'json'
+              ? 'application/json'
+              : 'application/pdf',
         );
         await storageRef.putData(_selectedFile!.bytes!, metadata);
         debugPrint('[ExamUpload] Upload to Storage complete');
       } else {
-        throw Exception('File bytes not found. Ensure you are picking files correctly on Desktop.');
+        throw Exception(
+          'File bytes not found. Ensure you are picking files correctly on Desktop.',
+        );
       }
 
       final downloadUrl = await storageRef.getDownloadURL();
       debugPrint('[ExamUpload] Download URL: $downloadUrl');
 
-      setState(() => _statusMessage = 'Processing with AI (this may take 2-3 minutes)...');
+      setState(
+        () => _statusMessage =
+            'Processing with AI (this may take 2-3 minutes)...',
+      );
 
-      debugPrint('[ExamUpload] Step 2: Calling ingestExamPdf Cloud Function...');
-      final result = await FirebaseFunctions.instance.httpsCallable(
-        'ingestExamPdf',
-        options: HttpsCallableOptions(timeout: const Duration(minutes: 9)),
-      ).call({
-        'file_url': downloadUrl,
-        'exam_type': _selectedExamType,
-        'subject': _selectedSubject,
-        'year': year.isNotEmpty ? year : null,
-        'question_type': _questionType,
-      });
+      debugPrint(
+        '[ExamUpload] Step 2: Calling ingestExamPdf Cloud Function...',
+      );
+      final result = await FirebaseFunctions.instance
+          .httpsCallable(
+            'ingestExamPdf',
+            options: HttpsCallableOptions(timeout: const Duration(minutes: 9)),
+          )
+          .call({
+            'file_url': downloadUrl,
+            'exam_type': _selectedExamType,
+            'subject': _selectedSubject,
+            'year': year.isNotEmpty ? year : null,
+            'question_type': _questionType,
+          });
 
       debugPrint('[ExamUpload] Cloud Function returned successfully');
       debugPrint('[ExamUpload] Result data: ${result.data}');
 
       final data = result.data as Map<String, dynamic>;
       debugPrint('[ExamUpload] SUCCESS! Processed ${data['count']} questions');
-      
+
       setState(() {
         _statusMessage = 'Success! Processed ${data['count']} questions.';
         _selectedFile = null;
       });
-
     } on FirebaseFunctionsException catch (e) {
       debugPrint('[ExamUpload] FirebaseFunctionsException!');
       debugPrint('[ExamUpload] Code: ${e.code}');
@@ -489,7 +551,7 @@ class _BulkUploadViewState extends State<BulkUploadView> {
             style: TextStyle(color: Colors.grey),
           ),
           const SizedBox(height: 32),
-          
+
           Row(
             children: [
               Expanded(
@@ -499,7 +561,9 @@ class _BulkUploadViewState extends State<BulkUploadView> {
                     border: OutlineInputBorder(),
                   ),
                   value: _selectedExamType,
-                  items: _examTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  items: _examTypes
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
                   onChanged: (v) {
                     setState(() => _selectedExamType = v);
                     _loadSubjects();
@@ -512,12 +576,14 @@ class _BulkUploadViewState extends State<BulkUploadView> {
                   decoration: InputDecoration(
                     labelText: 'Subject',
                     border: const OutlineInputBorder(),
-                    helperText: _subjects.isEmpty && _selectedExamType != null 
+                    helperText: _subjects.isEmpty && _selectedExamType != null
                         ? 'No subjects configured. Add in "Manage Subjects" tab.'
                         : null,
                   ),
                   value: _selectedSubject,
-                  items: _subjects.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  items: _subjects
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
                   onChanged: (v) => setState(() => _selectedSubject = v),
                 ),
               ),
@@ -545,7 +611,9 @@ class _BulkUploadViewState extends State<BulkUploadView> {
                     border: OutlineInputBorder(),
                   ),
                   value: _questionType,
-                  items: ['MCQ', 'Theory'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  items: ['MCQ', 'Theory']
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
                   onChanged: (v) => setState(() => _questionType = v!),
                 ),
               ),
@@ -553,7 +621,7 @@ class _BulkUploadViewState extends State<BulkUploadView> {
           ),
 
           const SizedBox(height: 24),
-          
+
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(24),
@@ -566,12 +634,17 @@ class _BulkUploadViewState extends State<BulkUploadView> {
               children: [
                 if (_selectedFile != null) ...[
                   Icon(
-                    _selectedFile!.extension == 'json' ? Icons.data_object : Icons.picture_as_pdf, 
-                    size: 48, 
-                    color: Theme.of(context).primaryColor
+                    _selectedFile!.extension == 'json'
+                        ? Icons.data_object
+                        : Icons.picture_as_pdf,
+                    size: 48,
+                    color: Theme.of(context).primaryColor,
                   ),
                   const SizedBox(height: 8),
-                  Text(_selectedFile!.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(
+                    _selectedFile!.name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   Text('${(_selectedFile!.size / 1024).toStringAsFixed(1)} KB'),
                   const SizedBox(height: 16),
                   TextButton.icon(
@@ -580,7 +653,11 @@ class _BulkUploadViewState extends State<BulkUploadView> {
                     label: const Text('Change File'),
                   ),
                 ] else ...[
-                  const Icon(Icons.cloud_upload_outlined, size: 48, color: Colors.grey),
+                  const Icon(
+                    Icons.cloud_upload_outlined,
+                    size: 48,
+                    color: Colors.grey,
+                  ),
                   const SizedBox(height: 8),
                   const Text('Drag & drop PDF/JSON here or click to browse'),
                   const SizedBox(height: 16),
@@ -592,25 +669,33 @@ class _BulkUploadViewState extends State<BulkUploadView> {
               ],
             ),
           ),
-          
+
           const SizedBox(height: 32),
-          
+
           if (_statusMessage != null)
             Container(
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: _statusMessage!.startsWith('Error') ? Colors.red.shade50 : Colors.green.shade50,
+                color: _statusMessage!.startsWith('Error')
+                    ? Colors.red.shade50
+                    : Colors.green.shade50,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: _statusMessage!.startsWith('Error') ? Colors.red.shade200 : Colors.green.shade200,
+                  color: _statusMessage!.startsWith('Error')
+                      ? Colors.red.shade200
+                      : Colors.green.shade200,
                 ),
               ),
               child: Row(
                 children: [
                   Icon(
-                    _statusMessage!.startsWith('Error') ? Icons.error_outline : Icons.check_circle_outline,
-                    color: _statusMessage!.startsWith('Error') ? Colors.red : Colors.green,
+                    _statusMessage!.startsWith('Error')
+                        ? Icons.error_outline
+                        : Icons.check_circle_outline,
+                    color: _statusMessage!.startsWith('Error')
+                        ? Colors.red
+                        : Colors.green,
                   ),
                   const SizedBox(width: 12),
                   Expanded(child: Text(_statusMessage!)),
@@ -622,13 +707,26 @@ class _BulkUploadViewState extends State<BulkUploadView> {
             width: double.infinity,
             height: 50,
             child: FilledButton.icon(
-              onPressed: (_uploading || _selectedFile == null || _selectedExamType == null || _selectedSubject == null)
+              onPressed:
+                  (_uploading ||
+                      _selectedFile == null ||
+                      _selectedExamType == null ||
+                      _selectedSubject == null)
                   ? null
                   : _uploadAndProcess,
-              icon: _uploading 
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              icon: _uploading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
                   : const Icon(Icons.auto_awesome),
-              label: Text(_uploading ? 'Processing...' : 'Upload & Process with AI'),
+              label: Text(
+                _uploading ? 'Processing...' : 'Upload & Process with AI',
+              ),
             ),
           ),
         ],

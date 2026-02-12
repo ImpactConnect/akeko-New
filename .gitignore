@@ -56,6 +56,13 @@ serviceAccount.json
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
 
+# Android signing secrets - NEVER commit these
+android/key.properties
+android/app/*.jks
+android/app/*.keystore
+*.jks
+*.keystore
+
 # Environment variables and credentials
 .env
 .env.*
@@ -66,8 +73,6 @@ ios/Runner/GoogleService-Info.plist
 *.cer
 *.p12
 *.pfx
-*.jks
-*.keystore
 *.der
 
 # Large, generated, or local-only artifacts

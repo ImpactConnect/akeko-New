@@ -9,6 +9,9 @@ import 'notifications/notifications_management_view.dart';
 import 'credits/credits_management_view.dart';
 import 'announcements/announcements_management_view.dart';
 import '../screens/admin/admin_hubs_screen.dart';
+import '../screens/admin/admin_reports_screen.dart';
+import '../screens/admin/admin_feedback_screen.dart';
+import '../screens/admin/admin_logs_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -30,6 +33,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const CreditsManagementView(),
     const AnnouncementsManagementView(),
     const AdminHubsScreen(),
+    const AdminReportsScreen(),
+    const AdminFeedbackScreen(),
+    const AdminLogsScreen(),
   ];
 
   Future<void> _logout() async {
@@ -166,6 +172,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         NavigationRailDestination(
                           icon: Icon(Icons.group),
                           label: Text('Community'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.report_problem),
+                          label: Text('Moderation'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.feedback),
+                          label: Text('Feedback'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.bug_report),
+                          label: Text('Logs'),
                         ),
                       ],
                     ),

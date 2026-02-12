@@ -33,6 +33,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
+import '../../services/logging_service.dart';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -43,7 +44,7 @@ class AITutorChatPage extends StatefulWidget {
   final String? imageUrl; // For image analysis
   final String? extractedText; // OCR extracted text
   final String? mode; // 'image_analysis' or null
-  
+
   const AITutorChatPage({
     super.key,
     required this.sessionId,
@@ -88,18 +89,17 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   bool _initialKickoffDone = false;
   // Preferences: TTS and Translation languages
   String _ttsLang = 'en-US'; // en-US | yo-NG | ha-NG | ig-NG
-  String _translateLang = 'yo'; // yo | ha | ig
-  
+
   // OPTIMIZATION: Scroll debounce
   Timer? _scrollDebounce;
-  
+
   // OPTIMIZATION: Lazy loading
   int _messageLimit = 50;
   bool _loadingMore = false;
-  
+
   // Note Study: Block input until first AI response
   bool _isInitializingStudy = false;
-  
+
   // OPTIMIZATION: HTTP connection pooling
   static final http.Client _httpClient = http.Client();
 
@@ -134,7 +134,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         } catch (_) {}
       });
     });
-    
+
     // Handle image analysis mode
     if (widget.mode == 'image_analysis' && widget.extractedText != null) {
       // Delay to ensure UI is built
@@ -164,7 +164,6 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       final prefs = await SharedPreferences.getInstance();
       setState(() {
         _ttsLang = prefs.getString('tutor_tts_lang') ?? 'en-US';
-        _translateLang = prefs.getString('tutor_translate_lang') ?? 'yo';
       });
     } catch (_) {}
   }
@@ -207,17 +206,28 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    
+
     // OPTIMIZATION: Update UI IMMEDIATELY (before Firestore writes)
     // This makes the response feel instant
     _aiTimeoutTimer?.cancel();
     _initTimeoutTimer?.cancel();
-    
+
+    // Clean unwanted intro text from backend
+    String cleanReply = reply;
+    if (cleanReply.startsWith('For the topic you selected') ||
+        cleanReply.startsWith('For your selected topic')) {
+      final idx = cleanReply.indexOf(':');
+      if (idx != -1 && idx < 150) {
+        // Safety check length
+        cleanReply = cleanReply.substring(idx + 1).trim();
+      }
+    }
+
     // Add to local cache immediately for instant UI update
     final localMsg = {
       'role': 'assistant',
       'type': 'text',
-      'content': reply,
+      'content': cleanReply,
       if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
       'stage': stage,
       'error': error,
@@ -226,13 +236,13 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     };
     _cachedMessages = List<Map<String, dynamic>>.from(_cachedMessages)
       ..add(Map<String, dynamic>.from(localMsg));
-    
+
     if (mounted) {
       setState(() {
         _awaitingAI = false;
       });
     }
-    
+
     // BACKGROUND: Fire-and-forget Firestore writes (don't block UI)
     Future(() async {
       try {
@@ -243,15 +253,15 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             .doc(widget.sessionId)
             .collection('messages')
             .add({
-          'role': 'assistant',
-          'type': 'text',
-          'content': reply,
-          if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
-          'stage': stage,
-          'error': error,
-          'createdAt': FieldValue.serverTimestamp(),
-          'meta': {'source': source},
-        });
+              'role': 'assistant',
+              'type': 'text',
+              'content': cleanReply,
+              if (voiceUrl != null && voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl,
+              'stage': stage,
+              'error': error,
+              'createdAt': FieldValue.serverTimestamp(),
+              'meta': {'source': source},
+            });
         await _db
             .collection('users')
             .doc(user.uid)
@@ -279,7 +289,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         _mode = (data['mode'] as String?) ?? _mode;
         _currentArea = (data['current_area'] as String?) ?? _currentArea;
         _sessionTopic = (data['topic'] as String?) ?? _sessionTopic;
-        
+
         // OPTIMIZATION: Check if this is a Note Study session
         final mode = data['mode'] as String?;
         if (mode == 'note' && widget.subject == 'Note Study') {
@@ -293,14 +303,14 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
               .where('role', isEqualTo: 'assistant')
               .limit(1)
               .get();
-          
+
           if (msgsSnap.docs.isEmpty) {
             // No assistant message yet - enter initialization state
             setState(() {
               _isInitializingStudy = true;
               _awaitingAI = true;
             });
-            
+
             // Safety net: If backend fails to generate plan, timeout after 30s
             _initTimeoutTimer?.cancel();
             _initTimeoutTimer = Timer(const Duration(seconds: 30), () {
@@ -310,7 +320,11 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                   _awaitingAI = false;
                 });
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Analysis timed out. Please check your connection.')),
+                  const SnackBar(
+                    content: Text(
+                      'Analysis timed out. Please check your connection.',
+                    ),
+                  ),
                 );
               }
             });
@@ -380,15 +394,16 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         );
         Future(() async {
           try {
-            final resp = await _httpClient // OPTIMIZATION: Connection pooling
-                .post(
-                  Uri.parse(
-                    '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
-                  ),
-                  headers: headers,
-                  body: jsonEncode(payload),
-                )
-                .timeout(const Duration(seconds: 60));
+            final resp =
+                await _httpClient // OPTIMIZATION: Connection pooling
+                    .post(
+                      Uri.parse(
+                        '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                      ),
+                      headers: headers,
+                      body: jsonEncode(payload),
+                    )
+                    .timeout(const Duration(seconds: 60));
             debugPrint(
               '[TutorInit] Init response status=${resp.statusCode} body=' +
                   (resp.body.length > 300
@@ -402,26 +417,40 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                 final reply = (body['reply'] as String?) ?? '';
                 final voiceUrl = (body['voice_url'] as String?) ?? '';
                 if (reply.trim().isNotEmpty) {
-                  await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: 'init', source: 'http_echo_init');
+                  await _echoAssistantReply(
+                    reply.trim(),
+                    voiceUrl: voiceUrl,
+                    stage: 'init',
+                    source: 'http_echo_init',
+                  );
                 }
               } catch (_) {}
             } else if (resp.statusCode != 200 && _awaitingAI) {
-               // Handle non-200 errors explicitly
-               if (mounted) {
-                 if (resp.statusCode == 402) {
-                   setState(() => _awaitingAI = false);
-                   _showSubscriptionDialog();
-                 } else {
-                   // Trigger fallback instead of just snackbar
-                   _triggerFallbackMessage('init_error');
-                 }
-               }
+              // Handle non-200 errors explicitly
+              if (mounted) {
+                if (resp.statusCode == 402) {
+                  setState(() => _awaitingAI = false);
+                  _showSubscriptionDialog();
+                } else {
+                  // Trigger fallback instead of just snackbar
+                  _triggerFallbackMessage('init_error');
+                }
+              }
             }
-          } catch (e) {
-             debugPrint('[TutorInit] Error: $e');
-             if (mounted && _awaitingAI) {
-                // Don't kill state immediately, let timeout handle it or user retry
-             }
+          } catch (e, stack) {
+            LoggingService().logError(
+              message: 'LLM Init Error',
+              stackTrace: stack.toString(),
+              screenName: '/tutor/chat',
+              additionalData: {
+                'error': e.toString(),
+                'sessionId': widget.sessionId,
+              },
+            );
+            debugPrint('[TutorInit] Error: $e');
+            if (mounted && _awaitingAI) {
+              // Don't kill state immediately, let timeout handle it or user retry
+            }
           }
         });
         // Show a fallback bubble if init response takes too long
@@ -521,7 +550,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         .limit(_messageLimit) // OPTIMIZATION: Paginate messages
         .snapshots();
   }
-  
+
   // OPTIMIZATION: Load more messages when user scrolls to top
   Future<void> _loadMoreMessages() async {
     if (_loadingMore) return;
@@ -608,38 +637,41 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         _mode = 'study';
       } catch (_) {}
     }
-    
+
     // OPTIMIZATION: Fetch recent conversation history for context
     List<Map<String, String>> recentHistory = [];
     try {
       final historySnap = await _db
-        .collection('users')
-        .doc(user.uid)
-        .collection('tutor_sessions')
-        .doc(widget.sessionId)
-        .collection('messages')
-        .orderBy('createdAt', descending: true)
-        .limit(10) // Last 5 exchanges (10 messages)
-        .get();
-      
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .orderBy('createdAt', descending: true)
+          .limit(10) // Last 5 exchanges (10 messages)
+          .get();
+
       for (var doc in historySnap.docs) {
         final data = doc.data();
         final role = data['role'] ?? data['sender'] ?? 'user';
         final content = data['content'] ?? '';
         // Only include user and assistant messages for conversation context
-        if (content.isNotEmpty && (role == 'user' || role == 'assistant' || role == 'ai' || role == 'student')) {
-          recentHistory.insert(0, {
-            'role': role,
-            'content': content,
-          });
+        if (content.isNotEmpty &&
+            (role == 'user' ||
+                role == 'assistant' ||
+                role == 'ai' ||
+                role == 'student')) {
+          recentHistory.insert(0, {'role': role, 'content': content});
         }
       }
-      debugPrint('[TutorSend] Fetched ${recentHistory.length} messages for context');
+      debugPrint(
+        '[TutorSend] Fetched ${recentHistory.length} messages for context',
+      );
     } catch (e) {
       debugPrint('[TutorSend] Failed to fetch history: $e');
       // Continue without history - backend will fetch from Firestore as fallback
     }
-    
+
     final payload = {
       'uid': user.uid,
       'sessionId': widget.sessionId,
@@ -667,22 +699,28 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           if (appCheckToken != null && appCheckToken.isNotEmpty)
             'X-Firebase-AppCheck': appCheckToken,
         };
-        final resp = await _httpClient // OPTIMIZATION: Connection pooling
-            .post(
-              Uri.parse(
-                '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
-              ),
-              headers: headers,
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 60));
+        final resp =
+            await _httpClient // OPTIMIZATION: Connection pooling
+                .post(
+                  Uri.parse(
+                    '${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+                  ),
+                  headers: headers,
+                  body: jsonEncode(payload),
+                )
+                .timeout(const Duration(seconds: 60));
         if (resp.statusCode == 200 && _awaitingAI) {
           try {
             final body = jsonDecode(resp.body) as Map<String, dynamic>;
             final reply = (body['reply'] as String?) ?? '';
             final voiceUrl = (body['voice_url'] as String?) ?? '';
             if (reply.trim().isNotEmpty) {
-              await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: stage, source: 'http_echo_send');
+              await _echoAssistantReply(
+                reply.trim(),
+                voiceUrl: voiceUrl,
+                stage: stage,
+                source: 'http_echo_send',
+              );
             } else {
               // Empty reply from server, trigger fallback
               _triggerFallbackMessage('empty_reply');
@@ -693,19 +731,28 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
             debugPrint('[TutorSend] Parse error: $e');
           }
         } else if (resp.statusCode != 200 && _awaitingAI) {
-             // Handle explicit server errors
-             if (mounted) {
-               if (resp.statusCode == 402) {
-                 // Insufficient Credits
-                 setState(() => _awaitingAI = false);
-                 _showSubscriptionDialog();
-               } else {
-                 // Trigger fallback for other server errors
-                 _triggerFallbackMessage('server_error_${resp.statusCode}');
-               }
-             }
+          // Handle explicit server errors
+          if (mounted) {
+            if (resp.statusCode == 402) {
+              // Insufficient Credits
+              setState(() => _awaitingAI = false);
+              _showSubscriptionDialog();
+            } else {
+              // Trigger fallback for other server errors
+              _triggerFallbackMessage('server_error_${resp.statusCode}');
+            }
+          }
         }
-      } catch (e) {
+      } catch (e, stack) {
+        LoggingService().logError(
+          message: 'LLM Text Error',
+          stackTrace: stack.toString(),
+          screenName: '/tutor/chat',
+          additionalData: {
+            'error': e.toString(),
+            'sessionId': widget.sessionId,
+          },
+        );
         debugPrint('[TutorSend] Network error: $e');
         // Network errors: let timeout handle it, don't immediately trigger fallback
         // This prevents premature fallback messages
@@ -748,17 +795,18 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
     setState(() => _isSending = false);
     return true;
   }
-  
+
   // Send initial image analysis message from AI
   Future<void> _sendImageAnalysisIntro() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    
+
     try {
       debugPrint('[AITutorChat] Sending image analysis intro...');
-      
+
       // Create the AI's initial message
-      final aiMessage = """I've analyzed the image you shared! Here's what I found:
+      final aiMessage =
+          """I've analyzed the image you shared! Here's what I found:
 
 ${widget.extractedText}
 
@@ -775,7 +823,7 @@ What would you like to do with this content?
 • **Study guide** - Create a study plan or summary
 
 Just let me know how I can help!""";
-      
+
       // Add AI message to Firestore
       await _db
           .collection('users')
@@ -790,7 +838,7 @@ Just let me know how I can help!""";
             'createdAt': FieldValue.serverTimestamp(),
             'image_url': widget.imageUrl, // Reference the image
           });
-      
+
       debugPrint('[AITutorChat] Image analysis intro sent successfully');
     } catch (e) {
       debugPrint('[AITutorChat] Error sending image analysis intro: $e');
@@ -830,9 +878,6 @@ Just let me know how I can help!""";
               } else if (value.startsWith('tts_')) {
                 final code = value.substring(4);
                 _setTtsLang(code);
-              } else if (value.startsWith('tr_')) {
-                final code = value.substring(3);
-                _setTranslateLang(code);
               }
             },
             itemBuilder: (ctx) => [
@@ -883,7 +928,11 @@ Just let me know how I can help!""";
                     SizedBox(
                       width: 24,
                       child: _ttsLang == 'en-US'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          ? const Icon(
+                              Icons.check,
+                              size: 18,
+                              color: Colors.green,
+                            )
                           : null,
                     ),
                     const SizedBox(width: 8),
@@ -898,7 +947,11 @@ Just let me know how I can help!""";
                     SizedBox(
                       width: 24,
                       child: _ttsLang == 'yo' || _ttsLang == 'yo-NG'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          ? const Icon(
+                              Icons.check,
+                              size: 18,
+                              color: Colors.green,
+                            )
                           : null,
                     ),
                     const SizedBox(width: 8),
@@ -913,7 +966,11 @@ Just let me know how I can help!""";
                     SizedBox(
                       width: 24,
                       child: _ttsLang == 'ig' || _ttsLang == 'ig-NG'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          ? const Icon(
+                              Icons.check,
+                              size: 18,
+                              color: Colors.green,
+                            )
                           : null,
                     ),
                     const SizedBox(width: 8),
@@ -928,71 +985,11 @@ Just let me know how I can help!""";
                     SizedBox(
                       width: 24,
                       child: _ttsLang == 'ha' || _ttsLang == 'ha-NG'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text('🇳🇬 Hausa'),
-                  ],
-                ),
-              ),
-              const PopupMenuDivider(),
-              // Translation section header
-              PopupMenuItem<String>(
-                enabled: false,
-                child: Row(
-                  children: const [
-                    Icon(Icons.translate, size: 18, color: Colors.grey),
-                    SizedBox(width: 8),
-                    Text(
-                      'Translation Language',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                        color: Colors.grey,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              PopupMenuItem<String>(
-                value: 'tr_yo',
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: _translateLang == 'yo'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text('🇳🇬 Yorùbá'),
-                  ],
-                ),
-              ),
-              PopupMenuItem<String>(
-                value: 'tr_ig',
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: _translateLang == 'ig'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text('🇳🇬 Igbo'),
-                  ],
-                ),
-              ),
-              PopupMenuItem<String>(
-                value: 'tr_ha',
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: _translateLang == 'ha'
-                          ? const Icon(Icons.check, size: 18, color: Colors.green)
+                          ? const Icon(
+                              Icons.check,
+                              size: 18,
+                              color: Colors.green,
+                            )
                           : null,
                     ),
                     const SizedBox(width: 8),
@@ -1013,11 +1010,14 @@ Just let me know how I can help!""";
                 final docs = snap.data?.docs ?? const [];
                 List<Map<String, dynamic>> messages;
                 if (snap.hasData) {
-                  messages = docs.map((d) {
-                    final data = Map<String, dynamic>.from(d.data());
-                    data['id'] = d.id; // attach doc id for updates
-                    return data;
-                  }).where((m) => m['role'] != 'system').toList(); // FILTER SYSTEM MESSAGES
+                  messages = docs
+                      .map((d) {
+                        final data = Map<String, dynamic>.from(d.data());
+                        data['id'] = d.id; // attach doc id for updates
+                        return data;
+                      })
+                      .where((m) => m['role'] != 'system')
+                      .toList(); // FILTER SYSTEM MESSAGES
                   _cachedMessages = messages;
                   // Persist latest snapshot to local cache
                   Future(() => _saveCacheToDisk(messages));
@@ -1032,38 +1032,48 @@ Just let me know how I can help!""";
                   // and if the new message is from the assistant/AI.
                   if (_prevMsgCount > 0 && messages.isNotEmpty) {
                     final lastMsg = messages.last;
-                    final role = (lastMsg['role'] as String?) ?? (lastMsg['sender'] as String?);
-                    
+                    final role =
+                        (lastMsg['role'] as String?) ??
+                        (lastMsg['sender'] as String?);
+
                     if (role == 'assistant') {
-                       // Capture the current scroll position BEFORE layout updates
-                       // This will be roughly where the new message starts
-                       double? scrollTarget;
-                       try {
-                         if (_listController.hasClients) {
-                           scrollTarget = _listController.position.maxScrollExtent;
-                         }
-                       } catch (_) {}
-                       
-                       // Schedule the scroll for after layout
-                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                           if (_listController.hasClients && mounted && scrollTarget != null) {
-                             // Scroll to show the beginning of the new message content
-                             // Subtract offset to show more of the response (not just the border)
-                             final adjustedTarget = (scrollTarget - 40).clamp(0.0, scrollTarget);
-                             _listController.animateTo(
-                               adjustedTarget,
-                             duration: const Duration(milliseconds: 400),
-                             curve: Curves.easeOut,
-                           );
-                           debugPrint('[AutoScroll] Scrolled to start of new message at $scrollTarget');
-                         }
-                       });
+                      // Capture the current scroll position BEFORE layout updates
+                      // This will be roughly where the new message starts
+                      double? scrollTarget;
+                      try {
+                        if (_listController.hasClients) {
+                          scrollTarget =
+                              _listController.position.maxScrollExtent;
+                        }
+                      } catch (_) {}
+
+                      // Schedule the scroll for after layout
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (_listController.hasClients &&
+                            mounted &&
+                            scrollTarget != null) {
+                          // Scroll to show the beginning of the new message content
+                          // Subtract offset to show more of the response (not just the border)
+                          final adjustedTarget = (scrollTarget - 40).clamp(
+                            0.0,
+                            scrollTarget,
+                          );
+                          _listController.animateTo(
+                            adjustedTarget,
+                            duration: const Duration(milliseconds: 400),
+                            curve: Curves.easeOut,
+                          );
+                          debugPrint(
+                            '[AutoScroll] Scrolled to start of new message at $scrollTarget',
+                          );
+                        }
+                      });
                     }
                   }
                   _prevMsgCount = currentCount;
                 } else if (_prevMsgCount == 0 && currentCount > 0) {
-                   // Initialize count on first load
-                   _prevMsgCount = currentCount;
+                  // Initialize count on first load
+                  _prevMsgCount = currentCount;
                 }
                 // Determine whether to show an inline "Thinking" status
                 DateTime? lastAssistantTs;
@@ -1144,11 +1154,16 @@ Just let me know how I can help!""";
                         if (_isAudioPlayerVisible) _buildStickyAudioPlayer(),
                         Expanded(
                           child: ListView.builder(
-                            cacheExtent: 500, // OPTIMIZATION: Pre-render off-screen items
+                            cacheExtent:
+                                500, // OPTIMIZATION: Pre-render off-screen items
                             padding: const EdgeInsets.all(16),
                             physics: const ClampingScrollPhysics(),
                             controller: _listController,
-                            itemCount: messages.length + (_loadingMore ? 2 : 1), // OPTIMIZATION: Add space for Load More button
+                            itemCount:
+                                messages.length +
+                                (_loadingMore
+                                    ? 2
+                                    : 1), // OPTIMIZATION: Add space for Load More button
                             itemBuilder: (ctx, i) {
                               // OPTIMIZATION: Load More button at the top
                               if (i == 0 && messages.length >= _messageLimit) {
@@ -1160,18 +1175,22 @@ Just let me know how I can help!""";
                                         : TextButton.icon(
                                             onPressed: _loadMoreMessages,
                                             icon: const Icon(Icons.history),
-                                            label: const Text('Load Earlier Messages'),
+                                            label: const Text(
+                                              'Load Earlier Messages',
+                                            ),
                                           ),
                                   ),
                                 );
                               }
-                              
+
                               // Adjust index for actual messages
-                              final messageIndex = messages.length >= _messageLimit ? i - 1 : i;
-                              if (messageIndex < 0 || messageIndex >= messages.length) {
+                              final messageIndex =
+                                  messages.length >= _messageLimit ? i - 1 : i;
+                              if (messageIndex < 0 ||
+                                  messageIndex >= messages.length) {
                                 return const SizedBox.shrink();
                               }
-                              
+
                               final m = messages[messageIndex];
                               final role =
                                   (m['role'] as String?) ??
@@ -1201,40 +1220,58 @@ Just let me know how I can help!""";
                                   theme.brightness == Brightness.dark;
                               // UI IMPROVEMENT: Better color scheme (Area 7)
                               final bubbleBg = isSystem
-                                  ? theme.colorScheme.surfaceVariant.withOpacity(0.4)
+                                  ? theme.colorScheme.surfaceVariant
+                                        .withOpacity(0.4)
                                   : null; // Use gradient for user, solid for AI
                               final contentColor = isSystem
                                   ? theme.colorScheme.onSurfaceVariant
                                   : (isUser
                                         ? Colors.white
                                         : theme.colorScheme.onSurface);
-                              
+
                               // UI IMPROVEMENT: Animation (Area 8)
                               // Wrap message and next topic pills in Column
-                              final content = (m['content'] as String?) ?? 
-                                  (m['message'] as String?) ?? 
-                                  (m['text'] as String?) ?? '';
-                              
+                              final content =
+                                  (m['content'] as String?) ??
+                                  (m['message'] as String?) ??
+                                  (m['text'] as String?) ??
+                                  '';
+
                               // DEBUG: Log message details for next topic debugging
-                              final msgRole = (m['role'] as String?) ?? (m['sender'] as String?) ?? 'unknown';
-                              debugPrint('[NextTopics DEBUG] Message #$i: role=$msgRole, isUser=$isUser, isSystem=$isSystem, contentLen=${content.length}');
-                              
-                              final nextTopics = (!isUser && !isSystem) ? _extractNextTopics(content) : <String>[];
-                              
+                              final msgRole =
+                                  (m['role'] as String?) ??
+                                  (m['sender'] as String?) ??
+                                  'unknown';
+                              debugPrint(
+                                '[NextTopics DEBUG] Message #$i: role=$msgRole, isUser=$isUser, isSystem=$isSystem, contentLen=${content.length}',
+                              );
+
+                              final nextTopics = (!isUser && !isSystem)
+                                  ? _extractNextTopics(content)
+                                  : <String>[];
+
                               if (!isUser && !isSystem) {
-                                debugPrint('[NextTopics DEBUG] Extracted ${nextTopics.length} topics: $nextTopics');
+                                debugPrint(
+                                  '[NextTopics DEBUG] Extracted ${nextTopics.length} topics: $nextTopics',
+                                );
                                 if (nextTopics.isEmpty && content.length > 50) {
                                   // Log last 300 chars to see what AI actually said
-                                  final suffix = content.length > 300 ? content.substring(content.length - 300) : content;
-                                  debugPrint('[NextTopics DEBUG] AI response ending: $suffix');
+                                  final suffix = content.length > 300
+                                      ? content.substring(content.length - 300)
+                                      : content;
+                                  debugPrint(
+                                    '[NextTopics DEBUG] AI response ending: $suffix',
+                                  );
                                 }
                               }
-                              
+
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   TweenAnimationBuilder<double>(
-                                    key: ValueKey(m['id'] ?? 'msg_$i'), // OPTIMIZATION: Stable widget identity
+                                    key: ValueKey(
+                                      m['id'] ?? 'msg_$i',
+                                    ), // OPTIMIZATION: Stable widget identity
                                     tween: Tween(begin: 0.0, end: 1.0),
                                     duration: const Duration(milliseconds: 300),
                                     curve: Curves.easeOut,
@@ -1254,291 +1291,464 @@ Just let me know how I can help!""";
                                       child: Card(
                                         // UI IMPROVEMENT: Card elevation (Area 1)
                                         elevation: 2,
-                                        shadowColor: Colors.black.withOpacity(0.1),
+                                        shadowColor: Colors.black.withOpacity(
+                                          0.1,
+                                        ),
                                         margin: const EdgeInsets.symmetric(
-                                          vertical: 8,  // UI IMPROVEMENT: Increased spacing (Area 1)
+                                          vertical:
+                                              8, // UI IMPROVEMENT: Increased spacing (Area 1)
                                           horizontal: 4,
                                         ),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(16),  // UI IMPROVEMENT: More rounded (Area 2)
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ), // UI IMPROVEMENT: More rounded (Area 2)
                                         ),
                                         child: Container(
                                           constraints: BoxConstraints(
-                                            maxWidth: MediaQuery.of(context).size.width * 0.85, // Slightly wider to accommodate actions
+                                            maxWidth:
+                                                MediaQuery.of(
+                                                  context,
+                                                ).size.width *
+                                                0.85, // Slightly wider to accommodate actions
                                           ),
-                                          padding: const EdgeInsets.all(16),  // UI IMPROVEMENT: Increased padding (Area 1)
+                                          padding: const EdgeInsets.all(
+                                            16,
+                                          ), // UI IMPROVEMENT: Increased padding (Area 1)
                                           decoration: BoxDecoration(
-                                        // UI IMPROVEMENT: Gradient background for user messages (Area 2 & 7)
-                                        gradient: isUser
-                                            ? LinearGradient(
-                                                colors: [
-                                                  const Color(0xFF2563EB),  // Modern blue
-                                                  const Color(0xFF1E40AF),  // Darker blue
-                                                ],
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                              )
-                                            : null,
-                                        color: isUser ? null : (isSystem ? bubbleBg : theme.cardColor),
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: !isUser && !isSystem
-                                            ? Border.all(
-                                                color: theme.dividerColor.withOpacity(0.1),
-                                                width: 1,
-                                              )
-                                            : null,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (timeText.isNotEmpty) ...[
-                                            Text(
-                                              timeText,
-                                              style: theme.textTheme.bodySmall?.copyWith(
-                                                color: contentColor.withOpacity(0.7),
-                                                fontSize: 11,  // UI IMPROVEMENT: Smaller timestamp (Area 3)
-                                              ),
+                                            // UI IMPROVEMENT: Gradient background for user messages (Area 2 & 7)
+                                            gradient: isUser
+                                                ? LinearGradient(
+                                                    colors: [
+                                                      const Color(
+                                                        0xFF2563EB,
+                                                      ), // Modern blue
+                                                      const Color(
+                                                        0xFF1E40AF,
+                                                      ), // Darker blue
+                                                    ],
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
+                                                  )
+                                                : null,
+                                            color: isUser
+                                                ? null
+                                                : (isSystem
+                                                      ? bubbleBg
+                                                      : theme.cardColor),
+                                            borderRadius: BorderRadius.circular(
+                                              16,
                                             ),
-                                            const SizedBox(height: 4),
-                                          ],
-                                          if (m['type'] == 'audio' && (m['url'] as String?) != null) ...[
-                                            Row(
-                                              children: [
-                                                IconButton(
-                                                  icon: const Icon(Icons.play_circle_filled, size: 32),
-                                                  color: contentColor,
-                                                  onPressed: () => _playStickyAudio(m['url'] as String),
+                                            border: !isUser && !isSystem
+                                                ? Border.all(
+                                                    color: theme.dividerColor
+                                                        .withOpacity(0.1),
+                                                    width: 1,
+                                                  )
+                                                : null,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (timeText.isNotEmpty) ...[
+                                                Text(
+                                                  timeText,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: contentColor
+                                                            .withOpacity(0.7),
+                                                        fontSize:
+                                                            11, // UI IMPROVEMENT: Smaller timestamp (Area 3)
+                                                      ),
                                                 ),
-                                                if ((m['transcript'] as String?) == null) ...[
-                                                   const SizedBox(width: 8),
-                                                   SizedBox(
-                                                     width: 16, 
-                                                     height: 16, 
-                                                     child: CircularProgressIndicator(strokeWidth: 2, color: contentColor)
-                                                   ),
-                                                   const SizedBox(width: 8),
-                                                   Text(
-                                                     'Synthesizing...',
-                                                     style: theme.textTheme.bodySmall?.copyWith(
-                                                        fontStyle: FontStyle.italic,
-                                                        color: contentColor.withOpacity(0.7)
-                                                     ),
-                                                   ),
-                                                ],
+                                                const SizedBox(height: 4),
                                               ],
-                                            ),
-                                            const SizedBox(height: 4),
-                                          ],
-                                          if (((m['content'] as String?)
-                                                      ?.isNotEmpty ??
-                                                  false) ||
-                                              ((m['message'] as String?)
-                                                      ?.isNotEmpty ??
-                                                  false) ||
-                                              ((m['text'] as String?)
-                                                      ?.isNotEmpty ??
-                                                  false)) ...[
-                                            if (!isUser && !isSystem)
-                                              MathMarkdownBody(
-                                                data:
-                                                    (m['content'] as String?) ??
-                                                    (m['message'] as String?) ??
-                                                    (m['text'] as String? ?? ''),
-                                                styleSheet:
-                                                    MarkdownStyleSheet.fromTheme(
-                                                      theme,
-                                                    ).copyWith(
-                                                      h1: theme
-                                                          .textTheme
-                                                          .titleLarge
-                                                          ?.copyWith(
-                                                            fontWeight: FontWeight.w800,
-                                                            fontSize: 20,
-                                                            height: 1.4,
-                                                          ),
-                                                      h2: theme
-                                                          .textTheme
-                                                          .titleMedium
-                                                          ?.copyWith(
-                                                            fontWeight: FontWeight.w700,
-                                                            fontSize: 18,
-                                                            height: 1.4,
-                                                          ),
-                                                      h3: theme
-                                                          .textTheme
-                                                          .titleSmall
-                                                          ?.copyWith(
-                                                            fontWeight: FontWeight.w700,
-                                                            fontSize: 16,
-                                                            height: 1.3,
-                                                          ),
-                                                      p: theme.textTheme.bodyMedium,
-                                                      listBullet: theme
-                                                          .textTheme
-                                                          .bodyMedium,
-                                                      strong: theme
-                                                          .textTheme
-                                                          .bodyMedium
-                                                          ?.copyWith(
-                                                            fontWeight:
-                                                                FontWeight.bold,
+                                              if (m['type'] == 'audio' &&
+                                                  (m['url'] as String?) !=
+                                                      null) ...[
+                                                Row(
+                                                  children: [
+                                                    IconButton(
+                                                      icon: const Icon(
+                                                        Icons
+                                                            .play_circle_filled,
+                                                        size: 32,
+                                                      ),
+                                                      color: contentColor,
+                                                      onPressed: () =>
+                                                          _playStickyAudio(
+                                                            m['url'] as String,
                                                           ),
                                                     ),
-                                              )
-                                            else
-                                              Text(
-                                                (m['content'] as String?) ??
-                                                    (m['message'] as String?) ??
-                                                    (m['text'] as String? ?? ''),
-                                                style: theme.textTheme.bodyMedium?.copyWith(
-                                                  color: contentColor,
-                                                ),
-                                              ),
-                                          ],
-                                          if ((m['transcript'] as String?)
-                                                  ?.isNotEmpty ??
-                                              false) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              'Transcript: ${m['transcript']}',
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    fontStyle: FontStyle.italic,
-                                                    color: theme.hintColor,
-                                                  ),
-                                            ),
-                                          ],
-                                          // Assistant action buttons: show Retry only when error; otherwise show full set
-                                          if (!isUser && !isSystem) ...[
-                                            const SizedBox(height: 8),
-                                            Builder(
-                                              builder: (context) {
-                                                final actionsColor =
-                                                    theme.colorScheme.secondary;
-                                                final actionsBg = theme
-                                                    .colorScheme
-                                                    .surfaceVariant
-                                                    .withOpacity(0.5);
-                                                return Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 6,
+                                                    if ((m['transcript']
+                                                            as String?) ==
+                                                        null) ...[
+                                                      const SizedBox(width: 8),
+                                                      SizedBox(
+                                                        width: 16,
+                                                        height: 16,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                              strokeWidth: 2,
+                                                              color:
+                                                                  contentColor,
+                                                            ),
                                                       ),
-                                                  decoration: BoxDecoration(
-                                                    color: actionsBg,
-                                                    borderRadius:
-                                                        BorderRadius.circular(10),
+                                                      const SizedBox(width: 8),
+                                                      Text(
+                                                        'Synthesizing...',
+                                                        style: theme
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              fontStyle:
+                                                                  FontStyle
+                                                                      .italic,
+                                                              color: contentColor
+                                                                  .withOpacity(
+                                                                    0.7,
+                                                                  ),
+                                                            ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 4),
+                                              ],
+                                              if (((m['content'] as String?)
+                                                          ?.isNotEmpty ??
+                                                      false) ||
+                                                  ((m['message'] as String?)
+                                                          ?.isNotEmpty ??
+                                                      false) ||
+                                                  ((m['text'] as String?)
+                                                          ?.isNotEmpty ??
+                                                      false)) ...[
+                                                if (!isUser && !isSystem)
+                                                  MathMarkdownBody(
+                                                    data:
+                                                        (m['content']
+                                                            as String?) ??
+                                                        (m['message']
+                                                            as String?) ??
+                                                        (m['text'] as String? ??
+                                                            ''),
+                                                    styleSheet:
+                                                        MarkdownStyleSheet.fromTheme(
+                                                          theme,
+                                                        ).copyWith(
+                                                          h1: theme
+                                                              .textTheme
+                                                              .titleLarge
+                                                              ?.copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                                fontSize: 20,
+                                                                height: 1.4,
+                                                              ),
+                                                          h2: theme
+                                                              .textTheme
+                                                              .titleMedium
+                                                              ?.copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                fontSize: 18,
+                                                                height: 1.4,
+                                                              ),
+                                                          h3: theme
+                                                              .textTheme
+                                                              .titleSmall
+                                                              ?.copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                fontSize: 16,
+                                                                height: 1.3,
+                                                              ),
+                                                          p: theme
+                                                              .textTheme
+                                                              .bodyMedium,
+                                                          listBullet: theme
+                                                              .textTheme
+                                                              .bodyMedium,
+                                                          strong: theme
+                                                              .textTheme
+                                                              .bodyMedium
+                                                              ?.copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .bold,
+                                                              ),
+                                                        ),
+                                                  )
+                                                else
+                                                  Text(
+                                                    (m['content'] as String?) ??
+                                                        (m['message']
+                                                            as String?) ??
+                                                        (m['text'] as String? ??
+                                                            ''),
+                                                    style: theme
+                                                        .textTheme
+                                                        .bodyMedium
+                                                        ?.copyWith(
+                                                          color: contentColor,
+                                                        ),
                                                   ),
-                                                  child: Wrap(
-                                                    spacing: 6,
-                                                    runSpacing: 4,
-                                                    crossAxisAlignment:
-                                                        WrapCrossAlignment.center,
-                                                    children: [
-                                                      if ((m['error'] as bool?) ==
-                                                          true) ...[
-                                                        TextButton.icon(
-                                                          style: TextButton.styleFrom(
-                                                            padding:
-                                                                const EdgeInsets.symmetric(
-                                                                  horizontal: 6,
-                                                                  vertical: 4,
-                                                                ),
-                                                            minimumSize: const Size(
-                                                              0,
-                                                              0,
+                                              ],
+                                              if ((m['transcript'] as String?)
+                                                      ?.isNotEmpty ??
+                                                  false) ...[
+                                                const SizedBox(height: 6),
+                                                Text(
+                                                  'Transcript: ${m['transcript']}',
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        fontStyle:
+                                                            FontStyle.italic,
+                                                        color: theme.hintColor,
+                                                      ),
+                                                ),
+                                              ],
+                                              // Assistant action buttons: show Retry only when error; otherwise show full set
+                                              if (!isUser && !isSystem) ...[
+                                                const SizedBox(height: 8),
+                                                Builder(
+                                                  builder: (context) {
+                                                    final actionsColor = theme
+                                                        .colorScheme
+                                                        .secondary;
+                                                    final actionsBg = theme
+                                                        .colorScheme
+                                                        .surfaceVariant
+                                                        .withOpacity(0.5);
+                                                    return Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 6,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: actionsBg,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              10,
                                                             ),
-                                                            tapTargetSize:
-                                                                MaterialTapTargetSize
-                                                                    .shrinkWrap,
-                                                            foregroundColor:
-                                                                actionsColor,
-                                                          ),
-                                                          icon: Icon(
-                                                            Icons.refresh,
-                                                            size: 16,
-                                                            color: actionsColor,
-                                                          ),
-                                                          label: const Text(
-                                                            'Retry',
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                            ),
-                                                          ),
-                                                          onPressed:
-                                                              (_awaitingAI ||
-                                                                  _isSending ||
-                                                                  _retrying)
-                                                              ? null
-                                                              : () =>
-                                                                    _retryAssistant(
+                                                      ),
+                                                      child: Wrap(
+                                                        spacing: 6,
+                                                        runSpacing: 4,
+                                                        crossAxisAlignment:
+                                                            WrapCrossAlignment
+                                                                .center,
+                                                        children: [
+                                                          if ((m['error']
+                                                                  as bool?) ==
+                                                              true) ...[
+                                                            TextButton.icon(
+                                                              style: TextButton.styleFrom(
+                                                                padding:
+                                                                    const EdgeInsets.symmetric(
+                                                                      horizontal:
+                                                                          6,
+                                                                      vertical:
+                                                                          4,
+                                                                    ),
+                                                                minimumSize:
+                                                                    const Size(
+                                                                      0,
+                                                                      0,
+                                                                    ),
+                                                                tapTargetSize:
+                                                                    MaterialTapTargetSize
+                                                                        .shrinkWrap,
+                                                                foregroundColor:
+                                                                    actionsColor,
+                                                              ),
+                                                              icon: Icon(
+                                                                Icons.refresh,
+                                                                size: 16,
+                                                                color:
+                                                                    actionsColor,
+                                                              ),
+                                                              label: const Text(
+                                                                'Retry',
+                                                                style:
+                                                                    TextStyle(
+                                                                      fontSize:
+                                                                          12,
+                                                                    ),
+                                                              ),
+                                                              onPressed:
+                                                                  (_awaitingAI ||
+                                                                      _isSending ||
+                                                                      _retrying)
+                                                                  ? null
+                                                                  : () => _retryAssistant(
                                                                       m,
                                                                       i,
                                                                       messages,
                                                                     ),
-                                                        ),
-                                                      ] else ...[
-                                                        // UI IMPROVEMENT: Full-width action buttons with labels (Area 4)
-                                                        Container(
-                                                          width: double.infinity,
-                                                          margin: const EdgeInsets.only(top: 4),
-                                                          child: Row(
-                                                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                                            children: [
-                                                              // TTS/Audio button
-                                                              Builder(
-                                                                builder: (context) {
-                                                                  final messageId = (m['id'] as String?) ?? '';
-                                                                  final isGenerating = _generatingTTSFor.contains(messageId);
-                                                                  final hasVoiceUrl = ((m['voiceUrl'] as String?)?.isNotEmpty ?? false) ||
-                                                                      ((m['voice_url'] as String?)?.isNotEmpty ?? false);
-                                                                  
-                                                                  if (isGenerating) {
-                                                                    return Column(
-                                                                      mainAxisSize: MainAxisSize.min,
-                                                                      children: [
-                                                                        SizedBox(
-                                                                          width: 20,
-                                                                          height: 20,
-                                                                          child: CircularProgressIndicator(
-                                                                            strokeWidth: 2,
-                                                                            valueColor: AlwaysStoppedAnimation<Color>(
-                                                                              actionsColor.withOpacity(0.7),
+                                                            ),
+                                                          ] else ...[
+                                                            // UI IMPROVEMENT: Full-width action buttons with labels (Area 4)
+                                                            Container(
+                                                              width: double
+                                                                  .infinity,
+                                                              margin:
+                                                                  const EdgeInsets.only(
+                                                                    top: 4,
+                                                                  ),
+                                                              child: Row(
+                                                                mainAxisAlignment:
+                                                                    MainAxisAlignment
+                                                                        .spaceEvenly,
+                                                                children: [
+                                                                  // TTS/Audio button
+                                                                  Builder(
+                                                                    builder: (context) {
+                                                                      final messageId =
+                                                                          (m['id']
+                                                                              as String?) ??
+                                                                          '';
+                                                                      final isGenerating =
+                                                                          _generatingTTSFor.contains(
+                                                                            messageId,
+                                                                          );
+                                                                      final hasVoiceUrl =
+                                                                          ((m['voiceUrl']
+                                                                                      as String?)
+                                                                                  ?.isNotEmpty ??
+                                                                              false) ||
+                                                                          ((m['voice_url']
+                                                                                      as String?)
+                                                                                  ?.isNotEmpty ??
+                                                                              false);
+
+                                                                      if (isGenerating) {
+                                                                        return Column(
+                                                                          mainAxisSize:
+                                                                              MainAxisSize.min,
+                                                                          children: [
+                                                                            SizedBox(
+                                                                              width: 20,
+                                                                              height: 20,
+                                                                              child: CircularProgressIndicator(
+                                                                                strokeWidth: 2,
+                                                                                valueColor:
+                                                                                    AlwaysStoppedAnimation<
+                                                                                      Color
+                                                                                    >(
+                                                                                      actionsColor.withOpacity(
+                                                                                        0.7,
+                                                                                      ),
+                                                                                    ),
+                                                                              ),
                                                                             ),
+                                                                            const SizedBox(
+                                                                              height: 4,
+                                                                            ),
+                                                                            Text(
+                                                                              'Loading',
+                                                                              style: TextStyle(
+                                                                                fontSize: 10,
+                                                                                color: actionsColor.withOpacity(
+                                                                                  0.7,
+                                                                                ),
+                                                                              ),
+                                                                            ),
+                                                                          ],
+                                                                        );
+                                                                      }
+
+                                                                      return InkWell(
+                                                                        onTap:
+                                                                            (_awaitingAI ||
+                                                                                _isSending)
+                                                                            ? null
+                                                                            : () => _playTTSForMessage(
+                                                                                m,
+                                                                              ),
+                                                                        borderRadius:
+                                                                            BorderRadius.circular(
+                                                                              8,
+                                                                            ),
+                                                                        child: Padding(
+                                                                          padding:
+                                                                              const EdgeInsets.all(
+                                                                                4,
+                                                                              ),
+                                                                          child: Column(
+                                                                            mainAxisSize:
+                                                                                MainAxisSize.min,
+                                                                            children: [
+                                                                              Icon(
+                                                                                hasVoiceUrl
+                                                                                    ? Icons.play_circle_outline
+                                                                                    : Icons.volume_up,
+                                                                                color: hasVoiceUrl
+                                                                                    ? Colors.green
+                                                                                    : actionsColor,
+                                                                                size: 20,
+                                                                              ),
+                                                                              const SizedBox(
+                                                                                height: 4,
+                                                                              ),
+                                                                              Text(
+                                                                                hasVoiceUrl
+                                                                                    ? 'Play'
+                                                                                    : 'Read',
+                                                                                style: TextStyle(
+                                                                                  fontSize: 10,
+                                                                                  color: actionsColor,
+                                                                                ),
+                                                                              ),
+                                                                            ],
                                                                           ),
                                                                         ),
-                                                                        const SizedBox(height: 4),
-                                                                        Text(
-                                                                          'Loading',
-                                                                          style: TextStyle(
-                                                                            fontSize: 10,
-                                                                            color: actionsColor.withOpacity(0.7),
-                                                                          ),
+                                                                      );
+                                                                    },
+                                                                  ),
+                                                                  // Copy button
+                                                                  InkWell(
+                                                                    onTap: () =>
+                                                                        _copyMessage(
+                                                                          m,
                                                                         ),
-                                                                      ],
-                                                                    );
-                                                                  }
-                                                                  
-                                                                  return InkWell(
-                                                                    onTap: (_awaitingAI || _isSending)
-                                                                        ? null
-                                                                        : () => _playTTSForMessage(m),
-                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                          8,
+                                                                        ),
                                                                     child: Padding(
-                                                                      padding: const EdgeInsets.all(4),
+                                                                      padding:
+                                                                          const EdgeInsets.all(
+                                                                            4,
+                                                                          ),
                                                                       child: Column(
-                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        mainAxisSize:
+                                                                            MainAxisSize.min,
                                                                         children: [
                                                                           Icon(
-                                                                            hasVoiceUrl ? Icons.play_circle_outline : Icons.volume_up,
-                                                                            color: hasVoiceUrl ? Colors.green : actionsColor,
-                                                                            size: 20,
+                                                                            Icons.copy,
+                                                                            color:
+                                                                                actionsColor,
+                                                                            size:
+                                                                                20,
                                                                           ),
-                                                                          const SizedBox(height: 4),
+                                                                          const SizedBox(
+                                                                            height:
+                                                                                4,
+                                                                          ),
                                                                           Text(
-                                                                            hasVoiceUrl ? 'Play' : 'Read',
+                                                                            'Copy',
                                                                             style: TextStyle(
                                                                               fontSize: 10,
                                                                               color: actionsColor,
@@ -1547,170 +1757,154 @@ Just let me know how I can help!""";
                                                                         ],
                                                                       ),
                                                                     ),
-                                                                  );
-                                                                },
-                                                              ),
-                                                              // Copy button
-                                                              InkWell(
-                                                                onTap: () => _copyMessage(m),
-                                                                borderRadius: BorderRadius.circular(8),
-                                                                child: Padding(
-                                                                  padding: const EdgeInsets.all(4),
-                                                                  child: Column(
-                                                                    mainAxisSize: MainAxisSize.min,
-                                                                    children: [
-                                                                      Icon(Icons.copy, color: actionsColor, size: 20),
-                                                                      const SizedBox(height: 4),
-                                                                      Text(
-                                                                        'Copy',
-                                                                        style: TextStyle(
-                                                                          fontSize: 10,
-                                                                          color: actionsColor,
-                                                                        ),
-                                                                      ),
-                                                                    ],
                                                                   ),
-                                                                ),
-                                                              ),
-                                                              // Translate button with loading
-                                                              Builder(
-                                                                builder: (context) {
-                                                                  // Disable but don't show spinner (only show main processing bubble)
-                                                                  final isDisabled = _awaitingAI || _isSending;
-                                                                  
-                                                                  return InkWell(
-                                                                    onTap: isDisabled ? null : () => _translateAssistantMessage(m),
-                                                                    borderRadius: BorderRadius.circular(8),
-                                                                    child: Opacity(
-                                                                      opacity: isDisabled ? 0.5 : 1.0, 
-                                                                      child: Padding(
-                                                                        padding: const EdgeInsets.all(4),
-                                                                        child: Column(
-                                                                          mainAxisSize: MainAxisSize.min,
-                                                                          children: [
-                                                                            Icon(Icons.translate, color: actionsColor, size: 20),
-                                                                            const SizedBox(height: 4),
-                                                                            Text(
-                                                                              'Translate',
-                                                                              style: TextStyle(
-                                                                                fontSize: 10,
-                                                                                color: actionsColor,
-                                                                              ),
-                                                                            ),
-                                                                          ],
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  );
-                                                                },
-                                                              ),
-                                                              // EL10 button
-                                                              Builder(
-                                                                builder: (context) {
-                                                                  // Disable but don't show spinner
-                                                                  final isDisabled = _awaitingAI || _isSending;
 
-                                                                  return InkWell(
-                                                                    onTap: isDisabled ? null : () => _explainLikeTen(m),
-                                                                    borderRadius: BorderRadius.circular(8),
-                                                                    child: Opacity(
-                                                                      opacity: isDisabled ? 0.5 : 1.0,
-                                                                      child: Padding(
-                                                                        padding: const EdgeInsets.all(4),
-                                                                        child: Column(
-                                                                          mainAxisSize: MainAxisSize.min,
-                                                                          children: [
-                                                                            Icon(Icons.school, color: actionsColor, size: 20),
-                                                                            const SizedBox(height: 4),
-                                                                            Text(
-                                                                              'EL10',
-                                                                              style: TextStyle(
-                                                                                fontSize: 10,
-                                                                                color: actionsColor,
+                                                                  // EL10 button
+                                                                  Builder(
+                                                                    builder: (context) {
+                                                                      // Disable but don't show spinner
+                                                                      final isDisabled =
+                                                                          _awaitingAI ||
+                                                                          _isSending;
+
+                                                                      return InkWell(
+                                                                        onTap:
+                                                                            isDisabled
+                                                                            ? null
+                                                                            : () => _explainLikeTen(
+                                                                                m,
                                                                               ),
+                                                                        borderRadius:
+                                                                            BorderRadius.circular(
+                                                                              8,
                                                                             ),
-                                                                          ],
+                                                                        child: Opacity(
+                                                                          opacity:
+                                                                              isDisabled
+                                                                              ? 0.5
+                                                                              : 1.0,
+                                                                          child: Padding(
+                                                                            padding: const EdgeInsets.all(
+                                                                              4,
+                                                                            ),
+                                                                            child: Column(
+                                                                              mainAxisSize: MainAxisSize.min,
+                                                                              children: [
+                                                                                Icon(
+                                                                                  Icons.school,
+                                                                                  color: actionsColor,
+                                                                                  size: 20,
+                                                                                ),
+                                                                                const SizedBox(
+                                                                                  height: 4,
+                                                                                ),
+                                                                                Text(
+                                                                                  'EL10',
+                                                                                  style: TextStyle(
+                                                                                    fontSize: 10,
+                                                                                    color: actionsColor,
+                                                                                  ),
+                                                                                ),
+                                                                              ],
+                                                                            ),
+                                                                          ),
                                                                         ),
-                                                                      ),
-                                                                    ),
-                                                                  );
-                                                                },
+                                                                      );
+                                                                    },
+                                                                  ),
+                                                                ],
                                                               ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ],
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ],
-                                        ],
+                                                            ),
+                                                          ],
+                                                        ],
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              // Next topic suggestion buttons - OUTSIDE the bubble
-                              if (nextTopics.isNotEmpty) ...[
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Continue learning:',
-                                        style: theme.textTheme.bodySmall?.copyWith(
-                                          color: theme.hintColor,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                  // Next topic suggestion buttons - OUTSIDE the bubble
+                                  if (nextTopics.isNotEmpty) ...[
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 8,
+                                        right: 8,
+                                        bottom: 8,
                                       ),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: nextTopics.map((topic) {
-                                          return Material(
-                                            color: theme.colorScheme.primaryContainer.withOpacity(0.5),
-                                            borderRadius: BorderRadius.circular(20),
-                                            child: InkWell(
-                                              onTap: () {
-                                                _controller.clear();
-                                                _sendMessage(topic);
-                                              },
-                                              borderRadius: BorderRadius.circular(20),
-                                              child: Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                                child: Text(
-                                                  topic,
-                                                  style: TextStyle(
-                                                    color: theme.colorScheme.primary,
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w500,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Continue learning:',
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: theme.hintColor,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 8,
+                                            children: nextTopics.map((topic) {
+                                              return Material(
+                                                color: theme
+                                                    .colorScheme
+                                                    .primaryContainer
+                                                    .withOpacity(0.5),
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                                child: InkWell(
+                                                  onTap: () {
+                                                    _controller.clear();
+                                                    _sendMessage(topic);
+                                                  },
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 14,
+                                                          vertical: 8,
+                                                        ),
+                                                    child: Text(
+                                                      topic,
+                                                      style: TextStyle(
+                                                        color: theme
+                                                            .colorScheme
+                                                            .primary,
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                            ),
-                                          );
-                                        }).toList(),
+                                              );
+                                            }).toList(),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
                         ),
                         SafeArea(
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                             child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
+                              children: [
+                                Expanded(
+                                  child: TextField(
                                     controller: _controller,
                                     focusNode: _textFocus,
                                     textInputAction: TextInputAction.send,
@@ -1744,7 +1938,10 @@ Just let me know how I can help!""";
                                 ),
                                 const SizedBox(width: 8),
                                 ElevatedButton(
-                                  onPressed: (_isSending || showThinking || _isInitializingStudy)
+                                  onPressed:
+                                      (_isSending ||
+                                          showThinking ||
+                                          _isInitializingStudy)
                                       ? null
                                       : () {
                                           final text = _controller.text.trim();
@@ -1799,7 +1996,11 @@ Just let me know how I can help!""";
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(_isInitializingStudy ? 'Analyzing your note...' : 'Processing...'),
+                                Text(
+                                  _isInitializingStudy
+                                      ? 'Analyzing your note...'
+                                      : 'Processing...',
+                                ),
                               ],
                             ),
                           ),
@@ -1933,23 +2134,28 @@ Just let me know how I can help!""";
           final reply = (body['reply'] as String?) ?? '';
           final voiceUrl = (body['voice_url'] as String?) ?? '';
           if (reply.trim().isNotEmpty) {
-            await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: stage, source: 'http_echo_retry');
+            await _echoAssistantReply(
+              reply.trim(),
+              voiceUrl: voiceUrl,
+              stage: stage,
+              source: 'http_echo_retry',
+            );
           } else {
-             // Empty reply? Trigger fallback
-             throw Exception('Empty reply from AI');
+            // Empty reply? Trigger fallback
+            throw Exception('Empty reply from AI');
           }
         } catch (_) {
-           // If parsing fails or empty reply, we want to trigger fallback
-           rethrow;
+          // If parsing fails or empty reply, we want to trigger fallback
+          rethrow;
         }
       } else if (resp.statusCode != 200 && _awaitingAI) {
-         throw Exception('Server error: ${resp.statusCode}');
+        throw Exception('Server error: ${resp.statusCode}');
       }
     } catch (e) {
       debugPrint('[TutorRetry] Error: $e');
       // Force fallback message immediately if we know it failed
       if (mounted && _awaitingAI) {
-         _triggerFallbackMessage('retry_error');
+        _triggerFallbackMessage('retry_error');
       }
     } finally {
       if (mounted) {
@@ -2002,7 +2208,6 @@ Just let me know how I can help!""";
     }
   }
 
-
   // Request EL10 rewrite for the given assistant message
   Future<void> _explainLikeTen(Map<String, dynamic> m) async {
     debugPrint('[EL10] Button tapped');
@@ -2035,9 +2240,9 @@ Just let me know how I can help!""";
     if (content.isEmpty) {
       if (mounted) {
         setState(() => _awaitingAI = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No content to simplify')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('No content to simplify')));
       }
       return;
     }
@@ -2051,7 +2256,9 @@ Just let me know how I can help!""";
       'input_type': 'el10',
       'text': content,
     };
-    debugPrint('[EL10] Sending to ${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}');
+    debugPrint(
+      '[EL10] Sending to ${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}',
+    );
     try {
       // Attach App Check token when available
       String? appCheckToken;
@@ -2074,7 +2281,9 @@ Just let me know how I can help!""";
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 60)); // Increased from 10s
-      debugPrint('[EL10] Got response: ${resp.statusCode} body length: ${resp.body.length}, _awaitingAI=$_awaitingAI');
+      debugPrint(
+        '[EL10] Got response: ${resp.statusCode} body length: ${resp.body.length}, _awaitingAI=$_awaitingAI',
+      );
       if (resp.statusCode == 200) {
         debugPrint('[EL10] Response 200 OK, processing...');
         try {
@@ -2083,7 +2292,12 @@ Just let me know how I can help!""";
           final voiceUrl = (body['voice_url'] as String?) ?? '';
           debugPrint('[EL10] Reply length: ${reply.length}');
           if (reply.trim().isNotEmpty) {
-            await _echoAssistantReply(reply.trim(), voiceUrl: voiceUrl, stage: 'el10', source: 'http_echo_el10');
+            await _echoAssistantReply(
+              reply.trim(),
+              voiceUrl: voiceUrl,
+              stage: 'el10',
+              source: 'http_echo_el10',
+            );
           } else {
             throw Exception('Empty EL10 response');
           }
@@ -2091,7 +2305,9 @@ Just let me know how I can help!""";
           debugPrint('[EL10] Parse error: $e');
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Failed to simplify. Please try again.')),
+              const SnackBar(
+                content: Text('Failed to simplify. Please try again.'),
+              ),
             );
           }
         }
@@ -2107,7 +2323,9 @@ Just let me know how I can help!""";
       debugPrint('[EL10] Request exception: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('EL10 request failed. Check your connection.')),
+          const SnackBar(
+            content: Text('EL10 request failed. Check your connection.'),
+          ),
         );
       }
     } finally {
@@ -2134,13 +2352,13 @@ Just let me know how I can help!""";
         (m['message'] as String?) ??
         (m['text'] as String? ?? '');
     if (text.isEmpty) return;
-    
+
     // Track which message is generating TTS
     final messageId = (m['id'] as String?) ?? '';
     setState(() {
       _generatingTTSFor.add(messageId);
     });
-    
+
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       // Helper with retry/backoff for flaky networks/DNS issues
@@ -2234,7 +2452,13 @@ Just let me know how I can help!""";
       }
       // Play immediately
       await _playStickyAudio(url);
-    } catch (e) {
+    } catch (e, stack) {
+      LoggingService().logError(
+        message: 'TTS Error',
+        stackTrace: stack.toString(),
+        screenName: '/tutor/chat',
+        additionalData: {'error': e.toString(), 'sessionId': widget.sessionId},
+      );
       final msg = e.toString();
       final isDnsIssue =
           msg.contains('Failed host lookup') || msg.contains('SocketException');
@@ -2337,8 +2561,9 @@ Just let me know how I can help!""";
                                   .clamp(0, duration.inMilliseconds)
                                   .toDouble(),
                               onChanged: (value) {
-                                _stickyAudioPlayer
-                                    .seek(Duration(milliseconds: value.toInt()));
+                                _stickyAudioPlayer.seek(
+                                  Duration(milliseconds: value.toInt()),
+                                );
                               },
                               min: 0.0,
                               max: duration.inMilliseconds.toDouble() > 0
@@ -2346,23 +2571,28 @@ Just let me know how I can help!""";
                                   : 1.0,
                             ),
                             Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16.0,
+                              ),
                               child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     _formatTime(position),
-                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      fontSize: 11,
-                                      color: Colors.grey[600],
-                                    ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          fontSize: 11,
+                                          color: Colors.grey[600],
+                                        ),
                                   ),
                                   Text(
                                     _formatTime(duration),
-                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      fontSize: 11,
-                                      color: Colors.grey[600],
-                                    ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          fontSize: 11,
+                                          color: Colors.grey[600],
+                                        ),
                                   ),
                                 ],
                               ),
@@ -2412,9 +2642,9 @@ Just let me know how I can help!""";
       await _stickyAudioPlayer.play();
     } catch (e) {
       debugPrint("Error playing audio: $e");
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to play audio: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to play audio: $e')));
     }
   }
 
@@ -2455,82 +2685,6 @@ Just let me know how I can help!""";
     } catch (_) {}
   }
 
-  Future<void> _translateAssistantMessage(Map<String, dynamic> m) async {
-    if (_awaitingAI || _isSending) return;
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-    final text =
-        (m['content'] as String?) ??
-        (m['message'] as String?) ??
-        (m['text'] as String? ?? '');
-    if (text.isEmpty) return;
-    debugPrint('[Translate] Button tapped, target: $_translateLang, text length: ${text.length}');
-    setState(() {
-      _awaitingAI = true;
-      _lastUserSendAt = DateTime.now();
-    });
-    FocusManager.instance.primaryFocus?.unfocus();
-    try {
-      debugPrint('[Translate] Sending to ${Constants.translateTextUrl}');
-      final resp = await http
-          .post(
-            Uri.parse(Constants.translateTextUrl),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'uid': user.uid,
-              'sessionId': widget.sessionId,
-              'text': text,
-              'target': _translateLang,
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
-      debugPrint('[Translate] Response status: ${resp.statusCode}');
-      if (resp.statusCode != 200) {
-        final preview = resp.body;
-        final end = preview.length < 120 ? preview.length : 120;
-        final snippet = preview.substring(0, end);
-        debugPrint('[Translate] Error response: $snippet');
-        throw Exception('Translate HTTP ${resp.statusCode}: $snippet');
-      }
-      Map<String, dynamic> body;
-      try {
-        body = jsonDecode(resp.body) as Map<String, dynamic>;
-      } catch (_) {
-        throw FormatException('Translate response not JSON');
-      }
-      final translated = (body['translated_text'] as String?) ?? '';
-      debugPrint('[Translate] Success! Translated length: ${translated.length}');
-      if (translated.isNotEmpty) {
-        await _db
-            .collection('users')
-            .doc(user.uid)
-            .collection('tutor_sessions')
-            .doc(widget.sessionId)
-            .collection('messages')
-            .add({
-              'role': 'assistant',
-              'type': 'translation',
-              'content': translated,
-              'lang': _translateLang,
-              'createdAt': FieldValue.serverTimestamp(),
-            });
-        await _db
-            .collection('users')
-            .doc(user.uid)
-            .collection('tutor_sessions')
-            .doc(widget.sessionId)
-            .update({'last_updated': FieldValue.serverTimestamp()});
-      }
-    } catch (e) {
-      debugPrint('[Translate] Exception: $e');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Translate failed: $e')));
-    } finally {
-      if (mounted) setState(() => _awaitingAI = false);
-    }
-  }
-
   Future<void> _copyMessage(Map<String, dynamic> m) async {
     final text =
         (m['content'] as String?) ??
@@ -2549,14 +2703,6 @@ Just let me know how I can help!""";
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('tutor_tts_lang', code);
-    } catch (_) {}
-  }
-
-  Future<void> _setTranslateLang(String code) async {
-    setState(() => _translateLang = code);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('tutor_translate_lang', code);
     } catch (_) {}
   }
 
@@ -2622,7 +2768,13 @@ Just let me know how I can help!""";
         url: url,
         extra: {'size': file.size, 'extension': file.extension},
       );
-    } catch (e) {
+    } catch (e, stack) {
+      LoggingService().logError(
+        message: 'File Attachment Error',
+        stackTrace: stack.toString(),
+        screenName: '/tutor/chat',
+        additionalData: {'error': e.toString()},
+      );
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Failed to attach file: $e')));
@@ -2644,7 +2796,13 @@ Just let me know how I can help!""";
       await uploadRef.putFile(File(xFile.path));
       final url = await uploadRef.getDownloadURL();
       await _addAttachmentMessage(type: 'image', message: 'Image', url: url);
-    } catch (e) {
+    } catch (e, stack) {
+      LoggingService().logError(
+        message: 'Info Capture Error',
+        stackTrace: stack.toString(),
+        screenName: '/tutor/chat',
+        additionalData: {'error': e.toString()},
+      );
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Failed to capture image: $e')));
@@ -2666,7 +2824,13 @@ Just let me know how I can help!""";
       await uploadRef.putFile(File(xFile.path));
       final url = await uploadRef.getDownloadURL();
       await _addAttachmentMessage(type: 'image', message: 'Image', url: url);
-    } catch (e) {
+    } catch (e, stack) {
+      LoggingService().logError(
+        message: 'Gallery Pick Error',
+        stackTrace: stack.toString(),
+        screenName: '/tutor/chat',
+        additionalData: {'error': e.toString()},
+      );
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
@@ -2686,7 +2850,7 @@ Just let me know how I can help!""";
         .doc(user.uid)
         .collection('tutor_sessions')
         .doc(widget.sessionId);
-        
+
     DocumentReference? newMsgRef;
     try {
       newMsgRef = await doc.collection('messages').add({
@@ -2699,10 +2863,12 @@ Just let me know how I can help!""";
       });
       await doc.update({'last_updated': FieldValue.serverTimestamp()});
     } catch (e) {
-       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to save attachment: $e')));
-       return null;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to save attachment: $e')));
+      return null;
     }
-    
+
     final messageId = newMsgRef.id;
 
     // Notify backend to process attachment if supported
@@ -2756,7 +2922,8 @@ Just let me know how I can help!""";
                     'uid': user.uid,
                     'sessionId': widget.sessionId,
                     'audio_url': url,
-                    'messageId': messageId, // Pass ID to update original message
+                    'messageId':
+                        messageId, // Pass ID to update original message
                   }),
                 )
                 .timeout(const Duration(seconds: 10));
@@ -2793,10 +2960,14 @@ Just let me know how I can help!""";
                         ? respDoc.body.substring(0, 300)
                         : respDoc.body),
               );
-            } catch (e) {
-              debugPrint(
-                '[TutorDoc] Document request error: ${e.toString()}',
+            } catch (e, stack) {
+              LoggingService().logError(
+                message: 'Doc Process Error',
+                stackTrace: stack.toString(),
+                screenName: '/tutor/chat',
+                additionalData: {'error': e.toString()},
               );
+              debugPrint('[TutorDoc] Document request error: ${e.toString()}');
             }
             // After the document is processed, trigger area list suggestions (init)
             final effectiveTopic = (_sessionTopic ?? widget.topic).trim();
@@ -2836,22 +3007,29 @@ Just let me know how I can help!""";
                             ? respInit.body.substring(0, 300)
                             : respInit.body),
                   );
-                } catch (_) {}
+                } catch (e, stack) {
+                  LoggingService().logError(
+                    message: 'LLM Doc Init Failed',
+                    stackTrace: stack.toString(),
+                    screenName: '/tutor/chat',
+                    additionalData: {'error': e.toString()},
+                  );
+                }
               });
             }
           }
         } catch (_) {}
       });
     } catch (_) {}
-    
+
     return messageId;
   }
 
   Future<void> _startVoiceNote() async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Voice Chat coming soon!')),
-    );
-     // Placeholder for future implementation
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Voice Chat coming soon!')));
+    // Placeholder for future implementation
     /*
     await showModalBottomSheet(
       context: context,
@@ -2882,14 +3060,18 @@ Just let me know how I can help!""";
         url: url,
       );
       // Backend is notified in _addAttachmentMessage for audio via STT endpoint
-    } catch (e) {
+    } catch (e, stack) {
+      LoggingService().logError(
+        message: 'Audio Upload Error',
+        stackTrace: stack.toString(),
+        screenName: '/tutor/chat',
+        additionalData: {'error': e.toString()},
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to upload voice note: $e')),
       );
     }
   }
-
-
 
   Future<void> _exportSessionAsPdf() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -2958,25 +3140,27 @@ Just let me know how I can help!""";
               final content =
                   (m['content'] as String?) ?? (m['message'] as String? ?? '');
               final text = _sanitize(content);
-              
+
               // Add sender label
               entries.add(
-                 pw.Text(
-                    role == 'user'
-                        ? 'You'
-                        : role == 'system'
-                        ? 'System'
-                        : 'AI Tutor',
-                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                  )
+                pw.Text(
+                  role == 'user'
+                      ? 'You'
+                      : role == 'system'
+                      ? 'System'
+                      : 'AI Tutor',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                ),
               );
-              
+
               if (time.isNotEmpty) {
-                entries.add(pw.Text(time, style: const pw.TextStyle(fontSize: 10)));
+                entries.add(
+                  pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
+                );
               }
-              
+
               entries.add(pw.SizedBox(height: 4));
-              
+
               // Split content by lines to prevent oversized widgets
               // Each line becomes its own pw.Text widget for proper pagination
               final lines = text.split('\n');
@@ -2985,24 +3169,22 @@ Just let me know how I can help!""";
                   entries.add(pw.SizedBox(height: 8)); // Blank line spacing
                 } else {
                   entries.add(
-                    pw.Text(
-                      line,
-                      style: const pw.TextStyle(fontSize: 12),
-                    ),
+                    pw.Text(line, style: const pw.TextStyle(fontSize: 12)),
                   );
                 }
               }
-              
+
               entries.add(pw.SizedBox(height: 10));
             }
-            
+
             return [header, ...entries];
           },
         ),
       );
 
       final bytes = await doc.save();
-      final fileName = 'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
+      final fileName =
+          'Akeko_Tutor_${DateTime.now().toIso8601String().replaceAll(':', '-')}.pdf';
 
       // EXACT logic from CareerDetailScreen that works
       Directory? directory;
@@ -3031,7 +3213,7 @@ Just let me know how I can help!""";
           final filePath = '${directory.path}/$fileName';
           final file = File(filePath);
           await file.writeAsBytes(bytes);
-          
+
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -3052,16 +3234,22 @@ Just let me know how I can help!""";
         bytes: bytes,
         mimeType: MimeType.pdf,
       );
-      
+
       if (mounted) {
-        final msg = (path != null && path.isNotEmpty) 
-            ? 'Saved to: $path' 
+        final msg = (path != null && path.isNotEmpty)
+            ? 'Saved to: $path'
             : 'Saved to Downloads.';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(msg)));
       }
-    } catch (e) {
+    } catch (e, stack) {
+      LoggingService().logError(
+        message: 'PDF Export Error',
+        stackTrace: stack.toString(),
+        screenName: '/tutor/chat',
+        additionalData: {'error': e.toString()},
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
@@ -3085,23 +3273,28 @@ Just let me know how I can help!""";
 
       // Basic DOCX structure construction
       final zip = arch.Archive();
-      
-      // Build document.xml
-      final String docXmlContent = msgs.map((m) {
-        final role =
-            (m['role'] as String?) ?? (m['sender'] as String?) ?? 'assistant';
-        final content =
-            (m['content'] as String?) ?? (m['message'] as String? ?? '');
-        // Simple XML escaping
-        final safeContent = _escapeXml(content);
-        final roleLabel = role == 'user' ? 'You' : 'AI Tutor';
-        
-        return '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>$roleLabel</w:t></w:r></w:p>'
-               '<w:p><w:r><w:t>$safeContent</w:t></w:r></w:p>'
-               '<w:p/>'; // Spacer
-      }).join('');
 
-      final documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      // Build document.xml
+      final String docXmlContent = msgs
+          .map((m) {
+            final role =
+                (m['role'] as String?) ??
+                (m['sender'] as String?) ??
+                'assistant';
+            final content =
+                (m['content'] as String?) ?? (m['message'] as String? ?? '');
+            // Simple XML escaping
+            final safeContent = _escapeXml(content);
+            final roleLabel = role == 'user' ? 'You' : 'AI Tutor';
+
+            return '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>$roleLabel</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>$safeContent</w:t></w:r></w:p>'
+                '<w:p/>'; // Spacer
+          })
+          .join('');
+
+      final documentXml =
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
           '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
           '<w:body>'
           '<w:p><w:r><w:rPr><w:b/><w:sz w:val="48"/></w:rPr><w:t>Study Session: ${widget.subject}</w:t></w:r></w:p>'
@@ -3127,11 +3320,7 @@ Just let me know how I can help!""";
         ),
       );
       zip.addFile(
-        arch.ArchiveFile(
-          '_rels/.rels',
-          _relsXml.length,
-          _relsXml.codeUnits,
-        ),
+        arch.ArchiveFile('_rels/.rels', _relsXml.length, _relsXml.codeUnits),
       );
       zip.addFile(
         arch.ArchiveFile(
@@ -3185,7 +3374,7 @@ Just let me know how I can help!""";
           final filePath = '${directory.path}/$fileName';
           final file = File(filePath);
           await file.writeAsBytes(bytes);
-          
+
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -3206,14 +3395,14 @@ Just let me know how I can help!""";
         bytes: bytes,
         mimeType: MimeType.other,
       );
-      
+
       if (mounted) {
-        final msg = (path != null && path.isNotEmpty) 
-            ? 'Saved to: $path' 
+        final msg = (path != null && path.isNotEmpty)
+            ? 'Saved to: $path'
             : 'Saved to Downloads.';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(msg)));
       }
     } catch (e) {
       if (!mounted) return;
@@ -3332,42 +3521,84 @@ Just let me know how I can help!""";
     if (content.isEmpty) {
       return topics;
     }
-    
+
     // Pattern list: covers many AI response formats for "next topics" or "continue with"
     final nextPatterns = [
       // EXACT phrases from Firestore tutor_response_prompt (PRIORITY)
       // Matches: "here are some areas you might want to explore next:"
-      RegExp(r'[Hh]ere\s+are\s+(?:some\s+)?(?:areas?|topics?)\s+you\s+(?:should|might\s+want\s+to|may\s+want\s+to|can|could)\s+(?:learn|study|explore)(?:\s+next)?[:\s…\.]*(.+?)(?:\n\n|\*\*Feel free|\z)', dotAll: true),
+      RegExp(
+        r'[Hh]ere\s+are\s+(?:some\s+)?(?:areas?|topics?)\s+you\s+(?:should|might\s+want\s+to|may\s+want\s+to|can|could)\s+(?:learn|study|explore)(?:\s+next)?[:\s…\.]*(.+?)(?:\n\n|\*\*Feel free|\z)',
+        dotAll: true,
+      ),
       // Matches: "Now that you understand this part, here are some areas..."
-      RegExp(r'[Nn]ow\s+that\s+you\s+understand.*?(?:areas?|topics?)\s+(?:you\s+(?:should|might\s+want\s+to|may\s+want\s+to|can)\s+)?(?:learn|study|explore)(?:\s+next)?[:\s…\.]*(.+?)(?:\n\n|\*\*Feel free|\z)', dotAll: true),
+      RegExp(
+        r'[Nn]ow\s+that\s+you\s+understand.*?(?:areas?|topics?)\s+(?:you\s+(?:should|might\s+want\s+to|may\s+want\s+to|can)\s+)?(?:learn|study|explore)(?:\s+next)?[:\s…\.]*(.+?)(?:\n\n|\*\*Feel free|\z)',
+        dotAll: true,
+      ),
       // Simple "explore next:" pattern (from Image 1)
-      RegExp(r'[Ee]xplore\s+next[:\s]+(.+?)(?:\n\n|\*\*Feel free|\z)', dotAll: true),
+      RegExp(
+        r'[Ee]xplore\s+next[:\s]+(.+?)(?:\n\n|\*\*Feel free|\z)',
+        dotAll: true,
+      ),
       // Explicit "next" suggestions
-      RegExp(r'[Nn]ext,?\s+(?:you\s+can\s+)?(?:explore|learn|study|try|consider|look at|dive into)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Ss]uggested\s+(?:next\s+)?(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(
+        r'[Nn]ext,?\s+(?:you\s+can\s+)?(?:explore|learn|study|try|consider|look at|dive into)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
+      RegExp(
+        r'[Ss]uggested\s+(?:next\s+)?(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
       RegExp(r"[Ww]hat's\s+next[\:\?]?\s*(.+?)(?:\n\n|\z)", dotAll: true),
       RegExp(r'[Cc]ontinue\s+(?:with|to)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Yy]ou\s+(?:can|might|could|should)\s+(?:also\s+)?(?:explore|learn|study|look at|try)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Rr]elated\s+(?:topics?|areas?|concepts?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Ff]or\s+(?:further|more|deeper)\s+(?:study|learning|understanding)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(
+        r'[Yy]ou\s+(?:can|might|could|should)\s+(?:also\s+)?(?:explore|learn|study|look at|try)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
+      RegExp(
+        r'[Rr]elated\s+(?:topics?|areas?|concepts?)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
+      RegExp(
+        r'[Ff]or\s+(?:further|more|deeper)\s+(?:study|learning|understanding)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
       // "Moving on" / "Let's explore" patterns
-      RegExp(r'[Mm]oving\s+(?:on|forward)[,\s]+(?:you\s+(?:can|might|could)\s+)?(?:explore|study|learn)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r"[Ll]et's\s+(?:now\s+)?(?:explore|look at|move on to|study)[:\s]+(.+?)(?:\n\n|\z)", dotAll: true),
+      RegExp(
+        r'[Mm]oving\s+(?:on|forward)[,\s]+(?:you\s+(?:can|might|could)\s+)?(?:explore|study|learn)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
+      RegExp(
+        r"[Ll]et's\s+(?:now\s+)?(?:explore|look at|move on to|study)[:\s]+(.+?)(?:\n\n|\z)",
+        dotAll: true,
+      ),
       // "Other areas/topics" patterns
-      RegExp(r'[Oo]ther\s+(?:topics?|areas?)\s+(?:you\s+can\s+)?(?:explore|study)?[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
-      RegExp(r'[Aa]dditional\s+(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(
+        r'[Oo]ther\s+(?:topics?|areas?)\s+(?:you\s+can\s+)?(?:explore|study)?[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
+      RegExp(
+        r'[Aa]dditional\s+(?:topics?|areas?)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
       // "Would you like to" patterns
-      RegExp(r'[Ww]ould\s+you\s+like\s+(?:me\s+)?to\s+(?:explain|cover|teach|explore)[:\s]+(.+?)(?:\?|\n\n|\z)', dotAll: true),
+      RegExp(
+        r'[Ww]ould\s+you\s+like\s+(?:me\s+)?to\s+(?:explain|cover|teach|explore)[:\s]+(.+?)(?:\?|\n\n|\z)',
+        dotAll: true,
+      ),
       // Colon-based patterns (e.g., "Topics to explore:")
-      RegExp(r'(?:Topics?|Areas?)\s+to\s+(?:explore|study|learn)[:\s]+(.+?)(?:\n\n|\z)', dotAll: true),
+      RegExp(
+        r'(?:Topics?|Areas?)\s+to\s+(?:explore|study|learn)[:\s]+(.+?)(?:\n\n|\z)',
+        dotAll: true,
+      ),
     ];
-    
+
     for (int i = 0; i < nextPatterns.length; i++) {
       final pattern = nextPatterns[i];
       final match = pattern.firstMatch(content);
       if (match != null) {
         final section = match.group(1) ?? '';
-        
+
         // Extract items from bullet points, numbered lists, or comma-separated
         final itemPattern = RegExp(r'[-•\*\d+\.]\s*\**([^*\n]+)\**');
         for (final itemMatch in itemPattern.allMatches(section)) {
@@ -3378,12 +3609,14 @@ Just let me know how I can help!""";
                 .replaceAll(RegExp(r'^[:\-\s]+'), '')
                 .replaceAll(RegExp(r'[:\-\s]+$'), '')
                 .trim();
-            if (cleaned.isNotEmpty && cleaned.length > 2 && !topics.contains(cleaned)) {
+            if (cleaned.isNotEmpty &&
+                cleaned.length > 2 &&
+                !topics.contains(cleaned)) {
               topics.add(cleaned);
             }
           }
         }
-        
+
         // Also check for comma or "or" separated items if no bullets found
         if (topics.isEmpty && section.length < 200) {
           final items = section.split(RegExp(r',\s*|\s+or\s+'));
@@ -3393,29 +3626,39 @@ Just let me know how I can help!""";
                 .replaceAll(RegExp(r'^[:\-\s\d\.]+'), '')
                 .replaceAll(RegExp(r'[:\-\s\.]+$'), '')
                 .trim();
-            if (cleaned.isNotEmpty && cleaned.length > 3 && cleaned.length < 80 && !topics.contains(cleaned)) {
+            if (cleaned.isNotEmpty &&
+                cleaned.length > 3 &&
+                cleaned.length < 80 &&
+                !topics.contains(cleaned)) {
               topics.add(cleaned);
             }
           }
         }
-        
+
         if (topics.isNotEmpty) break;
       }
     }
-    
+
     // FALLBACK: If no patterns matched, look for bullet points in last 500 chars
     // This catches AI responses that list topics WITHOUT a trigger phrase
     if (topics.isEmpty && content.length > 100) {
-      final lastSection = content.length > 500 ? content.substring(content.length - 500) : content;
-      
+      final lastSection = content.length > 500
+          ? content.substring(content.length - 500)
+          : content;
+
       // Look for bullet points that appear before "Feel free" or "Let me know" or "ask me"
-      final endPattern = RegExp(r'((?:[-•\*]\s*[^\n]+\n?)+)(?=\s*(?:Feel free|Let me know|ask me|Ask me|Just let me|let me know))', caseSensitive: false);
+      final endPattern = RegExp(
+        r'((?:[-•\*]\s*[^\n]+\n?)+)(?=\s*(?:Feel free|Let me know|ask me|Ask me|Just let me|let me know))',
+        caseSensitive: false,
+      );
       final endMatch = endPattern.firstMatch(lastSection);
-      
+
       if (endMatch != null) {
         final bulletSection = endMatch.group(1) ?? '';
-        debugPrint('[NextTopics FALLBACK] Found bullet section before closing phrase');
-        
+        debugPrint(
+          '[NextTopics FALLBACK] Found bullet section before closing phrase',
+        );
+
         final itemPattern = RegExp(r'[-•\*]\s*\**([^*\n]+)\**');
         for (final itemMatch in itemPattern.allMatches(bulletSection)) {
           final topic = itemMatch.group(1)?.trim() ?? '';
@@ -3426,7 +3669,7 @@ Just let me know how I can help!""";
                 .replaceAll(RegExp(r'[:\-\s\.]+$'), '')
                 .trim();
             // Filter out generic phrases
-            if (cleaned.isNotEmpty && 
+            if (cleaned.isNotEmpty &&
                 !cleaned.toLowerCase().contains('question') &&
                 !cleaned.toLowerCase().contains('explain') &&
                 !cleaned.toLowerCase().contains('help') &&
@@ -3437,7 +3680,7 @@ Just let me know how I can help!""";
         }
       }
     }
-    
+
     // Limit to 3 suggestions max
     final result = topics.take(3).toList();
     return result;
@@ -3459,12 +3702,12 @@ Just let me know how I can help!""";
     // Try multiple sources for topic
     String topic = _sessionTopic ?? _currentArea ?? widget.topic;
     final subject = widget.subject;
-    
+
     // If topic is still empty, try to extract from session or use subject
     if (topic.isEmpty) {
       topic = widget.fileName ?? subject;
     }
-    
+
     // Final fallback - use subject as topic
     if (topic.isEmpty && subject.isNotEmpty) {
       topic = subject;
@@ -3472,7 +3715,9 @@ Just let me know how I can help!""";
 
     if (topic.isEmpty && subject.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please start a conversation first before testing')),
+        const SnackBar(
+          content: Text('Please start a conversation first before testing'),
+        ),
       );
       return;
     }
@@ -3484,7 +3729,9 @@ Just let me know how I can help!""";
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: Row(
             children: [
               Icon(Icons.quiz, color: Theme.of(ctx).colorScheme.primary),
@@ -3501,12 +3748,18 @@ Just let me know how I can help!""";
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.primaryContainer.withOpacity(0.3),
+                    color: Theme.of(
+                      ctx,
+                    ).colorScheme.primaryContainer.withOpacity(0.3),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.topic, size: 18, color: Theme.of(ctx).colorScheme.primary),
+                      Icon(
+                        Icons.topic,
+                        size: 18,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -3514,11 +3767,16 @@ Just let me know how I can help!""";
                           children: [
                             Text(
                               topic,
-                              style: const TextStyle(fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             Text(
                               subject,
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
                             ),
                           ],
                         ),
@@ -3532,10 +3790,14 @@ Just let me know how I can help!""";
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.secondaryContainer.withOpacity(0.3),
+                    color: Theme.of(
+                      ctx,
+                    ).colorScheme.secondaryContainer.withOpacity(0.3),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: Theme.of(ctx).colorScheme.secondary.withOpacity(0.3),
+                      color: Theme.of(
+                        ctx,
+                      ).colorScheme.secondary.withOpacity(0.3),
                     ),
                   ),
                   child: Column(
@@ -3543,11 +3805,18 @@ Just let me know how I can help!""";
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.lightbulb_outline, size: 20, color: Theme.of(ctx).colorScheme.secondary),
+                          Icon(
+                            Icons.lightbulb_outline,
+                            size: 20,
+                            color: Theme.of(ctx).colorScheme.secondary,
+                          ),
                           const SizedBox(width: 8),
                           const Text(
                             'What to expect',
-                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
                           ),
                         ],
                       ),
@@ -3556,7 +3825,9 @@ Just let me know how I can help!""";
                         'You are about to take a test on the concepts discussed in this session to assess your understanding.\n\nQuestions will be generated based on what we covered together.',
                         style: TextStyle(
                           fontSize: 13,
-                          color: Theme.of(ctx).textTheme.bodyMedium?.color?.withOpacity(0.8),
+                          color: Theme.of(
+                            ctx,
+                          ).textTheme.bodyMedium?.color?.withOpacity(0.8),
                           height: 1.4,
                         ),
                       ),
@@ -3574,12 +3845,19 @@ Just let me know how I can help!""";
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.emoji_events_outlined, size: 18, color: Colors.blue),
+                      const Icon(
+                        Icons.emoji_events_outlined,
+                        size: 18,
+                        color: Colors.blue,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Score ≥70% to mark this topic as mastered',
-                          style: TextStyle(fontSize: 12, color: Colors.blue.shade700),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.blue.shade700,
+                          ),
                         ),
                       ),
                     ],
@@ -3608,7 +3886,12 @@ Just let me know how I can help!""";
   }
 
   /// Start a topic-based test from tutor session content
-  void _startTopicTest(String topic, String subject, String questionType, int questionCount) async {
+  void _startTopicTest(
+    String topic,
+    String subject,
+    String questionType,
+    int questionCount,
+  ) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
@@ -3663,13 +3946,17 @@ Just let me know how I can help!""";
         if (mounted) Navigator.pop(context); // Close loading
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No study content found in this session')),
+            const SnackBar(
+              content: Text('No study content found in this session'),
+            ),
           );
         }
         return;
       }
 
-      debugPrint('[TutorTest] Extracted ${aiResponses.length} chars of AI content');
+      debugPrint(
+        '[TutorTest] Extracted ${aiResponses.length} chars of AI content',
+      );
 
       // 3. Generate summary and questions from AI content
       final ai = ExamAIService();
@@ -3697,9 +3984,9 @@ Just let me know how I can help!""";
       debugPrint('[TutorTest] Error: $e');
       if (mounted) Navigator.pop(context); // Close loading
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to generate test: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to generate test: $e')));
       }
     }
   }
@@ -3734,7 +4021,7 @@ class _WelcomeCardContentState extends State<_WelcomeCardContent> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+
     return GestureDetector(
       onTap: () => setState(() => _isExpanded = !_isExpanded),
       child: Column(
@@ -3744,7 +4031,9 @@ class _WelcomeCardContentState extends State<_WelcomeCardContent> {
             _welcomeText,
             style: theme.textTheme.bodyMedium,
             maxLines: _isExpanded ? null : 2,
-            overflow: _isExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
+            overflow: _isExpanded
+                ? TextOverflow.visible
+                : TextOverflow.ellipsis,
           ),
           if (!_isExpanded) ...[
             const SizedBox(height: 4),

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../screens/home/post_detail_page.dart';
+import '../../services/community_service.dart';
+import '../../models/moderation_report_model.dart';
+import '../common/report_reason_sheet.dart';
 
 class PostCard extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -11,6 +14,7 @@ class PostCard extends StatelessWidget {
   final String? currentUserId;
   final VoidCallback onLike;
   final VoidCallback onSave;
+  final VoidCallback? onTogglePin; // If provided, shows Pin option
 
   const PostCard({
     Key? key,
@@ -21,6 +25,7 @@ class PostCard extends StatelessWidget {
     required this.currentUserId,
     required this.onLike,
     required this.onSave,
+    this.onTogglePin,
   }) : super(key: key);
 
   @override
@@ -32,6 +37,8 @@ class PostCard extends StatelessWidget {
     final borderColor = isDark
         ? Colors.white.withOpacity(0.1)
         : Colors.grey.shade200;
+    final isPinned = data['isPinned'] == true;
+    final postType = data['postType'] ?? data['type'];
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -63,66 +70,135 @@ class PostCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Pinned Indicator
+              if (isPinned)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8.0),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.push_pin,
+                        size: 16,
+                        color: Theme.of(context).primaryColor,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Pinned',
+                        style: TextStyle(
+                          color: Theme.of(context).primaryColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
               // Author Row
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Fetch author's photo
-                  StreamBuilder<DocumentSnapshot>(
-                    stream: data['authorId'] != null
-                        ? FirebaseFirestore.instance
-                              .collection('users')
-                              .doc(data['authorId'])
-                              .snapshots()
-                        : null,
-                    builder: (context, snapshot) {
-                      final authorData =
-                          snapshot.data?.data() as Map<String, dynamic>?;
-                      final photoUrl = authorData?['photoUrl'] as String?;
-
-                      return CircleAvatar(
-                        radius: 20,
-                        backgroundColor: Colors.blue.shade100,
-                        backgroundImage: photoUrl != null
-                            ? NetworkImage(photoUrl)
-                            : null,
-                        child: photoUrl == null
-                            ? Text(
-                                initial,
-                                style: TextStyle(
-                                  color: Colors.blue.shade800,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              )
-                            : null,
-                      );
-                    },
-                  ),
-                  const SizedBox(width: 12),
+                  // Fetch author's data (photo & role)
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          authorName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                          ),
-                        ),
-                        Text(
-                          createdAt != null
-                              ? timeago.format(createdAt)
-                              : 'Just now',
-                          style: TextStyle(
-                            color: Colors.grey[600],
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
+                    child: StreamBuilder<DocumentSnapshot>(
+                      stream: data['authorId'] != null
+                          ? FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(data['authorId'])
+                                .snapshots()
+                          : null,
+                      builder: (context, snapshot) {
+                        final authorData =
+                            snapshot.data?.data() as Map<String, dynamic>?;
+                        final photoUrl = authorData?['photoUrl'] as String?;
+                        final role =
+                            authorData?['role'] as String? ??
+                            'student'; // Default to student
+                        final roleColor = _getRoleColor(role);
+
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 20,
+                              backgroundColor: Colors.blue.shade100,
+                              backgroundImage: photoUrl != null
+                                  ? NetworkImage(photoUrl)
+                                  : null,
+                              child: photoUrl == null
+                                  ? Text(
+                                      initial,
+                                      style: TextStyle(
+                                        color: Colors.blue.shade800,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          authorName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: roleColor.withOpacity(0.1),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          border: Border.all(
+                                            color: roleColor.withOpacity(0.5),
+                                            width: 0.5,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          role.toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: roleColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    createdAt != null
+                                        ? timeago.format(createdAt)
+                                        : 'Just now',
+                                    style: TextStyle(
+                                      color: Colors.grey[600],
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
-                  if (data['category'] != null)
+                  if (data['category'] != null &&
+                      data['category'].toString().toLowerCase() != 'motivation')
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -141,30 +217,74 @@ class PostCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_horiz),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onSelected: (value) {
+                      if (value == 'pin') onTogglePin?.call();
+                      if (value == 'report') _reportPost(context);
+                    },
+                    itemBuilder: (context) => [
+                      if (onTogglePin != null)
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Row(
+                            children: [
+                              Icon(
+                                isPinned
+                                    ? Icons.push_pin_outlined
+                                    : Icons.push_pin,
+                                size: 20,
+                                color: Colors.grey[700],
+                              ),
+                              const SizedBox(width: 8),
+                              Text(isPinned ? 'Unpin Post' : 'Pin Post'),
+                            ],
+                          ),
+                        ),
+                      PopupMenuItem(
+                        value: 'report',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.flag, size: 20, color: Colors.red),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Report',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
+
               const SizedBox(height: 12),
 
               // Content based on type
-              if (data['type'] == 'article') ...[
+              if (postType == 'article') ...[
                 Text(
                   data['articleTitle'] ?? 'Untitled',
                   style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800, // Bolder
+                    letterSpacing: 0.5,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12), // More space
               ],
 
-              if (data['type'] == 'poll')
+              if (postType == 'poll')
                 PollContent(
                   data: data,
                   postId: postId,
                   currentUserId: currentUserId,
                   postRef: postRef,
                 )
-              else if (data['type'] == 'quiz')
+              else if (postType == 'quiz')
                 QuizContent(
                   data: data,
                   postId: postId,
@@ -232,6 +352,64 @@ class PostCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Color _getRoleColor(String role) {
+    switch (role.toLowerCase()) {
+      case 'admin':
+        return Colors.red;
+      case 'mentor':
+        return Colors.purple;
+      case 'tutor':
+        return Colors.green;
+      default:
+        return Colors.blue;
+    }
+  }
+
+  void _reportPost(BuildContext context) {
+    if (currentUserId == null) return;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => ReportReasonSheet(
+        onSubmit: (reason, description) async {
+          Navigator.pop(context); // Close sheet
+          try {
+            final report = ModerationReport(
+              id: FirebaseFirestore.instance
+                  .collection('moderation_reports')
+                  .doc()
+                  .id,
+              reporterId: currentUserId!,
+              reportedId: postId,
+              reportedType: 'post',
+              reason: reason,
+              description: description,
+              status: 'pending',
+              createdAt: DateTime.now(),
+              contentSnapshot: data, // Save snapshot
+            );
+
+            await CommunityService().submitReport(report);
+
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Report submitted. Thank you.')),
+              );
+            }
+          } catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text('Failed to report: $e')));
+            }
+          }
+        },
       ),
     );
   }

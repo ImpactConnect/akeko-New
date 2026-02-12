@@ -6,9 +6,20 @@ import '../../models/community_hub_model.dart';
 import '../../services/community_service.dart';
 import '../../widgets/community/post_card.dart';
 import '../../widgets/community/create_post_sheet.dart';
-import '../../services/mentor_service.dart';
-import '../../models/mentor_model.dart';
+
 import '../mentorship/mentor_profile_screen.dart';
+import 'manage_hub_requests_screen.dart';
+import 'create_hub_screen.dart';
+import '../admin/admin_hub_members_screen.dart';
+import '../../models/hub_resource_model.dart';
+import '../../widgets/community/hub_resource_card.dart';
+import '../../widgets/community/upload_resource_sheet.dart';
+import '../../models/hub_event_model.dart';
+import '../../widgets/community/hub_event_card.dart';
+
+import '../../widgets/community/create_event_sheet.dart';
+import '../../models/moderation_report_model.dart';
+import '../../widgets/common/report_reason_sheet.dart';
 
 class HubDetailScreen extends StatefulWidget {
   final CommunityHub hub;
@@ -19,18 +30,26 @@ class HubDetailScreen extends StatefulWidget {
   State<HubDetailScreen> createState() => _HubDetailScreenState();
 }
 
+enum HubJoinStatus { notJoined, joined, pending }
+
 class _HubDetailScreenState extends State<HubDetailScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final MentorService _mentorService = MentorService();
-  final CommunityService _communityService = CommunityService(); // Use service
-  bool _isJoined = false;
-  bool _isLoading = true; // Add loading state
+
+  final CommunityService _communityService = CommunityService();
+  HubJoinStatus _joinStatus = HubJoinStatus.notJoined;
+  bool _isLoading = true;
+  String? _userRole;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) {
+        setState(() {}); // Rebuild FAB when tab changes settled
+      }
+    });
     _checkJoinStatus();
   }
 
@@ -41,9 +60,29 @@ class _HubDetailScreenState extends State<HubDetailScreen>
         user.uid,
         widget.hub.id,
       );
+
+      HubJoinStatus status = HubJoinStatus.notJoined;
+      if (joined) {
+        status = HubJoinStatus.joined;
+      } else if (widget.hub.isPrivate) {
+        // Check pending request
+        final hasPending = await _communityService.hasPendingRequest(
+          user.uid,
+          widget.hub.id,
+        );
+        if (hasPending) status = HubJoinStatus.pending;
+      }
+
+      // Check user role
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
       if (mounted) {
         setState(() {
-          _isJoined = joined;
+          _joinStatus = status;
+          _userRole = userDoc.data()?['role'];
           _isLoading = false;
         });
       }
@@ -70,36 +109,50 @@ class _HubDetailScreenState extends State<HubDetailScreen>
     setState(() => _isLoading = true);
 
     try {
-      if (_isJoined) {
+      if (_joinStatus == HubJoinStatus.joined) {
         await _communityService.leaveHub(user.uid, widget.hub.id);
         if (mounted) {
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(const SnackBar(content: Text('Left community hub')));
+          setState(() => _joinStatus = HubJoinStatus.notJoined);
         }
+      } else if (_joinStatus == HubJoinStatus.pending) {
+        // Cancel request? For now just show message or implement cancel
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Request is already pending.')),
+        );
       } else {
-        await _communityService.joinHub(user.uid, widget.hub.id);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Joined community hub!')),
-          );
+        // Not Joined
+        if (widget.hub.isPrivate) {
+          await _communityService.requestJoinHub(user.uid, widget.hub.id);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Request sent! Waiting for approval.'),
+              ),
+            );
+            setState(() => _joinStatus = HubJoinStatus.pending);
+          }
+        } else {
+          await _communityService.joinHub(user.uid, widget.hub.id);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Joined community hub!')),
+            );
+            setState(() => _joinStatus = HubJoinStatus.joined);
+          }
         }
-      }
-
-      if (mounted) {
-        setState(() {
-          _isJoined = !_isJoined;
-          _isLoading = false;
-        });
       }
     } catch (e) {
       debugPrint('Error toggling join: $e');
       if (mounted) {
-        setState(() => _isLoading = false);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Error: $e')));
       }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -168,11 +221,95 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                Text(
-                                  '${widget.hub.memberCount} members',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 14,
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Text(
+                                      '${widget.hub.memberCount} members',
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: () {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                AdminHubMembersScreen(
+                                                  hub: widget.hub,
+                                                  readOnly: !_canManageHub(),
+                                                ),
+                                          ),
+                                        );
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withOpacity(0.2),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'View Members',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            SizedBox(width: 4),
+                                            Icon(
+                                              Icons.arrow_forward_ios,
+                                              size: 10,
+                                              color: Colors.white,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.3),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: Colors.white.withOpacity(0.2),
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      Icon(
+                                        Icons.info_outline,
+                                        color: Colors.white70,
+                                        size: 16,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Please keep discussions relevant to the group.',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontStyle: FontStyle.italic,
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -185,13 +322,119 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                 ),
               ),
               actions: [
+                PopupMenuButton<String>(
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'edit':
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                CreateHubScreen(existingHub: widget.hub),
+                          ),
+                        );
+                        break;
+                      case 'members':
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                AdminHubMembersScreen(hub: widget.hub),
+                          ),
+                        );
+                        break;
+                      case 'requests':
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ManageHubRequestsScreen(
+                              hubId: widget.hub.id,
+                              hubName: widget.hub.name,
+                            ),
+                          ),
+                        );
+                        break;
+                      case 'report':
+                        _reportHub(context);
+                        break;
+                    }
+                  },
+                  itemBuilder: (BuildContext context) {
+                    final List<PopupMenuEntry<String>> items = [];
+
+                    if (_canManageHub()) {
+                      items.add(
+                        const PopupMenuItem<String>(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              Icon(Icons.edit, size: 20, color: Colors.grey),
+                              SizedBox(width: 8),
+                              Text('Edit Hub Details'),
+                            ],
+                          ),
+                        ),
+                      );
+                      items.add(
+                        const PopupMenuItem<String>(
+                          value: 'members',
+                          child: Row(
+                            children: [
+                              Icon(Icons.people, size: 20, color: Colors.grey),
+                              SizedBox(width: 8),
+                              Text('Manage Members'),
+                            ],
+                          ),
+                        ),
+                      );
+                      if (widget.hub.isPrivate) {
+                        items.add(
+                          const PopupMenuItem<String>(
+                            value: 'requests',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.person_add,
+                                  size: 20,
+                                  color: Colors.grey,
+                                ),
+                                SizedBox(width: 8),
+                                Text('Join Requests'),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+                    }
+
+                    items.add(
+                      const PopupMenuItem<String>(
+                        value: 'report',
+                        child: Row(
+                          children: [
+                            Icon(Icons.flag, size: 20, color: Colors.red),
+                            SizedBox(width: 8),
+                            Text(
+                              'Report Hub',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+
+                    return items;
+                  },
+                ),
                 Padding(
                   padding: const EdgeInsets.only(right: 16),
                   child: Center(
                     child: ElevatedButton(
-                      onPressed: _toggleJoin,
+                      onPressed: _joinStatus == HubJoinStatus.pending
+                          ? null
+                          : _toggleJoin,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _isJoined
+                        backgroundColor: _joinStatus == HubJoinStatus.joined
                             ? Colors.grey[800]
                             : theme.primaryColor,
                         foregroundColor: Colors.white,
@@ -210,7 +453,7 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                                 color: Colors.white,
                               ),
                             )
-                          : Text(_isJoined ? 'Joined' : 'Join'),
+                          : Text(_getJoinButtonText()),
                     ),
                   ),
                 ),
@@ -223,8 +466,7 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                   controller: _tabController,
                   labelColor: theme.primaryColor,
                   unselectedLabelColor: Colors.grey,
-                  indicatorColor: theme
-                      .primaryColor, // Ensure this property exists on TabBar
+                  indicatorColor: theme.primaryColor,
                   tabs: const [
                     Tab(text: 'Feed'),
                     Tab(text: 'Resources'),
@@ -237,22 +479,77 @@ class _HubDetailScreenState extends State<HubDetailScreen>
             ),
           ];
         },
-        body: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildFeedTab(context),
-            _buildResourcesTab(context),
-            _buildMentorsTab(context),
-            _buildEventsTab(context),
-          ],
-        ),
+        body: _shouldShowContent()
+            ? TabBarView(
+                controller: _tabController,
+                children: [
+                  _buildFeedTab(context),
+                  _buildResourcesTab(context),
+                  _buildMentorsTab(context),
+                  _buildEventsTab(context),
+                ],
+              )
+            : _buildPrivateHubView(),
       ),
-      floatingActionButton: _tabController.index == 0 && _isJoined
+
+      floatingActionButton:
+          _tabController.index == 0 && _joinStatus == HubJoinStatus.joined
           ? FloatingActionButton(
               onPressed: () => _showCreatePostSheet(context),
               child: const Icon(Icons.add),
             )
           : null,
+    );
+  }
+
+  bool _canManageHub() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+    // Admin, Creator, or Hub Admin/Mentor
+    // Allow joined mentors to manage resources and members
+    if (_userRole == 'admin' || widget.hub.creatorId == user.uid) return true;
+    if (_userRole == 'mentor' && _joinStatus == HubJoinStatus.joined)
+      return true;
+    return false;
+  }
+
+  String _getJoinButtonText() {
+    switch (_joinStatus) {
+      case HubJoinStatus.joined:
+        return 'Joined';
+      case HubJoinStatus.pending:
+        return 'Pending';
+      case HubJoinStatus.notJoined:
+        return widget.hub.isPrivate ? 'Request' : 'Join';
+    }
+  }
+
+  bool _shouldShowContent() {
+    if (!widget.hub.isPrivate) return true;
+    if (_joinStatus == HubJoinStatus.joined) return true;
+    // Also allow global admins to see content
+    if (_userRole == 'admin') return true;
+    return false;
+  }
+
+  Widget _buildPrivateHubView() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.lock_outline, size: 80, color: Colors.grey[400]),
+          const SizedBox(height: 16),
+          const Text(
+            'This Hub is Private',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Join or request access to view content.',
+            style: TextStyle(color: Colors.grey),
+          ),
+        ],
+      ),
     );
   }
 
@@ -273,11 +570,17 @@ class _HubDetailScreenState extends State<HubDetailScreen>
   }
 
   Widget _buildFeedTab(BuildContext context) {
+    // Note moved to header
     return StreamBuilder<QuerySnapshot>(
       stream: _communityService.getHubPostsStream(widget.hub.id),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
+        }
+
+        if (snapshot.hasError) {
+          debugPrint('❌ Hub Feed Error: ${snapshot.error}');
+          return Center(child: Text('Error loading posts: ${snapshot.error}'));
         }
 
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
@@ -291,7 +594,7 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                   'No discussions in ${widget.hub.name} yet.',
                   style: TextStyle(color: Colors.grey[600]),
                 ),
-                if (_isJoined)
+                if (_joinStatus == HubJoinStatus.joined)
                   TextButton.icon(
                     onPressed: () => _showCreatePostSheet(context),
                     icon: const Icon(Icons.add),
@@ -323,6 +626,37 @@ class _HubDetailScreenState extends State<HubDetailScreen>
               currentUserId: currentUserId,
               onLike: () => _handleLike(doc.reference, isLiked, currentUserId),
               onSave: () {}, // TODO: Implement save
+              onTogglePin:
+                  (_userRole == 'admin' ||
+                      _userRole == 'mentor' ||
+                      widget.hub.creatorId == currentUserId)
+                  ? () async {
+                      try {
+                        await _communityService.togglePinStatus(
+                          widget.hub.id,
+                          doc.id,
+                          data['isPinned'] == true,
+                        );
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                data['isPinned'] == true
+                                    ? 'Post unpinned'
+                                    : 'Post pinned to top',
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text('Error: $e')));
+                        }
+                      }
+                    }
+                  : null,
             );
           },
         );
@@ -353,14 +687,15 @@ class _HubDetailScreenState extends State<HubDetailScreen>
   }
 
   Widget _buildResourcesTab(BuildContext context) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _communityService.getHubResources(widget.hub.id),
+    return StreamBuilder<List<HubResource>>(
+      stream: _communityService.getHubResourcesStream(widget.hub.id),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
 
         final resources = snapshot.data ?? [];
+        final canManage = _canManageHub();
 
         if (resources.isEmpty) {
           return Center(
@@ -370,75 +705,99 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                 Icon(Icons.folder_off, size: 60, color: Colors.grey[400]),
                 const SizedBox(height: 16),
                 const Text('No resources available yet.'),
+                if (canManage) ...[
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => _showUploadResourceSheet(context),
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Upload Resource'),
+                  ),
+                ],
               ],
             ),
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: resources.length,
-          itemBuilder: (context, index) {
-            final res = resources[index];
-            return Card(
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: Colors.grey.withOpacity(0.2)),
+        return Stack(
+          children: [
+            ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+              itemCount: resources.length,
+              itemBuilder: (context, index) {
+                final resource = resources[index];
+                return HubResourceCard(
+                  resource: resource,
+                  canDelete: canManage,
+                  onDelete: () => _confirmDeleteResource(resource),
+                );
+              },
+            ),
+            if (canManage)
+              Positioned(
+                bottom: 16,
+                right: 16,
+                child: FloatingActionButton.extended(
+                  onPressed: () => _showUploadResourceSheet(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add Resource'),
+                ),
               ),
-              child: ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    _getResourceIcon(res['type']),
-                    color: Colors.blue,
-                  ),
-                ),
-                title: Text(
-                  res['title'] ?? 'Untitled',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  '${res['type']} • ${res['size'] ?? res['source']}',
-                ),
-                trailing: const Icon(
-                  Icons.download_rounded,
-                  color: Colors.grey,
-                ),
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Downloading resource...')),
-                  );
-                },
-              ),
-            );
-          },
+          ],
         );
       },
     );
   }
 
-  IconData _getResourceIcon(String? type) {
-    switch (type) {
-      case 'PDF':
-        return Icons.picture_as_pdf;
-      case 'Link':
-        return Icons.link;
-      case 'Video':
-        return Icons.play_circle_outline;
-      default:
-        return Icons.description;
+  void _showUploadResourceSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => UploadResourceSheet(hubId: widget.hub.id),
+    );
+  }
+
+  Future<void> _confirmDeleteResource(HubResource resource) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Resource'),
+        content: Text('Are you sure you want to delete "${resource.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      try {
+        await _communityService.deleteHubResource(widget.hub.id, resource);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Resource deleted')));
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+      }
     }
   }
 
   Widget _buildMentorsTab(BuildContext context) {
-    return FutureBuilder<List<MentorModel>>(
-      future: _mentorService.getMentorsByTopics(widget.hub.topics),
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _communityService.getHubMentorsStream(widget.hub.id),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
@@ -473,15 +832,20 @@ class _HubDetailScreenState extends State<HubDetailScreen>
               ),
               child: ListTile(
                 leading: CircleAvatar(
-                  child: Text(
-                    mentor.userId.isNotEmpty ? mentor.userId[0] : 'M',
-                  ), // Fallback if no name
+                  backgroundImage: mentor['photoUrl'] != null
+                      ? NetworkImage(mentor['photoUrl'])
+                      : null,
+                  child: mentor['photoUrl'] == null
+                      ? Text(
+                          (mentor['fullName'] as String).isNotEmpty
+                              ? (mentor['fullName'] as String)[0]
+                              : 'M',
+                        )
+                      : null,
                 ),
-                title: Text(
-                  'Mentor ${mentor.id.substring(0, 5)}',
-                ), // Use ID/Name
+                title: Text(mentor['fullName'] ?? 'Mentor'),
                 subtitle: Text(
-                  '${mentor.yearsExperience} years exp • ${mentor.expertise.take(2).join(", ")}',
+                  '${mentor['yearsExperience'] ?? 'N/A'} years exp • ${(mentor['expertise'] as List<dynamic>?)?.take(2).join(", ") ?? 'N/A'}',
                 ),
                 trailing: OutlinedButton(
                   onPressed: () {
@@ -490,8 +854,10 @@ class _HubDetailScreenState extends State<HubDetailScreen>
                       context,
                       MaterialPageRoute(
                         builder: (_) => MentorProfileScreen(
-                          mentorId: mentor.id,
-                          mentorData: mentor.toMap(),
+                          mentorId: mentor['userId'],
+                          // We pass minimal data, the profile screen should likely fetch full details
+                          // or we construct a map. Currently passing the map from stream.
+                          mentorData: mentor,
                         ),
                       ),
                     );
@@ -507,77 +873,158 @@ class _HubDetailScreenState extends State<HubDetailScreen>
   }
 
   Widget _buildEventsTab(BuildContext context) {
-    // MOCK DATA for Events
-    final events = [
-      {
-        'title': 'Weekly AMA Session',
-        'date': 'Fri, Oct 24 • 6:00 PM',
-        'attendees': '120',
-      },
-      {
-        'title': 'Portfolio Review',
-        'date': 'Sat, Oct 25 • 2:00 PM',
-        'attendees': '45',
-      },
-    ];
+    return StreamBuilder<List<HubEvent>>(
+      stream: _communityService.getHubEventsStream(widget.hub.id),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: events.length,
-      itemBuilder: (context, index) {
-        final event = events[index];
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: Colors.grey.withOpacity(0.2)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+        final events = snapshot.data ?? [];
+        final canManage = _canManageHub();
+
+        if (events.isEmpty) {
+          return Center(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  event['date']!.toUpperCase(),
-                  style: TextStyle(
-                    color: Theme.of(context).primaryColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                Icon(Icons.event_busy, size: 60, color: Colors.grey[400]),
+                const SizedBox(height: 16),
+                const Text('No upcoming events.'),
+                if (canManage) ...[
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => _showCreateEventSheet(context),
+                    icon: const Icon(Icons.event),
+                    label: const Text('Create Event'),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  event['title']!,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(Icons.people, size: 16, color: Colors.grey[600]),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${event['attendees']} attending',
-                      style: TextStyle(color: Colors.grey[600]),
-                    ),
-                    const Spacer(),
-                    ElevatedButton(
-                      onPressed: () {},
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(80, 36),
-                      ),
-                      child: const Text('RSVP'),
-                    ),
-                  ],
-                ),
+                ],
               ],
             ),
-          ),
+          );
+        }
+
+        return Stack(
+          children: [
+            ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+              itemCount: events.length,
+              itemBuilder: (context, index) {
+                final event = events[index];
+                return HubEventCard(
+                  event: event,
+                  canDelete: canManage,
+                  onDelete: () => _confirmDeleteEvent(event),
+                );
+              },
+            ),
+            if (canManage)
+              Positioned(
+                bottom: 16,
+                right: 16,
+                child: FloatingActionButton.extended(
+                  onPressed: () => _showCreateEventSheet(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create Event'),
+                ),
+              ),
+          ],
         );
       },
+    );
+  }
+
+  void _showCreateEventSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => CreateEventSheet(hubId: widget.hub.id),
+    );
+  }
+
+  Future<void> _confirmDeleteEvent(HubEvent event) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Event'),
+        content: Text('Are you sure you want to delete "${event.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      try {
+        await _communityService.deleteHubEvent(widget.hub.id, event.id);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Event deleted')));
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+      }
+    }
+  }
+
+  void _reportHub(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => ReportReasonSheet(
+        onSubmit: (reason, description) async {
+          Navigator.pop(context); // Close sheet
+
+          final user = FirebaseAuth.instance.currentUser;
+          if (user == null) return;
+
+          try {
+            final report = ModerationReport(
+              id: FirebaseFirestore.instance
+                  .collection('moderation_reports')
+                  .doc()
+                  .id,
+              reporterId: user.uid,
+              reportedId: widget.hub.id,
+              reportedType: 'hub',
+              reason: reason,
+              description: description,
+              status: 'pending',
+              createdAt: DateTime.now(),
+              contentSnapshot: widget.hub.toMap(),
+            );
+
+            await _communityService.submitReport(report);
+
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Report submitted. Thank you.')),
+              );
+            }
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text('Failed to report: $e')));
+            }
+          }
+        },
+      ),
     );
   }
 }

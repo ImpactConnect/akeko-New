@@ -54,7 +54,10 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                   ),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(Icons.school_outlined, color: theme.colorScheme.primary),
+                child: Icon(
+                  Icons.school_outlined,
+                  color: theme.colorScheme.primary,
+                ),
               ),
               const SizedBox(width: 14),
               const Expanded(
@@ -90,10 +93,17 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                   },
                   borderRadius: BorderRadius.circular(14),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 14,
+                      horizontal: 16,
+                    ),
                     child: Row(
                       children: [
-                        Icon(Icons.menu_book_outlined, color: Colors.white, size: 22),
+                        Icon(
+                          Icons.menu_book_outlined,
+                          color: Colors.white,
+                          size: 22,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -110,12 +120,19 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               SizedBox(height: 2),
                               Text(
                                 'Choose a subject and topic to study',
-                                style: TextStyle(color: Colors.white70, fontSize: 11),
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        Icon(Icons.arrow_forward_ios, color: Colors.white70, size: 16),
+                        Icon(
+                          Icons.arrow_forward_ios,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
                       ],
                     ),
                   ),
@@ -124,7 +141,9 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
               const SizedBox(height: 12),
               // Upload Notes button
               Material(
-                color: isDark ? const Color(0xFF2A2A3A) : const Color(0xFFF0F4FF),
+                color: isDark
+                    ? const Color(0xFF2A2A3A)
+                    : const Color(0xFFF0F4FF),
                 borderRadius: BorderRadius.circular(14),
                 child: InkWell(
                   onTap: () {
@@ -133,7 +152,10 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                   },
                   borderRadius: BorderRadius.circular(14),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 14,
+                      horizontal: 16,
+                    ),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
@@ -142,7 +164,11 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.upload_file_outlined, color: theme.colorScheme.primary, size: 22),
+                        Icon(
+                          Icons.upload_file_outlined,
+                          color: theme.colorScheme.primary,
+                          size: 22,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -160,14 +186,19 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               Text(
                                 'Study from your own materials',
                                 style: TextStyle(
-                                  color: theme.textTheme.bodySmall?.color?.withOpacity(0.6),
+                                  color: theme.textTheme.bodySmall?.color
+                                      ?.withOpacity(0.6),
                                   fontSize: 11,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        Icon(Icons.arrow_forward_ios, color: theme.colorScheme.primary.withOpacity(0.5), size: 16),
+                        Icon(
+                          Icons.arrow_forward_ios,
+                          color: theme.colorScheme.primary.withOpacity(0.5),
+                          size: 16,
+                        ),
                       ],
                     ),
                   ),
@@ -195,40 +226,66 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            color: isDark ? Colors.blueGrey.shade800 : Colors.blue.shade50,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Icon(Icons.smart_toy_outlined, size: 48),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
-                          'Meet Your Personal AI Tutor',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Ask any academic question, get step-by-step help and examples.',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+          // Hero Header with gradient
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.indigo, Colors.blue.shade600],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.indigo.withAlpha(60),
+                  blurRadius: 16,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(30),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.smart_toy_outlined,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Meet Your Personal AI Tutor',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Ask any academic question, get step-by-step help and examples.',
+                        style: TextStyle(
+                          color: Colors.white.withAlpha(200),
+                          fontSize: 13,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -306,20 +363,16 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                     final subtitle = ts == null
                         ? level
                         : '$level • ${ts.toLocal()}';
-                    
-                    
-                    
+
                     // Different icon for summary vs chat
-                    final icon = studyMode == 'summary' 
-                        ? Icons.auto_awesome_outlined 
+                    final icon = studyMode == 'summary'
+                        ? Icons.auto_awesome_outlined
                         : Icons.menu_book_outlined;
-                    
+
                     return Card(
                       margin: const EdgeInsets.only(bottom: 4),
                       child: ListTile(
-                        leading: CircleAvatar(
-                          child: Icon(icon),
-                        ),
+                        leading: CircleAvatar(child: Icon(icon)),
                         title: Text(
                           subject,
                           maxLines: 1,
@@ -331,7 +384,10 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         trailing: IconButton(
-                          icon: Icon(Icons.delete_outline, color: Colors.red.shade400),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: Colors.red.shade400,
+                          ),
                           onPressed: () async {
                             final confirmed = await showDialog<bool>(
                               context: context,
@@ -347,13 +403,15 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                   ),
                                   FilledButton(
                                     onPressed: () => Navigator.pop(ctx, true),
-                                    style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.red,
+                                    ),
                                     child: const Text('Delete'),
                                   ),
                                 ],
                               ),
                             );
-                            
+
                             if (confirmed == true) {
                               await _deleteSessionWithMessages(
                                 uid: user.uid,
@@ -361,7 +419,9 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               );
                               if (mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Session deleted')),
+                                  const SnackBar(
+                                    content: Text('Session deleted'),
+                                  ),
                                 );
                               }
                             }
@@ -558,7 +618,9 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                   return _subjects;
                 }
                 return _subjects.where((String option) {
-                  return option.toLowerCase().contains(textEditingValue.text.toLowerCase());
+                  return option.toLowerCase().contains(
+                    textEditingValue.text.toLowerCase(),
+                  );
                 });
               },
               onSelected: (String selection) {
@@ -573,10 +635,15 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                   child: Material(
                     elevation: 4.0,
                     shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+                      borderRadius: BorderRadius.vertical(
+                        bottom: Radius.circular(12),
+                      ),
                     ),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280, maxHeight: 250),
+                      constraints: const BoxConstraints(
+                        maxWidth: 280,
+                        maxHeight: 250,
+                      ),
                       child: ListView.builder(
                         padding: EdgeInsets.zero,
                         shrinkWrap: true,
@@ -595,31 +662,37 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                   ),
                 );
               },
-              fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
-                return TextField(
-                  controller: textEditingController,
-                  focusNode: focusNode,
-                  onChanged: (val) => _subjectController.text = val,
-                  decoration: InputDecoration(
-                    labelText: 'Subject',
-                    hintText: 'Type/Select subject',
-                    prefixIcon: const Icon(Icons.menu_book_outlined),
-                    suffixIcon: const Icon(Icons.arrow_drop_down),
-                    filled: true,
-                    fillColor: isDark
-                        ? const Color(0xFF1F1F1F)
-                        : const Color(0xFFF7F7F7),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: borderColor),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: borderColor),
-                    ),
-                  ),
-                );
-              },
+              fieldViewBuilder:
+                  (
+                    context,
+                    textEditingController,
+                    focusNode,
+                    onFieldSubmitted,
+                  ) {
+                    return TextField(
+                      controller: textEditingController,
+                      focusNode: focusNode,
+                      onChanged: (val) => _subjectController.text = val,
+                      decoration: InputDecoration(
+                        labelText: 'Subject',
+                        hintText: 'Type/Select subject',
+                        prefixIcon: const Icon(Icons.menu_book_outlined),
+                        suffixIcon: const Icon(Icons.arrow_drop_down),
+                        filled: true,
+                        fillColor: isDark
+                            ? const Color(0xFF1F1F1F)
+                            : const Color(0xFFF7F7F7),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: borderColor),
+                        ),
+                      ),
+                    );
+                  },
             ),
             const SizedBox(height: 12),
             TextField(

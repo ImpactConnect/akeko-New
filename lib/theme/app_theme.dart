@@ -113,7 +113,10 @@ class AppTheme {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.accentBlue,
-        side: BorderSide(color: AppColors.accentBlue.withOpacity(0.5), width: 1.5),
+        side: BorderSide(
+          color: AppColors.accentBlue.withValues(alpha: 0.5),
+          width: 1.5,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         textStyle: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w600),
@@ -125,25 +128,25 @@ class AppTheme {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: const BorderRadius.all(Radius.circular(12)),
-        borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: const BorderRadius.all(Radius.circular(12)),
-        borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
       ),
       focusedBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(Radius.circular(12)),
         borderSide: BorderSide(color: AppColors.accentBlue, width: 1.5),
       ),
-      hintStyle: TextStyle(color: Colors.white.withOpacity(0.4)),
-      labelStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
+      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
+      labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
     ),
     cardTheme: CardThemeData(
       color: AppColors.darkCardBg,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: Colors.white.withOpacity(0.08)),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
       ),
       margin: const EdgeInsets.all(8),
     ),
@@ -152,7 +155,7 @@ class AppTheme {
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.all(Radius.circular(20)),
-        side: BorderSide(color: Colors.white.withOpacity(0.1)),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
@@ -161,55 +164,56 @@ class AppTheme {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      modalBarrierColor: Colors.black.withOpacity(0.6),
+      modalBarrierColor: Colors.black.withValues(alpha: 0.6),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: AppColors.darkCardBg,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.white.withOpacity(0.1)),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
       ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.darkCardBg,
-      selectedColor: AppColors.accentBlue.withOpacity(0.3),
-      disabledColor: AppColors.darkCardBg.withOpacity(0.5),
+      selectedColor: AppColors.accentBlue.withValues(alpha: 0.3),
+      disabledColor: AppColors.darkCardBg.withValues(alpha: 0.5),
       labelStyle: GoogleFonts.inter(color: AppColors.white, fontSize: 13),
-      side: BorderSide(color: Colors.white.withOpacity(0.1)),
+      side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     listTileTheme: ListTileThemeData(
       tileColor: Colors.transparent,
-      iconColor: Colors.white.withOpacity(0.8),
+      iconColor: Colors.white.withValues(alpha: 0.8),
       textColor: AppColors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
     ),
     dividerTheme: DividerThemeData(
-      color: Colors.white.withOpacity(0.1),
+      color: Colors.white.withValues(alpha: 0.1),
       thickness: 1,
     ),
     sliderTheme: SliderThemeData(
       activeTrackColor: AppColors.accentBlue,
-      inactiveTrackColor: AppColors.accentBlue.withOpacity(0.2),
+      inactiveTrackColor: AppColors.accentBlue.withValues(alpha: 0.2),
       thumbColor: AppColors.accentBlue,
-      overlayColor: AppColors.accentBlue.withOpacity(0.1),
+      overlayColor: AppColors.accentBlue.withValues(alpha: 0.1),
       trackHeight: 4,
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) return AppColors.accentBlue;
-        return Colors.white.withOpacity(0.6);
+        return Colors.white.withValues(alpha: 0.6);
       }),
       trackColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) return AppColors.accentBlue.withOpacity(0.5);
-        return Colors.white.withOpacity(0.2);
+        if (states.contains(WidgetState.selected))
+          return AppColors.accentBlue.withValues(alpha: 0.5);
+        return Colors.white.withValues(alpha: 0.2);
       }),
     ),
     radioTheme: RadioThemeData(
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) return AppColors.accentBlue;
-        return Colors.white.withOpacity(0.6);
+        return Colors.white.withValues(alpha: 0.6);
       }),
     ),
     checkboxTheme: CheckboxThemeData(
@@ -218,7 +222,7 @@ class AppTheme {
         return Colors.transparent;
       }),
       checkColor: WidgetStateProperty.all(AppColors.white),
-      side: BorderSide(color: Colors.white.withOpacity(0.5)),
+      side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: AppColors.darkElevatedBg,
@@ -228,7 +232,7 @@ class AppTheme {
     ),
     tabBarTheme: TabBarThemeData(
       labelColor: AppColors.accentBlue,
-      unselectedLabelColor: Colors.white.withOpacity(0.6),
+      unselectedLabelColor: Colors.white.withValues(alpha: 0.6),
       indicatorColor: AppColors.accentBlue,
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(

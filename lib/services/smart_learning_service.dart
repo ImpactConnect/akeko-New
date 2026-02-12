@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:intl/intl.dart';
 import '../models/study_plan.dart';
 import '../models/study_task.dart';
+import '../utils/app_logger.dart';
 
 /// Service for managing Smart Learning Plans
 class SmartLearningService {
@@ -13,7 +14,7 @@ class SmartLearningService {
   final Map<String, DateTime> _cachedPlansTime = {};
   final Map<String, List<StudyTask>> _cachedTasks = {};
   final Map<String, DateTime> _cachedTasksTime = {};
-  
+
   // Cache duration
   static const Duration _cacheDuration = Duration(minutes: 5);
 
@@ -31,7 +32,7 @@ class SmartLearningService {
         return null;
       }
     }
-    
+
     final query = await _plansCollection
         .where('userId', isEqualTo: userId)
         .where('status', isEqualTo: 'active')
@@ -44,10 +45,13 @@ class SmartLearningService {
   }
 
   /// Get all plans for a user with caching
-  Future<List<StudyPlan>> getUserPlans(String userId, {bool forceRefresh = false}) async {
+  Future<List<StudyPlan>> getUserPlans(
+    String userId, {
+    bool forceRefresh = false,
+  }) async {
     // Use cache if available and fresh
-    if (!forceRefresh && 
-        _cachedPlans.containsKey(userId) && 
+    if (!forceRefresh &&
+        _cachedPlans.containsKey(userId) &&
         _cachedPlansTime[userId] != null &&
         DateTime.now().difference(_cachedPlansTime[userId]!) < _cacheDuration) {
       return _cachedPlans[userId]!;
@@ -57,14 +61,16 @@ class SmartLearningService {
         .where('userId', isEqualTo: userId)
         .get();
 
-    final plans = query.docs.map((doc) => StudyPlan.fromFirestore(doc)).toList();
+    final plans = query.docs
+        .map((doc) => StudyPlan.fromFirestore(doc))
+        .toList();
     // Sort client-side
     plans.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    
+
     // Update cache
     _cachedPlans[userId] = plans;
     _cachedPlansTime[userId] = DateTime.now();
-    
+
     return plans;
   }
 
@@ -124,7 +130,7 @@ class SmartLearningService {
 
     // Generate tasks for this week using user-selected activities
     await _generateWeeklyTasks(
-      plan, 
+      plan,
       dailyActivities: dailyActivities,
       activityConfigs: activityConfigs,
     );
@@ -147,7 +153,7 @@ class SmartLearningService {
   }) async {
     final now = DateTime.now();
     final planRef = _plansCollection.doc(planId);
-    
+
     // Update plan document
     await planRef.update({
       'examType': examType,
@@ -157,7 +163,7 @@ class SmartLearningService {
       'availableDays': availableDays,
       'preferredTime': preferredTime,
     });
-    
+
     // Delete PENDING tasks for this plan
     // SECURITY NOTE: Must include userId in query to satisfy security rules
     final pendingTasks = await _tasksCollection
@@ -165,21 +171,21 @@ class SmartLearningService {
         .where('userId', isEqualTo: userId)
         .where('status', isEqualTo: 'pending')
         .get();
-        
+
     final batch = _db.batch();
     for (final doc in pendingTasks.docs) {
       batch.delete(doc.reference);
     }
     await batch.commit();
-    
+
     // Fetch updated plan to get correct dates
     final doc = await planRef.get();
     final plan = StudyPlan.fromFirestore(doc);
-    
+
     // Generate new tasks for remaining days
     await _generateWeeklyTasks(
-      plan, 
-      dailyActivities: dailyActivities, 
+      plan,
+      dailyActivities: dailyActivities,
       activityConfigs: activityConfigs,
       regenerate: true,
     );
@@ -212,8 +218,16 @@ class SmartLearningService {
     final todayStart = DateTime(now.year, now.month, now.day);
 
     // Days of the week - used for fallback
-    const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    
+    const dayNames = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+
     // Calculate days until exam for intensity adjustment
     final daysUntilExam = plan.daysUntilExam ?? 30;
     final isExamSoon = daysUntilExam <= 14;
@@ -222,27 +236,29 @@ class SmartLearningService {
       final taskDate = plan.weekStart.add(Duration(days: dayIndex));
       final dateKey = DateFormat('yyyy-MM-dd').format(taskDate);
       final dayName = dayNames[taskDate.weekday - 1]; // weekday is 1-7
-      
+
       // Check for specific date availability first, then fallback to generic day name
-      final hoursAvailable = plan.availableDays[dateKey] ?? plan.availableDays[dayName] ?? 0;
-      
+      final hoursAvailable =
+          plan.availableDays[dateKey] ?? plan.availableDays[dayName] ?? 0;
+
       if (hoursAvailable == 0) continue; // Rest day
-      
+
       // If regenerating (updating plan), only create tasks for today and future
       // We don't want to create pending tasks in the past
       if (regenerate && taskDate.isBefore(todayStart)) {
         continue;
       }
-      
+
       final minutesAvailable = hoursAvailable * 60;
-      
+
       // Get activities for this day - check date specific then generic
-      final activitiesForDay = dailyActivities?[dateKey] ?? dailyActivities?[dayName] ?? [];
-      
+      final activitiesForDay =
+          dailyActivities?[dateKey] ?? dailyActivities?[dayName] ?? [];
+
       // Determine subjects for this day
       final subjectsForDay = _getSubjectsForDay(
-        dayIndex, 
-        plan.subjects, 
+        dayIndex,
+        plan.subjects,
         plan.prioritySubjects,
       );
 
@@ -253,10 +269,10 @@ class SmartLearningService {
       if (activitiesForDay.isNotEmpty) {
         for (final taskType in activitiesForDay) {
           if (remainingMinutes <= 0) break;
-          
+
           final subject = subjectsForDay[taskOrder % subjectsForDay.length];
           final duration = _getTaskDuration(taskType, remainingMinutes);
-          
+
           // Get config and metadata
           final configKey = '${dayName}_${taskType.name}';
           final config = activityConfigs?[configKey];
@@ -279,7 +295,7 @@ class SmartLearningService {
 
           batch.set(taskRef, task.toFirestore());
           tasks.add(task);
-          
+
           remainingMinutes -= duration;
           taskOrder++;
         }
@@ -307,7 +323,7 @@ class SmartLearningService {
 
           batch.set(taskRef, task.toFirestore());
           tasks.add(task);
-          
+
           remainingMinutes -= duration;
           taskOrder++;
         }
@@ -319,46 +335,54 @@ class SmartLearningService {
 
   /// Get subjects to study for a specific day
   List<String> _getSubjectsForDay(
-    int dayIndex, 
-    List<String> allSubjects, 
+    int dayIndex,
+    List<String> allSubjects,
     List<String> prioritySubjects,
   ) {
     if (allSubjects.isEmpty) return [];
-    
+
     // Rotate through subjects, prioritizing priority subjects
     final subjects = <String>[];
-    
+
     // Add a priority subject if available
     if (prioritySubjects.isNotEmpty) {
       final priorityIndex = dayIndex % prioritySubjects.length;
       subjects.add(prioritySubjects[priorityIndex]);
     }
-    
+
     // Add a regular subject
     final regularIndex = dayIndex % allSubjects.length;
     final regularSubject = allSubjects[regularIndex];
     if (!subjects.contains(regularSubject)) {
       subjects.add(regularSubject);
     }
-    
+
     return subjects;
   }
 
   /// Determine task type based on day and exam proximity
-  StudyTaskType _getTaskTypeForDay(int dayIndex, bool isExamSoon, int taskOrder) {
+  StudyTaskType _getTaskTypeForDay(
+    int dayIndex,
+    bool isExamSoon,
+    int taskOrder,
+  ) {
     // Saturday is always mock test day
     if (dayIndex == 5) return StudyTaskType.mockExam;
-    
+
     // Sunday is review day
     if (dayIndex == 6) return StudyTaskType.revision;
-    
+
     // If exam is soon, more practice
     if (isExamSoon) {
-      return taskOrder == 0 ? StudyTaskType.pastQuestions : StudyTaskType.revision;
+      return taskOrder == 0
+          ? StudyTaskType.pastQuestions
+          : StudyTaskType.revision;
     }
-    
+
     // Normal schedule: alternate between topic study and past questions
-    return taskOrder == 0 ? StudyTaskType.topicStudy : StudyTaskType.pastQuestions;
+    return taskOrder == 0
+        ? StudyTaskType.topicStudy
+        : StudyTaskType.pastQuestions;
   }
 
   /// Get appropriate duration for task type
@@ -367,10 +391,13 @@ class SmartLearningService {
   }
 
   /// Get today's tasks for a user
-  Future<List<StudyTask>> getTodaysTasks(String userId, {bool forceRefresh = false}) async {
+  Future<List<StudyTask>> getTodaysTasks(
+    String userId, {
+    bool forceRefresh = false,
+  }) async {
     // Check cache
-    if (!forceRefresh && 
-        _cachedTasks.containsKey(userId) && 
+    if (!forceRefresh &&
+        _cachedTasks.containsKey(userId) &&
         _cachedTasksTime[userId] != null &&
         DateTime.now().difference(_cachedTasksTime[userId]!) < _cacheDuration) {
       return _cachedTasks[userId]!;
@@ -387,9 +414,11 @@ class SmartLearningService {
         .orderBy('date')
         .orderBy('order')
         .get();
-        
-    final tasks = query.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
-    
+
+    final tasks = query.docs
+        .map((doc) => StudyTask.fromFirestore(doc))
+        .toList();
+
     // Update cache
     _cachedTasks[userId] = tasks;
     _cachedTasksTime[userId] = DateTime.now();
@@ -399,8 +428,8 @@ class SmartLearningService {
 
   /// Get tasks for a specific date range, optionally filtered by planId
   Future<List<StudyTask>> getTasksForDateRange(
-    String userId, 
-    DateTime start, 
+    String userId,
+    DateTime start,
     DateTime end, {
     String? planId,
   }) async {
@@ -408,15 +437,15 @@ class SmartLearningService {
         .where('userId', isEqualTo: userId)
         .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
         .where('date', isLessThanOrEqualTo: Timestamp.fromDate(end));
-    
+
     // Filter by planId if provided - ensures only tasks for this plan are shown
     if (planId != null) {
       query = query.where('planId', isEqualTo: planId);
     }
-    
+
     final result = await query.orderBy('date').orderBy('order').get();
     return result.docs.map((doc) => StudyTask.fromFirestore(doc)).toList();
-  }  
+  }
 
   /// Mark a task as completed
   Future<void> markTaskComplete({
@@ -433,15 +462,13 @@ class SmartLearningService {
       if (totalQuestions != null) 'totalQuestions': totalQuestions,
       if (sessionId != null) 'sessionId': sessionId,
     });
-    
+
     if (userId != null) invalidateCache(userId);
   }
 
   /// Skip a task
   Future<void> skipTask(String taskId, {String? userId}) async {
-    await _tasksCollection.doc(taskId).update({
-      'status': 'skipped',
-    });
+    await _tasksCollection.doc(taskId).update({'status': 'skipped'});
     if (userId != null) invalidateCache(userId);
   }
 
@@ -450,35 +477,43 @@ class SmartLearningService {
   final Map<String, DateTime> _cachedSummaryTime = {};
 
   /// Get weekly summary statistics
-  Future<Map<String, dynamic>> getWeeklySummary(String userId, {bool forceRefresh = false}) async {
+  Future<Map<String, dynamic>> getWeeklySummary(
+    String userId, {
+    bool forceRefresh = false,
+  }) async {
     // Check cache
-    if (!forceRefresh && 
-        _cachedSummary.containsKey(userId) && 
+    if (!forceRefresh &&
+        _cachedSummary.containsKey(userId) &&
         _cachedSummaryTime[userId] != null &&
-        DateTime.now().difference(_cachedSummaryTime[userId]!) < _cacheDuration) {
+        DateTime.now().difference(_cachedSummaryTime[userId]!) <
+            _cacheDuration) {
       return _cachedSummary[userId]!;
     }
 
     final plan = await getActivePlan(userId);
     if (plan == null) {
-      return {
-        'hasActivePlan': false,
-      };
+      return {'hasActivePlan': false};
     }
 
-    final tasks = await getTasksForDateRange(userId, plan.weekStart, plan.weekEnd);
-    
+    final tasks = await getTasksForDateRange(
+      userId,
+      plan.weekStart,
+      plan.weekEnd,
+    );
+
     final totalTasks = tasks.length;
     final completedTasks = tasks.where((t) => t.status == 'completed').length;
     final skippedTasks = tasks.where((t) => t.status == 'skipped').length;
     final pendingTasks = tasks.where((t) => t.status == 'pending').length;
-    
+
     // Calculate average score from practice/mock tasks
-    final scoredTasks = tasks.where((t) => t.score != null && t.totalQuestions != null);
+    final scoredTasks = tasks.where(
+      (t) => t.score != null && t.totalQuestions != null,
+    );
     double averageScore = 0;
     if (scoredTasks.isNotEmpty) {
       final totalPercentage = scoredTasks.fold<double>(
-        0, 
+        0,
         (sum, t) => sum + (t.score! / t.totalQuestions! * 100),
       );
       averageScore = totalPercentage / scoredTasks.length;
@@ -492,10 +527,15 @@ class SmartLearningService {
     // Get subject breakdown
     final subjectStats = <String, Map<String, int>>{};
     for (final task in tasks) {
-      subjectStats.putIfAbsent(task.subject, () => {'completed': 0, 'total': 0});
-      subjectStats[task.subject]!['total'] = (subjectStats[task.subject]!['total'] ?? 0) + 1;
+      subjectStats.putIfAbsent(
+        task.subject,
+        () => {'completed': 0, 'total': 0},
+      );
+      subjectStats[task.subject]!['total'] =
+          (subjectStats[task.subject]!['total'] ?? 0) + 1;
       if (task.status == 'completed') {
-        subjectStats[task.subject]!['completed'] = (subjectStats[task.subject]!['completed'] ?? 0) + 1;
+        subjectStats[task.subject]!['completed'] =
+            (subjectStats[task.subject]!['completed'] ?? 0) + 1;
       }
     }
 
@@ -508,7 +548,9 @@ class SmartLearningService {
       'completedTasks': completedTasks,
       'skippedTasks': skippedTasks,
       'pendingTasks': pendingTasks,
-      'completionRate': totalTasks > 0 ? (completedTasks / totalTasks * 100) : 0,
+      'completionRate': totalTasks > 0
+          ? (completedTasks / totalTasks * 100)
+          : 0,
       'averageScore': averageScore,
       'totalStudyMinutes': totalMinutes,
       'subjectStats': subjectStats,
@@ -533,9 +575,11 @@ class SmartLearningService {
     }
 
     final todaysTasks = await getTodaysTasks(userId);
-    final completedToday = todaysTasks.where((t) => t.status == 'completed').length;
+    final completedToday = todaysTasks
+        .where((t) => t.status == 'completed')
+        .length;
     final totalToday = todaysTasks.length;
-    
+
     // Get extended metrics for streak
     final metrics = await getExtendedMetrics(userId);
     final streak = metrics['currentStreak'] ?? 0;
@@ -556,7 +600,8 @@ class SmartLearningService {
       );
       nextTaskSubject = pendingTask.subject;
       nextTaskType = pendingTask.taskType;
-      message = 'Next up: ${pendingTask.taskTypeDisplay} - ${pendingTask.subject}';
+      message =
+          'Next up: ${pendingTask.taskTypeDisplay} - ${pendingTask.subject}';
     }
 
     return {
@@ -579,13 +624,13 @@ class SmartLearningService {
     final tasks = await _tasksCollection
         .where('planId', isEqualTo: planId)
         .get();
-    
+
     final batch = _db.batch();
     for (final doc in tasks.docs) {
       batch.delete(doc.reference);
     }
     batch.delete(_plansCollection.doc(planId));
-    
+
     await batch.commit();
   }
 
@@ -600,7 +645,7 @@ class SmartLearningService {
     final existingTasks = await _tasksCollection
         .where('planId', isEqualTo: planId)
         .get();
-    
+
     final batch = _db.batch();
     for (final doc in existingTasks.docs) {
       batch.delete(doc.reference);
@@ -618,7 +663,11 @@ class SmartLearningService {
       return {'hasActivePlan': false};
     }
 
-    final tasks = await getTasksForDateRange(userId, plan.weekStart, plan.weekEnd);
+    final tasks = await getTasksForDateRange(
+      userId,
+      plan.weekStart,
+      plan.weekEnd,
+    );
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
@@ -626,11 +675,11 @@ class SmartLearningService {
     final daysWithCompletedTasks = <int>{};
     final daysWithTasks = <int>{};
     final daysWithMissedTasks = <int>{};
-    
+
     for (final task in tasks) {
       final taskDay = task.date.difference(plan.weekStart).inDays;
       daysWithTasks.add(taskDay);
-      
+
       if (task.status == 'completed') {
         daysWithCompletedTasks.add(taskDay);
       } else if (task.date.isBefore(today) && task.status == 'pending') {
@@ -643,15 +692,18 @@ class SmartLearningService {
     for (int i = 6; i >= 0; i--) {
       final dayDate = plan.weekStart.add(Duration(days: i));
       if (dayDate.isAfter(today)) continue;
-      
-      final dayTasks = tasks.where((t) => 
-        t.date.year == dayDate.year &&
-        t.date.month == dayDate.month &&
-        t.date.day == dayDate.day
-      ).toList();
-      
+
+      final dayTasks = tasks
+          .where(
+            (t) =>
+                t.date.year == dayDate.year &&
+                t.date.month == dayDate.month &&
+                t.date.day == dayDate.day,
+          )
+          .toList();
+
       if (dayTasks.isEmpty) continue;
-      
+
       final allCompleted = dayTasks.every((t) => t.status == 'completed');
       if (allCompleted) {
         streak++;
@@ -663,13 +715,13 @@ class SmartLearningService {
     // Get subject-wise performance
     final subjectPerformance = <String, Map<String, dynamic>>{};
     for (final task in tasks.where((t) => t.score != null)) {
-      subjectPerformance.putIfAbsent(task.subject, () => {
-        'totalScore': 0,
-        'totalQuestions': 0,
-        'sessions': 0,
-      });
+      subjectPerformance.putIfAbsent(
+        task.subject,
+        () => {'totalScore': 0, 'totalQuestions': 0, 'sessions': 0},
+      );
       subjectPerformance[task.subject]!['totalScore'] += task.score!;
-      subjectPerformance[task.subject]!['totalQuestions'] += task.totalQuestions!;
+      subjectPerformance[task.subject]!['totalQuestions'] +=
+          task.totalQuestions!;
       subjectPerformance[task.subject]!['sessions']++;
     }
 
@@ -678,7 +730,8 @@ class SmartLearningService {
     for (final entry in subjectPerformance.entries) {
       final totalQ = entry.value['totalQuestions'] as int;
       if (totalQ > 0) {
-        subjectAverages[entry.key] = (entry.value['totalScore'] as int) / totalQ * 100;
+        subjectAverages[entry.key] =
+            (entry.value['totalScore'] as int) / totalQ * 100;
       }
     }
 
@@ -703,7 +756,9 @@ class SmartLearningService {
   }
 
   /// Get AI-powered study recommendations
-  Future<List<Map<String, String>>> getStudyRecommendations(String userId) async {
+  Future<List<Map<String, String>>> getStudyRecommendations(
+    String userId,
+  ) async {
     final metrics = await getExtendedMetrics(userId);
     if (metrics['hasActivePlan'] != true) return [];
 
@@ -727,7 +782,8 @@ class SmartLearningService {
       recommendations.add({
         'icon': '📅',
         'title': 'Catch Up Needed',
-        'description': 'You missed $daysMissed day${daysMissed > 1 ? 's' : ''}. Consider extra study this weekend.',
+        'description':
+            'You missed $daysMissed day${daysMissed > 1 ? 's' : ''}. Consider extra study this weekend.',
       });
     }
 
@@ -742,7 +798,8 @@ class SmartLearningService {
       recommendations.add({
         'icon': '💪',
         'title': 'Start Fresh Today',
-        'description': 'Every expert was once a beginner. Let\'s build a new streak!',
+        'description':
+            'Every expert was once a beginner. Let\'s build a new streak!',
       });
     }
 
@@ -751,7 +808,8 @@ class SmartLearningService {
       recommendations.add({
         'icon': '🎯',
         'title': 'Focus Area',
-        'description': 'Extra practice recommended: ${weakestSubjects.take(2).join(", ")}',
+        'description':
+            'Extra practice recommended: ${weakestSubjects.take(2).join(", ")}',
       });
     }
 
@@ -782,23 +840,26 @@ class SmartLearningService {
           .get();
 
       final weaknesses = <String>{};
-      
+
       for (final doc in query.docs) {
         final data = doc.data();
         if (data['analysis_result'] != null) {
           final analysis = data['analysis_result'] as Map<String, dynamic>;
           // adapt based on actual analysis structure
-          final areas = analysis['weak_areas'] ?? analysis['weaknesses'] ?? analysis['areas_to_improve'];
-          
+          final areas =
+              analysis['weak_areas'] ??
+              analysis['weaknesses'] ??
+              analysis['areas_to_improve'];
+
           if (areas is List) {
             weaknesses.addAll(areas.map((e) => e.toString()));
           }
         }
       }
-      
+
       return weaknesses.toList();
     } catch (e) {
-      print('Error fetching weakness areas: $e');
+      AppLogger.e('Error fetching weakness areas: $e', tag: 'SmartLearning');
       return [];
     }
   }
@@ -806,19 +867,36 @@ class SmartLearningService {
   // ==================== AI Features ====================
 
   /// Get AI-generated weekly insights for a study plan
-  Future<Map<String, dynamic>> getAIInsights(String userId, {String? planId}) async {
-    print('[SmartLearning] getAIInsights called - userId: $userId, planId: $planId');
+  Future<Map<String, dynamic>> getAIInsights(
+    String userId, {
+    String? planId,
+  }) async {
+    AppLogger.d(
+      'getAIInsights called - userId: $userId, planId: $planId',
+      tag: 'SmartLearning',
+    );
     try {
-      final func = FirebaseFunctions.instance.httpsCallable('generateStudyInsights');
-      print('[SmartLearning] Calling Cloud Function: generateStudyInsights');
+      final func = FirebaseFunctions.instance.httpsCallable(
+        'generateStudyInsights',
+      );
+      AppLogger.d(
+        'Calling Cloud Function: generateStudyInsights',
+        tag: 'SmartLearning',
+      );
       final result = await func.call({
         'userId': userId,
         if (planId != null) 'planId': planId,
       });
-      print('[SmartLearning] generateStudyInsights returned successfully');
-      
+      AppLogger.d(
+        'generateStudyInsights returned successfully',
+        tag: 'SmartLearning',
+      );
+
       final data = result.data;
-      print('[SmartLearning] Response data type: ${data.runtimeType}');
+      AppLogger.d(
+        'Response data type: ${data.runtimeType}',
+        tag: 'SmartLearning',
+      );
       if (data is Map<String, dynamic>) {
         return data;
       }
@@ -830,8 +908,8 @@ class SmartLearningService {
         'motivationScore': 5,
       };
     } catch (e, stackTrace) {
-      print('[SmartLearning] ERROR in getAIInsights: $e');
-      print('[SmartLearning] Stack trace: $stackTrace');
+      AppLogger.e('ERROR in getAIInsights: $e', tag: 'SmartLearning');
+      AppLogger.d('Stack trace: $stackTrace', tag: 'SmartLearning');
       return {
         'summary': 'AI insights unavailable. Check back later!',
         'strengths': [],
@@ -848,32 +926,46 @@ class SmartLearningService {
     try {
       final doc = await _plansCollection.doc(planId).get();
       if (!doc.exists) return null;
-      
+
       final data = doc.data() as Map<String, dynamic>?;
       if (data != null && data['lastInsights'] != null) {
         return Map<String, dynamic>.from(data['lastInsights']);
       }
       return null;
     } catch (e) {
-      print('Error getting cached insights: $e');
+      AppLogger.e('Error getting cached insights: $e', tag: 'SmartLearning');
       return null;
     }
   }
 
   /// Get AI-generated task recommendation for what to study next
   Future<Map<String, dynamic>> getRecommendation(String userId) async {
-    print('[SmartLearning] getRecommendation called - userId: $userId');
+    AppLogger.d(
+      'getRecommendation called - userId: $userId',
+      tag: 'SmartLearning',
+    );
     try {
-      final func = FirebaseFunctions.instance.httpsCallable('generateTaskRecommendation');
-      print('[SmartLearning] Calling Cloud Function: generateTaskRecommendation');
+      final func = FirebaseFunctions.instance.httpsCallable(
+        'generateTaskRecommendation',
+      );
+      AppLogger.d(
+        'Calling Cloud Function: generateTaskRecommendation',
+        tag: 'SmartLearning',
+      );
       final result = await func.call({
         'userId': userId,
         'context': 'home_screen',
       });
-      print('[SmartLearning] generateTaskRecommendation returned successfully');
-      
+      AppLogger.d(
+        'generateTaskRecommendation returned successfully',
+        tag: 'SmartLearning',
+      );
+
       final data = result.data;
-      print('[SmartLearning] Response data type: ${data.runtimeType}');
+      AppLogger.d(
+        'Response data type: ${data.runtimeType}',
+        tag: 'SmartLearning',
+      );
       if (data is Map<String, dynamic>) {
         return data;
       }
@@ -884,8 +976,8 @@ class SmartLearningService {
         'priority': 'medium',
       };
     } catch (e, stackTrace) {
-      print('[SmartLearning] ERROR in getRecommendation: $e');
-      print('[SmartLearning] Stack trace: $stackTrace');
+      AppLogger.e('ERROR in getRecommendation: $e', tag: 'SmartLearning');
+      AppLogger.d('Stack trace: $stackTrace', tag: 'SmartLearning');
       return {
         'recommendation': 'Focus on your pending tasks for today.',
         'suggestedTask': null,
@@ -901,14 +993,17 @@ class SmartLearningService {
     try {
       final doc = await _plansCollection.doc(planId).get();
       if (!doc.exists) return null;
-      
+
       final data = doc.data() as Map<String, dynamic>?;
       if (data != null && data['lastRecommendation'] != null) {
         return Map<String, dynamic>.from(data['lastRecommendation']);
       }
       return null;
     } catch (e) {
-      print('Error getting cached recommendation: $e');
+      AppLogger.e(
+        'Error getting cached recommendation: $e',
+        tag: 'SmartLearning',
+      );
       return null;
     }
   }
@@ -921,9 +1016,15 @@ class SmartLearningService {
 
   /// Get insights with smart caching - uses cache if fresh, otherwise regenerates
   /// Returns cached data immediately if available and fresh, else calls AI
-  Future<Map<String, dynamic>> getSmartInsights(String userId, String planId) async {
-    print('[SmartLearning] getSmartInsights called - checking cache first');
-    
+  Future<Map<String, dynamic>> getSmartInsights(
+    String userId,
+    String planId,
+  ) async {
+    AppLogger.d(
+      'getSmartInsights called - checking cache first',
+      tag: 'SmartLearning',
+    );
+
     try {
       // Check for cached insights
       final doc = await _plansCollection.doc(planId).get();
@@ -931,28 +1032,34 @@ class SmartLearningService {
         final data = doc.data() as Map<String, dynamic>?;
         final lastInsights = data?['lastInsights'];
         final lastInsightsAt = data?['lastInsightsGeneratedAt'];
-        
+
         if (lastInsights != null && lastInsightsAt != null) {
           final generatedAt = (lastInsightsAt as Timestamp).toDate();
           final age = DateTime.now().difference(generatedAt);
-          
+
           // If cache is fresh, return it
           if (age.inHours < _insightsCacheTTLHours) {
-            print('[SmartLearning] Using cached insights (age: ${age.inMinutes} min)');
+            AppLogger.d(
+              'Using cached insights (age: ${age.inMinutes} min)',
+              tag: 'SmartLearning',
+            );
             return Map<String, dynamic>.from(lastInsights);
           }
-          print('[SmartLearning] Cache stale (age: ${age.inHours}h), regenerating...');
+          AppLogger.d(
+            'Cache stale (age: ${age.inHours}h), regenerating...',
+            tag: 'SmartLearning',
+          );
         }
       }
-      
+
       // No cache or stale - generate new insights
       return await getAIInsights(userId, planId: planId);
     } catch (e) {
-      print('[SmartLearning] Error in getSmartInsights: $e');
+      AppLogger.e('Error in getSmartInsights: $e', tag: 'SmartLearning');
       // Try to return cached even if stale on error
       final cached = await getCachedInsights(planId);
       if (cached != null) {
-        print('[SmartLearning] Returning stale cache due to error');
+        AppLogger.d('Returning stale cache due to error', tag: 'SmartLearning');
         return cached;
       }
       return {
@@ -967,13 +1074,16 @@ class SmartLearningService {
 
   /// Get recommendation with smart caching - uses cache if fresh
   Future<Map<String, dynamic>> getSmartRecommendation(String userId) async {
-    print('[SmartLearning] getSmartRecommendation called - checking cache first');
-    
+    AppLogger.d(
+      'getSmartRecommendation called - checking cache first',
+      tag: 'SmartLearning',
+    );
+
     try {
       // Get active plan to check cache
       final plans = await getUserPlans(userId);
       final activePlans = plans.where((p) => p.status == 'active').toList();
-      
+
       if (activePlans.isNotEmpty) {
         final activePlan = activePlans.first;
         // Load plan document to get cached recommendation
@@ -982,21 +1092,27 @@ class SmartLearningService {
           final data = planDoc.data() as Map<String, dynamic>?;
           final lastRecommendation = data?['lastRecommendation'];
           final lastRecommendationAt = data?['lastRecommendationAt'];
-          
+
           if (lastRecommendation != null) {
             // Updated logic: Always use cached recommendation if available.
             // Changes are now pushed by backend triggers (onTaskUpdate, etc.)
-            print('[SmartLearning] Using cached recommendation (persisted)');
+            AppLogger.d(
+              'Using cached recommendation (persisted)',
+              tag: 'SmartLearning',
+            );
             return Map<String, dynamic>.from(lastRecommendation);
           }
         }
       }
-      
+
       // No recent cache - generate new recommendation
-      print('[SmartLearning] No cached recommendation found, generating new...');
+      AppLogger.d(
+        'No cached recommendation found, generating new...',
+        tag: 'SmartLearning',
+      );
       return await getRecommendation(userId);
     } catch (e) {
-      print('[SmartLearning] Error in getSmartRecommendation: $e');
+      AppLogger.e('Error in getSmartRecommendation: $e', tag: 'SmartLearning');
       return {
         'recommendation': 'Continue with your scheduled tasks.',
         'suggestedTask': null,
@@ -1007,21 +1123,26 @@ class SmartLearningService {
   }
 
   /// Force refresh insights (ignores cache)
-  Future<Map<String, dynamic>> refreshInsights(String userId, String planId) async {
-    print('[SmartLearning] Force refreshing insights');
+  Future<Map<String, dynamic>> refreshInsights(
+    String userId,
+    String planId,
+  ) async {
+    AppLogger.d('Force refreshing insights', tag: 'SmartLearning');
     return getAIInsights(userId, planId: planId);
   }
 
-  /// Force refresh recommendation (ignores cache)  
+  /// Force refresh recommendation (ignores cache)
   Future<Map<String, dynamic>> refreshRecommendation(String userId) async {
-    print('[SmartLearning] Force refreshing recommendation');
+    AppLogger.d('Force refreshing recommendation', tag: 'SmartLearning');
     return getRecommendation(userId);
   }
 
   /// Get study activity history for the heatmap (last 90 days)
   Future<Map<DateTime, int>> getStudyActivityHistory(String userId) async {
     final now = DateTime.now();
-    final startDate = now.subtract(const Duration(days: 366)); // Support up to 1 year
+    final startDate = now.subtract(
+      const Duration(days: 366),
+    ); // Support up to 1 year
     final activityMap = <DateTime, int>{};
 
     try {
@@ -1029,39 +1150,56 @@ class SmartLearningService {
       final tasksQuery = await _tasksCollection
           .where('userId', isEqualTo: userId)
           .where('status', isEqualTo: 'completed')
-          .where('completedAt', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate))
+          .where(
+            'completedAt',
+            isGreaterThanOrEqualTo: Timestamp.fromDate(startDate),
+          )
           .get();
 
       for (final doc in tasksQuery.docs) {
         final data = doc.data() as Map<String, dynamic>;
         final completedAt = (data['completedAt'] as Timestamp?)?.toDate();
         if (completedAt != null) {
-          final dateKey = DateTime(completedAt.year, completedAt.month, completedAt.day);
+          final dateKey = DateTime(
+            completedAt.year,
+            completedAt.month,
+            completedAt.day,
+          );
           activityMap[dateKey] = (activityMap[dateKey] ?? 0) + 1;
         }
       }
 
       // 2. Fetch completed exam prep sessions
-      final examsQuery = await _db.collection('exam_prep')
+      final examsQuery = await _db
+          .collection('exam_prep')
           .doc('sessions')
           .collection('items')
           .where('user_id', isEqualTo: userId)
-          .where('status', isEqualTo: 'completed') // Or check if completed_at exists
-          .where('last_updated', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate))
+          .where(
+            'status',
+            isEqualTo: 'completed',
+          ) // Or check if completed_at exists
+          .where(
+            'last_updated',
+            isGreaterThanOrEqualTo: Timestamp.fromDate(startDate),
+          )
           .get();
 
       for (final doc in examsQuery.docs) {
         final data = doc.data();
         final completedAt = (data['last_updated'] as Timestamp?)?.toDate();
         if (completedAt != null) {
-          final dateKey = DateTime(completedAt.year, completedAt.month, completedAt.day);
+          final dateKey = DateTime(
+            completedAt.year,
+            completedAt.month,
+            completedAt.day,
+          );
           // Exams count as 2 "points" of activity!
           activityMap[dateKey] = (activityMap[dateKey] ?? 0) + 2;
         }
       }
-
     } catch (e) {
-      print('Error fetching study activity: $e');
+      AppLogger.e('Error fetching study activity: $e', tag: 'SmartLearning');
     }
 
     return activityMap;

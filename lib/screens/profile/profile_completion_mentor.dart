@@ -182,11 +182,13 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
 
       // 2. If no draft, load from existing user profile (for editing)
       final userDoc = await UserService().fetchUser(uid);
-      
+
       // Check if userDoc has the mentor fields we need. If not, try mentor_applications.
       // A simple check is if 'fieldsOfExpertise' or 'expertise' exists.
-      bool hasMentorData = userDoc != null && 
-          (userDoc['fieldsOfExpertise'] != null || userDoc['expertise'] != null);
+      bool hasMentorData =
+          userDoc != null &&
+          (userDoc['fieldsOfExpertise'] != null ||
+              userDoc['expertise'] != null);
 
       Map<String, dynamic>? dataToLoad = userDoc;
 
@@ -208,30 +210,40 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           _nameController.text = dataToLoad!['fullName'] ?? '';
           _gender = dataToLoad['gender'];
           _dobController.text = dataToLoad['dateOfBirth'] ?? '';
-          _professionalBackgroundController.text = dataToLoad['professionalBackground'] ?? '';
-          
+          _professionalBackgroundController.text =
+              dataToLoad['professionalBackground'] ?? '';
+
           _qualification = dataToLoad['qualification'];
           _experienceRange = dataToLoad['yearsOfExperience'];
           _careerLevel = dataToLoad['careerLevel'];
           _selectedProfessionalField = dataToLoad['professionalField'];
-          _professionalBackgroundController.text = dataToLoad['professionalBackground'] ?? '';
-          
+          _professionalBackgroundController.text =
+              dataToLoad['professionalBackground'] ?? '';
+
           // Handle both flat and nested (if any) - application is flat
           if (dataToLoad['fieldsOfExpertise'] is List) {
-            _selectedExpertise.addAll((dataToLoad['fieldsOfExpertise'] as List).cast<String>());
+            _selectedExpertise.addAll(
+              (dataToLoad['fieldsOfExpertise'] as List).cast<String>(),
+            );
           }
           if (dataToLoad['mentorshipFocus'] is List) {
-            _selectedMentorshipFocus.addAll((dataToLoad['mentorshipFocus'] as List).cast<String>());
+            _selectedMentorshipFocus.addAll(
+              (dataToLoad['mentorshipFocus'] as List).cast<String>(),
+            );
           }
-          
+
           if (dataToLoad['availableDays'] is List) {
-            _availableDays.addAll((dataToLoad['availableDays'] as List).cast<String>());
+            _availableDays.addAll(
+              (dataToLoad['availableDays'] as List).cast<String>(),
+            );
           }
           _preferredTime = dataToLoad['preferredTime'];
           if (dataToLoad['communicationPreferences'] is List) {
-            _communicationModes.addAll((dataToLoad['communicationPreferences'] as List).cast<String>());
+            _communicationModes.addAll(
+              (dataToLoad['communicationPreferences'] as List).cast<String>(),
+            );
           }
-          
+
           _bioController.text = dataToLoad['bio'] ?? '';
           _achievementsController.text = dataToLoad['achievements'] ?? '';
           _linkedInController.text = dataToLoad['linkedInProfile'] ?? '';
@@ -253,7 +265,8 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
         _gender = basic['gender'];
         if (basic['dob'] != null) _dobController.text = basic['dob'];
         if (basic['professionalBackground'] != null) {
-          _professionalBackgroundController.text = basic['professionalBackground'];
+          _professionalBackgroundController.text =
+              basic['professionalBackground'];
         }
         _selectedProfessionalField = basic['professionalField'];
       }
@@ -268,7 +281,9 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           _selectedExpertise.addAll((exp['fields'] as List).cast<String>());
         }
         if (exp['focus'] != null) {
-          _selectedMentorshipFocus.addAll((exp['focus'] as List).cast<String>());
+          _selectedMentorshipFocus.addAll(
+            (exp['focus'] as List).cast<String>(),
+          );
         }
       }
 
@@ -280,7 +295,9 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
         }
         _preferredTime = avail['time'];
         if (avail['communication'] != null) {
-          _communicationModes.addAll((avail['communication'] as List).cast<String>());
+          _communicationModes.addAll(
+            (avail['communication'] as List).cast<String>(),
+          );
         }
       }
 
@@ -313,7 +330,8 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           'fullName': _nameController.text.trim(),
           'gender': _gender,
           'dob': _dobController.text,
-          'professionalBackground': _professionalBackgroundController.text.trim(),
+          'professionalBackground': _professionalBackgroundController.text
+              .trim(),
           'professionalField': _selectedProfessionalField,
         },
         'expertise': {
@@ -436,9 +454,9 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Not signed in')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Not signed in')));
       return;
     }
 
@@ -495,10 +513,12 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
           'gender': _gender,
           'dateOfBirth': _dobController.text,
           'qualification': _qualification,
-          'yearsOfExperience': _experienceRange, // Flat structure matches ProfilePage fallback
+          'yearsOfExperience':
+              _experienceRange, // Flat structure matches ProfilePage fallback
           'careerLevel': _careerLevel,
           'fieldsOfExpertise': expertise,
-          'professionalBackground': _professionalBackgroundController.text.trim(),
+          'professionalBackground': _professionalBackgroundController.text
+              .trim(),
           'professionalField': _selectedProfessionalField,
           'achievements': _achievementsController.text.trim(),
           'mentorshipFocus': _selectedMentorshipFocus.toList(),
@@ -525,7 +545,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
       await prefs.remove('profile_skipped');
 
       if (!mounted) return;
-      
+
       showDialog(
         context: context,
         barrierDismissible: false,
@@ -548,9 +568,9 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to submit: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to submit: $e')));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -623,7 +643,10 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
             items: const [
               DropdownMenuItem(value: 'Male', child: Text('Male')),
               DropdownMenuItem(value: 'Female', child: Text('Female')),
-              DropdownMenuItem(value: 'Other', child: Text('Prefer not to say')),
+              DropdownMenuItem(
+                value: 'Other',
+                child: Text('Prefer not to say'),
+              ),
             ],
             onChanged: (v) => setState(() => _gender = v),
           ),
@@ -673,10 +696,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Your Expertise',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          Text('Your Expertise', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 24),
           DropdownButtonFormField<String>(
             decoration: const InputDecoration(
@@ -785,10 +805,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Availability',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          Text('Availability', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 24),
           Text(
             'Available Days *',
@@ -894,13 +911,19 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
                       shape: BoxShape.circle,
                       color: Colors.grey.shade200,
                     ),
-                    child: Icon(Icons.person, size: 80, color: Colors.grey.shade400),
+                    child: Icon(
+                      Icons.person,
+                      size: 80,
+                      color: Colors.grey.shade400,
+                    ),
                   ),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: _pickImage,
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: Text(_profileImageFile != null ? 'Change Photo' : 'Add Photo'),
+                  label: Text(
+                    _profileImageFile != null ? 'Change Photo' : 'Add Photo',
+                  ),
                 ),
               ],
             ),
@@ -912,7 +935,8 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
             maxLines: 8,
             decoration: const InputDecoration(
               labelText: 'Bio *',
-              hintText: 'Tell us about yourself, your experience, and what you can offer as a mentor',
+              hintText:
+                  'Tell us about yourself, your experience, and what you can offer as a mentor',
               alignLabelWithHint: true,
             ),
           ),
@@ -986,8 +1010,8 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
                 _isSubmitting
                     ? 'Submitting...'
                     : _currentStep < _totalSteps - 1
-                        ? 'Next'
-                        : 'Submit Application',
+                    ? 'Next'
+                    : 'Submit Application',
               ),
             ),
           ),

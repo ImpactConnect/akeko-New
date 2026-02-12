@@ -14,7 +14,6 @@ import '../../widgets/dialogs/celebration_dialogs.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../utils/error_messages.dart';
 
-
 class ProfileCompletionStudent extends StatefulWidget {
   const ProfileCompletionStudent({super.key});
 
@@ -41,6 +40,8 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
   String? _gender;
   String? _country;
   File? _profileImageFile;
+  String?
+  _existingProfileImageUrl; // For displaying existing profile pic when editing
   String? _educationLevel;
   final Set<String> _careerInterests = {};
   DateTime? _dob;
@@ -120,12 +121,115 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     }
   }
 
+  void _loadFromUserDoc(Map<String, dynamic> userData) {
+    setState(() {
+      // Basic Info - load directly from flat structure
+      if (userData['fullName'] != null) {
+        _nameController.text = userData['fullName'].toString();
+        print('📝 Set fullName controller to: ${_nameController.text}');
+      }
+      if (userData['gender'] != null) {
+        _gender = userData['gender'].toString();
+        print('📝 Set _gender to: $_gender');
+      }
+      if (userData['country'] != null) {
+        _country = userData['country'].toString();
+        print('📝 Set _country to: $_country');
+      }
+      if (userData['state'] != null) {
+        _stateCityController.text = userData['state'].toString();
+        print('📝 Set state controller to: ${_stateCityController.text}');
+      }
+      // Date of birth - could be stored as 'dateOfBirth' or 'dob'
+      final dob = userData['dateOfBirth'] ?? userData['dob'];
+      if (dob != null) {
+        _dobController.text = dob.toString();
+        _parseDob(dob.toString());
+      }
+
+      // Education - load directly
+      if (userData['educationLevel'] != null) {
+        _educationLevel = userData['educationLevel'].toString();
+        print('📝 Set _educationLevel to: $_educationLevel');
+      }
+      if (userData['institution'] != null) {
+        _institutionController.text = userData['institution'].toString();
+        print(
+          '📝 Set institution controller to: ${_institutionController.text}',
+        );
+      }
+      if (userData['course'] != null) {
+        _courseController.text = userData['course'].toString();
+        print('📝 Set course controller to: ${_courseController.text}');
+      }
+
+      // Skills/Interests - load directly
+      final skills = userData['skills'];
+      if (skills is List) {
+        _careerInterests.clear();
+        _careerInterests.addAll(skills.map((e) => e.toString()));
+        print('📝 Set _careerInterests to: $_careerInterests');
+      }
+
+      // Bio
+      if (userData['bio'] != null) {
+        _bioController.text = userData['bio'].toString();
+      }
+
+      // Profile image URL
+      if (userData['profileImageUrl'] != null &&
+          (userData['profileImageUrl'] as String).isNotEmpty) {
+        _existingProfileImageUrl = userData['profileImageUrl'] as String;
+        print('📝 Set _existingProfileImageUrl to: $_existingProfileImageUrl');
+      } else if (userData['photoUrl'] != null &&
+          (userData['photoUrl'] as String).isNotEmpty) {
+        _existingProfileImageUrl = userData['photoUrl'] as String;
+        print(
+          '📝 Set _existingProfileImageUrl from photoUrl: $_existingProfileImageUrl',
+        );
+      }
+    });
+
+    print('📝 Form pre-filled with existing user data');
+    print(
+      '📝 Final state: _educationLevel=$_educationLevel, institution=${_institutionController.text}, course=${_courseController.text}',
+    );
+  }
+
   Future<void> _loadDraft() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
 
     try {
-      // First, try loading from draft
+      // First check if user has completed profile - if so, load from user doc, not draft
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+
+      final bool profileComplete =
+          userDoc.exists && (userDoc.data()?['profileCompleted'] == true);
+
+      if (profileComplete) {
+        // Profile is complete - load directly from user document (ignore stale drafts)
+        print('📝 Profile is marked complete - loading from user document');
+
+        // Delete any stale draft
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .collection('profile_draft')
+            .doc('student')
+            .delete()
+            .catchError((e) => print('📝 No draft to delete: $e'));
+
+        if (mounted) {
+          _loadFromUserDoc(userDoc.data()!);
+        }
+        return;
+      }
+
+      // Profile not complete - try loading from draft first (for incomplete flows)
       final draftDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
@@ -133,113 +237,88 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
           .doc('student')
           .get();
 
-      // If no draft exists, load from existing user document
-      Map<String, dynamic>? data = draftDoc.exists ? draftDoc.data() : null;
-      
-      if (data == null) {
-        // Load existing user data for editing
-        final userDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(uid)
-            .get();
-        
-        if (userDoc.exists) {
-          print('📝 Loading existing user data for editing');
-          final userData = userDoc.data()!;
-          
-          // Convert existing user data to draft format for the form
-          data = {};
-          
-          // Basic Info Step
-          if (userData['fullName'] != null || 
-              userData['gender'] != null || 
-              userData['country'] != null ||
-              userData['state'] != null ||
-              userData['dateOfBirth'] != null) {
-            data['basicInfo'] = {
-              'fullName': userData['fullName'],
-              'gender': userData['gender'],
-              'country': userData['country'],
-              'state': userData['state'],
-              'dob': userData['dateOfBirth'],
-            };
-          }
-          
-          // Education Step
-          if (userData['educationLevel'] != null ||
-              userData['institution'] != null ||
-              userData['course'] != null) {
-            data['education'] = {
-              'level': userData['educationLevel'],
-              'institution': userData['institution'],
-              'course': userData['course'],
-            };
-          }
-          
-          // Interests Step
-          if (userData['skills'] != null) {
-            data['interests'] = userData['skills'];
-          }
-          
-          // Photo
-          if (userData['photoUrl'] != null) {
-            // Can't pre-load image file, but URL is stored
-          }
-          
-          print('📝 Loaded existing data: ${data.keys.toList()}');
-        }
-      }
+      if (draftDoc.exists) {
+        // Load from draft document
+        final data = draftDoc.data()!;
+        if (mounted) {
+          setState(() {
+            _currentStep = data['step'] ?? 0;
 
-      if (data != null && mounted) {
-        setState(() {
-          _currentStep = data!['step'] ?? 0;
-          
-          // Load basic info
-          if (data['basicInfo'] != null) {
-            final basic = data['basicInfo'] as Map<String, dynamic>;
-            if (basic['fullName'] != null) _nameController.text = basic['fullName'];
-            _gender = basic['gender'];
-            _country = basic['country'];
-            if (basic['state'] != null) _stateCityController.text = basic['state'];
-            if (basic['dob'] != null) {
-              _dobController.text = basic['dob'];
-              // Parse date
-              final parts = basic['dob'].split('-');
-              if (parts.length == 3) {
-                _dob = DateTime( // Changed from _selectedDate to _dob
-                  int.parse(parts[0]),
-                  int.parse(parts[1]),
-                  int.parse(parts[2]),
+            // Load basic info from draft
+            if (data['basicInfo'] != null) {
+              final basic = data['basicInfo'] as Map<String, dynamic>;
+              if (basic['fullName'] != null)
+                _nameController.text = basic['fullName'];
+              _gender = basic['gender'];
+              _country = basic['country'];
+              if (basic['state'] != null)
+                _stateCityController.text = basic['state'];
+              if (basic['dob'] != null) {
+                _dobController.text = basic['dob'];
+                _parseDob(basic['dob']);
+              }
+            }
+
+            // Load education from draft
+            if (data['education'] != null) {
+              final edu = data['education'] as Map<String, dynamic>;
+              _educationLevel = edu['level'];
+              if (edu['institution'] != null)
+                _institutionController.text = edu['institution'];
+              if (edu['course'] != null) _courseController.text = edu['course'];
+            }
+
+            // Load interests from draft
+            if (data['interests'] != null) {
+              if (data['interests'] is Map) {
+                final interestsMap = data['interests'] as Map<String, dynamic>;
+                final career = interestsMap['career'];
+                if (career is List) {
+                  _careerInterests.clear();
+                  _careerInterests.addAll(career.map((e) => e.toString()));
+                }
+                if (interestsMap['bio'] != null) {
+                  _bioController.text = interestsMap['bio'];
+                }
+              } else if (data['interests'] is List) {
+                _careerInterests.clear();
+                _careerInterests.addAll(
+                  (data['interests'] as List).map((e) => e.toString()),
                 );
               }
             }
+          });
+
+          // Navigate to saved step
+          if (_currentStep > 0 && _currentStep < _totalSteps) {
+            _pageController.jumpToPage(_currentStep);
           }
-          
-          // Load education
-          if (data['education'] != null) {
-            final edu = data['education'] as Map<String, dynamic>;
-            _educationLevel = edu['level'];
-            if (edu['institution'] != null) _institutionController.text = edu['institution'];
-            if (edu['course'] != null) _courseController.text = edu['course'];
-          }
-          
-          // Load interests
-          if (data['interests'] != null) {
-            final interests = (data['interests'] as List).map((e) => e.toString()).toSet();
-            _careerInterests.clear();
-            _careerInterests.addAll(interests);
-          }
-        });
-        
-        // Navigate to saved step
-        if (_currentStep > 0 && _currentStep < _totalSteps) {
-          _pageController.jumpToPage(_currentStep);
         }
-        
-        print('📝 Form pre-filled with ${data['basicInfo'] != null ? "existing" : "draft"} data');
+        print('📝 Form pre-filled from draft');
+        return; // Exit early, draft loaded
+      }
+
+      // No draft exists and profile not complete - load from existing user document if exists
+      if (userDoc.exists && mounted) {
+        _loadFromUserDoc(userDoc.data()!);
       }
     } catch (e) {
-      print('Error loading draft: $e');
+      print('Error loading draft/user data: $e');
+    }
+  }
+
+  void _parseDob(String dobString) {
+    try {
+      final parts = dobString.split('-');
+      if (parts.length == 3) {
+        _dob = DateTime(
+          int.parse(parts[0]),
+          int.parse(parts[1]),
+          int.parse(parts[2]),
+        );
+      }
+    } catch (e) {
+      print('Error parsing DOB: $e');
     }
   }
 
@@ -373,7 +452,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
     final prefs = await SharedPreferences.getInstance();
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final email = prefs.getString('prefill_email');
-    
+
     if (uid == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -450,7 +529,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       }
 
       await UserService().upsertUser(uid: uid, data: data);
-      
+
       // Delete draft after successful submission
       await FirebaseFirestore.instance
           .collection('users')
@@ -458,19 +537,20 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
           .collection('profile_draft')
           .doc('student')
           .delete();
-      
+
       await prefs.setBool('profile_completed', true);
       await prefs.remove('profile_skipped');
-      
+
       if (!mounted) return;
-      
+
       // Show success dialog
       await showDialog(
         context: context,
         barrierDismissible: false,
         builder: (_) => SuccessDialog(
           title: 'Profile Complete!',
-          message: 'Welcome to Akeko! You can now explore all features and connect with mentors.',
+          message:
+              'Welcome to Akeko! You can now explore all features and connect with mentors.',
           onDismiss: () {
             Navigator.pushReplacementNamed(context, AppRoutes.home);
           },
@@ -486,9 +566,9 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to save profile: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to save profile: $e')));
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -615,10 +695,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Education',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          Text('Education', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(
             'Your academic background',
@@ -717,7 +794,8 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
             maxLines: 8,
             decoration: const InputDecoration(
               labelText: 'Bio',
-              hintText: 'Tell us about yourself, your goals, and aspirations...',
+              hintText:
+                  'Tell us about yourself, your goals, and aspirations...',
               alignLabelWithHint: true,
             ),
           ),
@@ -754,35 +832,38 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
                       fit: BoxFit.cover,
                     ),
                   )
+                else if (_existingProfileImageUrl != null &&
+                    _existingProfileImageUrl!.isNotEmpty)
+                  ClipOval(
+                    child: Image.network(
+                      _existingProfileImageUrl!,
+                      height: 200,
+                      width: 200,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _buildDefaultAvatar(),
+                    ),
+                  )
                 else
-                  Container(
-                    height: 200,
-                    width: 200,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.grey.shade200,
-                      border: Border.all(color: Colors.grey.shade400, width: 2),
-                    ),
-                    child: Icon(
-                      Icons.person,
-                      size: 100,
-                      color: Colors.grey.shade400,
-                    ),
-                  ),
+                  _buildDefaultAvatar(),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: _pickImage,
                   icon: const Icon(Icons.photo_library_outlined),
                   label: Text(
-                    _profileImageFile != null
+                    (_profileImageFile != null ||
+                            _existingProfileImageUrl != null)
                         ? 'Change Photo'
                         : 'Choose Photo',
                   ),
                 ),
-                if (_profileImageFile != null) ...[
+                if (_profileImageFile != null ||
+                    _existingProfileImageUrl != null) ...[
                   const SizedBox(height: 12),
                   TextButton.icon(
-                    onPressed: () => setState(() => _profileImageFile = null),
+                    onPressed: () => setState(() {
+                      _profileImageFile = null;
+                      _existingProfileImageUrl = null;
+                    }),
                     icon: const Icon(Icons.delete_outline, color: Colors.red),
                     label: const Text(
                       'Remove Photo',
@@ -795,6 +876,19 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildDefaultAvatar() {
+    return Container(
+      height: 200,
+      width: 200,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.grey.shade200,
+        border: Border.all(color: Colors.grey.shade400, width: 2),
+      ),
+      child: Icon(Icons.person, size: 100, color: Colors.grey.shade400),
     );
   }
 
@@ -843,8 +937,8 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
                 _isUploading
                     ? 'Uploading...'
                     : _currentStep < _totalSteps - 1
-                        ? 'Next'
-                        : 'Complete Profile',
+                    ? 'Next'
+                    : 'Complete Profile',
               ),
             ),
           ),

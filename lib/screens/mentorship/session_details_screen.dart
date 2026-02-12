@@ -27,14 +27,15 @@ class SessionDetailsScreen extends StatefulWidget {
   State<SessionDetailsScreen> createState() => _SessionDetailsScreenState();
 }
 
-class _SessionDetailsScreenState extends State<SessionDetailsScreen> with SingleTickerProviderStateMixin {
+class _SessionDetailsScreenState extends State<SessionDetailsScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final MentorshipSessionService _sessionService = MentorshipSessionService();
   final TextEditingController _agendaController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
   final TextEditingController _objectiveController = TextEditingController();
   final TextEditingController _actionItemController = TextEditingController();
-  
+
   List<String> _learningObjectives = [];
   bool _isEditing = false;
   bool _isSaving = false;
@@ -43,7 +44,10 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this); // Changed from 4 to 3
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+    ); // Changed from 4 to 3
     _agendaController.text = widget.session.agenda;
     _notesController.text = widget.session.sharedNotes;
     _learningObjectives = List.from(widget.session.learningObjectives);
@@ -61,10 +65,11 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
 
   bool get _canJoinCall {
     // Allow joining if scheduled or already in progress
-    if (widget.session.status != 'scheduled' && widget.session.status != 'in_progress') {
+    if (widget.session.status != 'scheduled' &&
+        widget.session.status != 'in_progress') {
       return false;
     }
-    
+
     // Check if session time has passed
     final sessionEndTime = widget.session.scheduledAt.add(
       Duration(minutes: widget.session.durationMinutes),
@@ -73,14 +78,10 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
   }
 
   Future<void> _joinVoiceCall() async {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => VoiceCallScreen(
-          session: widget.session,
-          otherUserName: widget.otherUserName,
-          isMentor: widget.isMentor,
-        ),
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Call feature coming soon'),
+        duration: Duration(seconds: 2),
       ),
     );
   }
@@ -91,7 +92,16 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: [
+          'pdf',
+          'doc',
+          'docx',
+          'xls',
+          'xlsx',
+          'jpg',
+          'jpeg',
+          'png',
+        ],
       );
 
       if (result == null) {
@@ -123,9 +133,9 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error sharing resource: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error sharing resource: $e')));
       }
     } finally {
       if (mounted) setState(() => _isUploadingResource = false);
@@ -136,7 +146,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
     setState(() => _isSaving = true);
     try {
       final currentUserId = FirebaseAuth.instance.currentUser!.uid;
-      
+
       await _sessionService.updateAgenda(
         sessionId: widget.session.id,
         agenda: _agendaController.text,
@@ -152,9 +162,9 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save agenda: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save agenda: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -165,7 +175,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
     setState(() => _isSaving = true);
     try {
       final currentUserId = FirebaseAuth.instance.currentUser!.uid;
-      
+
       await _sessionService.updateNotes(
         sessionId: widget.session.id,
         notes: _notesController.text,
@@ -179,9 +189,9 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save notes: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save notes: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -190,7 +200,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
 
   void _addObjective() {
     if (_objectiveController.text.trim().isEmpty) return;
-    
+
     setState(() {
       _learningObjectives.add(_objectiveController.text.trim());
       _objectiveController.clear();
@@ -206,27 +216,28 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
     final isScheduled = widget.session.status == 'scheduled';
     final isInProgress = widget.session.status == 'in_progress';
     final isCompleted = widget.session.status == 'completed';
-    
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.session.status == 'pending_approval' || widget.session.status == 'changes_requested'
-                ? 'Session Review'
-                : 'Session Details'
+              widget.session.status == 'pending_approval' ||
+                      widget.session.status == 'changes_requested'
+                  ? 'Session Review'
+                  : 'Session Details',
             ),
             Text(
               isScheduled
                   ? 'Scheduled'
                   : isInProgress
-                      ? 'In Progress'
-                      : widget.session.status == 'pending_approval'
-                        ? 'Pending Approval'
-                        : widget.session.status == 'changes_requested'
-                          ? 'Changes Requested'
-                          : 'Completed',
+                  ? 'In Progress'
+                  : widget.session.status == 'pending_approval'
+                  ? 'Pending Approval'
+                  : widget.session.status == 'changes_requested'
+                  ? 'Changes Requested'
+                  : 'Completed',
               style: TextStyle(
                 fontSize: 12,
                 color: isCompleted ? Colors.grey : Colors.white70,
@@ -252,8 +263,13 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        widget.session.goal.isNotEmpty ? widget.session.goal : 'No goal set',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        widget.session.goal.isNotEmpty
+                            ? widget.session.goal
+                            : 'No goal set',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
                   ],
@@ -261,10 +277,16 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
+                    Icon(
+                      Icons.calendar_today,
+                      size: 16,
+                      color: Colors.grey[600],
+                    ),
                     const SizedBox(width: 4),
                     Text(
-                      DateFormat('MMM dd, yyyy • HH:mm').format(widget.session.scheduledAt),
+                      DateFormat(
+                        'MMM dd, yyyy • HH:mm',
+                      ).format(widget.session.scheduledAt),
                       style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                     ),
                     const SizedBox(width: 16),
@@ -334,13 +356,18 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                             size: 20,
                           ),
                           label: Text(
-                            _canJoinCall 
-                              ? (isInProgress ? 'Join Call' : 'Start Call')
-                              : 'Session Ended',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            _canJoinCall
+                                ? (isInProgress ? 'Join Call' : 'Start Call')
+                                : 'Session Ended',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _canJoinCall ? Colors.green : Colors.grey,
+                            backgroundColor: _canJoinCall
+                                ? Colors.green
+                                : Colors.grey,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
@@ -360,7 +387,9 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                                 builder: (_) => MentorshipChatScreen(
                                   mentorshipId: widget.session.mentorshipId,
                                   otherUserName: widget.otherUserName,
-                                  otherUserId: widget.isMentor ? widget.session.studentId : widget.session.mentorId,
+                                  otherUserId: widget.isMentor
+                                      ? widget.session.studentId
+                                      : widget.session.mentorId,
                                 ),
                               ),
                             );
@@ -378,7 +407,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                       ),
                     ],
                   ),
-                  
+
                   const SizedBox(height: 12),
 
                   // Bottom buttons row - only for mentors
@@ -403,11 +432,15 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                             flex: 2,
                             child: ElevatedButton(
                               onPressed: () async {
-                                await MentorshipSessionService().startSession(widget.session.id);
+                                await MentorshipSessionService().startSession(
+                                  widget.session.id,
+                                );
                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.deepPurple,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
                               ),
                               child: const Text('Mark In Progress'),
                             ),
@@ -422,7 +455,9 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.green,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
                               ),
                               child: const Text('Mark Complete'),
                             ),
@@ -476,8 +511,8 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
             )
           else
             Text(
-              _agendaController.text.isEmpty 
-                  ? 'No agenda set yet' 
+              _agendaController.text.isEmpty
+                  ? 'No agenda set yet'
                   : _agendaController.text,
               style: const TextStyle(fontSize: 16),
             ),
@@ -515,7 +550,10 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
 
           ..._learningObjectives.asMap().entries.map((entry) {
             return ListTile(
-              leading: const Icon(Icons.check_circle_outline, color: Colors.green),
+              leading: const Icon(
+                Icons.check_circle_outline,
+                color: Colors.green,
+              ),
               title: Text(entry.value),
               trailing: _isEditing
                   ? IconButton(
@@ -605,7 +643,10 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.upload_file, size: 18),
                 label: Text(_isUploadingResource ? 'Uploading...' : 'Share'),
@@ -623,15 +664,24 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.cloud_upload, size: 64, color: Colors.grey[300]),
+                      Icon(
+                        Icons.cloud_upload,
+                        size: 64,
+                        color: Colors.grey[300],
+                      ),
                       const SizedBox(height: 16),
-                      Text('No resources shared yet', style: TextStyle(color: Colors.grey[500])),
+                      Text(
+                        'No resources shared yet',
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
                       const SizedBox(height: 8),
                       ElevatedButton.icon(
                         onPressed: _shareResource,
                         icon: const Icon(Icons.add),
                         label: const Text('Share First Resource'),
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.deepPurple,
+                        ),
                       ),
                     ],
                   ),
@@ -641,30 +691,45 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                   itemCount: widget.session.resourceUrls.length,
                   itemBuilder: (context, index) {
                     final url = widget.session.resourceUrls[index];
-                    final fileName = url.split('/').last.split('_').skip(1).join('_');
+                    final fileName = url
+                        .split('/')
+                        .last
+                        .split('_')
+                        .skip(1)
+                        .join('_');
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: ListTile(
-                        leading: const Icon(Icons.insert_drive_file, color: Colors.deepPurple),
+                        leading: const Icon(
+                          Icons.insert_drive_file,
+                          color: Colors.deepPurple,
+                        ),
                         title: Text(Uri.decodeComponent(fileName)),
                         trailing: const Icon(Icons.download),
                         onTap: () async {
                           try {
                             final uri = Uri.parse(url);
                             if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
                             } else {
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Could not open resource')),
+                                  const SnackBar(
+                                    content: Text('Could not open resource'),
+                                  ),
                                 );
                               }
                             }
                           } catch (e) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Error opening resource: $e')),
+                                SnackBar(
+                                  content: Text('Error opening resource: $e'),
+                                ),
                               );
                             }
                           }
@@ -696,7 +761,11 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.check_circle_outline, size: 64, color: Colors.grey),
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 64,
+                            color: Colors.grey,
+                          ),
                           SizedBox(height: 16),
                           Text(
                             'No action items yet',
@@ -714,7 +783,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                       },
                     ),
             ),
-            
+
             // Add Action Item Button
             Padding(
               padding: const EdgeInsets.all(16.0),
@@ -754,8 +823,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (item.description.isNotEmpty)
-              Text(item.description),
+            if (item.description.isNotEmpty) Text(item.description),
             const SizedBox(height: 4),
             Row(
               children: [
@@ -819,7 +887,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
           ElevatedButton(
             onPressed: () async {
               if (_actionItemController.text.trim().isEmpty) return;
-              
+
               try {
                 await _sessionService.createActionItem(
                   sessionId: widget.session.id,
@@ -828,7 +896,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> with Single
                   assignedTo: 'student', // Default to student
                   createdBy: FirebaseAuth.instance.currentUser!.uid,
                 );
-                
+
                 _actionItemController.clear();
                 if (context.mounted) Navigator.pop(context);
               } catch (e) {

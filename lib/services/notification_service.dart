@@ -15,7 +15,9 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 /// Handle background notification actions (must be top-level function)
 @pragma('vm:entry-point')
 void notificationTapBackground(NotificationResponse notificationResponse) {
-  debugPrint('[NotificationService] Background action: ${notificationResponse.payload}');
+  debugPrint(
+    '[NotificationService] Background action: ${notificationResponse.payload}',
+  );
   // Background handling - navigation will happen when app opens
 }
 
@@ -25,14 +27,15 @@ class NotificationService {
   NotificationService._internal();
 
   final FirebaseMessaging _fcm = FirebaseMessaging.instance;
-  final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
-  
+  final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+
   // Prevent multiple initializations
   bool _isInitialized = false;
-  
+
   // Track processed message IDs to prevent duplicate display
   final Set<String> _processedMessageIds = {};
-  
+
   // Store context for navigation
   BuildContext? _context;
 
@@ -44,9 +47,9 @@ class NotificationService {
       _context = context; // Update context
       return;
     }
-    
+
     _context = context;
-    
+
     // 1. Request FCM Permission
     NotificationSettings settings = await _fcm.requestPermission(
       alert: true,
@@ -57,10 +60,10 @@ class NotificationService {
 
     if (settings.authorizationStatus == AuthorizationStatus.authorized) {
       debugPrint('[NotificationService] User granted permission');
-      
+
       // 2. Initialize Local Notifications with action support
       await _initializeLocalNotifications();
-      
+
       // 3. Get FCM Token
       String? token = await _fcm.getToken();
       if (token != null) {
@@ -85,13 +88,15 @@ class NotificationService {
       // 7. Check if app was opened from terminated state
       RemoteMessage? initialMessage = await _fcm.getInitialMessage();
       if (initialMessage != null) {
-        debugPrint('[NotificationService] App opened from terminated via notification');
+        debugPrint(
+          '[NotificationService] App opened from terminated via notification',
+        );
         // Delay to ensure navigation context is ready
         Future.delayed(const Duration(milliseconds: 500), () {
           _handleMessageNavigation(initialMessage.data);
         });
       }
-      
+
       _isInitialized = true;
       debugPrint('[NotificationService] Initialization complete');
     } else {
@@ -102,8 +107,8 @@ class NotificationService {
   /// Initialize flutter_local_notifications with action buttons
   Future<void> _initializeLocalNotifications() async {
     // Android settings
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-    
+    const androidSettings = AndroidInitializationSettings('notification_icon');
+
     // iOS/macOS settings
     const darwinSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
@@ -132,7 +137,9 @@ class NotificationService {
     );
 
     await _localNotifications
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.createNotificationChannel(androidChannel);
 
     debugPrint('[NotificationService] Local notifications initialized');
@@ -140,9 +147,13 @@ class NotificationService {
 
   /// Handle notification tap (foreground action)
   void _onNotificationTap(NotificationResponse response) {
-    debugPrint('[NotificationService] Notification tapped: ${response.payload}');
-    debugPrint('[NotificationService] Notification action: ${response.actionId}');
-    
+    debugPrint(
+      '[NotificationService] Notification tapped: ${response.payload}',
+    );
+    debugPrint(
+      '[NotificationService] Notification action: ${response.actionId}',
+    );
+
     if (response.payload != null && response.payload!.isNotEmpty) {
       try {
         final data = jsonDecode(response.payload!) as Map<String, dynamic>;
@@ -164,16 +175,22 @@ class NotificationService {
     debugPrint('[NotificationService] _showLocalNotification called');
     debugPrint('[NotificationService] Raw data: $data');
     debugPrint('[NotificationService] Message ID: ${message.messageId}');
-    debugPrint('[NotificationService] Has notification payload: ${notification != null}');
+    debugPrint(
+      '[NotificationService] Has notification payload: ${notification != null}',
+    );
 
     // Deduplicate: Skip if we've already processed this message
-    final messageId = message.messageId ?? '${data['title']}_${data['body']}_${DateTime.now().millisecondsSinceEpoch ~/ 1000}';
+    final messageId =
+        message.messageId ??
+        '${data['title']}_${data['body']}_${DateTime.now().millisecondsSinceEpoch ~/ 1000}';
     if (_processedMessageIds.contains(messageId)) {
-      debugPrint('[NotificationService] Duplicate message detected, skipping: $messageId');
+      debugPrint(
+        '[NotificationService] Duplicate message detected, skipping: $messageId',
+      );
       return;
     }
     _processedMessageIds.add(messageId);
-    
+
     // Clean up old message IDs to prevent memory leak (keep last 100)
     if (_processedMessageIds.length > 100) {
       _processedMessageIds.remove(_processedMessageIds.first);
@@ -185,7 +202,8 @@ class NotificationService {
     final body = notification?.body ?? data['body'] ?? '';
     final route = data['route'] as String? ?? '';
     final actionLabel = data['actionLabel'] as String?;
-    final imageUrl = data['imageUrl'] as String? ?? notification?.android?.imageUrl;
+    final imageUrl =
+        data['imageUrl'] as String? ?? notification?.android?.imageUrl;
 
     debugPrint('[NotificationService] Title: "$title"');
     debugPrint('[NotificationService] Body: "$body"');
@@ -201,7 +219,7 @@ class NotificationService {
 
     // Build notification details with action button
     BigPictureStyleInformation? bigPictureStyle;
-    
+
     // Download and display image if URL is provided
     if (imageUrl != null && imageUrl.isNotEmpty) {
       try {
@@ -215,9 +233,13 @@ class NotificationService {
             summaryText: body,
             hideExpandedLargeIcon: true,
           );
-          debugPrint('[NotificationService] Image downloaded successfully (${imageBytes.length} bytes)');
+          debugPrint(
+            '[NotificationService] Image downloaded successfully (${imageBytes.length} bytes)',
+          );
         } else {
-          debugPrint('[NotificationService] Failed to download image: ${response.statusCode}');
+          debugPrint(
+            '[NotificationService] Failed to download image: ${response.statusCode}',
+          );
         }
       } catch (e) {
         debugPrint('[NotificationService] Error downloading image: $e');
@@ -232,7 +254,8 @@ class NotificationService {
       priority: Priority.high,
       showWhen: true,
       // Action buttons - only if we have both actionLabel and route
-      actions: (actionLabel != null && actionLabel.isNotEmpty && route.isNotEmpty)
+      actions:
+          (actionLabel != null && actionLabel.isNotEmpty && route.isNotEmpty)
           ? [
               AndroidNotificationAction(
                 'action_view',
@@ -282,8 +305,10 @@ class NotificationService {
     debugPrint('[NotificationService] Navigating: type=$type, route=$route');
 
     // Use navigator key for global navigation
-    final navigator = navigatorKey.currentState ?? (_context != null ? Navigator.of(_context!) : null);
-    
+    final navigator =
+        navigatorKey.currentState ??
+        (_context != null ? Navigator.of(_context!) : null);
+
     if (navigator == null) {
       debugPrint('[NotificationService] No navigator available');
       return;
@@ -318,18 +343,24 @@ class NotificationService {
         case 'weekly_report_ready':
           final goalId = data['goalId'] as String?;
           if (goalId != null) {
-            navigator.pushNamed(AppRoutes.weeklyReport, arguments: {'goalId': goalId});
+            navigator.pushNamed(
+              AppRoutes.weeklyReport,
+              arguments: {'goalId': goalId},
+            );
           }
           break;
         case 'goal_task_reminder':
           final goalId = data['goalId'] as String?;
           final taskId = data['taskId'] as String?;
           if (goalId != null && taskId != null) {
-            navigator.pushNamed('/study-goals/task', arguments: {
-              'goalId': goalId,
-              'taskId': taskId,
-              'action': 'start',
-            });
+            navigator.pushNamed(
+              '/study-goals/task',
+              arguments: {
+                'goalId': goalId,
+                'taskId': taskId,
+                'action': 'start',
+              },
+            );
           } else {
             navigator.pushNamed('/study-goals');
           }
@@ -340,9 +371,14 @@ class NotificationService {
           }
           break;
         case 'opportunity_match':
-          final opportunityId = data['opportunityId'] as String? ?? data['referenceId'] as String?;
+          final opportunityId =
+              data['opportunityId'] as String? ??
+              data['referenceId'] as String?;
           if (opportunityId != null) {
-            navigator.pushNamed('/opportunity/detail', arguments: {'id': opportunityId});
+            navigator.pushNamed(
+              '/opportunity/detail',
+              arguments: {'id': opportunityId},
+            );
           } else {
             navigator.pushNamed('/opportunities');
           }
@@ -351,7 +387,10 @@ class NotificationService {
           navigator.pushNamed(AppRoutes.aiCreditPurchase);
           break;
         case 'achievement':
-          navigator.pushNamed('/profile/view', arguments: FirebaseAuth.instance.currentUser?.uid);
+          navigator.pushNamed(
+            '/profile/view',
+            arguments: FirebaseAuth.instance.currentUser?.uid,
+          );
           break;
         case 'weakness_nudge':
           navigator.pushNamed('/smart-learning');
@@ -375,10 +414,10 @@ class NotificationService {
           .collection('fcmTokens')
           .doc(token)
           .set({
-        'token': token,
-        'createdAt': FieldValue.serverTimestamp(),
-        'platform': defaultTargetPlatform.toString(),
-      });
+            'token': token,
+            'createdAt': FieldValue.serverTimestamp(),
+            'platform': defaultTargetPlatform.toString(),
+          });
     }
   }
 
@@ -402,11 +441,13 @@ class NotificationService {
         .orderBy('createdAt', descending: true)
         .limit(50)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) {
-              final data = doc.data();
-              data['id'] = doc.id;
-              return data;
-            }).toList());
+        .map(
+          (snapshot) => snapshot.docs.map((doc) {
+            final data = doc.data();
+            data['id'] = doc.id;
+            return data;
+          }).toList(),
+        );
   }
 
   /// Mark a notification as read
@@ -448,7 +489,10 @@ class NotificationService {
   }
 
   /// Navigate to appropriate screen based on notification type
-  void handleNotificationTap(BuildContext context, Map<String, dynamic> notification) {
+  void handleNotificationTap(
+    BuildContext context,
+    Map<String, dynamic> notification,
+  ) {
     final route = notification['route'] as String?;
     final type = notification['type'] as String?;
 

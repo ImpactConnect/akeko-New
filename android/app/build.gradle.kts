@@ -60,6 +60,17 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            // Enable R8 code shrinking and obfuscation for release
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            // Debug build type uses debug signing
+            isMinifyEnabled = false
         }
     }
 }
@@ -69,9 +80,13 @@ flutter {
 }
 
 dependencies {
-    // Firebase App Check for debug tokens
+    // Firebase BOM for consistent versions
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
-    implementation("com.google.firebase:firebase-appcheck-debug")
+    
+    // Firebase App Check - debug provider only for debug builds
+    // Production uses Play Integrity configured in Dart code
+    debugImplementation("com.google.firebase:firebase-appcheck-debug")
+    
     // Core library desugaring for flutter_local_notifications
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

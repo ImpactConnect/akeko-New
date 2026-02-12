@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -13,7 +14,7 @@ class ExamPrepService {
 
   Map<String, String> _mapSessionDoc(Map<String, dynamic> s) {
     final mode = s['mode']?.toString() ?? 'Exam';
-    
+
     // Use focus_areas for a more descriptive subject name if available
     String subject = s['subject']?.toString() ?? 'Unknown Subject';
     final focusAreas = s['focus_areas'];
@@ -63,7 +64,8 @@ class ExamPrepService {
       'progress': progress,
       'date': dateStr,
       'mode': mode,
-      'questionType': s['question_type']?.toString() ?? s['questionType']?.toString() ?? '',
+      'questionType':
+          s['question_type']?.toString() ?? s['questionType']?.toString() ?? '',
       'year': s['year']?.toString() ?? '',
     };
   }
@@ -371,7 +373,9 @@ class ExamPrepService {
     int limit = 20,
   }) async {
     try {
-      final func = FirebaseFunctions.instance.httpsCallable('fetchExamQuestions');
+      final func = FirebaseFunctions.instance.httpsCallable(
+        'fetchExamQuestions',
+      );
       final result = await func.call({
         'exam_type': examType,
         'subject': subject,
@@ -391,8 +395,13 @@ class ExamPrepService {
   Future<List<String>> getExamTypes() async {
     try {
       final snapshot = await _db.collection('exam_config').get();
-      return snapshot.docs.map((doc) => doc.id).toList()..sort();
+      final types = snapshot.docs.map((doc) => doc.id).toList()..sort();
+      debugPrint(
+        '[ExamPrepService] Fetched ${types.length} exam types: $types',
+      );
+      return types;
     } catch (e) {
+      debugPrint('[ExamPrepService] Error fetching exam types: $e');
       // Return defaults if no config exists yet
       return ['JAMB', 'WAEC', 'NECO', 'POST-UTME'];
     }
@@ -419,7 +428,7 @@ class ExamPrepService {
   Future<void> addSubject(String examType, String subject) async {
     final docRef = _db.collection('exam_config').doc(examType);
     final doc = await docRef.get();
-    
+
     List<String> subjects = [];
     if (doc.exists && doc.data() != null) {
       final existing = doc.data()!['subjects'];
@@ -427,13 +436,13 @@ class ExamPrepService {
         subjects = existing.map((s) => s.toString()).toList();
       }
     }
-    
+
     // Add if not already exists
     if (!subjects.contains(subject)) {
       subjects.add(subject);
       subjects.sort();
     }
-    
+
     await docRef.set({
       'subjects': subjects,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -444,15 +453,15 @@ class ExamPrepService {
   Future<void> deleteSubject(String examType, String subject) async {
     final docRef = _db.collection('exam_config').doc(examType);
     final doc = await docRef.get();
-    
+
     if (!doc.exists || doc.data() == null) return;
-    
+
     final existing = doc.data()!['subjects'];
     if (existing is! List) return;
-    
+
     final subjects = existing.map((s) => s.toString()).toList();
     subjects.remove(subject);
-    
+
     await docRef.update({
       'subjects': subjects,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -464,7 +473,7 @@ class ExamPrepService {
     final docRef = _db.collection('exam_config').doc(examType);
     final doc = await docRef.get();
     if (doc.exists) return; // Already exists
-    
+
     await docRef.set({
       'subjects': [],
       'createdAt': FieldValue.serverTimestamp(),
@@ -473,14 +482,19 @@ class ExamPrepService {
   }
 
   /// Get available years for a subject/exam type
-  Future<List<String>> getAvailableYears(String examType, String subject) async {
+  Future<List<String>> getAvailableYears(
+    String examType,
+    String subject,
+  ) async {
     try {
-      final func = FirebaseFunctions.instance.httpsCallable('getAvailableYears');
+      final func = FirebaseFunctions.instance.httpsCallable(
+        'getAvailableYears',
+      );
       final result = await func.call({
         'exam_type': examType,
         'subject': subject,
       });
-      
+
       final data = result.data;
       if (data is Map && data['years'] is List) {
         return (data['years'] as List).map((e) => e.toString()).toList();

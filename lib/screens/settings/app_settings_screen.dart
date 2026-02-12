@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../providers/theme_provider.dart';
 import '../../routes/app_routes.dart';
+import '../../models/user_feedback.dart';
+import '../../services/feedback_service.dart';
 
 class AppSettingsScreen extends StatefulWidget {
   const AppSettingsScreen({super.key});
@@ -26,7 +28,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   bool _wifiOnlyDownload = true;
   double _textScaleFactor = 1.0;
   String _selectedLanguage = 'English (US)';
-  
+
   // ignore: unused_field
   final _db = FirebaseFirestore.instance;
 
@@ -40,11 +42,15 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _allowAnalytics = prefs.getBool('allowAnalytics') ?? true;
-      _personalizedRecommendations = prefs.getBool('personalizedRecommendations') ?? true;
+      _personalizedRecommendations =
+          prefs.getBool('personalizedRecommendations') ?? true;
       _pushNotifications = prefs.getBool('pushNotifications') ?? true;
-      _mentorshipNotifications = prefs.getBool('mentorshipNotifications') ?? true;
-      _scholarshipNotifications = prefs.getBool('scholarshipNotifications') ?? true;
-      _communityNotifications = prefs.getBool('communityNotifications') ?? false;
+      _mentorshipNotifications =
+          prefs.getBool('mentorshipNotifications') ?? true;
+      _scholarshipNotifications =
+          prefs.getBool('scholarshipNotifications') ?? true;
+      _communityNotifications =
+          prefs.getBool('communityNotifications') ?? false;
       _dataSaverEnabled = prefs.getBool('dataSaverEnabled') ?? false;
       _wifiOnlyDownload = prefs.getBool('wifiOnlyDownload') ?? true;
       _textScaleFactor = prefs.getDouble('textScaleFactor') ?? 1.0;
@@ -73,7 +79,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0D0D15) : const Color(0xFFF8F9FC),
+      backgroundColor: isDark
+          ? const Color(0xFF0D0D15)
+          : const Color(0xFFF8F9FC),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -93,7 +101,11 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                   icon: Icons.person_outline,
                   title: 'Profile',
                   subtitle: user.email ?? 'Manage your profile',
-                  onTap: () => Navigator.pushNamed(context, '/profile/view', arguments: user.uid),
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    '/profile/view',
+                    arguments: user.uid,
+                  ),
                   colors: colors,
                   isDark: isDark,
                 ),
@@ -116,7 +128,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            
+
             // Subscription Section
             _buildSubscriptionSection(user.uid, isDark, colors),
             const SizedBox(height: 16),
@@ -135,7 +147,11 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                 colors: colors,
                 isDark: isDark,
                 trailing: Icon(
-                  mode == ThemeMode.dark ? Icons.dark_mode : (mode == ThemeMode.light ? Icons.light_mode : Icons.brightness_auto),
+                  mode == ThemeMode.dark
+                      ? Icons.dark_mode
+                      : (mode == ThemeMode.light
+                            ? Icons.light_mode
+                            : Icons.brightness_auto),
                   color: colors.primary,
                 ),
               ),
@@ -259,9 +275,17 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               ),
               child: ListTile(
                 leading: Icon(Icons.logout, color: Colors.red[400]),
-                title: Text('Sign Out', style: TextStyle(color: Colors.red[400], fontWeight: FontWeight.w600)),
+                title: Text(
+                  'Sign Out',
+                  style: TextStyle(
+                    color: Colors.red[400],
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 onTap: () => _confirmSignOut(context),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
               ),
             ),
           const SizedBox(height: 32),
@@ -270,7 +294,11 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     );
   }
 
-  Widget _buildSubscriptionSection(String userId, bool isDark, ColorScheme colors) {
+  Widget _buildSubscriptionSection(
+    String userId,
+    bool isDark,
+    ColorScheme colors,
+  ) {
     return StreamBuilder<DocumentSnapshot>(
       stream: _db.collection('users').doc(userId).snapshots(),
       builder: (context, snapshot) {
@@ -287,17 +315,27 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
             _SettingsTile(
               icon: Icons.auto_awesome,
               title: 'AI Access Plan',
-              subtitle: isUnlimited ? 'Pro Plan Active' : '$credits Credits Remaining',
+              subtitle: isUnlimited
+                  ? 'Pro Plan Active'
+                  : '$credits Credits Remaining',
               colors: colors,
               isDark: isDark,
-              onTap: () => Navigator.pushNamed(context, AppRoutes.aiCreditPurchase),
+              onTap: () =>
+                  Navigator.pushNamed(context, AppRoutes.aiCreditPurchase),
               trailing: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
-                  color: isUnlimited ? Colors.amber.withOpacity(0.2) : colors.primary.withOpacity(0.1),
+                  color: isUnlimited
+                      ? Colors.amber.withValues(alpha: 0.2)
+                      : colors.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: isUnlimited ? Colors.amber : colors.primary.withOpacity(0.3),
+                    color: isUnlimited
+                        ? Colors.amber
+                        : colors.primary.withValues(alpha: 0.3),
                   ),
                 ),
                 child: Text(
@@ -335,7 +373,11 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     return 'Extra Large';
   }
 
-  void _showThemeDialog(BuildContext context, ThemeProvider provider, ThemeMode current) {
+  void _showThemeDialog(
+    BuildContext context,
+    ThemeProvider provider,
+    ThemeMode current,
+  ) {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -400,7 +442,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Privacy & Security', style: Theme.of(ctx).textTheme.titleLarge),
+                Text(
+                  'Privacy & Security',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
                 const SizedBox(height: 16),
                 SwitchListTile(
                   title: const Text('Allow Analytics'),
@@ -454,12 +499,19 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
           'This action cannot be undone.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Data deletion request submitted. We\'ll process it within 30 days.')),
+                const SnackBar(
+                  content: Text(
+                    'Data deletion request submitted. We\'ll process it within 30 days.',
+                  ),
+                ),
               );
             },
             style: TextButton.styleFrom(foregroundColor: Colors.red),
@@ -485,7 +537,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Notifications', style: Theme.of(ctx).textTheme.titleLarge),
+                Text(
+                  'Notifications',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
                 const SizedBox(height: 16),
                 SwitchListTile(
                   title: const Text('Push Notifications'),
@@ -501,31 +556,39 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                   title: const Text('Mentorship Updates'),
                   subtitle: const Text('Session reminders and messages'),
                   value: _mentorshipNotifications,
-                  onChanged: _pushNotifications ? (v) {
-                    setModalState(() => _mentorshipNotifications = v);
-                    setState(() => _mentorshipNotifications = v);
-                    _saveSetting('mentorshipNotifications', v);
-                  } : null,
+                  onChanged: _pushNotifications
+                      ? (v) {
+                          setModalState(() => _mentorshipNotifications = v);
+                          setState(() => _mentorshipNotifications = v);
+                          _saveSetting('mentorshipNotifications', v);
+                        }
+                      : null,
                 ),
                 SwitchListTile(
                   title: const Text('Scholarship Alerts'),
-                  subtitle: const Text('New opportunities matching your profile'),
+                  subtitle: const Text(
+                    'New opportunities matching your profile',
+                  ),
                   value: _scholarshipNotifications,
-                  onChanged: _pushNotifications ? (v) {
-                    setModalState(() => _scholarshipNotifications = v);
-                    setState(() => _scholarshipNotifications = v);
-                    _saveSetting('scholarshipNotifications', v);
-                  } : null,
+                  onChanged: _pushNotifications
+                      ? (v) {
+                          setModalState(() => _scholarshipNotifications = v);
+                          setState(() => _scholarshipNotifications = v);
+                          _saveSetting('scholarshipNotifications', v);
+                        }
+                      : null,
                 ),
                 SwitchListTile(
                   title: const Text('Community Activity'),
                   subtitle: const Text('Likes, comments, and mentions'),
                   value: _communityNotifications,
-                  onChanged: _pushNotifications ? (v) {
-                    setModalState(() => _communityNotifications = v);
-                    setState(() => _communityNotifications = v);
-                    _saveSetting('communityNotifications', v);
-                  } : null,
+                  onChanged: _pushNotifications
+                      ? (v) {
+                          setModalState(() => _communityNotifications = v);
+                          setState(() => _communityNotifications = v);
+                          _saveSetting('communityNotifications', v);
+                        }
+                      : null,
                 ),
               ],
             ),
@@ -551,7 +614,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               children: [
                 Text('Text Size', style: Theme.of(ctx).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                Text('Preview: ${_getTextSizeLabel(_textScaleFactor)}', style: TextStyle(color: Colors.grey[600])),
+                Text(
+                  'Preview: ${_getTextSizeLabel(_textScaleFactor)}',
+                  style: TextStyle(color: Colors.grey[600]),
+                ),
                 const SizedBox(height: 16),
                 Text(
                   'This is how text will appear in the app.',
@@ -585,7 +651,11 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                       _saveSetting('textScaleFactor', _textScaleFactor);
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Text size set to ${_getTextSizeLabel(_textScaleFactor)}')),
+                        SnackBar(
+                          content: Text(
+                            'Text size set to ${_getTextSizeLabel(_textScaleFactor)}',
+                          ),
+                        ),
                       );
                     },
                     child: const Text('Apply'),
@@ -636,7 +706,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                   onPressed: () {
                     Navigator.pop(ctx);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Offline downloads coming soon!')),
+                      const SnackBar(
+                        content: Text('Offline downloads coming soon!'),
+                      ),
                     );
                   },
                   icon: const Icon(Icons.download),
@@ -668,7 +740,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                 const SizedBox(height: 16),
                 SwitchListTile(
                   title: const Text('Enable Data Saver'),
-                  subtitle: const Text('Reduces image quality and limits auto-play'),
+                  subtitle: const Text(
+                    'Reduces image quality and limits auto-play',
+                  ),
                   value: _dataSaverEnabled,
                   onChanged: (v) {
                     setModalState(() => _dataSaverEnabled = v);
@@ -724,26 +798,37 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Select Language', style: Theme.of(ctx).textTheme.titleLarge),
+                Text(
+                  'Select Language',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
                 const SizedBox(height: 16),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
-                    children: languages.map((lang) => RadioListTile<String>(
-                      title: Text(lang),
-                      value: lang,
-                      groupValue: _selectedLanguage,
-                      onChanged: (v) {
-                        setState(() => _selectedLanguage = v!);
-                        _saveSetting('language', v!);
-                        Navigator.pop(ctx);
-                        if (v != 'English (US)') {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('$v translation coming soon!')),
-                          );
-                        }
-                      },
-                    )).toList(),
+                    children: languages
+                        .map(
+                          (lang) => RadioListTile<String>(
+                            title: Text(lang),
+                            value: lang,
+                            groupValue: _selectedLanguage,
+                            onChanged: (v) {
+                              setState(() => _selectedLanguage = v!);
+                              _saveSetting('language', v!);
+                              Navigator.pop(ctx);
+                              if (v != 'English (US)') {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '$v translation coming soon!',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        )
+                        .toList(),
                   ),
                 ),
               ],
@@ -755,55 +840,293 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   }
 
   void _showHelpCenter(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.85,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (context, scrollController) => SafeArea(
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Help Center', style: Theme.of(ctx).textTheme.titleLarge),
-              const SizedBox(height: 16),
-              _HelpItem(
-                icon: Icons.school,
-                title: 'Getting Started',
-                onTap: () {},
+              // Drag handle
+              Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white24 : Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-              _HelpItem(
-                icon: Icons.people,
-                title: 'Mentorship Guide',
-                onTap: () {},
+              // Header
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.help_outline_rounded,
+                      color: theme.colorScheme.primary,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Help Center',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              _HelpItem(
-                icon: Icons.description,
-                title: 'Resume Builder Tips',
-                onTap: () {},
-              ),
-              _HelpItem(
-                icon: Icons.quiz,
-                title: 'Exam Prep Guide',
-                onTap: () {},
-              ),
-              _HelpItem(
-                icon: Icons.contact_support,
-                title: 'Contact Support',
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openUrl('mailto:support@akeko.app');
-                },
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () => _openUrl('https://akeko.app/help'),
-                  child: const Text('Visit Help Website'),
+              const SizedBox(height: 8),
+              // Collapsible sections
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    // Getting Started
+                    _HelpSection(
+                      icon: Icons.rocket_launch_rounded,
+                      title: 'Getting Started',
+                      content: '''
+Welcome to Akeko+! Here's how to get started:
+
+1. **Complete Your Profile** - Add your interests, education level, and career goals to get personalized recommendations.
+
+2. **Explore Features** - Use the bottom navigation to access Home, Learning, Community, and Profile.
+
+3. **Set Study Goals** - Create goals with deadlines to stay organized and track your progress.
+
+4. **Connect with Mentors** - Browse approved mentors and request guidance.
+
+5. **Enable Notifications** - Stay updated on opportunities and study reminders.
+''',
+                      isDark: isDark,
+                    ),
+
+                    // AI Tutor
+                    _HelpSection(
+                      icon: Icons.auto_awesome,
+                      title: 'AI Tutor',
+                      content: '''
+Your personal AI learning companion:
+
+**Starting a Session:**
+• Tap "AI Tutor" from the home screen
+• Choose a subject and level
+• Upload notes or documents to discuss
+
+**Key Features:**
+• **Explain Like I'm 10 (EL10):** Simplify complex topics with a single tap
+• **Text-to-Speech (TTS):** Listen to explanations in English, Yoruba, Hausa, or Igbo
+• **Translation:** Translate content to local languages for better understanding
+• **Export Options:** Save your tutor session as PDF or DOCX for offline study
+
+**Interactive Tools:**
+• Ask any academic question
+• Get step-by-step solutions
+• Request practice problems
+• Take comprehension tests
+''',
+                      isDark: isDark,
+                    ),
+
+                    // Exam Prep
+                    _HelpSection(
+                      icon: Icons.quiz_rounded,
+                      title: 'Exam Preparation',
+                      content: '''
+Ace your exams with smart practice:
+
+**Practice Modes:**
+• **Exam Practice:** Practice with immediate feedback and explanations
+• **Exam Simulation:** Timed full-length exams to build speed and confidence
+• **Question Types:** Support for both Multi-Choice Questions (MCQ) and Theory
+
+**Assessment & Analytics:**
+• **AI Assessment:** Get a detailed analysis of your performance after every session
+• **Result Export:** Download your test results and performance report as PDF
+• **Progress Tracking:** Monitor your improvement over time with visual charts
+
+**How to Use:**
+1. Select your exam body (JAMB, WAEC, etc.)
+2. Choose Subject and Year
+3. Select Mode (Practice or Simulation)
+4. Start your session
+''',
+                      isDark: isDark,
+                    ),
+
+                    // Smart Goal Planner
+                    _HelpSection(
+                      icon: Icons.task_alt_rounded,
+                      title: 'Smart Goal Planner',
+                      content: '''
+Achieve your academic targets with structured planning:
+
+**Setting Goals:**
+• Create a main goal (e.g., "Score 300+ in JAMB" or "Learn Python")
+• Set a realistic deadline
+• AI will suggest a study roadmap based on your goal
+
+**Daily Tasks:**
+• Break down big goals into manageable daily tasks
+• Track completion status for each task
+• Get reminders to stay on track
+
+**Tips:**
+• Review your goals weekly
+• Adjust tasks if you fall behind
+• Celebrate small wins!
+''',
+                      isDark: isDark,
+                    ),
+
+                    // Career Advisor
+                    _HelpSection(
+                      icon: Icons.work_outline_rounded,
+                      title: 'Career Advisor',
+                      content: '''
+Discover your perfect career path:
+
+**Assessment:**
+1. Take the comprehensive career assessment
+2. Answer questions about your interests, strengths, and personality
+3. AI analyzes your profile to suggest matching careers
+
+**Career Roadmap:**
+• View detailed roadmaps for each suggested career
+• See required exams, skills, and certifications
+• Get a timeline for achieving career milestones
+
+** guidance:**
+• Explore potential industries
+• Understand different job roles
+''',
+                      isDark: isDark,
+                    ),
+
+                    // Resume Builder
+                    _HelpSection(
+                      icon: Icons.description_rounded,
+                      title: 'Resume Builder',
+                      content: '''
+Create professional resumes with AI:
+
+**Getting Started:**
+1. Go to Resume Builder from Home
+2. Choose "Create New" or "Upload Existing"
+3. Fill in your details section by section
+
+**AI Features:**
+• **Smart Suggestions** - Get role-specific bullet points
+• **Optimization** - Improve existing resumes
+• **Multiple Templates** - Professional designs
+
+**Sections Include:**
+• Personal Information
+• Education & Certifications
+• Work Experience
+• Skills & Languages
+• References
+
+**Export Options:**
+• Download as PDF
+• Share directly to employers
+''',
+                      isDark: isDark,
+                    ),
+
+                    // Mentorship
+                    _HelpSection(
+                      icon: Icons.people_rounded,
+                      title: 'Mentorship',
+                      content: '''
+Connect with experienced mentors:
+
+**Finding Mentors:**
+1. Browse the Mentor Directory
+2. Filter by expertise, industry, or availability
+3. View mentor profiles and reviews
+
+**Requesting Mentorship:**
+1. Tap "Request Mentorship" on a mentor's profile
+2. Write a brief introduction about yourself
+3. Explain what guidance you're seeking
+
+**During Mentorship:**
+• Schedule sessions via the app
+• Chat with your mentor directly
+• Share documents for feedback
+• Rate your experience after sessions
+
+**Tips:**
+• Be respectful of mentor's time
+• Come prepared with questions
+• Follow up on advice given
+''',
+                      isDark: isDark,
+                    ),
+
+                    // Contact Support
+                    _HelpSection(
+                      icon: Icons.contact_support_rounded,
+                      title: 'Contact Support',
+                      content: '''
+Need more help? We're here for you!
+
+**Email Support:**
+tryakekoai@gmail.com
+
+**Phone Support:**
++234 703 219 6863
+
+**Response Time:**
+Typically within 24-48 hours
+
+**When Contacting Support:**
+• Describe your issue clearly
+• Include screenshots if helpful
+• Mention the app version
+
+**Common Issues:**
+• Login problems - Try resetting password
+• Content not loading - Check internet connection
+• AI not responding - Check your AI credits balance
+''',
+                      isDark: isDark,
+                    ),
+
+                    const SizedBox(height: 16),
+                    // Visit Website button
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _openUrl('https://wa.me/2347032196863'),
+                        icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                        label: const Text('Chat on WhatsApp'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
               ),
             ],
@@ -813,10 +1136,19 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     );
   }
 
+  // ... (other methods _showFeedbackDialog etc remain unchanged)
+
+  // I will targeting only the END of the _HelpSection class to replace the build method.
+  // But wait, _HelpSection is at the end of the file.
+  // I need to target the _HelpSection class implementation.
+
+  // ... (intermediate code not shown)
+  // I will just replace the _HelpSection class entirely.
+
   void _showFeedbackDialog(BuildContext context) {
     final controller = TextEditingController();
     String feedbackType = 'Bug Report';
-    
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -843,9 +1175,15 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                   labelText: 'Feedback Type',
                   border: OutlineInputBorder(),
                 ),
-                items: ['Bug Report', 'Feature Request', 'General Feedback', 'Other']
-                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                    .toList(),
+                items:
+                    [
+                          'Bug Report',
+                          'Feature Request',
+                          'General Feedback',
+                          'Other',
+                        ]
+                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                        .toList(),
                 onChanged: (v) => setModalState(() => feedbackType = v!),
               ),
               const SizedBox(height: 16),
@@ -861,17 +1199,66 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: () {
+                  onPressed: () async {
                     if (controller.text.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter your feedback')),
+                        const SnackBar(
+                          content: Text('Please enter your feedback'),
+                        ),
                       );
                       return;
                     }
+
+                    // Show loading indicator or simple UI feedback immediately
                     Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Thank you for your feedback!')),
-                    );
+
+                    try {
+                      final user = FirebaseAuth.instance.currentUser;
+                      if (user == null) return;
+
+                      // Generate ID
+                      final id = FirebaseFirestore.instance
+                          .collection('feedback')
+                          .doc()
+                          .id;
+
+                      final feedback = UserFeedback(
+                        id: id,
+                        userId: user.uid,
+                        userEmail: user.email,
+                        userName: user.displayName,
+                        feature: 'general', // Default for settings feedback
+                        rating: 0, // No rating provided in this form
+                        comment: controller.text,
+                        timestamp: DateTime.now(),
+                        metadata: {
+                          'type': feedbackType,
+                          'source': 'app_settings',
+                        },
+                      );
+
+                      await FeedbackService().submitFeedback(feedback);
+
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Thank you! Your feedback has been sent.',
+                            ),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Failed to send: $e'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                    }
                   },
                   child: const Text('Submit Feedback'),
                 ),
@@ -891,22 +1278,32 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('If you like using Akeko, please take a moment to rate us. It helps us grow!'),
+            const Text(
+              'If you like using Akeko, please take a moment to rate us. It helps us grow!',
+            ),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(5, (i) => IconButton(
-                icon: const Icon(Icons.star, color: Colors.amber, size: 32),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _openUrl('https://play.google.com/store/apps/details?id=com.akeko.app');
-                },
-              )),
+              children: List.generate(
+                5,
+                (i) => IconButton(
+                  icon: const Icon(Icons.star, color: Colors.amber, size: 32),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _openUrl(
+                      'https://play.google.com/store/apps/details?id=com.akeko.app',
+                    );
+                  },
+                ),
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Maybe Later')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Maybe Later'),
+          ),
         ],
       ),
     );
@@ -915,9 +1312,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   void _showAboutAppDialog(BuildContext context) {
     showAboutDialog(
       context: context,
-      applicationName: 'Akeko',
-      applicationVersion: '1.0.0',
-      applicationLegalese: '© 2024 Akeko Inc. All rights reserved.',
+      applicationName: 'Akeko+',
+      applicationVersion: '1.0.0+5',
+      applicationLegalese:
+          '© 2026 Akeko Inc. All rights reserved.\n\nDeveloped by Impacttech Solutions Lab, Kaduna, Nigeria.',
       applicationIcon: Container(
         width: 48,
         height: 48,
@@ -929,253 +1327,35 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
       ),
       children: const [
         SizedBox(height: 16),
-        Text('Akeko is your AI-powered career companion, helping you discover opportunities, prepare for exams, build professional resumes, and connect with mentors.'),
+        Text(
+          'Akeko is your AI-powered career companion, helping you discover opportunities, prepare for exams, build professional resumes, and connect with mentors.',
+        ),
       ],
     );
   }
 
   void _showTermsOfService(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.8,
-            maxWidth: 500,
-          ),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Theme.of(ctx).colorScheme.primary,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.description, color: Colors.white),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Terms of Service',
-                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text('Last Updated: January 2024', style: TextStyle(color: Colors.grey)),
-                      SizedBox(height: 16),
-                      
-                      Text('1. Acceptance of Terms', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('By accessing or using Akeko ("the App"), you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the App.'),
-                      SizedBox(height: 16),
-                      
-                      Text('2. Description of Service', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Akeko provides:\n• AI-powered career assessment and guidance\n• Resume building and optimization tools\n• Exam preparation and study assistance\n• Mentorship connection services\n• Scholarship and opportunity discovery\n• Community forums and networking'),
-                      SizedBox(height: 16),
-                      
-                      Text('3. User Accounts', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('You are responsible for:\n• Maintaining the confidentiality of your account\n• All activities that occur under your account\n• Providing accurate and up-to-date information\n• Notifying us of any unauthorized access'),
-                      SizedBox(height: 16),
-                      
-                      Text('4. Acceptable Use', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('You agree NOT to:\n• Use the App for any unlawful purpose\n• Harass, abuse, or harm other users\n• Upload malicious content or viruses\n• Attempt to gain unauthorized access\n• Impersonate others or provide false information\n• Use automated systems to access the App\n• Interfere with the proper operation of the App'),
-                      SizedBox(height: 16),
-                      
-                      Text('5. AI-Generated Content', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Our AI features provide suggestions and guidance. You acknowledge that:\n• AI-generated content should be reviewed before use\n• We do not guarantee accuracy of AI suggestions\n• You are responsible for verifying information\n• Career advice is for informational purposes only'),
-                      SizedBox(height: 16),
-                      
-                      Text('6. Mentorship Services', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Akeko facilitates connections between mentors and mentees. We:\n• Do not guarantee outcomes from mentorship\n• Are not responsible for mentor/mentee conduct\n• Reserve the right to remove inappropriate users\n• Encourage reporting of any misconduct'),
-                      SizedBox(height: 16),
-                      
-                      Text('7. Intellectual Property', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('All content, features, and functionality of the App are owned by Akeko Inc. and protected by intellectual property laws. You may not copy, modify, or distribute our content without permission.'),
-                      SizedBox(height: 16),
-                      
-                      Text('8. Limitation of Liability', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Akeko is provided "as is" without warranties. We shall not be liable for any indirect, incidental, special, or consequential damages arising from your use of the App.'),
-                      SizedBox(height: 16),
-                      
-                      Text('9. Termination', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We may terminate or suspend your account at our discretion, without notice, for conduct that violates these Terms or is harmful to other users or the App.'),
-                      SizedBox(height: 16),
-                      
-                      Text('10. Changes to Terms', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We reserve the right to modify these terms at any time. Continued use of the App after changes constitutes acceptance of the new terms.'),
-                      SizedBox(height: 16),
-                      
-                      Text('11. Contact Us', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('For questions about these Terms, contact us at:\nEmail: legal@akeko.app\nAddress: Akeko Inc., Lagos, Nigeria'),
-                      SizedBox(height: 24),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('I Understand'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    Navigator.pushNamed(context, AppRoutes.termsOfService);
   }
 
   void _showPrivacyPolicy(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.8,
-            maxWidth: 500,
-          ),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Theme.of(ctx).colorScheme.primary,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.privacy_tip, color: Colors.white),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Privacy Policy',
-                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text('Last Updated: January 2024', style: TextStyle(color: Colors.grey)),
-                      SizedBox(height: 16),
-                      
-                      Text('1. Information We Collect', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Personal Information:\n• Name, email address, and profile photo\n• Educational background and career interests\n• Resume content and assessment responses\n• Mentorship session details and communications\n\nUsage Information:\n• App usage patterns and preferences\n• Device information and IP address\n• Crash reports and performance data'),
-                      SizedBox(height: 16),
-                      
-                      Text('2. How We Use Your Information', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We use your information to:\n• Provide and personalize our services\n• Generate AI-powered career recommendations\n• Facilitate mentorship connections\n• Send relevant notifications and updates\n• Improve our App and develop new features\n• Ensure security and prevent fraud'),
-                      SizedBox(height: 16),
-                      
-                      Text('3. AI Data Processing', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Your data may be processed by AI systems to:\n• Generate personalized career suggestions\n• Create and optimize resumes\n• Provide study materials and exam prep\n• Match you with suitable mentors\n\nImportant: Your personal data is NOT used to train our AI models without your explicit consent.'),
-                      SizedBox(height: 16),
-                      
-                      Text('4. Data Sharing', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We may share your information with:\n• Mentors (only information you choose to share)\n• Service providers who assist our operations\n• Legal authorities when required by law\n\nWe do NOT:\n• Sell your personal information\n• Share data with advertisers\n• Disclose your identity in the community without consent'),
-                      SizedBox(height: 16),
-                      
-                      Text('5. Data Security', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We protect your data using:\n• Encryption in transit and at rest\n• Secure cloud infrastructure (Firebase/Google Cloud)\n• Access controls and authentication\n• Regular security audits and monitoring'),
-                      SizedBox(height: 16),
-                      
-                      Text('6. Your Rights', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('You have the right to:\n• Access your personal data\n• Correct inaccurate information\n• Delete your account and data\n• Export your data\n• Opt-out of marketing communications\n• Withdraw consent for data processing'),
-                      SizedBox(height: 16),
-                      
-                      Text('7. Data Retention', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We retain your data:\n• While your account is active\n• As needed for legal obligations\n• For dispute resolution purposes\n\nYou can request data deletion anytime through Settings > Privacy & Security > Delete My Data.'),
-                      SizedBox(height: 16),
-                      
-                      Text('8. Children\'s Privacy', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('Akeko is intended for users 13 years and older. We do not knowingly collect information from children under 13. If you believe we have collected such information, please contact us.'),
-                      SizedBox(height: 16),
-                      
-                      Text('9. Third-Party Services', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We use third-party services including:\n• Firebase (Authentication & Database)\n• Google Cloud (AI Processing)\n• Analytics services\n\nThese services have their own privacy policies.'),
-                      SizedBox(height: 16),
-                      
-                      Text('10. Updates to This Policy', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('We may update this Privacy Policy periodically. We will notify you of significant changes through the App or email.'),
-                      SizedBox(height: 16),
-                      
-                      Text('11. Contact Us', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      SizedBox(height: 8),
-                      Text('For privacy questions or concerns:\nEmail: privacy@akeko.app\nData Protection Officer: dpo@akeko.app\nAddress: Akeko Inc., Lagos, Nigeria'),
-                      SizedBox(height: 24),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('I Understand'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    Navigator.pushNamed(context, AppRoutes.privacyPolicy);
   }
 
   void _openUrl(String url) async {
     final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      // Try external application first (good for WhatsApp/Play Store)
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        // Fallback to platform default
+        await launchUrl(uri);
+      }
+    } catch (e) {
+      debugPrint('Could not launch $url: $e');
+      // Last resort fallback
+      try {
+        await launchUrl(uri);
+      } catch (_) {}
     }
   }
 
@@ -1186,7 +1366,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
         title: const Text('Sign Out'),
         content: const Text('Are you sure you want to sign out?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () async {
               Navigator.pop(ctx);
@@ -1194,7 +1377,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                 await FirebaseAuth.instance.signOut();
               } catch (_) {}
               if (context.mounted) {
-                Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.welcome, (route) => false);
+                Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(AppRoutes.welcome, (route) => false);
               }
             },
             style: TextButton.styleFrom(foregroundColor: Colors.red),
@@ -1276,7 +1461,10 @@ class _SettingsTile extends StatelessWidget {
         child: Icon(icon, color: colors.primary, size: 22),
       ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey[500])),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+      ),
       trailing: trailing ?? Icon(Icons.chevron_right, color: Colors.grey[400]),
       onTap: onTap,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1284,24 +1472,88 @@ class _SettingsTile extends StatelessWidget {
   }
 }
 
-class _HelpItem extends StatelessWidget {
+/// Collapsible help section with detailed guide content
+class _HelpSection extends StatelessWidget {
   final IconData icon;
   final String title;
-  final VoidCallback onTap;
+  final String content;
+  final bool isDark;
 
-  const _HelpItem({
+  const _HelpSection({
     required this.icon,
     required this.title,
-    required this.onTap,
+    required this.content,
+    required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      trailing: const Icon(Icons.chevron_right, size: 20),
-      onTap: onTap,
+    final theme = Theme.of(context);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade200),
+      ),
+      child: Theme(
+        data: theme.copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: theme.colorScheme.primary, size: 22),
+          ),
+          title: Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RichText(
+              text: TextSpan(
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: isDark ? Colors.white70 : Colors.grey[700],
+                  height: 1.6,
+                ),
+                children: _parseContent(content.trim()),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+
+  List<InlineSpan> _parseContent(String content) {
+    final List<InlineSpan> spans = [];
+    final RegExp boldRegex = RegExp(r'\*\*(.*?)\*\*');
+    int lastMatchEnd = 0;
+
+    for (final Match match in boldRegex.allMatches(content)) {
+      if (match.start > lastMatchEnd) {
+        spans.add(TextSpan(text: content.substring(lastMatchEnd, match.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: match.group(1),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      );
+      lastMatchEnd = match.end;
+    }
+
+    if (lastMatchEnd < content.length) {
+      spans.add(TextSpan(text: content.substring(lastMatchEnd)));
+    }
+
+    return spans;
   }
 }

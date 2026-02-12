@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../services/ai_career_service.dart';
 import '../../utils/formatters.dart';
+import '../mentorship/mentor_list_screen.dart';
 
 class CareerDetailScreen extends StatefulWidget {
   final String assessmentId;
@@ -98,11 +99,11 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     final reportId = _report!['id'] as String?;
     if (reportId == null) return;
     setState(() => _exporting = true);
-    
+
     // Helper to get formatted date string
     String getFormattedDate() {
       final now = DateTime.now();
-      return '${now.year}${now.month.toString().padLeft(2,'0')}${now.day.toString().padLeft(2,'0')}_${now.hour.toString().padLeft(2,'0')}${now.minute.toString().padLeft(2,'0')}';
+      return '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
     }
 
     try {
@@ -111,7 +112,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         reportId: reportId,
       );
       setState(() => _report!['pdfUrl'] = url);
-      
+
       // Get the bytes (either from URL or locally generated)
       Uint8List bytes;
       if (url != null && url.isNotEmpty) {
@@ -120,8 +121,8 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           if (resp.statusCode == 200) {
             bytes = resp.bodyBytes;
           } else {
-             // Fallback to local gen if download fails
-             bytes = await _buildLocalPdfBytes(_report!);
+            // Fallback to local gen if download fails
+            bytes = await _buildLocalPdfBytes(_report!);
           }
         } catch (_) {
           bytes = await _buildLocalPdfBytes(_report!);
@@ -130,7 +131,8 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         bytes = await _buildLocalPdfBytes(_report!);
       }
 
-      final fileName = '${_sanitizeTitle(widget.careerTitle)}_${getFormattedDate()}.pdf';
+      final fileName =
+          '${_sanitizeTitle(widget.careerTitle)}_${getFormattedDate()}.pdf';
 
       // Platform specific saving logic copied from Resume Builder
       Directory? directory;
@@ -150,23 +152,23 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         try {
           // Request storage permission specifically for Android if potentially needed
           if (Theme.of(context).platform == TargetPlatform.android) {
-             var status = await Permission.storage.status;
-             if (!status.isGranted) {
-               status = await Permission.storage.request();
-             }
+            var status = await Permission.storage.status;
+            if (!status.isGranted) {
+              status = await Permission.storage.request();
+            }
           }
 
           final filePath = '${directory.path}/$fileName';
           final file = File(filePath);
           await file.writeAsBytes(bytes);
-          
+
           if (mounted) {
-             ScaffoldMessenger.of(context).showSnackBar(
-               SnackBar(
-                 content: Text('Saved to Downloads: $fileName'),
-                 duration: const Duration(seconds: 4),
-               ),
-             );
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Saved to Downloads: $fileName'),
+                duration: const Duration(seconds: 4),
+              ),
+            );
           }
           return; // Success, skip FileSaver
         } catch (e) {
@@ -180,22 +182,21 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         bytes: bytes,
         mimeType: MimeType.pdf,
       );
-      
-      if (mounted) {
-         final msg = (path != null && path.isNotEmpty) 
-            ? 'Saved to: $path' 
-            : 'Saved to Downloads.';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
-        );
-      }
 
+      if (mounted) {
+        final msg = (path != null && path.isNotEmpty)
+            ? 'Saved to: $path'
+            : 'Saved to Downloads.';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(msg)));
+      }
     } catch (e) {
       debugPrint('Export failed: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to export PDF.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Failed to export PDF.')));
       }
     } finally {
       setState(() => _exporting = false);
@@ -211,34 +212,43 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
 
     // Try to parse detailed JSON from text if main json is empty
     if (detailJson.isEmpty && detailText.isNotEmpty) {
-       String cleanTxt = detailText.trim();
-       if (cleanTxt.startsWith('```json')) {
-         cleanTxt = cleanTxt.replaceFirst('```json', '').replaceFirst('```', '').trim();
-       } else if (cleanTxt.startsWith('```')) {
-         cleanTxt = cleanTxt.replaceFirst('```', '').replaceFirst('```', '').trim();
-       }
-       try {
-         if (cleanTxt.startsWith('{') || cleanTxt.startsWith('[')) {
-            if (cleanTxt.startsWith('{') && !cleanTxt.startsWith('[{') && cleanTxt.contains('},{')) {
-               cleanTxt = '[$cleanTxt]';
-            }
-            final parsed = jsonDecode(cleanTxt);
-            if (parsed is Map) {
-              detailJson = Map<String, dynamic>.from(parsed);
-            } else if (parsed is List) {
-              for (var item in parsed) {
-                if (item is Map) {
-                  final key = item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
-                  detailJson[key.toString()] = item;
-                }
+      String cleanTxt = detailText.trim();
+      if (cleanTxt.startsWith('```json')) {
+        cleanTxt = cleanTxt
+            .replaceFirst('```json', '')
+            .replaceFirst('```', '')
+            .trim();
+      } else if (cleanTxt.startsWith('```')) {
+        cleanTxt = cleanTxt
+            .replaceFirst('```', '')
+            .replaceFirst('```', '')
+            .trim();
+      }
+      try {
+        if (cleanTxt.startsWith('{') || cleanTxt.startsWith('[')) {
+          if (cleanTxt.startsWith('{') &&
+              !cleanTxt.startsWith('[{') &&
+              cleanTxt.contains('},{')) {
+            cleanTxt = '[$cleanTxt]';
+          }
+          final parsed = jsonDecode(cleanTxt);
+          if (parsed is Map) {
+            detailJson = Map<String, dynamic>.from(parsed);
+          } else if (parsed is List) {
+            for (var item in parsed) {
+              if (item is Map) {
+                final key =
+                    item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
+                detailJson[key.toString()] = item;
               }
             }
-         }
-       } catch (_) {}
+          }
+        }
+      } catch (_) {}
     }
 
     final doc = pw.Document();
-    
+
     // Title Page
     doc.addPage(
       pw.Page(
@@ -259,7 +269,9 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                 padding: const pw.EdgeInsets.all(20),
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(width: 2),
-                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+                  borderRadius: const pw.BorderRadius.all(
+                    pw.Radius.circular(8),
+                  ),
                 ),
                 child: pw.Column(
                   children: [
@@ -303,16 +315,11 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           margin: const pw.EdgeInsets.only(bottom: 12),
           padding: const pw.EdgeInsets.only(bottom: 8),
           decoration: const pw.BoxDecoration(
-            border: pw.Border(
-              bottom: pw.BorderSide(width: 0.5),
-            ),
+            border: pw.Border(bottom: pw.BorderSide(width: 0.5)),
           ),
           child: pw.Text(
             title,
-            style: pw.TextStyle(
-              fontSize: 10,
-              fontStyle: pw.FontStyle.italic,
-            ),
+            style: pw.TextStyle(fontSize: 10, fontStyle: pw.FontStyle.italic),
           ),
         ),
         footer: (ctx) => pw.Container(
@@ -325,7 +332,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         ),
         build: (ctx) {
           final content = <pw.Widget>[];
-          
+
           if (detailJson.isNotEmpty) {
             // Render structured JSON sections
             for (final e in detailJson.entries) {
@@ -387,12 +394,12 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
               ),
             );
           }
-          
+
           return content;
         },
       ),
     );
-    
+
     final bytes = await doc.save();
     return Uint8List.fromList(bytes);
   }
@@ -404,17 +411,20 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         children: [
           for (final item in val)
             if (item is Map)
-               pw.Padding(
-                  padding: const pw.EdgeInsets.only(bottom: 8),
-                  child: _pdfRenderValue(item),
-               )
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 8),
+                child: _pdfRenderValue(item),
+              )
             else
               pw.Padding(
                 padding: const pw.EdgeInsets.only(bottom: 4, left: 4),
                 child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('• ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    pw.Text(
+                      '• ',
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
                     pw.Expanded(
                       child: pw.Text(
                         item.toString(),
@@ -458,16 +468,16 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         ],
       );
     }
-    
+
     String textVal = val?.toString() ?? '—';
     // Clean up JSON-like strings if they appear
     if (textVal.trim().startsWith('{') || textVal.trim().startsWith('[')) {
-       try {
-         final parsed = jsonDecode(textVal);
-         // If it's valid JSON, recurse (simple case) implementation 
-         // But since we can't easily recurse cleanly without widget structure changes, just return string
-         // Actually, let's keep it simple for now to avoid complexity in PDF
-       } catch (_) {}
+      try {
+        final parsed = jsonDecode(textVal);
+        // If it's valid JSON, recurse (simple case) implementation
+        // But since we can't easily recurse cleanly without widget structure changes, just return string
+        // Actually, let's keep it simple for now to avoid complexity in PDF
+      } catch (_) {}
     }
 
     return pw.Text(
@@ -504,11 +514,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     final saved = (_report?['saved'] as bool?) ?? false;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: saved ? 'Saved' : 'Save',
@@ -561,6 +567,24 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
             ),
             const SizedBox(height: 6),
             Text('Last updated: ${when.isNotEmpty ? when : '—'} ago'),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MentorListScreen(
+                        initialQuery: _sanitizeTitle(widget.careerTitle),
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.person_search_outlined),
+                label: const Text('Find Mentors in this Field'),
+              ),
+            ),
           ],
         ),
       ),
@@ -568,7 +592,6 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
   }
 
   // Actions moved to AppBar and FAB
-
 
   String _capitalize(String s) {
     if (s.isEmpty) return s;
@@ -589,55 +612,64 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
   Widget _accordionView(BuildContext context, Map<String, dynamic> report) {
     var json = Map<String, dynamic>.from(report['detailJson'] ?? {});
     final txt = (report['detailText'] as String?)?.trim() ?? '';
-    
+
     // Debug: print what we have
     print('=== CAREER DETAIL DEBUG ===');
     print('Initial keys: ${json.keys.toList()}');
     print('JSON isEmpty: ${json.isEmpty}');
     print('Text length: ${txt.length}');
-    
+
     // If structured JSON is not available, try to parse detailText if it looks like JSON
     if (json.isEmpty && txt.isNotEmpty) {
       String cleanTxt = txt.trim();
       // Remove markdown code blocks if present
       if (cleanTxt.startsWith('```json')) {
-        cleanTxt = cleanTxt.replaceFirst('```json', '').replaceFirst('```', '').trim();
+        cleanTxt = cleanTxt
+            .replaceFirst('```json', '')
+            .replaceFirst('```', '')
+            .trim();
       } else if (cleanTxt.startsWith('```')) {
-        cleanTxt = cleanTxt.replaceFirst('```', '').replaceFirst('```', '').trim();
+        cleanTxt = cleanTxt
+            .replaceFirst('```', '')
+            .replaceFirst('```', '')
+            .trim();
       }
 
       // Try parsing
       try {
         if (cleanTxt.startsWith('{') || cleanTxt.startsWith('[')) {
-           // Handle common malformed cases (comma separated objects)
-           if (cleanTxt.startsWith('{') && !cleanTxt.startsWith('[{') && cleanTxt.contains('},{')) {
-             cleanTxt = '[$cleanTxt]';
-           }
+          // Handle common malformed cases (comma separated objects)
+          if (cleanTxt.startsWith('{') &&
+              !cleanTxt.startsWith('[{') &&
+              cleanTxt.contains('},{')) {
+            cleanTxt = '[$cleanTxt]';
+          }
 
-           final parsed = jsonDecode(cleanTxt);
-           
-           if (parsed is Map) {
-             json = Map<String, dynamic>.from(parsed);
-             print('Successfully parsed JSON from text (Map)');
-           } else if (parsed is List) {
-             // Convert list to map using step/title as keys
-             for (var item in parsed) {
-               if (item is Map) {
-                 final key = item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
-                 json[key.toString()] = item;
-               }
-             }
-             print('Successfully parsed JSON from text (List -> Map)');
-           }
+          final parsed = jsonDecode(cleanTxt);
+
+          if (parsed is Map) {
+            json = Map<String, dynamic>.from(parsed);
+            print('Successfully parsed JSON from text (Map)');
+          } else if (parsed is List) {
+            // Convert list to map using step/title as keys
+            for (var item in parsed) {
+              if (item is Map) {
+                final key =
+                    item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
+                json[key.toString()] = item;
+              }
+            }
+            print('Successfully parsed JSON from text (List -> Map)');
+          }
         }
       } catch (e) {
         print('Failed to parse text as JSON: $e');
       }
     }
-    
+
     print('Final JSON keys: ${json.keys.toList()}');
     print('==========================');
-    
+
     // If still empty, fall back to parsing markdown text
     if (json.isEmpty) {
       if (txt.isEmpty) return const Text('No details');
@@ -649,7 +681,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     for (final e in json.entries) {
       String title = _formatTitle(e.key); // Apply capitalization and spacing
       dynamic value = e.value;
-      
+
       // If value is a string that looks like JSON, try to parse it
       if (value is String && value.trim().startsWith('{')) {
         try {
@@ -657,7 +689,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           value = parsed;
         } catch (_) {}
       }
-      
+
       sections.add(
         Card(
           margin: const EdgeInsets.only(bottom: 8),
@@ -665,10 +697,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           child: ExpansionTile(
             title: Text(
               title,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
             ),
             childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             children: [_renderValue(context, value)],
@@ -684,53 +713,56 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
       if (val.isEmpty) return const Text('—');
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: val
-            .map<Widget>(
-              (item) {
-                if (item is Map) {
-                  // Render as key-value pairs
-                  final itemMap = Map<String, dynamic>.from(item as Map);
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8, top: 4),
-                    color: Theme.of(context).cardColor,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: itemMap.entries.map((e) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: RichText(
-                              text: TextSpan(
-                                style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 14),
-                                children: [
-                                  TextSpan(
-                                    text: '${_formatTitle(e.key)}: ',
-                                    style: const TextStyle(fontWeight: FontWeight.bold),
-                                  ),
-                                  TextSpan(text: e.value.toString()),
-                                ],
+        children: val.map<Widget>((item) {
+          if (item is Map) {
+            // Render as key-value pairs
+            final itemMap = Map<String, dynamic>.from(item as Map);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8, top: 4),
+              color: Theme.of(context).cardColor,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: itemMap.entries.map((e) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: RichText(
+                        text: TextSpan(
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).textTheme.bodyMedium?.color,
+                            fontSize: 14,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: '${_formatTitle(e.key)}: ',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                          );
-                        }).toList(),
+                            TextSpan(text: e.value.toString()),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 6, left: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
-                      Expanded(child: Text(item.toString())),
-                    ],
-                  ),
-                );
-              },
-            )
-            .toList(),
+                    );
+                  }).toList(),
+                ),
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 6, left: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                Expanded(child: Text(item.toString())),
+              ],
+            ),
+          );
+        }).toList(),
       );
     } else if (val is Map) {
       if (val.isEmpty) return const Text('—');
@@ -743,7 +775,10 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: RichText(
                   text: TextSpan(
-                    style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 14),
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodyMedium?.color,
+                      fontSize: 14,
+                    ),
                     children: [
                       TextSpan(
                         text: '${_formatTitle(x.key)}: ',
@@ -772,7 +807,8 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
   Widget _accordionFromText(BuildContext context, String text) {
     final lines = text.split('\n');
     final headingRe = RegExp(r'^(#{2,6})\s+(.*)$');
-    final sections = <Map<String, dynamic>>[]; // {title, blocks: [ {type, lines[]} ] }
+    final sections =
+        <Map<String, dynamic>>[]; // {title, blocks: [ {type, lines[]} ] }
 
     String? currentTitle;
     List<Map<String, dynamic>> currentBlocks = [];
@@ -781,14 +817,20 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
 
     void flushPara() {
       if (currentPara.isNotEmpty) {
-        currentBlocks.add({'type': 'paragraph', 'lines': List<String>.from(currentPara)});
+        currentBlocks.add({
+          'type': 'paragraph',
+          'lines': List<String>.from(currentPara),
+        });
         currentPara.clear();
       }
     }
 
     void flushList() {
       if (currentList.isNotEmpty) {
-        currentBlocks.add({'type': 'list', 'lines': List<String>.from(currentList)});
+        currentBlocks.add({
+          'type': 'list',
+          'lines': List<String>.from(currentList),
+        });
         currentList.clear();
       }
     }
@@ -797,7 +839,10 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
       flushPara();
       flushList();
       if (currentTitle != null) {
-        sections.add({'title': currentTitle!, 'blocks': List<Map<String, dynamic>>.from(currentBlocks)});
+        sections.add({
+          'title': currentTitle!,
+          'blocks': List<Map<String, dynamic>>.from(currentBlocks),
+        });
       }
       currentTitle = title.trim();
       currentBlocks = [];
@@ -838,9 +883,19 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
 
     if (sections.isEmpty) {
       // No headings found; show as a single section
-      sections.add({'title': _sanitizeTitle(widget.careerTitle), 'blocks': [
-        {'type': 'paragraph', 'lines': text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList()}
-      ]});
+      sections.add({
+        'title': _sanitizeTitle(widget.careerTitle),
+        'blocks': [
+          {
+            'type': 'paragraph',
+            'lines': text
+                .split('\n')
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toList(),
+          },
+        ],
+      });
     }
 
     return Column(
@@ -851,7 +906,8 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
               title: Text(sec['title'] as String),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               children: [
-                for (final block in (sec['blocks'] as List<Map<String, dynamic>>))
+                for (final block
+                    in (sec['blocks'] as List<Map<String, dynamic>>))
                   if (block['type'] == 'list')
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -866,7 +922,9 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                   else
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: SelectableText((block['lines'] as List<String>).join('\n')),
+                      child: SelectableText(
+                        (block['lines'] as List<String>).join('\n'),
+                      ),
                     ),
               ],
             ),

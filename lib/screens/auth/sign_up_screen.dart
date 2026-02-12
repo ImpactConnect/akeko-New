@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/validators.dart';
+import '../legal/terms_of_service_page.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -50,10 +51,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
 
       // Send email verification
       await credential.user?.sendEmailVerification();
@@ -68,14 +70,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
       // Show success message
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Account created! Please check your email for verification.'),
+          content: Text(
+            'Account created! Please verify your email to continue.',
+          ),
           backgroundColor: Colors.green,
           duration: Duration(seconds: 4),
         ),
       );
 
-      // Navigate to role selection
-      Navigator.pushReplacementNamed(context, AppRoutes.roleSelection);
+      // Navigate to email verification screen
+      Navigator.pushReplacementNamed(context, AppRoutes.emailVerification);
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -112,10 +116,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           'prefill_full_name',
           cred.user?.displayName ?? '',
         );
-        await prefs.setString(
-          'prefill_email',
-          cred.user?.email ?? '',
-        );
+        await prefs.setString('prefill_email', cred.user?.email ?? '');
 
         if (!mounted) return;
 
@@ -212,7 +213,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     children: [
                       Text(
                         'Create your account',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(
                               color: isDark
                                   ? AppColors.white
                                   : AppColors.primaryDarkBlue,
@@ -233,7 +235,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           labelText: 'Full Name',
                           prefixIcon: Icon(Icons.person_outline),
                         ),
-                        validator: (value) => Validators.required(value, 'Full name'),
+                        validator: (value) =>
+                            Validators.required(value, 'Full name'),
                         enabled: !_isLoading,
                       ),
                       const SizedBox(height: 12),
@@ -260,7 +263,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   : Icons.visibility,
                             ),
                             onPressed: () {
-                              setState(() => _obscurePassword = !_obscurePassword);
+                              setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              );
                             },
                           ),
                         ),
@@ -283,7 +288,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              Validators.getPasswordStrengthLabel(_passwordStrength),
+                              Validators.getPasswordStrengthLabel(
+                                _passwordStrength,
+                              ),
                               style: TextStyle(
                                 color: _getPasswordStrengthColor(),
                                 fontSize: 12,
@@ -307,7 +314,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             ),
                             onPressed: () {
                               setState(
-                                () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                                () => _obscureConfirmPassword =
+                                    !_obscureConfirmPassword,
                               );
                             },
                           ),
@@ -327,7 +335,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             onChanged: _isLoading
                                 ? null
                                 : (value) {
-                                    setState(() => _acceptedTerms = value ?? false);
+                                    setState(
+                                      () => _acceptedTerms = value ?? false,
+                                    );
                                   },
                           ),
                           Expanded(
@@ -337,9 +347,52 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 InkWell(
                                   onTap: () {
                                     // TODO: Show terms
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Terms & Privacy Policy coming soon'),
+                                    // Show terms modal
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).scaffoldBackgroundColor,
+                                      shape: const RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.vertical(
+                                          top: Radius.circular(20),
+                                        ),
+                                      ),
+                                      builder: (context) => DraggableScrollableSheet(
+                                        initialChildSize: 0.9,
+                                        minChildSize: 0.5,
+                                        maxChildSize: 0.95,
+                                        expand: false,
+                                        builder: (context, scrollController) {
+                                          return Column(
+                                            children: [
+                                              // Handle bar
+                                              Center(
+                                                child: Container(
+                                                  margin:
+                                                      const EdgeInsets.symmetric(
+                                                        vertical: 12,
+                                                      ),
+                                                  width: 40,
+                                                  height: 4,
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.grey
+                                                        .withValues(alpha: 0.3),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          2,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                              // Content
+                                              Expanded(
+                                                child: TermsOfServiceContent(),
+                                              ),
+                                            ],
+                                          );
+                                        },
                                       ),
                                     );
                                   },
@@ -404,8 +457,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           TextButton(
                             onPressed: _isLoading
                                 ? null
-                                : () =>
-                                    Navigator.pushNamed(context, AppRoutes.signIn),
+                                : () => Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.signIn,
+                                  ),
                             child: const Text('Sign In'),
                           ),
                         ],

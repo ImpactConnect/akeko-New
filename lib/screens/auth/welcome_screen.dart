@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../routes/app_routes.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
@@ -32,11 +33,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
     setState(() => _isLoading = true);
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
       if (!mounted) return;
+
+      // Check email verification
+      if (credential.user?.emailVerified == false) {
+        Navigator.pushReplacementNamed(context, AppRoutes.emailVerification);
+        return;
+      }
+
       Navigator.pushReplacementNamed(context, AppRoutes.home);
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
@@ -66,7 +74,45 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       final UserCredential? cred = await auth.signInWithGoogle();
       if (cred != null) {
         if (!mounted) return;
-        Navigator.pushReplacementNamed(context, AppRoutes.home);
+
+        // Check if this is a new user
+        final isNewUser = cred.additionalUserInfo?.isNewUser ?? false;
+
+        if (isNewUser) {
+          // New user - go to role selection
+          Navigator.pushReplacementNamed(context, AppRoutes.roleSelection);
+        } else {
+          // Existing user - check if profile is complete (has role)
+          final userDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(cred.user!.uid)
+              .get();
+
+          final userData = userDoc.data();
+          final hasRole =
+              userData != null &&
+              userData['role'] != null &&
+              (userData['role'] as String).isNotEmpty;
+
+          if (!mounted) return;
+
+          // Check email verification first
+          if (cred.user?.emailVerified == false) {
+            Navigator.pushReplacementNamed(
+              context,
+              AppRoutes.emailVerification,
+            );
+            return;
+          }
+
+          if (!hasRole) {
+            // Profile incomplete - go to role selection
+            Navigator.pushReplacementNamed(context, AppRoutes.roleSelection);
+          } else {
+            // Profile complete - go to home
+            Navigator.pushReplacementNamed(context, AppRoutes.home);
+          }
+        }
       } else {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -129,16 +175,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                       'assets/images/welcome_logo.png',
                       height: 100,
                       fit: BoxFit.contain,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Learn, connect, and grow — discover mentors, classrooms, forums, and scholarships.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: isDark ? AppColors.lightGray : AppColors.gray,
-                        fontStyle: FontStyle.italic,
-                        fontSize: 16,
-                      ),
                     ),
                   ],
                 ),

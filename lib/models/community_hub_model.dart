@@ -9,6 +9,8 @@ class CommunityHub {
   final int memberCount;
   final List<String> topics;
   final DateTime createdAt;
+  final bool isPrivate;
+  final String? creatorId;
 
   CommunityHub({
     required this.id,
@@ -19,6 +21,8 @@ class CommunityHub {
     required this.memberCount,
     required this.topics,
     required this.createdAt,
+    this.isPrivate = false,
+    this.creatorId,
   });
 
   factory CommunityHub.fromFirestore(DocumentSnapshot doc) {
@@ -32,6 +36,8 @@ class CommunityHub {
       memberCount: data['memberCount'] ?? 0,
       topics: List<String>.from(data['topics'] ?? []),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      isPrivate: data['isPrivate'] ?? false,
+      creatorId: data['creatorId'],
     );
   }
 
@@ -44,6 +50,8 @@ class CommunityHub {
       'memberCount': memberCount,
       'topics': topics,
       'createdAt': Timestamp.fromDate(createdAt),
+      'isPrivate': isPrivate,
+      'creatorId': creatorId,
     };
   }
 }

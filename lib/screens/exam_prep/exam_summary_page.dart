@@ -32,7 +32,7 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   String _subject = 'Subject';
   String? _sessionId;
   String? _examType; // e.g., 'WAEC', 'JAMB', 'NECO'
-  String? _year;     // e.g., '2024'
+  String? _year; // e.g., '2024'
   String? _questionType; // 'MCQ' or 'Theory'
   int _questionCount = 10; // Original question count
   List<Map<String, dynamic>> _answers = const [];
@@ -40,16 +40,17 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   bool _argsLoaded = false;
   String? _networkError;
   bool _errorSnackShown = false;
-  
+
   // Weakness test tracking
   String? _weaknessTestTopic;
   String? _weaknessTestSubject;
   bool _isWeaknessTest = false;
-  
+
   // Batch Evaluation
   bool _evaluating = false;
   bool _evaluationComplete = false;
-  Map<String, dynamic>? _theoryEvaluation; // Holds detailed per-question results
+  Map<String, dynamic>?
+  _theoryEvaluation; // Holds detailed per-question results
 
   /// Check if this is a Standard Exam Theory session
   bool get _isStandardTheory {
@@ -76,21 +77,56 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
           subject: _subject,
           examType: _examType,
         );
-        
+
         if (result.isNotEmpty && result['questions'] != null) {
           setState(() {
             _theoryEvaluation = result;
             _evaluating = false;
             _evaluationComplete = true;
           });
-          
-          // Save evaluation result
+
+          // Save evaluation result AND persist weaknesses/strengths to analysis_result
+          // so they appear in the Learning Gap page
           if (sessionId.isNotEmpty && uid.isNotEmpty) {
             await _service.saveSessionData(
               sessionId: sessionId,
               uid: uid,
               answers: _answers,
             );
+
+            // Merge theory evaluation weaknesses into analysis_result
+            final theoryWeaknesses = (result['weaknesses'] as List?) ?? [];
+            final theoryStrengths = (result['strengths'] as List?) ?? [];
+            if (theoryWeaknesses.isNotEmpty || theoryStrengths.isNotEmpty) {
+              final existingAnalysis = _analysis ?? {};
+              final mergedAnalysis = {
+                ...existingAnalysis,
+                'weaknesses': [
+                  ...(existingAnalysis['weaknesses'] as List? ?? []),
+                  ...theoryWeaknesses.where(
+                    (w) => !(existingAnalysis['weaknesses'] as List? ?? [])
+                        .map((e) => e.toString().toLowerCase())
+                        .contains(w.toString().toLowerCase()),
+                  ),
+                ],
+                'strengths': [
+                  ...(existingAnalysis['strengths'] as List? ?? []),
+                  ...theoryStrengths.where(
+                    (s) => !(existingAnalysis['strengths'] as List? ?? [])
+                        .map((e) => e.toString().toLowerCase())
+                        .contains(s.toString().toLowerCase()),
+                  ),
+                ],
+              };
+              await _service.saveAnalysisResult(
+                sessionId: sessionId,
+                uid: uid,
+                analysis: mergedAnalysis,
+              );
+              debugPrint(
+                '[Summary] Saved theory weaknesses to analysis_result: ${theoryWeaknesses.length} items',
+              );
+            }
           }
           return;
         }
@@ -100,10 +136,10 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
       int gradedCount = 0;
       for (int i = 0; i < _answers.length; i++) {
         final ans = _answers[i];
-        
+
         if (ans['isCorrect'] != null && ans['ai_feedback'] != null) continue;
         if (ans['isCorrect'] == true) continue;
-        
+
         if (ans['ai_feedback'] == null) {
           final qText = ans['question']?.toString() ?? '';
           final sAnswer = ans['student_answer']?.toString() ?? '';
@@ -114,7 +150,9 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
           String contextQ = qText;
           if (ans['sub_questions'] != null) {
             final subs = (ans['sub_questions'] as List);
-            final subContext = subs.map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}").join('\n');
+            final subContext = subs
+                .map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}")
+                .join('\n');
             contextQ = "$qText\n\nReference Sub-Questions:\n$subContext";
             if (ans['question_part'] != null) {
               contextQ = "Focus on Part ${ans['question_part']}\n$contextQ";
@@ -133,7 +171,7 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
             passage: passage,
             imageUrl: imageUrl,
           );
-          
+
           if (feedback.isNotEmpty) {
             _answers[i]['ai_feedback'] = feedback;
             _answers[i]['isCorrect'] = (feedback['is_correct'] == true);
@@ -141,7 +179,7 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
           }
         }
       }
-      
+
       if (gradedCount > 0 && sessionId.isNotEmpty && uid.isNotEmpty) {
         await _service.saveSessionData(
           sessionId: sessionId,
@@ -150,10 +188,12 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
         );
         await _runAnalysis();
       }
-      
     } catch (e) {
       debugPrint('Error evaluating answers: $e');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error grading answers: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error grading answers: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -177,21 +217,26 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     _examType = args?['examType'] as String? ?? args?['exam'] as String?;
     _year = args?['year'] as String?;
     _questionType = args?['questionType'] as String?;
-    _questionCount = args?['questionCount'] as int? ?? args?['total'] as int? ?? 10;
-    
+    _questionCount =
+        args?['questionCount'] as int? ?? args?['total'] as int? ?? 10;
+
     // Check if this is a weakness test
     _isWeaknessTest = args?['mode'] == 'weakness_test';
     _weaknessTestTopic = args?['topic'] as String?;
     _weaknessTestSubject = args?['subject'] as String?;
-    
+
     final rawAnswers = (args?['answers'] as List?) ?? const [];
     debugPrint('[Summary] raw answers from args length: ${rawAnswers.length}');
-    debugPrint('[Summary] examType: $_examType, year: $_year, questionType: $_questionType');
+    debugPrint(
+      '[Summary] examType: $_examType, year: $_year, questionType: $_questionType',
+    );
     _answers = List<Map<String, dynamic>>.from(
       rawAnswers.map((e) => Map<String, dynamic>.from((e as Map))),
     );
     debugPrint('[Summary] mapped answers length: ${_answers.length}');
-    debugPrint('[Summary] _isStandardTheory check: examType=$_examType, questionType=$_questionType');
+    debugPrint(
+      '[Summary] _isStandardTheory check: examType=$_examType, questionType=$_questionType',
+    );
     _argsLoaded = true;
     _init();
   }
@@ -224,7 +269,9 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
             );
           }
           if (data['theory_evaluation'] != null) {
-            _theoryEvaluation = Map<String, dynamic>.from(data['theory_evaluation'] as Map);
+            _theoryEvaluation = Map<String, dynamic>.from(
+              data['theory_evaluation'] as Map,
+            );
             _evaluationComplete = true;
             debugPrint('[Summary] Loaded theory evaluation from Firestore');
           }
@@ -260,7 +307,9 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
               );
             }
             if (latest['theory_evaluation'] != null) {
-              _theoryEvaluation = Map<String, dynamic>.from(latest['theory_evaluation'] as Map);
+              _theoryEvaluation = Map<String, dynamic>.from(
+                latest['theory_evaluation'] as Map,
+              );
               _evaluationComplete = true;
             }
           } else {
@@ -273,7 +322,7 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     }
     await _runAnalysis();
     if (mounted) setState(() => _loading = false);
-    
+
     // Auto-trigger evaluation for Standard Theory exams
     if (_isStandardTheory && _theoryEvaluation == null && _answers.isNotEmpty) {
       debugPrint('[Summary] Auto-triggering evaluation for Standard Theory');
@@ -284,9 +333,10 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   Future<void> _runAnalysis() async {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final sessionId = _sessionId ?? '';
-    
+
     // Calculate local score if not passed
-    final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    final args =
+        ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
     final passedScore = args?['score'] as int?;
     final passedTotal = args?['total'] as int?;
 
@@ -318,7 +368,8 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     }).toList();
 
     // Use passed score if available, otherwise calculate from qa
-    final currentScore = passedScore ?? qa.where((q) => q['is_correct'] == true).length;
+    final currentScore =
+        passedScore ?? qa.where((q) => q['is_correct'] == true).length;
     final currentTotal = passedTotal ?? qa.length;
 
     debugPrint('[Summary] questionsJson length: ${qa.length}');
@@ -341,7 +392,7 @@ Here are all student answers and correct options:
 ${qa}
 
 Tasks:
-1. Analyze the incorrect answers to identify weak topics.
+1. Analyze the incorrect answers to identify specific weak topics (be descriptive, e.g. "Understanding of oxidation numbers in compounds" not just "Chemistry").
 2. Identify strong topics based on correct answers.
 3. Give improvement tips.
 4. Suggest what to study next.
@@ -351,8 +402,8 @@ Return JSON:
   "score": $currentScore,
   "total": $currentTotal,
   "details": [],
-  "strengths": [],
-  "weaknesses": [],
+  "strengths": ["specific topic description as string", ...],
+  "weaknesses": ["specific topic description as string", ...],
   "recommendations": []
 }''';
       try {
@@ -377,34 +428,44 @@ Return JSON:
       sessionId: sessionId,
       questionsJson: qa,
     );
-    
+
     // Ensure the returned analysis respects our verified score
     if (res['score'] != currentScore) {
-       res['score'] = currentScore;
-       res['total'] = currentTotal;
+      res['score'] = currentScore;
+      res['total'] = currentTotal;
     }
 
     // Cache analysis by session
     if (sessionId.isNotEmpty && uid.isNotEmpty) {
       try {
+        debugPrint(
+          '[Summary] Saving analysis_result with ${(res['weaknesses'] as List?)?.length ?? 0} weaknesses',
+        );
         await _service
             .saveAnalysisResult(sessionId: sessionId, uid: uid, analysis: res)
-            .timeout(const Duration(seconds: 6));
+            .timeout(const Duration(seconds: 15));
+        debugPrint('[Summary] analysis_result saved successfully');
       } on TimeoutException {
+        debugPrint('[Summary] Timeout saving analysis_result');
         _networkError =
             'Unable to connect, Please check your connection and try again';
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[Summary] Error saving analysis_result: $e');
         _networkError =
             'Unable to connect, Please check your connection and try again';
       }
     }
     if (mounted) setState(() => _analysis = res);
-    
+
     // Track weakness resolution if this is a weakness test
-    if (_isWeaknessTest && _weaknessTestTopic != null && _weaknessTestSubject != null) {
+    if (_isWeaknessTest &&
+        _weaknessTestTopic != null &&
+        _weaknessTestSubject != null) {
       final score = currentScore / currentTotal;
-      debugPrint('[Summary] Weakness test - topic: $_weaknessTestTopic, score: ${(score * 100).toInt()}%');
-      
+      debugPrint(
+        '[Summary] Weakness test - topic: $_weaknessTestTopic, score: ${(score * 100).toInt()}%',
+      );
+
       if (score >= 0.7) {
         await WeaknessTrackerService().markWeaknessResolved(
           userId: uid,
@@ -429,19 +490,24 @@ Return JSON:
   Widget build(BuildContext context) {
     final isExamMode = _mode.toLowerCase() == 'exam';
     final answeredCount = _answers.length;
-    
+
     // Get score from args or analysis or local calc
-    final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    final args =
+        ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
     final passedScore = args?['score'] as int?;
     final passedTotal = args?['total'] as int?;
-    
-    debugPrint('[Summary BUILD] passedScore=$passedScore, passedTotal=$passedTotal');
+
+    debugPrint(
+      '[Summary BUILD] passedScore=$passedScore, passedTotal=$passedTotal',
+    );
     debugPrint('[Summary BUILD] _answers.length=${_answers.length}');
-    
+
     // Debug each answer
     for (var i = 0; i < _answers.length; i++) {
       final a = _answers[i];
-      debugPrint('[Summary BUILD] Answer $i: isCorrect=${a['isCorrect']}, student=${a['student_answer']}, correct=${a['correct_option']}');
+      debugPrint(
+        '[Summary BUILD] Answer $i: isCorrect=${a['isCorrect']}, student=${a['student_answer']}, correct=${a['correct_option']}',
+      );
     }
 
     final localCorrect = _answers.where((a) {
@@ -456,11 +522,17 @@ Return JSON:
       return match;
     }).length;
 
-    final scoreCount = passedScore ?? (_analysis?['score'] as int?) ?? localCorrect;
-    final totalCount = passedTotal ?? (_analysis?['total'] as int?) ?? answeredCount;
-    
-    debugPrint('[Summary BUILD] localCorrect=$localCorrect, scoreCount=$scoreCount, totalCount=$totalCount');
-    debugPrint('[Summary] answered=$answeredCount localScore=$localCorrect finalScore=$scoreCount');
+    final scoreCount =
+        passedScore ?? (_analysis?['score'] as int?) ?? localCorrect;
+    final totalCount =
+        passedTotal ?? (_analysis?['total'] as int?) ?? answeredCount;
+
+    debugPrint(
+      '[Summary BUILD] localCorrect=$localCorrect, scoreCount=$scoreCount, totalCount=$totalCount',
+    );
+    debugPrint(
+      '[Summary] answered=$answeredCount localScore=$localCorrect finalScore=$scoreCount',
+    );
     return GradientScaffold(
       appBar: AppBar(
         title: const Text('Session Summary'),
@@ -475,7 +547,14 @@ Return JSON:
         ],
       ),
       body: WillPopScope(
-        onWillPop: () async => false,
+        onWillPop: () async {
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            AppRoutes.examPrepIntro,
+            (route) => false,
+          );
+          return false;
+        },
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: SingleChildScrollView(
@@ -502,51 +581,56 @@ Return JSON:
                 else ...[
                   // Only show old Score/Answered card for non-Standard Theory
                   if (!_isStandardTheory)
-                  Card(
-                    elevation: 4,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Score',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                '${(_analysis!['score'] ?? scoreCount)}/${(_analysis!['total'] ?? totalCount)}',
-                                style: Theme.of(context).textTheme.headlineSmall
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                'Answered',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                '${_answers.length}',
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                            ],
-                          ),
-                        ],
+                    Card(
+                      elevation: 4,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Score',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${(_analysis!['score'] ?? scoreCount)}/${(_analysis!['total'] ?? totalCount)}',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  'Answered',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${_answers.length}',
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  if (!_isStandardTheory)
-                  const SizedBox(height: 16),
+                  if (!_isStandardTheory) const SizedBox(height: 16),
                   if (false)
                     Row(
                       children: [
@@ -611,7 +695,10 @@ Return JSON:
                             SizedBox(height: 16),
                             Text(
                               'Grading your answers with AI...',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                             SizedBox(height: 8),
                             Text(
@@ -632,33 +719,48 @@ Return JSON:
                           children: [
                             CircularProgressIndicator(),
                             SizedBox(height: 12),
-                            Text('Evaluating your answers with AI... This may take a moment.'),
+                            Text(
+                              'Evaluating your answers with AI... This may take a moment.',
+                            ),
                           ],
                         ),
                       ),
                     )
-                  else if (!_isStandardTheory && _answers.any((a) => a['ai_feedback'] == null && (a['isCorrect'] == null || a['isCorrect'] == false) && _questionType != 'MCQ') && _theoryEvaluation == null)
-                     // Check if we have ungraded theory (Non-Standard only)
-                     Card(
-                       color: Theme.of(context).colorScheme.primaryContainer,
-                       child: Padding(
-                         padding: const EdgeInsets.all(16.0),
-                         child: Column(
-                            children: [
-                              Text(
-                                "You have ungraded theory questions.",
-                                style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onPrimaryContainer),
+                  else if (!_isStandardTheory &&
+                      _answers.any(
+                        (a) =>
+                            a['ai_feedback'] == null &&
+                            (a['isCorrect'] == null ||
+                                a['isCorrect'] == false) &&
+                            _questionType != 'MCQ',
+                      ) &&
+                      _theoryEvaluation == null)
+                    // Check if we have ungraded theory (Non-Standard only)
+                    Card(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16.0),
+                        child: Column(
+                          children: [
+                            Text(
+                              "You have ungraded theory questions.",
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onPrimaryContainer,
                               ),
-                              const SizedBox(height: 8),
-                              FilledButton.icon(
-                                onPressed: _evaluateBatchAnswers,
-                                icon: const Icon(Icons.auto_awesome),
-                                label: const Text("Evaluate My Answers"),
-                              ),
-                            ],
-                         ),
-                       ),
-                     ),
+                            ),
+                            const SizedBox(height: 8),
+                            FilledButton.icon(
+                              onPressed: _evaluateBatchAnswers,
+                              icon: const Icon(Icons.auto_awesome),
+                              label: const Text("Evaluate My Answers"),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
 
                   const SizedBox(height: 16),
 
@@ -668,30 +770,49 @@ Return JSON:
                     Card(
                       elevation: 4,
                       color: Theme.of(context).colorScheme.primaryContainer,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           children: [
-                            Text('Overall Score', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer)),
+                            Text(
+                              'Overall Score',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimaryContainer,
+                                  ),
+                            ),
                             const SizedBox(height: 8),
                             Text(
                               '${_theoryEvaluation!['percentage'] ?? 0}%',
-                              style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: Theme.of(context).colorScheme.onPrimaryContainer,
-                              ),
+                              style: Theme.of(context).textTheme.displaySmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimaryContainer,
+                                  ),
                             ),
                             Text(
                               '${_theoryEvaluation!['total_score'] ?? 0} / ${_theoryEvaluation!['max_total'] ?? 100}',
-                              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer.withOpacity(0.7)),
+                              style: Theme.of(context).textTheme.bodyLarge
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onPrimaryContainer
+                                        .withOpacity(0.7),
+                                  ),
                             ),
                           ],
                         ),
                       ),
                     ),
                     const SizedBox(height: 16),
-                    
+
                     // Overall Feedback
                     if (_theoryEvaluation!['overall_feedback'] != null)
                       Card(
@@ -700,49 +821,92 @@ Return JSON:
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('AI Feedback', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                              Text(
+                                'AI Feedback',
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
                               const SizedBox(height: 8),
-                              MarkdownBody(data: _theoryEvaluation!['overall_feedback'].toString()),
+                              MarkdownBody(
+                                data: _theoryEvaluation!['overall_feedback']
+                                    .toString(),
+                              ),
                             ],
                           ),
                         ),
                       ),
                     const SizedBox(height: 16),
-                    
+
                     // Per-Question Breakdown
-                    Text('Question Breakdown', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                    Text(
+                      'Question Breakdown',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     const SizedBox(height: 8),
-                    ...((_theoryEvaluation!['questions'] as List?) ?? []).map((q) {
+                    ...((_theoryEvaluation!['questions'] as List?) ?? []).map((
+                      q,
+                    ) {
                       final qMap = q as Map<String, dynamic>;
                       final questionIndex = qMap['question_index'] ?? 0;
                       final score = qMap['score'] ?? 0;
                       final maxScore = qMap['max_score'] ?? 5;
-                      final correctPoints = (qMap['correct_points'] as List?) ?? [];
-                      final incorrectPoints = (qMap['incorrect_points'] as List?) ?? [];
+                      final correctPoints =
+                          (qMap['correct_points'] as List?) ?? [];
+                      final incorrectPoints =
+                          (qMap['incorrect_points'] as List?) ?? [];
                       final feedback = qMap['feedback']?.toString() ?? '';
-                      
-                      final questionText = questionIndex < _answers.length 
-                          ? _answers[questionIndex]['question']?.toString() ?? 'Question ${questionIndex + 1}'
+
+                      final questionText = questionIndex < _answers.length
+                          ? _answers[questionIndex]['question']?.toString() ??
+                                'Question ${questionIndex + 1}'
                           : 'Question ${questionIndex + 1}';
-                      
+
                       return Card(
                         margin: const EdgeInsets.symmetric(vertical: 6),
                         child: ExpansionTile(
                           title: Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: score >= maxScore * 0.7 ? Colors.green : (score >= maxScore * 0.4 ? Colors.orange : Colors.red),
+                                  color: score >= maxScore * 0.7
+                                      ? Colors.green
+                                      : (score >= maxScore * 0.4
+                                            ? Colors.orange
+                                            : Colors.red),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: Text('$score/$maxScore', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  '$score/$maxScore',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                               const SizedBox(width: 12),
-                              Expanded(child: Text('Q${questionIndex + 1}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                              Expanded(
+                                child: Text(
+                                  'Q${questionIndex + 1}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
-                          subtitle: Text(questionText.length > 60 ? '${questionText.substring(0, 60)}...' : questionText, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(
+                            questionText.length > 60
+                                ? '${questionText.substring(0, 60)}...'
+                                : questionText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           children: [
                             Padding(
                               padding: const EdgeInsets.all(16),
@@ -752,31 +916,71 @@ Return JSON:
                                   if (correctPoints.isNotEmpty) ...[
                                     Row(
                                       children: [
-                                        const Icon(Icons.check_circle, color: Colors.green, size: 18),
+                                        const Icon(
+                                          Icons.check_circle,
+                                          color: Colors.green,
+                                          size: 18,
+                                        ),
                                         const SizedBox(width: 8),
-                                        Text('Correct Points', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green[700])),
+                                        Text(
+                                          'Correct Points',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.green[700],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
-                                    ...correctPoints.map((p) => Padding(
-                                      padding: const EdgeInsets.only(left: 26, bottom: 4),
-                                      child: Text('• $p', style: const TextStyle(color: Colors.green)),
-                                    )),
+                                    ...correctPoints.map(
+                                      (p) => Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 26,
+                                          bottom: 4,
+                                        ),
+                                        child: Text(
+                                          '• $p',
+                                          style: const TextStyle(
+                                            color: Colors.green,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                     const SizedBox(height: 12),
                                   ],
                                   if (incorrectPoints.isNotEmpty) ...[
                                     Row(
                                       children: [
-                                        const Icon(Icons.cancel, color: Colors.red, size: 18),
+                                        const Icon(
+                                          Icons.cancel,
+                                          color: Colors.red,
+                                          size: 18,
+                                        ),
                                         const SizedBox(width: 8),
-                                        Text('Needs Improvement', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red[700])),
+                                        Text(
+                                          'Needs Improvement',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red[700],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
-                                    ...incorrectPoints.map((p) => Padding(
-                                      padding: const EdgeInsets.only(left: 26, bottom: 4),
-                                      child: Text('• $p', style: const TextStyle(color: Colors.red)),
-                                    )),
+                                    ...incorrectPoints.map(
+                                      (p) => Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 26,
+                                          bottom: 4,
+                                        ),
+                                        child: Text(
+                                          '• $p',
+                                          style: const TextStyle(
+                                            color: Colors.red,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                     const SizedBox(height: 12),
                                   ],
                                   if (feedback.isNotEmpty) ...[
@@ -792,9 +996,11 @@ Return JSON:
                       );
                     }).toList(),
                     const SizedBox(height: 16),
-                    
+
                     // Weaknesses Section
-                    if ((_theoryEvaluation!['weaknesses'] as List?)?.isNotEmpty ?? false)
+                    if ((_theoryEvaluation!['weaknesses'] as List?)
+                            ?.isNotEmpty ??
+                        false)
                       Card(
                         color: Colors.red.withOpacity(0.1),
                         child: Padding(
@@ -804,16 +1010,35 @@ Return JSON:
                             children: [
                               Row(
                                 children: [
-                                  Icon(Icons.warning_amber_rounded, color: Colors.red[700]),
+                                  Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: Colors.red[700],
+                                  ),
                                   const SizedBox(width: 8),
-                                  Text('Areas to Improve', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.red[700])),
+                                  Text(
+                                    'Areas to Improve',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.red[700],
+                                        ),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              ...((_theoryEvaluation!['weaknesses'] as List?) ?? []).map((w) => Padding(
-                                padding: const EdgeInsets.only(left: 32, bottom: 4),
-                                child: Text('• $w'),
-                              )),
+                              ...((_theoryEvaluation!['weaknesses'] as List?) ??
+                                      [])
+                                  .map(
+                                    (w) => Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 32,
+                                        bottom: 4,
+                                      ),
+                                      child: Text('• $w'),
+                                    ),
+                                  ),
                             ],
                           ),
                         ),
@@ -821,144 +1046,211 @@ Return JSON:
                   ],
 
                   const SizedBox(height: 16),
-                  
+
                   // DETAILED REVIEW SECTION
                   if (_answers.any((a) => a['ai_feedback'] != null))
                     ExpansionTile(
-                      title: const Text("Detailed Answer Review", style: TextStyle(fontWeight: FontWeight.bold)),
+                      title: const Text(
+                        "Detailed Answer Review",
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                       initiallyExpanded: _evaluationComplete,
                       children: _answers.map((ans) {
-                         final feedback = ans['ai_feedback'] as Map<String, dynamic>?;
-                         if (feedback == null) return const SizedBox.shrink();
-                         
-                         final isCorrect = feedback['is_correct'] == true;
-                         final explanation = feedback['explanation'] ?? '';
-                         final improvement = feedback['improvement'];
-                         
-                         return Card(
-                           margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                           child: Padding(
-                             padding: const EdgeInsets.all(12),
-                             child: Column(
-                               crossAxisAlignment: CrossAxisAlignment.start,
-                               children: [
-                                 Text("Question:", style: TextStyle(color: Colors.grey[600], fontSize: 12)),
-                                 Text(ans['question'].toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
-                                 const SizedBox(height: 8),
-                                 Text("Your Answer:", style: TextStyle(color: Colors.grey[600], fontSize: 12)),
-                                 Text(ans['student_answer'].toString()),
-                                 const SizedBox(height: 8),
-                                 Container(
-                                   padding: const EdgeInsets.all(8),
-                                   decoration: BoxDecoration(
-                                     color: isCorrect ? Colors.green.withOpacity(0.1) : Colors.red.withOpacity(0.1),
-                                     borderRadius: BorderRadius.circular(8),
-                                     border: Border.all(color: isCorrect ? Colors.green : Colors.red),
-                                   ),
-                                   child: Column(
-                                     crossAxisAlignment: CrossAxisAlignment.start,
-                                     children: [
-                                       Row(
-                                         children: [
-                                           Icon(isCorrect ? Icons.check_circle : Icons.cancel, color: isCorrect ? Colors.green : Colors.red, size: 16),
-                                           const SizedBox(width: 8),
-                                           Text(isCorrect ? "Correct" : "Needs Improvement", style: TextStyle(fontWeight: FontWeight.bold, color: isCorrect ? Colors.green : Colors.red)),
-                                         ],
-                                       ),
-                                       const SizedBox(height: 4),
-                                       MarkdownBody(data: explanation.toString()),
-                                       if (!isCorrect && improvement != null) ...[
-                                          const Divider(),
-                                          Text("Improvement Tip:", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber[800])),
-                                          MarkdownBody(data: improvement.toString()),
-                                       ]
-                                     ],
-                                   ),
-                                 ),
-                               ],
-                             ),
-                           ),
-                         );
+                        final feedback =
+                            ans['ai_feedback'] as Map<String, dynamic>?;
+                        if (feedback == null) return const SizedBox.shrink();
+
+                        final isCorrect = feedback['is_correct'] == true;
+                        final explanation = feedback['explanation'] ?? '';
+                        final improvement = feedback['improvement'];
+
+                        return Card(
+                          margin: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 4,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "Question:",
+                                  style: TextStyle(
+                                    color: Colors.grey[600],
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                MarkdownBody(
+                                  data: () {
+                                    final q =
+                                        ans['question'] ??
+                                        ans['q'] ??
+                                        ans['prompt'] ??
+                                        ans['questionText'];
+                                    final text = q?.toString() ?? '';
+                                    return (text.isEmpty || text == 'null')
+                                        ? 'Question ${_answers.indexOf(ans) + 1}'
+                                        : text;
+                                  }(),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  "Your Answer:",
+                                  style: TextStyle(
+                                    color: Colors.grey[600],
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Text(ans['student_answer'].toString()),
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: isCorrect
+                                        ? Colors.green.withOpacity(0.1)
+                                        : Colors.red.withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: isCorrect
+                                          ? Colors.green
+                                          : Colors.red,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            isCorrect
+                                                ? Icons.check_circle
+                                                : Icons.cancel,
+                                            color: isCorrect
+                                                ? Colors.green
+                                                : Colors.red,
+                                            size: 16,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            isCorrect
+                                                ? "Correct"
+                                                : "Needs Improvement",
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              color: isCorrect
+                                                  ? Colors.green
+                                                  : Colors.red,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      MarkdownBody(
+                                        data: explanation.toString(),
+                                      ),
+                                      if (!isCorrect &&
+                                          improvement != null) ...[
+                                        const Divider(),
+                                        Text(
+                                          "Improvement Tip:",
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.amber[800],
+                                          ),
+                                        ),
+                                        MarkdownBody(
+                                          data: improvement.toString(),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
                       }).toList(),
                     ),
-                    
+
                   // OLD UI - Only show for non-Standard Theory sessions
                   if (!_isStandardTheory) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Areas of Strength',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          _bulletList(
-                            ((_analysis!['strengths'] as List?) ?? []),
-                          ),
-                        ],
+                    const SizedBox(height: 12),
+                    Card(
+                      elevation: 3,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Areas of Strength',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            _bulletList(
+                              ((_analysis!['strengths'] as List?) ?? []),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Areas of Weakness',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          _bulletList(
-                            ((_analysis!['weaknesses'] as List?) ?? []),
-                          ),
-                        ],
+                    const SizedBox(height: 12),
+                    Card(
+                      elevation: 3,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Areas of Weakness',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            _bulletList(
+                              ((_analysis!['weaknesses'] as List?) ?? []),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                   ],
                   // Suggested Focus Areas - Also hide for Standard Theory
                   if (!_isStandardTheory) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Suggested Focus Areas',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          _bulletList(
-                            ((_analysis!['focusAreas'] as List?) ??
-                                (_analysis!['recommendations'] as List?) ??
-                                []),
-                          ),
-                        ],
+                    const SizedBox(height: 12),
+                    Card(
+                      elevation: 3,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Suggested Focus Areas',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            _bulletList(
+                              ((_analysis!['focusAreas'] as List?) ??
+                                  (_analysis!['recommendations'] as List?) ??
+                                  []),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 24),
+                    const SizedBox(height: 24),
                   ],
                 ],
               ],
@@ -979,30 +1271,43 @@ Return JSON:
                   child: OutlinedButton.icon(
                     onPressed: () {
                       // Debug logging
-                      debugPrint('[PracticeAgain] _examType: $_examType, _subject: $_subject, _year: $_year');
-                      
-                      // Check if this is a standard exam type
-                      final standardExams = ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'];
-                      final isStandardExam = _examType != null && standardExams.any(
-                        (e) => _examType!.toUpperCase().contains(e),
+                      debugPrint(
+                        '[PracticeAgain] _examType: $_examType, _subject: $_subject, _year: $_year',
                       );
-                      
-                      debugPrint('[PracticeAgain] isStandardExam: $isStandardExam');
-                      
+
+                      // Check if this is a standard exam type
+                      final standardExams = [
+                        'WAEC',
+                        'JAMB',
+                        'NECO',
+                        'GCE',
+                        'NABTEB',
+                      ];
+                      final isStandardExam =
+                          _examType != null &&
+                          standardExams.any(
+                            (e) => _examType!.toUpperCase().contains(e),
+                          );
+
+                      debugPrint(
+                        '[PracticeAgain] isStandardExam: $isStandardExam',
+                      );
+
                       if (isStandardExam) {
                         // Navigate to Session Setup page with pre-filled values
-                        debugPrint('[PracticeAgain] Navigating to Session Setup with examType: $_examType, subject: $_subject');
+                        debugPrint(
+                          '[PracticeAgain] Navigating to Session Setup with examType: $_examType, subject: $_subject',
+                        );
                         Navigator.pushNamed(
                           context,
                           AppRoutes.examPrepSessionSetup,
-                          arguments: {
-                            'exam': _examType,
-                            'subject': _subject,
-                          },
+                          arguments: {'exam': _examType, 'subject': _subject},
                         );
                       } else {
                         // Show custom practice sheet for non-standard exams
-                        debugPrint('[PracticeAgain] Showing custom practice sheet');
+                        debugPrint(
+                          '[PracticeAgain] Showing custom practice sheet',
+                        );
                         _showPracticeAgainSheet(context);
                       }
                     },
@@ -1035,24 +1340,29 @@ Return JSON:
   void _showPracticeAgainSheet(BuildContext pageContext) async {
     // Determine if this is a standard exam (WAEC, JAMB, NECO, etc.) or custom practice
     final standardExams = ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'];
-    final isStandardExam = _examType != null && standardExams.any(
-      (e) => _examType!.toUpperCase().contains(e),
+    final isStandardExam =
+        _examType != null &&
+        standardExams.any((e) => _examType!.toUpperCase().contains(e));
+
+    debugPrint(
+      '[PracticeAgain] isStandardExam: $isStandardExam, examType: $_examType, year: $_year',
     );
-    
-    debugPrint('[PracticeAgain] isStandardExam: $isStandardExam, examType: $_examType, year: $_year');
-    
+
     String qType = _questionType ?? 'MCQ';
     const int maxQuestionCount = 20;
-    final int defaultCount = (_questionCount > 0 && _questionCount <= maxQuestionCount) 
-        ? _questionCount 
+    final int defaultCount =
+        (_questionCount > 0 && _questionCount <= maxQuestionCount)
+        ? _questionCount
         : 5;
-    
+
     double sliderVal = defaultCount.toDouble();
-    final textController = TextEditingController(text: sliderVal.round().toString());
+    final textController = TextEditingController(
+      text: sliderVal.round().toString(),
+    );
     bool isLoading = false;
 
     if (!mounted) return;
-    
+
     showModalBottomSheet(
       context: pageContext,
       isScrollControlled: true,
@@ -1084,16 +1394,14 @@ Return JSON:
                     if (isStandardExam)
                       Text(
                         'Same settings: $_examType $_subject${_year != null ? " $_year" : ""}',
-                        style: Theme.of(pageContext).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(pageContext).hintColor,
-                        ),
+                        style: Theme.of(pageContext).textTheme.bodySmall
+                            ?.copyWith(color: Theme.of(pageContext).hintColor),
                       )
                     else
                       Text(
                         'Practice: $_subject',
-                        style: Theme.of(pageContext).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(pageContext).hintColor,
-                        ),
+                        style: Theme.of(pageContext).textTheme.bodySmall
+                            ?.copyWith(color: Theme.of(pageContext).hintColor),
                       ),
                     const SizedBox(height: 16),
                     Text(
@@ -1105,13 +1413,17 @@ Return JSON:
                       title: const Text('Multiple Choice (MCQ)'),
                       value: 'MCQ',
                       groupValue: qType,
-                      onChanged: isLoading ? null : (v) => setSheet(() => qType = v ?? 'MCQ'),
+                      onChanged: isLoading
+                          ? null
+                          : (v) => setSheet(() => qType = v ?? 'MCQ'),
                     ),
                     RadioListTile<String>(
                       title: const Text('Theory / Open Answer'),
                       value: 'Theory',
                       groupValue: qType,
-                      onChanged: isLoading ? null : (v) => setSheet(() => qType = v ?? 'Theory'),
+                      onChanged: isLoading
+                          ? null
+                          : (v) => setSheet(() => qType = v ?? 'Theory'),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -1125,8 +1437,12 @@ Return JSON:
                           child: SliderTheme(
                             data: SliderTheme.of(pageContext).copyWith(
                               trackHeight: 4,
-                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 12),
-                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 12,
+                              ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 24,
+                              ),
                             ),
                             child: Slider(
                               value: sliderVal,
@@ -1134,12 +1450,16 @@ Return JSON:
                               max: maxQuestionCount.toDouble(),
                               divisions: maxQuestionCount - 1,
                               label: sliderVal.round().toString(),
-                              onChanged: isLoading ? null : (v) {
-                                setSheet(() {
-                                  sliderVal = v;
-                                  textController.text = v.round().toString();
-                                });
-                              },
+                              onChanged: isLoading
+                                  ? null
+                                  : (v) {
+                                      setSheet(() {
+                                        sliderVal = v;
+                                        textController.text = v
+                                            .round()
+                                            .toString();
+                                      });
+                                    },
                             ),
                           ),
                         ),
@@ -1149,16 +1469,23 @@ Return JSON:
                           child: TextField(
                             controller: textController,
                             keyboardType: TextInputType.number,
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
                             textAlign: TextAlign.center,
                             enabled: !isLoading,
                             decoration: const InputDecoration(
                               border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                              contentPadding: EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 4,
+                              ),
                             ),
                             onChanged: (val) {
                               final n = int.tryParse(val);
-                              if (n != null && n >= 1 && n <= maxQuestionCount) {
+                              if (n != null &&
+                                  n >= 1 &&
+                                  n <= maxQuestionCount) {
                                 setSheet(() => sliderVal = n.toDouble());
                               }
                             },
@@ -1170,173 +1497,240 @@ Return JSON:
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: isLoading ? null : () async {
-                          debugPrint('[PracticeAgain] Start button pressed');
-                          setSheet(() => isLoading = true);
-                          
-                          final questionCount = sliderVal.round();
-                          
-                          try {
-                            if (isStandardExam) {
-                              // STANDARD EXAM: Fetch from database with same parameters
-                              debugPrint('[PracticeAgain] Fetching $questionCount $qType questions for $_examType $_subject $_year');
-                              
-                              final result = await _service.fetchExamQuestions(
-                                examType: _examType!,
-                                subject: _subject,
-                                year: _year,
-                                questionType: qType,
-                                limit: questionCount,
-                              );
-                              
-                              final questions = ((result['questions'] as List?) ?? const [])
-                                  .map((q) => Map<String, dynamic>.from(q as Map))
-                                  .toList();
-                              
-                              debugPrint('[PracticeAgain] Fetched ${questions.length} questions');
-                              
-                              if (questions.isEmpty) {
-                                if (!mounted) return;
-                                setSheet(() => isLoading = false);
-                                ScaffoldMessenger.of(pageContext).showSnackBar(
-                                  const SnackBar(content: Text('No questions found. Try different settings.')),
+                        onPressed: isLoading
+                            ? null
+                            : () async {
+                                debugPrint(
+                                  '[PracticeAgain] Start button pressed',
                                 );
-                                return;
-                              }
+                                setSheet(() => isLoading = true);
 
-                              // Close bottom sheet and navigate
-                              Navigator.pop(ctx);
-                              
-                              // Create new session
-                              final uid = FirebaseAuth.instance.currentUser?.uid;
-                              String? newSessionId;
-                              
-                              if (uid != null) {
-                                try {
-                                  newSessionId = await _service.startSession(
-                                    uid: uid,
-                                    exam: _examType!,
-                                    subject: _subject,
-                                    year: _year,
-                                    questionCount: questions.length,
-                                    mode: _mode,
-                                  ).timeout(const Duration(seconds: 3));
-                                } catch (e) {
-                                  debugPrint('[PracticeAgain] Session creation error: $e');
-                                  newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
-                                }
-                              }
-                              
-                              if (!mounted) return;
-                              
-                              // Navigate to EXAM question page (not note questions)
-                              Navigator.pushNamed(
-                                pageContext,
-                                AppRoutes.examPrepQuestion,
-                                arguments: {
-                                  'sessionId': newSessionId,
-                                  'questions': questions,
-                                  'exam': _examType,
-                                  'subject': _subject,
-                                  'year': _year,
-                                  'mode': _mode,
-                                  'questionType': qType,
-                                  'questionCount': questions.length,
-                                },
-                              );
-                            } else {
-                              // CUSTOM PRACTICE: Generate new AI questions
-                              final sessionData = await _service.getSession(sessionId: _sessionId!);
-                              final focusAreas = List<String>.from(
-                                (sessionData?['focus_areas'] as List?) ?? const [],
-                              );
-                              final topics = focusAreas.isNotEmpty 
-                                  ? focusAreas.join(', ')
-                                  : _subject;
-                              
-                              debugPrint('[PracticeAgain] Generating $questionCount $qType questions for: $topics');
-                              
-                              final result = await _ai.generateFocusQuestions(
-                                course: _subject,
-                                topics: topics,
-                                questionCount: questionCount,
-                                questionType: qType,
-                              );
-                              
-                              final generatedQuestions = ((result['questions'] as List?) ?? const [])
-                                  .map((q) => Map<String, dynamic>.from(q as Map))
-                                  .toList();
-                              
-                              if (generatedQuestions.isEmpty) {
-                                if (!mounted) return;
-                                setSheet(() => isLoading = false);
-                                ScaffoldMessenger.of(pageContext).showSnackBar(
-                                  const SnackBar(content: Text('Failed to generate questions. Please try again.')),
-                                );
-                                return;
-                              }
+                                final questionCount = sliderVal.round();
 
-                              Navigator.pop(ctx);
-                              
-                              final uid = FirebaseAuth.instance.currentUser?.uid;
-                              String? newSessionId;
-                              
-                              if (uid != null) {
                                 try {
-                                  newSessionId = await _service.startSession(
-                                    uid: uid,
-                                    exam: _mode,
-                                    subject: _subject,
-                                    questionCount: generatedQuestions.length,
-                                  ).timeout(const Duration(seconds: 3));
-                                  
-                                  if (!newSessionId.startsWith('offline_')) {
-                                    await _service.saveSessionData(
-                                      sessionId: newSessionId,
-                                      uid: uid,
-                                      questions: generatedQuestions,
-                                      focusAreas: focusAreas,
-                                      extra: {
-                                        'question_type': qType,
-                                        'retry_of': _sessionId,
+                                  if (isStandardExam) {
+                                    // STANDARD EXAM: Fetch from database with same parameters
+                                    debugPrint(
+                                      '[PracticeAgain] Fetching $questionCount $qType questions for $_examType $_subject $_year',
+                                    );
+
+                                    final result = await _service
+                                        .fetchExamQuestions(
+                                          examType: _examType!,
+                                          subject: _subject,
+                                          year: _year,
+                                          questionType: qType,
+                                          limit: questionCount,
+                                        );
+
+                                    final questions =
+                                        ((result['questions'] as List?) ??
+                                                const [])
+                                            .map(
+                                              (q) => Map<String, dynamic>.from(
+                                                q as Map,
+                                              ),
+                                            )
+                                            .toList();
+
+                                    debugPrint(
+                                      '[PracticeAgain] Fetched ${questions.length} questions',
+                                    );
+
+                                    if (questions.isEmpty) {
+                                      if (!mounted) return;
+                                      setSheet(() => isLoading = false);
+                                      ScaffoldMessenger.of(
+                                        pageContext,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'No questions found. Try different settings.',
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
+
+                                    // Close bottom sheet and navigate
+                                    Navigator.pop(ctx);
+
+                                    // Create new session
+                                    final uid =
+                                        FirebaseAuth.instance.currentUser?.uid;
+                                    String? newSessionId;
+
+                                    if (uid != null) {
+                                      try {
+                                        newSessionId = await _service
+                                            .startSession(
+                                              uid: uid,
+                                              exam: _examType!,
+                                              subject: _subject,
+                                              year: _year,
+                                              questionCount: questions.length,
+                                              mode: _mode,
+                                            )
+                                            .timeout(
+                                              const Duration(seconds: 3),
+                                            );
+                                      } catch (e) {
+                                        debugPrint(
+                                          '[PracticeAgain] Session creation error: $e',
+                                        );
+                                        newSessionId =
+                                            'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                      }
+                                    }
+
+                                    if (!mounted) return;
+
+                                    // Navigate to EXAM question page (not note questions)
+                                    Navigator.pushNamed(
+                                      pageContext,
+                                      AppRoutes.examPrepQuestion,
+                                      arguments: {
+                                        'sessionId': newSessionId,
+                                        'questions': questions,
+                                        'exam': _examType,
+                                        'subject': _subject,
+                                        'year': _year,
+                                        'mode': _mode,
+                                        'questionType': qType,
+                                        'questionCount': questions.length,
                                       },
-                                    ).timeout(const Duration(seconds: 3));
+                                    );
+                                  } else {
+                                    // CUSTOM PRACTICE: Generate new AI questions
+                                    final sessionData = await _service
+                                        .getSession(sessionId: _sessionId!);
+                                    final focusAreas = List<String>.from(
+                                      (sessionData?['focus_areas'] as List?) ??
+                                          const [],
+                                    );
+                                    final topics = focusAreas.isNotEmpty
+                                        ? focusAreas.join(', ')
+                                        : _subject;
+
+                                    debugPrint(
+                                      '[PracticeAgain] Generating $questionCount $qType questions for: $topics',
+                                    );
+
+                                    final result = await _ai
+                                        .generateFocusQuestions(
+                                          course: _subject,
+                                          topics: topics,
+                                          questionCount: questionCount,
+                                          questionType: qType,
+                                        );
+
+                                    final generatedQuestions =
+                                        ((result['questions'] as List?) ??
+                                                const [])
+                                            .map(
+                                              (q) => Map<String, dynamic>.from(
+                                                q as Map,
+                                              ),
+                                            )
+                                            .toList();
+
+                                    if (generatedQuestions.isEmpty) {
+                                      if (!mounted) return;
+                                      setSheet(() => isLoading = false);
+                                      ScaffoldMessenger.of(
+                                        pageContext,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Failed to generate questions. Please try again.',
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
+
+                                    Navigator.pop(ctx);
+
+                                    final uid =
+                                        FirebaseAuth.instance.currentUser?.uid;
+                                    String? newSessionId;
+
+                                    if (uid != null) {
+                                      try {
+                                        newSessionId = await _service
+                                            .startSession(
+                                              uid: uid,
+                                              exam: _mode,
+                                              subject: _subject,
+                                              questionCount:
+                                                  generatedQuestions.length,
+                                            )
+                                            .timeout(
+                                              const Duration(seconds: 3),
+                                            );
+
+                                        if (!newSessionId.startsWith(
+                                          'offline_',
+                                        )) {
+                                          await _service
+                                              .saveSessionData(
+                                                sessionId: newSessionId,
+                                                uid: uid,
+                                                questions: generatedQuestions,
+                                                focusAreas: focusAreas,
+                                                extra: {
+                                                  'question_type': qType,
+                                                  'retry_of': _sessionId,
+                                                },
+                                              )
+                                              .timeout(
+                                                const Duration(seconds: 3),
+                                              );
+                                        }
+                                      } catch (e) {
+                                        debugPrint('[PracticeAgain] Error: $e');
+                                        newSessionId =
+                                            'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                      }
+                                    }
+
+                                    if (!mounted) return;
+
+                                    Navigator.pushNamed(
+                                      pageContext,
+                                      AppRoutes.examPrepNoteQuestions,
+                                      arguments: {
+                                        'questions': generatedQuestions,
+                                        'subject': _subject,
+                                        'sessionId': newSessionId,
+                                      },
+                                    );
                                   }
                                 } catch (e) {
                                   debugPrint('[PracticeAgain] Error: $e');
-                                  newSessionId = 'offline_${DateTime.now().millisecondsSinceEpoch}';
+                                  if (mounted) {
+                                    setSheet(() => isLoading = false);
+                                    ScaffoldMessenger.of(
+                                      pageContext,
+                                    ).showSnackBar(
+                                      SnackBar(content: Text('Error: $e')),
+                                    );
+                                  }
                                 }
-                              }
-
-                              if (!mounted) return;
-                              
-                              Navigator.pushNamed(
-                                pageContext,
-                                AppRoutes.examPrepNoteQuestions,
-                                arguments: {
-                                  'questions': generatedQuestions,
-                                  'subject': _subject,
-                                  'sessionId': newSessionId,
-                                },
-                              );
-                            }
-                          } catch (e) {
-                            debugPrint('[PracticeAgain] Error: $e');
-                            if (mounted) {
-                              setSheet(() => isLoading = false);
-                              ScaffoldMessenger.of(pageContext).showSnackBar(
-                                SnackBar(content: Text('Error: $e')),
-                              );
-                            }
-                          }
-                        },
+                              },
                         child: isLoading
                             ? const SizedBox(
                                 height: 20,
                                 width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
-                            : Text(isStandardExam ? 'Start Practice' : 'Generate & Start'),
+                            : Text(
+                                isStandardExam
+                                    ? 'Start Practice'
+                                    : 'Generate & Start',
+                              ),
                       ),
                     ),
                   ],
@@ -1350,19 +1744,29 @@ Return JSON:
   }
 
   Future<void> _exportPdf() async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Generating PDF...')),
-    );
-    
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Generating PDF...')));
+
     try {
       final doc = pw.Document();
       final scoreCount = _analysis?['score'] ?? 0;
       final totalCount = _analysis?['total'] ?? _answers.length;
-      final percentage = totalCount > 0 ? ((scoreCount / totalCount) * 100).toInt() : 0;
-      
-      final strengths = (_analysis?['strengths'] as List?)?.map((e) => e.toString()).toList() ?? [];
-      final weaknesses = (_analysis?['weaknesses'] as List?)?.map((e) => e.toString()).toList() ?? [];
-      
+      final percentage = totalCount > 0
+          ? ((scoreCount / totalCount) * 100).toInt()
+          : 0;
+
+      final strengths =
+          (_analysis?['strengths'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [];
+      final weaknesses =
+          (_analysis?['weaknesses'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [];
+
       doc.addPage(
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
@@ -1375,13 +1779,22 @@ Return JSON:
                 child: pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text('Akeko Exam Summary', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 18)),
-                    pw.Text('Date: ${DateTime.now().toString().split(" ")[0]}', style: const pw.TextStyle(fontSize: 12)),
+                    pw.Text(
+                      'Akeko Exam Summary',
+                      style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
+                    pw.Text(
+                      'Date: ${DateTime.now().toString().split(" ")[0]}',
+                      style: const pw.TextStyle(fontSize: 12),
+                    ),
                   ],
                 ),
               ),
               pw.SizedBox(height: 10),
-              
+
               // Info Block
               pw.Container(
                 padding: const pw.EdgeInsets.all(12),
@@ -1404,7 +1817,16 @@ Return JSON:
                     pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
-                        pw.Text('$percentage%', style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold, color: percentage >= 50 ? PdfColors.green700 : PdfColors.red700)),
+                        pw.Text(
+                          '$percentage%',
+                          style: pw.TextStyle(
+                            fontSize: 24,
+                            fontWeight: pw.FontWeight.bold,
+                            color: percentage >= 50
+                                ? PdfColors.green700
+                                : PdfColors.red700,
+                          ),
+                        ),
                         pw.Text('$scoreCount / $totalCount Correct'),
                       ],
                     ),
@@ -1412,7 +1834,7 @@ Return JSON:
                 ),
               ),
               pw.SizedBox(height: 20),
-              
+
               // Analysis
               if (strengths.isNotEmpty || weaknesses.isNotEmpty) ...[
                 pw.Row(
@@ -1423,8 +1845,19 @@ Return JSON:
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('Strengths', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.green700)),
-                            ...strengths.map((s) => pw.Bullet(text: s, style: const pw.TextStyle(fontSize: 10))),
+                            pw.Text(
+                              'Strengths',
+                              style: pw.TextStyle(
+                                fontWeight: pw.FontWeight.bold,
+                                color: PdfColors.green700,
+                              ),
+                            ),
+                            ...strengths.map(
+                              (s) => pw.Bullet(
+                                text: s,
+                                style: const pw.TextStyle(fontSize: 10),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1433,8 +1866,19 @@ Return JSON:
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('Weaknesses', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.red700)),
-                            ...weaknesses.map((s) => pw.Bullet(text: s, style: const pw.TextStyle(fontSize: 10))),
+                            pw.Text(
+                              'Weaknesses',
+                              style: pw.TextStyle(
+                                fontWeight: pw.FontWeight.bold,
+                                color: PdfColors.red700,
+                              ),
+                            ),
+                            ...weaknesses.map(
+                              (s) => pw.Bullet(
+                                text: s,
+                                style: const pw.TextStyle(fontSize: 10),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1442,28 +1886,43 @@ Return JSON:
                 ),
                 pw.SizedBox(height: 20),
               ],
-              
+
               // Questions List
-              pw.Text('Detailed Review', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+              pw.Text(
+                'Detailed Review',
+                style: pw.TextStyle(
+                  fontSize: 16,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
               pw.Divider(),
               pw.SizedBox(height: 10),
-              
+
               ..._answers.asMap().entries.map((entry) {
                 final i = entry.key;
                 final ans = entry.value;
-                final questionText = ans['question']?.toString() ?? 'Question ${i + 1}';
-                final options = (ans['options'] as List?)?.map((e) => e.toString()).toList();
+                final questionText =
+                    ans['question']?.toString() ?? 'Question ${i + 1}';
+                final options = (ans['options'] as List?)
+                    ?.map((e) => e.toString())
+                    .toList();
                 final studentAns = ans['student_answer']?.toString();
-                final correctAns = ans['correct_option']?.toString() ?? ans['answer']?.toString();
-                
+                final correctAns =
+                    ans['correct_option']?.toString() ??
+                    ans['answer']?.toString();
+
                 // Determine correctness locally if not present (logic copied from build)
                 bool isCorrect = ans['isCorrect'] == true;
                 if (!isCorrect && studentAns != null && correctAns != null) {
-                  isCorrect = studentAns.trim().toLowerCase() == correctAns.trim().toLowerCase();
+                  isCorrect =
+                      studentAns.trim().toLowerCase() ==
+                      correctAns.trim().toLowerCase();
                 }
-                
-                final feedback = ans['ai_feedback'] != null 
-                    ? (ans['ai_feedback'] is Map ? ans['ai_feedback']['feedback'] : ans['ai_feedback'].toString())
+
+                final feedback = ans['ai_feedback'] != null
+                    ? (ans['ai_feedback'] is Map
+                          ? ans['ai_feedback']['feedback']
+                          : ans['ai_feedback'].toString())
                     : null;
 
                 return pw.Container(
@@ -1477,42 +1936,64 @@ Return JSON:
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       // Question
-                      pw.Text('Q${i + 1}: ${questionText.replaceAll('null', 'Question').isEmpty ? 'Question ${i+1}' : questionText}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                      pw.Text(
+                        'Q${i + 1}: ${questionText.replaceAll('null', 'Question').isEmpty ? 'Question ${i + 1}' : questionText}',
+                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                      ),
                       pw.SizedBox(height: 6),
-                      
+
                       // Options (if MCQ)
                       if (options != null && options.isNotEmpty)
                         ...options.map((opt) {
                           // Clean option text (sometimes comes as "A. text" or just "text")
                           // Check if this option matches correct or student
-                          
+
                           // Normalize strings for comparison
-                          final optClean = opt.toString().trim().replaceAll(RegExp(r'^[A-E]\.\s*'), ''); // Remove "A. " for checking
-                          final studentClean = studentAns?.trim().replaceAll(RegExp(r'^[A-E]\.\s*'), '');
-                          final correctClean = correctAns?.trim().replaceAll(RegExp(r'^[A-E]\.\s*'), '');
-                          
+                          final optClean = opt.toString().trim().replaceAll(
+                            RegExp(r'^[A-E]\.\s*'),
+                            '',
+                          ); // Remove "A. " for checking
+                          final studentClean = studentAns?.trim().replaceAll(
+                            RegExp(r'^[A-E]\.\s*'),
+                            '',
+                          );
+                          final correctClean = correctAns?.trim().replaceAll(
+                            RegExp(r'^[A-E]\.\s*'),
+                            '',
+                          );
+
                           // Logic:
                           // 1. Is this the CORRECT answer? -> GREEN (Always)
                           // 2. Is this the SELECTED answer?
                           //    - If it's correct -> GREEN (Covered by 1)
                           //    - If it's WRONG -> RED
-                          
+
                           // Robust check: Does the option string CONTAIN the clean answer text?
                           // Or does the clean answer text match the option letter? (e.g. correct="A", option="A. Apple")
                           final optLetter = opt.trim().split('.').first;
-                          
-                          final isTheAnswer = (correctAns != null && opt.contains(correctAns)) || 
-                                              (correctClean != null && optClean == correctClean) ||
-                                              (correctAns != null && correctAns.length == 1 && optLetter == correctAns); // Letter match
-                                              
-                          final isSelected = (studentAns != null && opt.contains(studentAns)) ||
-                                             (studentClean != null && optClean == studentClean) ||
-                                             (studentAns != null && studentAns.length == 1 && optLetter == studentAns);
+
+                          final isTheAnswer =
+                              (correctAns != null &&
+                                  opt.contains(correctAns)) ||
+                              (correctClean != null &&
+                                  optClean == correctClean) ||
+                              (correctAns != null &&
+                                  correctAns.length == 1 &&
+                                  optLetter == correctAns); // Letter match
+
+                          final isSelected =
+                              (studentAns != null &&
+                                  opt.contains(studentAns)) ||
+                              (studentClean != null &&
+                                  optClean == studentClean) ||
+                              (studentAns != null &&
+                                  studentAns.length == 1 &&
+                                  optLetter == studentAns);
 
                           PdfColor textColor = PdfColors.black;
                           pw.FontWeight fontWeight = pw.FontWeight.normal;
                           String prefix = '[ ] ';
-                          
+
                           if (isTheAnswer) {
                             textColor = PdfColors.green700;
                             fontWeight = pw.FontWeight.bold;
@@ -1523,35 +2004,72 @@ Return JSON:
                             fontWeight = pw.FontWeight.bold;
                             prefix = '[X] '; // X for wrong selection
                           }
-                          
+
                           return pw.Padding(
-                            padding: const pw.EdgeInsets.only(left: 10, bottom: 2),
+                            padding: const pw.EdgeInsets.only(
+                              left: 10,
+                              bottom: 2,
+                            ),
                             child: pw.Text(
                               '$prefix$opt',
-                              style: pw.TextStyle(color: textColor, fontWeight: fontWeight),
+                              style: pw.TextStyle(
+                                color: textColor,
+                                fontWeight: fontWeight,
+                              ),
                             ),
                           );
                         })
                       else ...[
                         // Non-MCQ / Theory Custom
-                        pw.Text('Your Answer:', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-                        pw.Text(studentAns ?? '(No answer)', style: const pw.TextStyle(fontSize: 11)),
+                        pw.Text(
+                          'Your Answer:',
+                          style: pw.TextStyle(
+                            fontSize: 10,
+                            color: PdfColors.grey700,
+                          ),
+                        ),
+                        pw.Text(
+                          studentAns ?? '(No answer)',
+                          style: const pw.TextStyle(fontSize: 11),
+                        ),
                         pw.SizedBox(height: 4),
-                        pw.Text('Correct / Expected:', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-                        pw.Text(correctAns ?? 'N/A', style: const pw.TextStyle(fontSize: 11)),
+                        pw.Text(
+                          'Correct / Expected:',
+                          style: pw.TextStyle(
+                            fontSize: 10,
+                            color: PdfColors.grey700,
+                          ),
+                        ),
+                        pw.Text(
+                          correctAns ?? 'N/A',
+                          style: const pw.TextStyle(fontSize: 11),
+                        ),
                       ],
-                      
+
                       if (feedback != null) ...[
                         pw.SizedBox(height: 6),
                         pw.Container(
                           padding: const pw.EdgeInsets.all(6),
                           color: PdfColors.blue50,
                           child: pw.Column(
-                             crossAxisAlignment: pw.CrossAxisAlignment.start,
-                             children: [
-                               pw.Text('AI Feedback:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.blue800)),
-                               pw.Text(feedback.toString(), style: const pw.TextStyle(fontSize: 10, color: PdfColors.blue900)),
-                             ],
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text(
+                                'AI Feedback:',
+                                style: pw.TextStyle(
+                                  fontWeight: pw.FontWeight.bold,
+                                  fontSize: 10,
+                                  color: PdfColors.blue800,
+                                ),
+                              ),
+                              pw.Text(
+                                feedback.toString(),
+                                style: const pw.TextStyle(
+                                  fontSize: 10,
+                                  color: PdfColors.blue900,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1565,50 +2083,71 @@ Return JSON:
       );
 
       final bytes = await doc.save();
-      final fileName = 'Summary_${_subject.replaceAll(" ", "_")}_${DateTime.now().toIso8601String().split("T")[0]}.pdf';
+      final fileName =
+          'Summary_${_subject.replaceAll(" ", "_")}_${DateTime.now().toIso8601String().split("T")[0]}.pdf';
 
       // Save logic (Android Downloads + Fallback)
       if (kIsWeb) {
-         await FileSaver.instance.saveFile(name: fileName, bytes: bytes, mimeType: MimeType.pdf);
+        await FileSaver.instance.saveFile(
+          name: fileName,
+          bytes: bytes,
+          mimeType: MimeType.pdf,
+        );
       } else if (Platform.isAndroid) {
         Directory? directory = Directory('/storage/emulated/0/Download');
         if (!await directory.exists()) {
           directory = await getExternalStorageDirectory();
         }
-        
+
         if (directory != null) {
           try {
             var status = await Permission.storage.status;
             if (!status.isGranted) {
-               await Permission.storage.request();
+              await Permission.storage.request();
             }
             final filePath = '${directory.path}/$fileName';
             final file = File(filePath);
             await file.writeAsBytes(bytes);
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to Downloads: $fileName')));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Saved to Downloads: $fileName')),
+              );
             }
           } catch (e) {
-             debugPrint('Direct/Permission save failed: $e');
-             await FileSaver.instance.saveFile(name: fileName, bytes: bytes, mimeType: MimeType.pdf);
-             if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved using FileSaver')));
+            debugPrint('Direct/Permission save failed: $e');
+            await FileSaver.instance.saveFile(
+              name: fileName,
+              bytes: bytes,
+              mimeType: MimeType.pdf,
+            );
+            if (mounted)
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Saved using FileSaver')),
+              );
           }
         } else {
-             await FileSaver.instance.saveFile(name: fileName, bytes: bytes, mimeType: MimeType.pdf);
+          await FileSaver.instance.saveFile(
+            name: fileName,
+            bytes: bytes,
+            mimeType: MimeType.pdf,
+          );
         }
       } else {
-         final dir = await getApplicationDocumentsDirectory();
-         final file = File('${dir.path}/$fileName');
-         await file.writeAsBytes(bytes);
-         if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to Documents: $fileName')));
-         }
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/$fileName');
+        await file.writeAsBytes(bytes);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Saved to Documents: $fileName')),
+          );
+        }
       }
-
     } catch (e) {
       debugPrint('Export PDF Error: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export failed: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Export failed: $e')));
       }
     }
   }

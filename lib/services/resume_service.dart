@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../utils/constants.dart';
+import '../utils/app_logger.dart';
 
 class ResumeService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -71,15 +71,17 @@ class ResumeService {
       Constants.functionsBaseUrl + Constants.optimizeExistingResumeEndpoint,
     );
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'existingText': existingText,
-          'target': target,
-          'template': template,
-        }),
-      ).timeout(const Duration(seconds: 30));
+      final res = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'existingText': existingText,
+              'target': target,
+              'template': template,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         // The backend returns { text: "..." } or structured JSON.
@@ -87,13 +89,13 @@ class ResumeService {
         if (data is Map && data.containsKey('text')) {
           return data['text'] as String?;
         } else if (data is Map && data.containsKey('rewritten')) {
-           return data['rewritten'] as String?;
+          return data['rewritten'] as String?;
         }
         // Fallback: try to stringify
         return data.toString();
       }
     } catch (e) {
-      print('Optimize error: $e');
+      AppLogger.e('Optimize error: $e', tag: 'Resume');
     }
     return null;
   }
@@ -106,26 +108,30 @@ class ResumeService {
       Constants.functionsBaseUrl + Constants.optimizeResumeOnSubmitEndpoint,
     );
     try {
-      print('Calling optimizeResumeOnSubmit: $url');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'resumeData': resumeData,
-          'targetJob': targetJob,
-        }),
-      ).timeout(const Duration(seconds: 60)); // Longer timeout for full optimization
+      AppLogger.d('Calling optimizeResumeOnSubmit: $url', tag: 'Resume');
+      final res = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'resumeData': resumeData,
+              'targetJob': targetJob,
+            }),
+          )
+          .timeout(
+            const Duration(seconds: 60),
+          ); // Longer timeout for full optimization
 
-      print('Response status: ${res.statusCode}');
-      print('Response body: ${res.body}');
+      AppLogger.d('Response status: ${res.statusCode}', tag: 'Resume');
+      AppLogger.d('Response body: ${res.body}', tag: 'Resume');
 
       if (res.statusCode == 200) {
         return jsonDecode(res.body) as Map<String, dynamic>;
       } else {
-        print('Error: Server returned ${res.statusCode}');
+        AppLogger.e('Error: Server returned ${res.statusCode}', tag: 'Resume');
       }
     } catch (e) {
-      print('Optimize on submit error: $e');
+      AppLogger.e('Optimize on submit error: $e', tag: 'Resume');
     }
     return null;
   }
@@ -133,19 +139,19 @@ class ResumeService {
   Future<void> sendChatMessage(String resumeId, String message) async {
     final url = Uri.parse(
       Constants.functionsBaseUrl + Constants.resumeChatEndpoint,
-   );
-    debugPrint('🔵 [SERVICE] Sending to: $url');
-    debugPrint('🔵 [SERVICE] Payload: resumeId=$resumeId, message=$message');
-    
+    );
+    AppLogger.d('Sending to: $url', tag: 'Resume');
+    AppLogger.d('Payload: resumeId=$resumeId, message=$message', tag: 'Resume');
+
     // Optimistic local write could be added here if needed
     final response = await http.post(
       url,
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'resumeId': resumeId, 'message': message}),
     );
-    
-    debugPrint('🔵 [SERVICE] Response status: ${response.statusCode}');
-    debugPrint('🔵 [SERVICE] Response body: ${response.body}');
+
+    AppLogger.d('Response status: ${response.statusCode}', tag: 'Resume');
+    AppLogger.d('Response body: ${response.body}', tag: 'Resume');
   }
 
   Future<void> initializeResumeChat(String resumeId) async {
@@ -160,7 +166,6 @@ class ResumeService {
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> messagesStream(String resumeId) {
-
     return _db
         .collection('resumes')
         .doc(resumeId)

@@ -18,32 +18,52 @@ class DarkModeDecorations {
   }
 
   /// Card decoration for dark mode with subtle gradient
-  static BoxDecoration cardDecoration(BuildContext context, {double radius = 16}) {
+  static BoxDecoration cardDecoration(
+    BuildContext context, {
+    double radius = 16,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return BoxDecoration(
       color: isDark ? AppColors.darkCardBg : Colors.white,
       borderRadius: BorderRadius.circular(radius),
-      border: isDark 
-          ? Border.all(color: Colors.white.withOpacity(0.08), width: 1)
+      border: isDark
+          ? Border.all(color: Colors.white.withValues(alpha: 0.08), width: 1)
           : null,
       boxShadow: isDark
-          ? [BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 8, offset: const Offset(0, 4))]
-          : [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+          ? [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.3),
+                blurRadius: 8,
+                offset: const Offset(0, 4),
+              ),
+            ]
+          : [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
     );
   }
 
   /// Elevated surface decoration (for dialogs, bottom sheets)
-  static BoxDecoration surfaceDecoration(BuildContext context, {double radius = 20}) {
+  static BoxDecoration surfaceDecoration(
+    BuildContext context, {
+    double radius = 20,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return BoxDecoration(
       color: isDark ? AppColors.darkDialogBg : Colors.white,
       borderRadius: BorderRadius.circular(radius),
-      border: isDark 
-          ? Border.all(color: Colors.white.withOpacity(0.1), width: 1)
+      border: isDark
+          ? Border.all(color: Colors.white.withValues(alpha: 0.1), width: 1)
           : null,
       boxShadow: [
         BoxShadow(
-          color: isDark ? Colors.black.withOpacity(0.5) : Colors.black.withOpacity(0.1),
+          color: isDark
+              ? Colors.black.withValues(alpha: 0.5)
+              : Colors.black.withValues(alpha: 0.1),
           blurRadius: 20,
           offset: const Offset(0, 8),
         ),
@@ -52,13 +72,18 @@ class DarkModeDecorations {
   }
 
   /// Input field decoration for dark mode
-  static BoxDecoration inputDecoration(BuildContext context, {double radius = 12}) {
+  static BoxDecoration inputDecoration(
+    BuildContext context, {
+    double radius = 12,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return BoxDecoration(
       color: isDark ? AppColors.darkElevatedBg : const Color(0xFFF7F7F7),
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(
-        color: isDark ? Colors.white.withOpacity(0.1) : const Color(0xFFE0E0E0),
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.1)
+            : const Color(0xFFE0E0E0),
       ),
     );
   }
@@ -72,6 +97,6 @@ class DarkModeDecorations {
   /// Get subtle divider color
   static Color dividerColor(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return isDark ? Colors.white.withOpacity(0.1) : Colors.grey.shade200;
+    return isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade200;
   }
 }

@@ -1,6 +1,7 @@
 class AppRoutes {
   // Onboarding
   static const String splash = '/onboarding/splash';
+  static const String onboarding = '/onboarding/features';
   static const String welcome = '/onboarding/welcome';
   static const String signIn = '/onboarding/signin';
   static const String signUp = '/onboarding/signup';
@@ -10,6 +11,8 @@ class AppRoutes {
   static const String profileMentor = '/onboarding/profile/mentor';
   static const String profilePage = '/profile/page';
   static const String passwordReset = '/auth/password-reset';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String emailVerification = '/auth/email-verification';
   static const String home = '/home';
   static const String profile = '/profile';
   // Settings
@@ -84,4 +87,7 @@ class AppRoutes {
   static const String weeklyReport = '/study/weekly_report';
   // Credits
   static const String aiCreditPurchase = '/credits/purchase';
+  // Legal
+  static const String privacyPolicy = '/legal/privacy';
+  static const String termsOfService = '/legal/terms';
 }

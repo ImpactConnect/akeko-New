@@ -3,36 +3,64 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../services/career_assessment_service.dart';
-import '../../widgets/common/toolkits_sheet.dart';
+import '../../widgets/feedback_dialog.dart';
 
-class AssessmentReviewPage extends StatelessWidget {
+class AssessmentReviewPage extends StatefulWidget {
   final String assessmentId;
   const AssessmentReviewPage({super.key, required this.assessmentId});
 
-  Future<void> _submit(BuildContext context) async {
-    final uid = FirebaseAuth.instance.currentUser!.uid;
-    await CareerAssessmentService().submit(
-      uid: uid,
-      assessmentId: assessmentId,
-    );
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Assessment submitted for AI analysis.')),
+  @override
+  State<AssessmentReviewPage> createState() => _AssessmentReviewPageState();
+}
+
+class _AssessmentReviewPageState extends State<AssessmentReviewPage> {
+  bool _isLoading = false;
+
+  Future<void> _submit() async {
+    setState(() => _isLoading = true);
+    try {
+      final uid = FirebaseAuth.instance.currentUser!.uid;
+      await CareerAssessmentService().submit(
+        uid: uid,
+        assessmentId: widget.assessmentId,
       );
-      // Navigate directly to AI Shortlist for next step
-      Navigator.pushNamed(
-        context,
-        AppRoutes.careerShortlist,
-        arguments: {'assessmentId': assessmentId},
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Assessment submitted for AI analysis.'),
+          ),
+        );
+        // Navigate directly to AI Shortlist for next step
+        Navigator.pushNamed(
+          context,
+          AppRoutes.careerShortlist,
+          arguments: {'assessmentId': widget.assessmentId},
+        ).then((_) {
+          if (mounted) {
+            FeedbackDialog.showIfEligible(
+              context,
+              feature: 'exam_prep',
+              title: 'How was the assessment?',
+            );
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Submission failed: $e')));
+        setState(() => _isLoading = false);
+      }
     }
   }
 
   String _formatValue(dynamic v) {
     if (v == null) return '—';
     if (v is List) return v.join(', ');
-    if (v is Map)
+    if (v is Map) {
       return v.entries.map((e) => '${e.key}: ${e.value}').join(', ');
+    }
     return '$v';
   }
 
@@ -43,7 +71,7 @@ class AssessmentReviewPage extends StatelessWidget {
         .collection('users')
         .doc(uid)
         .collection('career_assessments')
-        .doc(assessmentId);
+        .doc(widget.assessmentId);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Section G — Review & Submission')),
@@ -114,28 +142,35 @@ class AssessmentReviewPage extends StatelessWidget {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () {
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.careerAssessmentSelfReflection,
-                      arguments: {'assessmentId': assessmentId},
-                    );
-                  },
+                  onPressed: _isLoading
+                      ? null
+                      : () {
+                          Navigator.pushNamed(
+                            context,
+                            AppRoutes.careerAssessmentSelfReflection,
+                            arguments: {'assessmentId': widget.assessmentId},
+                          );
+                        },
                   child: const Text('Back'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () => _submit(context),
-                  child: const Text('Submit for AI Analysis'),
+                  onPressed: _isLoading ? null : _submit,
+                  child: _isLoading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Submit for AI Analysis'),
                 ),
               ),
             ],
           ),
         ),
       ),
-      // No global bottom bar on this screen
     );
   }
 }

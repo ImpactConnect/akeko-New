@@ -63,7 +63,7 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
       });
       return;
     }
-    final items = await _service.fetchRecentSessions(uid: uid, limit: 10);
+    final items = await _service.fetchRecentSessions(uid: uid, limit: 100);
     setState(() {
       recentSessions = items;
       _loadingSessions = false;
@@ -81,46 +81,64 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Centered page title under the app bar
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Align(
-                alignment: Alignment.center,
-                child: Text(
-                  'Exam Prep AI Assistant',
-                  style: theme.textTheme.titleLarge,
-                  textAlign: TextAlign.center,
+            // Hero Header with gradient (matching AI Tutor and Career Assessment)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.indigo, Colors.blue.shade600],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.indigo.withAlpha(60),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
-            ),
-            // Intro card with robot icon
-            Card(
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Icon(Icons.smart_toy_outlined, size: 32),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(30),
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        'Prepare for exams with AI-powered practice, clear explanations, and adaptive learning.',
-                        style: theme.textTheme.bodyMedium,
-                      ),
+                    child: const Icon(
+                      Icons.smart_toy_outlined,
+                      color: Colors.white,
+                      size: 28,
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Exam Prep AI Assistant',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Prepare for exams with AI-powered practice, clear explanations, and adaptive learning.',
+                          style: TextStyle(
+                            color: Colors.white.withAlpha(200),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -168,278 +186,341 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: LayoutBuilder(
-                builder: (ctx, constraints) {
-                  // Estimate a responsive height relative to viewport
-                  final h = MediaQuery.of(context).size.height;
-                  final recentHeight = (h * 0.34).clamp(200.0, 380.0);
-                  return SizedBox(
-                    height: recentHeight.toDouble(),
-                    child: _loadingSessions
-                        ? const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(12),
-                              child: CircularProgressIndicator(),
+              child: _loadingSessions
+                  ? const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : (recentSessions.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Center(
+                              child: Text(
+                                'No recent sessions yet',
+                                style: theme.textTheme.bodyMedium,
+                              ),
                             ),
                           )
-                        : (recentSessions.isEmpty
-                              ? Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Text(
-                                      'No recent sessions yet',
-                                      style: theme.textTheme.bodyMedium,
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: List.generate(recentSessions.length, (i) {
+                              final s = recentSessions[i];
+                              final isCompleted = s['status'] == 'completed';
+
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (i > 0) const Divider(height: 0),
+                                  ListTile(
+                                    leading: Icon(
+                                      isCompleted
+                                          ? Icons.check_circle
+                                          : Icons.pause_circle_filled,
+                                      color: isCompleted
+                                          ? Colors.green
+                                          : Colors.amber,
                                     ),
-                                  ),
-                                )
-                              : ListView.separated(
-                                  primary: false,
-                                  physics: const BouncingScrollPhysics(),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  itemCount: recentSessions.length,
-                                  separatorBuilder: (_, __) =>
-                                      const Divider(height: 0),
-                                  itemBuilder: (ctx, i) {
-                                    final s = recentSessions[i];
-                                    final isCompleted = s['status'] == 'completed';
-                                    
-                                    return ListTile(
-                                      leading: Icon(
-                                        isCompleted 
-                                            ? Icons.check_circle 
-                                            : Icons.pause_circle_filled,
-                                        color: isCompleted 
-                                            ? Colors.green 
-                                            : Colors.amber,
-                                      ),
-                                      title: Text(
-                                        '${s['exam']} • ${s['subject']}',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      subtitle: Text(
-                                        isCompleted 
-                                            ? 'Completed • ${s['date']}'
-                                            : 'In Progress: ${s['progress']} • ${s['date']}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      trailing: IconButton(
-                                        icon: const Icon(Icons.delete_outline),
-                                        onPressed: () async {
-                                          final confirmed =
-                                              await showDialog<bool>(
-                                                context: context,
-                                                builder: (ctx) => AlertDialog(
-                                                  title: const Text(
-                                                    'Delete session?',
-                                                  ),
-                                                  content: const Text(
-                                                    'This will remove the session from your history.',
-                                                  ),
-                                                  actions: [
-                                                    TextButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            ctx,
-                                                            false,
-                                                          ),
-                                                      child: const Text(
-                                                        'Cancel',
-                                                      ),
-                                                    ),
-                                                    TextButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            ctx,
-                                                            true,
-                                                          ),
-                                                      child: const Text(
-                                                        'Delete',
-                                                      ),
-                                                    ),
-                                                  ],
+                                    title: Text(
+                                      '${s['exam']} • ${s['subject']}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      isCompleted
+                                          ? 'Completed • ${s['date']}'
+                                          : 'In Progress: ${s['progress']} • ${s['date']}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.delete_outline),
+                                      onPressed: () async {
+                                        final confirmed =
+                                            await showDialog<bool>(
+                                              context: context,
+                                              builder: (ctx) => AlertDialog(
+                                                title: const Text(
+                                                  'Delete session?',
                                                 ),
-                                              ) ??
-                                              false;
-                                          if (!confirmed) return;
-                                          final sessionId = s['sessionId']
-                                              ?.toString();
-                                          if (sessionId != null &&
-                                              sessionId.isNotEmpty) {
-                                            try {
-                                              final service = ExamPrepService();
-                                              await service.deleteSession(
-                                                sessionId: sessionId,
-                                              );
-                                              setState(
-                                                () =>
-                                                    recentSessions.removeAt(i),
-                                              );
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    'Session deleted',
-                                                  ),
+                                                content: const Text(
+                                                  'This will remove the session from your history.',
                                                 ),
-                                              );
-                                            } catch (_) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    'Failed to delete session',
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.pop(
+                                                          ctx,
+                                                          false,
+                                                        ),
+                                                    child: const Text('Cancel'),
                                                   ),
-                                                ),
-                                              );
-                                            }
-                                          }
-                                        },
-                                      ),
-                                      onTap: () async {
-                                        final status = s['status'];
-                                        final sessionId = s['sessionId'];
-                                        if (status == 'completed' &&
-                                            sessionId != null) {
-                                          // Fetch full session data to get accurate question_type
-                                          final sessionData = await _service.getSession(sessionId: sessionId);
-                                          final savedAnswers = sessionData?['answers'] as List? ?? [];
-                                          
-                                          // Check if this is a Standard Theory exam
-                                          final exam = (sessionData?['exam_type'] ?? sessionData?['examType'] ?? s['exam'] ?? '').toString().toUpperCase();
-                                          final questionType = (sessionData?['question_type'] ?? sessionData?['questionType'] ?? s['questionType'] ?? '').toString().toLowerCase();
-                                          final isStandardExam = exam.contains('WAEC') || exam.contains('NECO') || exam.contains('JAMB');
-                                          final isTheory = questionType == 'theory';
-                                          final isStandardTheory = isStandardExam && isTheory;
-                                          
-                                          debugPrint('[ExamIntro] Completed session: exam=$exam, questionType=$questionType, isStandardTheory=$isStandardTheory');
-                                          
-                                          if (isStandardTheory) {
-                                            // Navigate to Theory Assessment for Standard Theory exams
-                                            Navigator.pushNamed(
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.pop(
+                                                          ctx,
+                                                          true,
+                                                        ),
+                                                    child: const Text('Delete'),
+                                                  ),
+                                                ],
+                                              ),
+                                            ) ??
+                                            false;
+                                        if (!confirmed) return;
+                                        final sessionId = s['sessionId']
+                                            ?.toString();
+                                        if (sessionId != null &&
+                                            sessionId.isNotEmpty) {
+                                          try {
+                                            final service = ExamPrepService();
+                                            await service.deleteSession(
+                                              sessionId: sessionId,
+                                            );
+                                            setState(
+                                              () => recentSessions.removeAt(i),
+                                            );
+                                            ScaffoldMessenger.of(
                                               context,
-                                              AppRoutes.theoryAssessment,
-                                              arguments: {
-                                                'sessionId': sessionId,
-                                                'subject': s['subject'],
-                                                'examType': exam,
-                                                'year': sessionData?['year'] ?? s['year'],
-                                                'answers': savedAnswers,
-                                                'questionType': 'theory',
-                                              },
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Session deleted',
+                                                ),
+                                              ),
                                             );
-                                          } else {
-                                            // Navigate to summary for other completed sessions
-                                            Navigator.pushNamed(
+                                          } catch (_) {
+                                            ScaffoldMessenger.of(
                                               context,
-                                              AppRoutes.examPrepSummary,
-                                              arguments: {
-                                                'sessionId': sessionId,
-                                                'mode': s['mode'] ?? 'Practice',
-                                                'subject': s['subject'],
-                                                'examType': exam,
-                                              },
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Failed to delete session',
+                                                ),
+                                              ),
                                             );
-                                          }
-                                        } else if (sessionId != null) {
-                                          // Resume in-progress session
-                                          final sessionData = await _service.getSession(sessionId: sessionId);
-                                          if (sessionData != null) {
-                                            final questions = List<Map<String, dynamic>>.from(
-                                              (sessionData['questions'] as List?) ?? const [],
-                                            );
-                                            final savedAnswers = sessionData['answers'] as List?;
-                                            final currentIndex = (sessionData['current_index'] as num?)?.toInt() ?? 0;
-                                            final savedMode = sessionData['mode'] as String? ?? s['mode'] as String? ?? 'Practice';
-                                            final remainingSeconds = (sessionData['remaining_seconds'] as num?)?.toInt();
-                                            final answeredIndices = sessionData['answered_indices'] as List?;
-                                            final correctCount = (sessionData['correct_count'] as num?)?.toInt();
-                                            final exam = s['exam'] as String? ?? 'WAEC';
-                                            final subject = s['subject'] as String? ?? 'Subject';
-                                            final year = s['year'] as String?;
-                                            final questionType = sessionData['question_type'] as String?;
-                                            
-                                            // Calculate duration from remaining seconds
-                                            final durationMinutes = remainingSeconds != null ? ((remainingSeconds / 60).ceil()) : null;
-                                            
-                                            if (questions.isNotEmpty && mounted) {
-                                              // Determine which route to use:
-                                              // 1. If session has remaining_seconds or was in 'Exam' mode with timer, use ExamPrepQuestionPage
-                                              // 2. Check session_type field if saved
-                                              // 3. Fallback: check exam name pattern (WAEC, JAMB, etc.)
-                                              final sessionType = sessionData['session_type'] as String?;
-                                              final hasTimerData = remainingSeconds != null && remainingSeconds > 0;
-                                              final isExamMode = savedMode.toLowerCase() == 'exam';
-                                              
-                                              // If it's an exam-type session (has timer OR recognized exam pattern OR session_type is 'exam_prep')
-                                              final isExamTypeByName = exam.toUpperCase().contains('WAEC') || 
-                                                                       exam.toUpperCase().contains('JAMB') ||
-                                                                       exam.toUpperCase().contains('NECO') ||
-                                                                       exam.toUpperCase().contains('GCE') ||
-                                                                       exam.toUpperCase().contains('BECE');
-                                              final useExamRoute = sessionType == 'exam_prep' || 
-                                                                   isExamTypeByName ||
-                                                                   (isExamMode && hasTimerData);
-                                              
-                                              debugPrint('[Resume] exam=$exam, mode=$savedMode, hasTimer=$hasTimerData, useExamRoute=$useExamRoute');
-                                              
-                                              if (useExamRoute) {
-                                                // Use ExamPrepQuestionPage for exam-type sessions
-                                                Navigator.pushNamed(
-                                                  context,
-                                                  AppRoutes.examPrepQuestion,
-                                                  arguments: {
-                                                    'exam': exam,
-                                                    'subject': subject,
-                                                    'questionCount': questions.length,
-                                                    'year': year,
-                                                    'sessionId': sessionId,
-                                                    'mode': savedMode,
-                                                    'durationMinutes': isExamMode ? durationMinutes : null,
-                                                    'questions': questions,
-                                                    'questionType': questionType,
-                                                    // Pass resume data
-                                                    'startIndex': currentIndex,
-                                                    'savedAnswers': savedAnswers,
-                                                    'remaining_seconds': remainingSeconds,
-                                                    'answered_indices': answeredIndices,
-                                                    'correct_count': correctCount,
-                                                  },
-                                                );
-                                              } else {
-                                                // Use NoteQuestionPage for custom/notes sessions
-                                                Navigator.pushNamed(
-                                                  context,
-                                                  AppRoutes.examPrepNoteQuestions,
-                                                  arguments: {
-                                                    'questions': questions,
-                                                    'subject': subject,
-                                                    'sessionId': sessionId,
-                                                    'mode': savedMode,
-                                                    'durationMinutes': isExamMode ? durationMinutes : null,
-                                                    'startIndex': currentIndex,
-                                                    'savedAnswers': savedAnswers,
-                                                    'remaining_seconds': remainingSeconds,
-                                                    'answered_indices': answeredIndices,
-                                                    'correct_count': correctCount,
-                                                  },
-                                                );
-                                              }
-                                            }
                                           }
                                         }
                                       },
-                                    );
-                                  },
-                                )),
-                  );
-                },
-              ),
+                                    ),
+                                    onTap: () async {
+                                      final status = s['status'];
+                                      final sessionId = s['sessionId'];
+                                      if (status == 'completed' &&
+                                          sessionId != null) {
+                                        // Fetch full session data to get accurate question_type
+                                        final sessionData = await _service
+                                            .getSession(sessionId: sessionId);
+                                        final savedAnswers =
+                                            sessionData?['answers'] as List? ??
+                                            [];
+
+                                        // Check if this is a Standard Theory exam
+                                        final exam =
+                                            (sessionData?['exam_type'] ??
+                                                    sessionData?['examType'] ??
+                                                    s['exam'] ??
+                                                    '')
+                                                .toString()
+                                                .toUpperCase();
+                                        final questionType =
+                                            (sessionData?['question_type'] ??
+                                                    sessionData?['questionType'] ??
+                                                    s['questionType'] ??
+                                                    '')
+                                                .toString()
+                                                .toLowerCase();
+                                        final isStandardExam =
+                                            exam.contains('WAEC') ||
+                                            exam.contains('NECO') ||
+                                            exam.contains('JAMB');
+                                        final isTheory =
+                                            questionType == 'theory';
+                                        final isStandardTheory =
+                                            isStandardExam && isTheory;
+
+                                        debugPrint(
+                                          '[ExamIntro] Completed session: exam=$exam, questionType=$questionType, isStandardTheory=$isStandardTheory',
+                                        );
+
+                                        if (isStandardTheory) {
+                                          // Navigate to Theory Assessment for Standard Theory exams
+                                          Navigator.pushNamed(
+                                            context,
+                                            AppRoutes.theoryAssessment,
+                                            arguments: {
+                                              'sessionId': sessionId,
+                                              'subject': s['subject'],
+                                              'examType': exam,
+                                              'year':
+                                                  sessionData?['year'] ??
+                                                  s['year'],
+                                              'answers': savedAnswers,
+                                              'questionType': 'theory',
+                                            },
+                                          );
+                                        } else {
+                                          // Navigate to summary for other completed sessions
+                                          Navigator.pushNamed(
+                                            context,
+                                            AppRoutes.examPrepSummary,
+                                            arguments: {
+                                              'sessionId': sessionId,
+                                              'mode': s['mode'] ?? 'Practice',
+                                              'subject': s['subject'],
+                                              'examType': exam,
+                                            },
+                                          );
+                                        }
+                                      } else if (sessionId != null) {
+                                        // Resume in-progress session
+                                        final sessionData = await _service
+                                            .getSession(sessionId: sessionId);
+                                        if (sessionData != null) {
+                                          final questions =
+                                              List<Map<String, dynamic>>.from(
+                                                (sessionData['questions']
+                                                        as List?) ??
+                                                    const [],
+                                              );
+                                          final savedAnswers =
+                                              sessionData['answers'] as List?;
+                                          final currentIndex =
+                                              (sessionData['current_index']
+                                                      as num?)
+                                                  ?.toInt() ??
+                                              0;
+                                          final savedMode =
+                                              sessionData['mode'] as String? ??
+                                              s['mode'] as String? ??
+                                              'Practice';
+                                          final remainingSeconds =
+                                              (sessionData['remaining_seconds']
+                                                      as num?)
+                                                  ?.toInt();
+                                          final answeredIndices =
+                                              sessionData['answered_indices']
+                                                  as List?;
+                                          final correctCount =
+                                              (sessionData['correct_count']
+                                                      as num?)
+                                                  ?.toInt();
+                                          final exam =
+                                              s['exam'] as String? ?? 'WAEC';
+                                          final subject =
+                                              s['subject'] as String? ??
+                                              'Subject';
+                                          final year = s['year'] as String?;
+                                          final questionType =
+                                              sessionData['question_type']
+                                                  as String?;
+
+                                          // Calculate duration from remaining seconds
+                                          final durationMinutes =
+                                              remainingSeconds != null
+                                              ? ((remainingSeconds / 60).ceil())
+                                              : null;
+
+                                          if (questions.isNotEmpty && mounted) {
+                                            // Determine which route to use:
+                                            // 1. If session has remaining_seconds or was in 'Exam' mode with timer, use ExamPrepQuestionPage
+                                            // 2. Check session_type field if saved
+                                            // 3. Fallback: check exam name pattern (WAEC, JAMB, etc.)
+                                            final sessionType =
+                                                sessionData['session_type']
+                                                    as String?;
+                                            final hasTimerData =
+                                                remainingSeconds != null &&
+                                                remainingSeconds > 0;
+                                            final isExamMode =
+                                                savedMode.toLowerCase() ==
+                                                'exam';
+
+                                            // If it's an exam-type session (has timer OR recognized exam pattern OR session_type is 'exam_prep')
+                                            final isExamTypeByName =
+                                                exam.toUpperCase().contains(
+                                                  'WAEC',
+                                                ) ||
+                                                exam.toUpperCase().contains(
+                                                  'JAMB',
+                                                ) ||
+                                                exam.toUpperCase().contains(
+                                                  'NECO',
+                                                ) ||
+                                                exam.toUpperCase().contains(
+                                                  'GCE',
+                                                ) ||
+                                                exam.toUpperCase().contains(
+                                                  'BECE',
+                                                );
+                                            final useExamRoute =
+                                                sessionType == 'exam_prep' ||
+                                                isExamTypeByName ||
+                                                (isExamMode && hasTimerData);
+
+                                            debugPrint(
+                                              '[Resume] exam=$exam, mode=$savedMode, hasTimer=$hasTimerData, useExamRoute=$useExamRoute',
+                                            );
+
+                                            if (useExamRoute) {
+                                              // Use ExamPrepQuestionPage for exam-type sessions
+                                              Navigator.pushNamed(
+                                                context,
+                                                AppRoutes.examPrepQuestion,
+                                                arguments: {
+                                                  'exam': exam,
+                                                  'subject': subject,
+                                                  'questionCount':
+                                                      questions.length,
+                                                  'year': year,
+                                                  'sessionId': sessionId,
+                                                  'mode': savedMode,
+                                                  'durationMinutes': isExamMode
+                                                      ? durationMinutes
+                                                      : null,
+                                                  'questions': questions,
+                                                  'questionType': questionType,
+                                                  // Pass resume data
+                                                  'startIndex': currentIndex,
+                                                  'savedAnswers': savedAnswers,
+                                                  'remaining_seconds':
+                                                      remainingSeconds,
+                                                  'answered_indices':
+                                                      answeredIndices,
+                                                  'correct_count': correctCount,
+                                                },
+                                              );
+                                            } else {
+                                              // Use NoteQuestionPage for custom/notes sessions
+                                              Navigator.pushNamed(
+                                                context,
+                                                AppRoutes.examPrepNoteQuestions,
+                                                arguments: {
+                                                  'questions': questions,
+                                                  'subject': subject,
+                                                  'sessionId': sessionId,
+                                                  'mode': savedMode,
+                                                  'durationMinutes': isExamMode
+                                                      ? durationMinutes
+                                                      : null,
+                                                  'startIndex': currentIndex,
+                                                  'savedAnswers': savedAnswers,
+                                                  'remaining_seconds':
+                                                      remainingSeconds,
+                                                  'answered_indices':
+                                                      answeredIndices,
+                                                  'correct_count': correctCount,
+                                                },
+                                              );
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ],
+                              );
+                            }),
+                          )),
             ),
 
             const SizedBox(height: 12),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/community_hub_model.dart';
 import '../../services/community_service.dart';
 import 'admin_hub_members_screen.dart';
+import '../community/hub_detail_screen.dart';
 
 class AdminHubsScreen extends StatefulWidget {
   const AdminHubsScreen({super.key});
@@ -204,6 +205,12 @@ class _AdminHubsScreenState extends State<AdminHubsScreen> {
           return Card(
             margin: const EdgeInsets.only(bottom: 12),
             child: ListTile(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => HubDetailScreen(hub: hub)),
+                );
+              },
               leading: CircleAvatar(
                 backgroundImage: NetworkImage(hub.iconUrl),
                 onBackgroundImageError: (_, __) => const Icon(Icons.error),

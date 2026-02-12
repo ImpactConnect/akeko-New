@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:hmssdk_flutter/hmssdk_flutter.dart';
 import '../config/hms_config.dart';
+import '../utils/app_logger.dart';
 
 /// Voice Call Service using 100ms
 /// Handles audio-only voice calls for mentorship sessions
@@ -12,7 +13,7 @@ class VoiceCallService {
 
   HMSSDK? _hmsSDK;
   bool _isInCall = false;
-  
+
   // Callbacks for UI updates
   Function(bool connected)? onConnectionChanged;
   Function(String participantId, bool joined)? onRemoteUserChanged;
@@ -24,9 +25,9 @@ class VoiceCallService {
     try {
       _hmsSDK = HMSSDK();
       await _hmsSDK!.build();
-      print('100ms SDK initialized');
+      AppLogger.i('100ms SDK initialized', tag: 'VoiceCall');
     } catch (e) {
-      print('Failed to initialize 100ms: $e');
+      AppLogger.e('Failed to initialize 100ms: $e', tag: 'VoiceCall');
       rethrow;
     }
   }
@@ -54,11 +55,14 @@ class VoiceCallService {
         // Room already exists, get its ID
         return await _getRoomId(sessionId);
       } else {
-        print('Room creation failed: ${response.statusCode} - ${response.body}');
+        AppLogger.e(
+          'Room creation failed: ${response.statusCode} - ${response.body}',
+          tag: 'VoiceCall',
+        );
         throw Exception('Failed to create room: ${response.statusCode}');
       }
     } catch (e) {
-      print('Error creating room: $e');
+      AppLogger.e('Error creating room: $e', tag: 'VoiceCall');
       rethrow;
     }
   }
@@ -68,9 +72,7 @@ class VoiceCallService {
     try {
       final response = await http.get(
         Uri.parse('https://api.100ms.live/v2/rooms?name=session_$sessionId'),
-        headers: {
-          'Authorization': 'Bearer ${HmsConfig.managementToken}',
-        },
+        headers: {'Authorization': 'Bearer ${HmsConfig.managementToken}'},
       );
 
       if (response.statusCode == 200) {
@@ -82,7 +84,7 @@ class VoiceCallService {
       }
       throw Exception('Room not found');
     } catch (e) {
-      print('Error getting room: $e');
+      AppLogger.e('Error getting room: $e', tag: 'VoiceCall');
       rethrow;
     }
   }
@@ -111,11 +113,14 @@ class VoiceCallService {
         final data = jsonDecode(response.body);
         return data['token'] as String;
       } else {
-        print('Token generation failed: ${response.statusCode} - ${response.body}');
+        AppLogger.e(
+          'Token generation failed: ${response.statusCode} - ${response.body}',
+          tag: 'VoiceCall',
+        );
         throw Exception('Failed to get auth token: ${response.statusCode}');
       }
     } catch (e) {
-      print('Error getting auth token: $e');
+      AppLogger.e('Error getting auth token: $e', tag: 'VoiceCall');
       rethrow;
     }
   }
@@ -135,37 +140,37 @@ class VoiceCallService {
     }
 
     try {
-      print('📞 Joining 100ms call for session: $sessionId');
+      AppLogger.i(
+        'Joining 100ms call for session: $sessionId',
+        tag: 'VoiceCall',
+      );
 
       // Step 1: Create or get room
-      print('Creating/getting room...');
+      AppLogger.d('Creating/getting room...', tag: 'VoiceCall');
       final roomId = await _createOrGetRoom(sessionId);
-      print('✅ Room ID: $roomId');
+      AppLogger.d('Room ID: $roomId', tag: 'VoiceCall');
 
       // Step 2: Get authentication token
-      print('Getting auth token...');
+      AppLogger.d('Getting auth token...', tag: 'VoiceCall');
       final token = await _getAuthToken(
         roomId: roomId,
         userId: userId,
         userName: userName,
       );
-      print('✅ Got auth token');
+      AppLogger.d('Got auth token', tag: 'VoiceCall');
 
       // Step 3: Join the room
-      print('Joining room...');
-      final config = HMSConfig(
-        authToken: token,
-        userName: userName,
-      );
+      AppLogger.d('Joining room...', tag: 'VoiceCall');
+      final config = HMSConfig(authToken: token, userName: userName);
 
       await _hmsSDK!.join(config: config);
       _isInCall = true;
       onConnectionChanged?.call(true);
-      
-      print('✅ Successfully joined call');
+
+      AppLogger.i('Successfully joined call', tag: 'VoiceCall');
       return roomId;
     } catch (e) {
-      print('❌ Failed to join call: $e');
+      AppLogger.e('Failed to join call: $e', tag: 'VoiceCall');
       _isInCall = false;
       rethrow;
     }
@@ -177,11 +182,11 @@ class VoiceCallService {
 
     try {
       await _hmsSDK!.leave();
-      print('Left 100ms call');
+      AppLogger.i('Left 100ms call', tag: 'VoiceCall');
       _isInCall = false;
       onConnectionChanged?.call(false);
     } catch (e) {
-      print('Error leaving call: $e');
+      AppLogger.e('Error leaving call: $e', tag: 'VoiceCall');
     }
   }
 
@@ -192,14 +197,17 @@ class VoiceCallService {
     try {
       final localPeer = await _hmsSDK!.getLocalPeer();
       final audioTrack = localPeer?.audioTrack;
-      
+
       if (audioTrack != null) {
         await _hmsSDK!.toggleMicMuteState();
         final isMuted = audioTrack.isMute;
-        print('🎤 Microphone ${isMuted ? 'muted' : 'unmuted'}');
+        AppLogger.d(
+          'Microphone ${isMuted ? 'muted' : 'unmuted'}',
+          tag: 'VoiceCall',
+        );
       }
     } catch (e) {
-      print('Error toggling mute: $e');
+      AppLogger.e('Error toggling mute: $e', tag: 'VoiceCall');
     }
   }
 

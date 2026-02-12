@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 import '../../models/community_hub_model.dart';
 import '../../services/community_service.dart';
+import '../../widgets/community/add_member_sheet.dart';
+import 'admin_assign_mentor_sheet.dart';
 
 class AdminHubMembersScreen extends StatefulWidget {
   final CommunityHub hub;
-  const AdminHubMembersScreen({super.key, required this.hub});
+  final bool readOnly;
+
+  const AdminHubMembersScreen({
+    super.key,
+    required this.hub,
+    this.readOnly = false,
+  });
 
   @override
   State<AdminHubMembersScreen> createState() => _AdminHubMembersScreenState();
@@ -85,9 +93,6 @@ class _AdminHubMembersScreenState extends State<AdminHubMembersScreen> {
     }
   }
 
-  // Note: Adding a member by email is complex because we need to query users by email.
-  // For now, we will focus on listing and removing. Adding can be done by user joining.
-
   @override
   Widget build(BuildContext context) {
     final filteredMembers = _members.where((m) {
@@ -98,7 +103,29 @@ class _AdminHubMembersScreenState extends State<AdminHubMembersScreen> {
     }).toList();
 
     return Scaffold(
-      appBar: AppBar(title: Text('Members: ${widget.hub.name}')),
+      appBar: AppBar(
+        title: Text('Members: ${widget.hub.name}'),
+        actions: [
+          if (!widget.readOnly)
+            IconButton(
+              icon: const Icon(Icons.school),
+              tooltip: 'Assign Mentor',
+              onPressed: () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) =>
+                      AdminAssignMentorSheet(hubId: widget.hub.id),
+                ).then((result) {
+                  if (result == true) {
+                    _loadMembers();
+                  }
+                });
+              },
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
@@ -131,20 +158,86 @@ class _AdminHubMembersScreenState extends State<AdminHubMembersScreen> {
                               : null,
                         ),
                         title: Text(member['fullName']),
-                        subtitle: Text(member['email']),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete, color: Colors.grey),
-                          onPressed: () => _removeMember(
-                            member['userId'],
-                            member['fullName'],
-                          ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(member['email']),
+                            if (member['role'] != null &&
+                                member['role'] != 'member')
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: member['role'] == 'admin'
+                                        ? Colors.red.withOpacity(0.1)
+                                        : member['role'] == 'mentor'
+                                        ? Colors.purple.withOpacity(0.1)
+                                        : Colors.blue.withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: member['role'] == 'admin'
+                                          ? Colors.red
+                                          : member['role'] == 'mentor'
+                                          ? Colors.purple
+                                          : Colors.blue,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    member['role'].toUpperCase(),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: member['role'] == 'admin'
+                                          ? Colors.red
+                                          : member['role'] == 'mentor'
+                                          ? Colors.purple
+                                          : Colors.blue,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
+                        trailing: !widget.readOnly
+                            ? IconButton(
+                                icon: const Icon(
+                                  Icons.delete,
+                                  color: Colors.grey,
+                                ),
+                                onPressed: () => _removeMember(
+                                  member['userId'],
+                                  member['fullName'],
+                                ),
+                              )
+                            : null,
                       );
                     },
                   ),
           ),
         ],
       ),
+
+      floatingActionButton: !widget.readOnly
+          ? FloatingActionButton.extended(
+              onPressed: () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) => AddMemberSheet(hubId: widget.hub.id),
+                ).then((result) {
+                  _loadMembers(); // Refresh list always on close/success
+                });
+              },
+              icon: const Icon(Icons.person_add),
+              label: const Text('Add Member'),
+            )
+          : null,
     );
   }
 }

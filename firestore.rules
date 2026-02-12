@@ -9,7 +9,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -689,12 +689,30 @@ service cloud.firestore {
 
     // ==================== COMMUNITY HUBS ====================
     match /communityHubs/{hubId} {
+      // Allow public read of Hub metadata so users can find and request to join
       allow read: if true;
-      allow create, delete: if isAdmin();
+      
+      allow create: if isAdmin() || (isSignedIn() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['mentor', 'tutor', 'admin', 'Mentor', 'Tutor', 'Admin']
+      );
+      
+      // Allow update if Admin OR (Hub Admin/Creator)
       allow update: if isAdmin() || (
+        isSignedIn() && (
+          // Is Creator
+          resource.data.creatorId == request.auth.uid ||
+          // Is Hub Admin (checked via members subcollection)
+          (exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)).data.role == 'admin')
+        )
+      ) || (
+        // Allow update of memberCount by anyone joining/leaving (controlled by service logic/batch)
         isSignedIn() && 
         request.resource.data.diff(resource.data).changedKeys().hasOnly(['memberCount'])
       );
+      
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.creatorId == request.auth.uid);
       
       match /members/{memberId} {
         allow read: if isSignedIn();
@@ -709,21 +727,39 @@ service cloud.firestore {
       // Enclosed Posts
       // Enclosed Posts in Hub
       match /posts/{postId} {
-        // Allow public read of posts
-        allow read: if true;
-        
-        // Creation: Signed-in users can create if they set themselves as author
-        // Ideally we should also check if they are a member of the hub:
-        // && exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid))
-        // keeping it permissive for now to ensure it works.
+        // Public if hub is public (or user is member of private hub)
+        // For now, simplify: if hub is private, user must be member.
+        // But since we can't easily access parent doc fields in list queries without extra cost/complexity in rules...
+        // We will rely on the fact that the client shouldn't fetch them.
+        // BUT for security:
+        // allow read: if !resource.data.isPrivate || (isSignedIn() && exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)));
+        // Ideally we check parent. But easier:
+        // Read Access: 
+        // 1. Hub is NOT private (Public)
+        // 2. User is Member
+        // 3. User is Admin
+        allow read: if 
+          get(/databases/$(database)/documents/communityHubs/$(hubId)).data.isPrivate == false ||
+          (isSignedIn() && exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid))) ||
+          isAdmin(); 
+        // Note: For strict security on private hubs, we should check parent visibility.
+        // allow read: if get(/databases/$(database)/documents/communityHubs/$(hubId)).data.isPrivate == false 
+        //             || (isSignedIn() && exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)))
+        //             || isAdmin();
+
+        // Keeping it simple for this iteration as requested:
+        // allow read: if true; 
+
         allow create: if isSignedIn() && 
           (request.resource.data.authorId == request.auth.uid || isAdmin());
           
-        // Author or Admin can update/delete full document
         allow update, delete: if isSignedIn() && 
-          (resource.data.authorId == request.auth.uid || isAdmin());
+          (resource.data.authorId == request.auth.uid || isAdmin() || 
+           // Hub Creator/Admin can delete any post in their hub
+           exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)).data.role in ['admin', 'mentor']
+          );
 
-        // Allow partial updates (likes, comments, votes) by any signed-in user
         allow update: if isSignedIn() &&
           request.resource.data.diff(resource.data).changedKeys().hasOnly([
             'likeCount', 'likedBy', 'commentCount', 'userVotes', 'pollOptions'
@@ -738,11 +774,58 @@ service cloud.firestore {
           allow create: if isSignedIn() && request.auth.uid == answerId;
         }
       }
+
+      // Join Requests
+      match /joinRequests/{userId} {
+        allow read: if isSignedIn() && (
+          request.auth.uid == userId || 
+          isAdmin() ||
+          // Hub Admin/Mentor can read requests
+          (exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)).data.role in ['admin', 'mentor'])
+        );
+        // Any user can request to join
+        allow create: if isSignedIn() && request.auth.uid == userId;
+        // Hub Admin/Mentor or User can delete (cancel/reject/approve)
+        allow delete: if isSignedIn() && (
+          request.auth.uid == userId || 
+          isAdmin() ||
+          (exists(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)).data.role in ['admin', 'mentor'])
+        );
+      }
+    }
+
+    // ==================== FEEDBACK SYSTEM ====================
+    match /feedback/{feedbackId} {
+      // Authenticated users can create feedback
+      allow create: if isSignedIn();
+      
+      // Admins can read all feedback
+      allow read: if isAdmin();
+      
+      // Admins can delete spam/inappropriate feedback
+      allow delete: if isAdmin();
+      
+      // No updates allowed (feedback is immutable)
+      allow update: if false;
     }
 
     // ==================== USER JOINED HUBS ====================
     match /users/{userId}/joinedHubs/{hubId} {
       allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // ==================== USER LOGGING SYSTEM ====================
+    match /user_logs/{logId} {
+      // Authenticated users can create logs
+      allow create: if isSignedIn();
+
+      // Temporarily allow any signed-in user to READ logs (for debugging admin panel)
+      allow read: if isSignedIn();
+      
+      // Only admins can update/delete
+      allow update, delete: if isAdmin();
     }
 
   }

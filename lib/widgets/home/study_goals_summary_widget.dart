@@ -15,11 +15,15 @@ class StudyGoalsSummaryWidget extends StatefulWidget {
       _StudyGoalsSummaryWidgetState();
 }
 
-class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
+class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget>
+    with AutomaticKeepAliveClientMixin {
   final _goalsService = StudyGoalsService();
   List<StudyGoal> _goals = [];
   List<GoalTask> _upcomingTasks = [];
   bool _isLoading = true;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -56,6 +60,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for AutomaticKeepAliveClientMixin
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final primaryColor = theme.colorScheme.primary;

@@ -13,6 +13,8 @@ import 'screens/splash/splash_screen.dart';
 import 'screens/auth/welcome_screen.dart';
 import 'screens/auth/sign_up_screen.dart';
 import 'screens/auth/password_reset_screen.dart';
+import 'screens/auth/forgot_password_screen.dart';
+import 'screens/auth/email_verification_screen.dart';
 import 'screens/auth/role_selection_screen.dart';
 import 'screens/profile/profile_completion_student.dart';
 import 'screens/profile/profile_completion_tutor.dart';
@@ -85,46 +87,57 @@ import 'screens/learning/learning_gap_detail_page.dart';
 import 'models/study_plan.dart';
 import 'screens/study_goals/goals_home_screen.dart';
 import 'screens/study_goals/goal_detail_screen.dart';
-import 'screens/settings/app_settings_screen.dart';
+import 'screens/legal/privacy_policy_page.dart';
+import 'screens/legal/terms_of_service_page.dart';
+import 'screens/onboarding/onboarding_screen.dart';
+import 'services/logging_service.dart';
+import 'utils/logging_navigator_observer.dart';
+import 'dart:async';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  // Enable App Check with platform-specific providers
-  // Android: Production-ready with Play Integrity
-  // iOS: Debug-only (to be configured before iOS release)
-  try {
-    if (kIsWeb) {
-      // Web provider (if needed in future)
-      // await FirebaseAppCheck.instance.activate(
-      //   webProvider: ReCaptchaV3Provider('site-key'),
-      // );
-    } else {
-      await FirebaseAppCheck.instance.activate(
-        // Android: Use Play Integrity in release, debug in development
-        androidProvider: kDebugMode
-            ? AndroidProvider.debug
-            : AndroidProvider.playIntegrity,
-        // iOS: Keep debug for now (configure before iOS release)
-        appleProvider: AppleProvider.debug,
-      );
-    }
-  } catch (e) {
-    // Safe to ignore if platform/provider not available
-    if (kDebugMode) {
-      debugPrint('App Check activation error: $e');
-    }
-  }
+  runZonedGuarded(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
+      await Firebase.initializeApp();
 
-  // Ensure persistent auth on web so users stay signed in across sessions
-  if (kIsWeb) {
-    try {
-      await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
-    } catch (_) {
-      // Non-web platforms don't support setPersistence; ignore safely
-    }
-  }
-  runApp(const MyApp());
+      // Initialize logging service for error tracking
+      await LoggingService().initialize();
+
+      // Set up global Flutter error handler
+      FlutterError.onError = (FlutterErrorDetails details) {
+        FlutterError.presentError(details);
+        LoggingService.onFlutterError(details);
+      };
+
+      // Enable App Check with platform-specific providers
+      try {
+        if (!kIsWeb) {
+          await FirebaseAppCheck.instance.activate(
+            androidProvider: kDebugMode
+                ? AndroidProvider.debug
+                : AndroidProvider.playIntegrity,
+            appleProvider: AppleProvider.debug,
+          );
+        }
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('App Check activation error: $e');
+        }
+      }
+
+      // Ensure persistent auth on web
+      if (kIsWeb) {
+        try {
+          await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
+      }
+
+      runApp(const MyApp());
+    },
+    (error, stack) {
+      LoggingService.onAsyncError(error, stack);
+    },
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -139,6 +152,7 @@ class MyApp extends StatelessWidget {
         builder: (context) => MaterialApp(
           navigatorKey:
               navigatorKey, // Global navigator key for notification routing
+          navigatorObservers: [LoggingNavigatorObserver()],
           title: 'Akeko+',
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
@@ -156,6 +170,8 @@ class MyApp extends StatelessWidget {
             AppRoutes.profileMentor: (_) => const ProfileCompletionMentor(),
             // ProfilePage removed - use ProfileViewPage instead via /profile/view
             AppRoutes.passwordReset: (_) => const PasswordResetScreen(),
+            AppRoutes.forgotPassword: (_) => const ForgotPasswordScreen(),
+            AppRoutes.emailVerification: (_) => const EmailVerificationScreen(),
             AppRoutes.home: (_) => const MyHomePage(title: 'Akeko+'),
             AppRoutes.scholarshipList: (_) => const OpportunitiesListScreen(),
             AppRoutes.scholarshipDetail: (_) => const OpportunityDetailScreen(),
@@ -215,6 +231,9 @@ class MyApp extends StatelessWidget {
             AppRoutes.smartLearningHome: (_) => const SmartLearningHome(),
             // Study Goals (new)
             '/study-goals': (_) => const GoalsHomeScreen(),
+            // Legal
+            AppRoutes.privacyPolicy: (_) => const PrivacyPolicyPage(),
+            AppRoutes.termsOfService: (_) => const TermsOfServicePage(),
           },
           onGenerateRoute: (settings) {
             // Handle task notification navigation
@@ -266,6 +285,10 @@ class MyApp extends StatelessWidget {
 
             final args = settings.arguments as Map<String, dynamic>?;
             switch (settings.name) {
+              case AppRoutes.onboarding:
+                return MaterialPageRoute(
+                  builder: (_) => const OnboardingScreen(),
+                );
               case AppRoutes.portfolio:
                 final resumeId = args?['resumeId'] as String?;
                 return MaterialPageRoute(

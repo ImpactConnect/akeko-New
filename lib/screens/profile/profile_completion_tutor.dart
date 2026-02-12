@@ -117,17 +117,20 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
 
           if (data['basicInfo'] != null) {
             final basic = data['basicInfo'] as Map<String, dynamic>;
-            if (basic['fullName'] != null) _nameController.text = basic['fullName'];
+            if (basic['fullName'] != null)
+              _nameController.text = basic['fullName'];
             _gender = basic['gender'];
             if (basic['dob'] != null) _dobController.text = basic['dob'];
           }
 
           if (data['expertise'] != null) {
             final exp = data['expertise'] as Map<String, dynamic>;
-           _qualification = exp['qualification'];
+            _qualification = exp['qualification'];
             _experienceRange = exp['experience'];
             if (exp['subjects'] != null) {
-              _selectedSubjects.addAll((exp['subjects'] as List).cast<String>());
+              _selectedSubjects.addAll(
+                (exp['subjects'] as List).cast<String>(),
+              );
             }
             if (exp['institution'] != null) {
               _institutionController.text = exp['institution'];
@@ -167,9 +170,7 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
           'subjects': _selectedSubjects.toList(),
           'institution': _institutionController.text.trim(),
         },
-        'bio': {
-          'bio': _bioController.text.trim(),
-        },
+        'bio': {'bio': _bioController.text.trim()},
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -274,7 +275,7 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final email = prefs.getString('prefill_email');
     final role = prefs.getString('user_role') ?? 'tutor';
-    
+
     if (uid == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -322,7 +323,7 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
       }
 
       await UserService().upsertUser(uid: uid, data: data);
-      
+
       // Delete draft
       await FirebaseFirestore.instance
           .collection('users')
@@ -330,17 +331,17 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
           .collection('profile_draft')
           .doc('tutor')
           .delete();
-      
+
       await prefs.setBool('profile_completed', true);
       await prefs.remove('profile_skipped');
-      
+
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, AppRoutes.profilePage);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to save profile: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to save profile: $e')));
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -413,7 +414,10 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
             items: const [
               DropdownMenuItem(value: 'Male', child: Text('Male')),
               DropdownMenuItem(value: 'Female', child: Text('Female')),
-              DropdownMenuItem(value: 'Other', child: Text('Prefer not to say')),
+              DropdownMenuItem(
+                value: 'Other',
+                child: Text('Prefer not to say'),
+              ),
             ],
             onChanged: (v) => setState(() => _gender = v),
           ),
@@ -563,13 +567,19 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
                       shape: BoxShape.circle,
                       color: Colors.grey.shade200,
                     ),
-                    child: Icon(Icons.person, size: 80, color: Colors.grey.shade400),
+                    child: Icon(
+                      Icons.person,
+                      size: 80,
+                      color: Colors.grey.shade400,
+                    ),
                   ),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: _pickImage,
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: Text(_profileImageFile != null ? 'Change Photo' : 'Add Photo'),
+                  label: Text(
+                    _profileImageFile != null ? 'Change Photo' : 'Add Photo',
+                  ),
                 ),
               ],
             ),
@@ -581,7 +591,8 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
             maxLines: 8,
             decoration: const InputDecoration(
               labelText: 'Bio',
-              hintText: 'Tell us about your teaching experience and approach...',
+              hintText:
+                  'Tell us about your teaching experience and approach...',
               alignLabelWithHint: true,
             ),
           ),
@@ -635,8 +646,8 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
                 _isUploading
                     ? 'Uploading...'
                     : _currentStep < _totalSteps - 1
-                        ? 'Next'
-                        : 'Complete Profile',
+                    ? 'Next'
+                    : 'Complete Profile',
               ),
             ),
           ),

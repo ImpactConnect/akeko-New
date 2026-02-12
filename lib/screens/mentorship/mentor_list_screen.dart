@@ -4,14 +4,17 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'student_mentorships_screen.dart';
 
 class MentorListScreen extends StatefulWidget {
-  const MentorListScreen({super.key});
+  final String? initialQuery;
+
+  const MentorListScreen({super.key, this.initialQuery});
 
   @override
   State<MentorListScreen> createState() => _MentorListScreenState();
 }
 
 class _MentorListScreenState extends State<MentorListScreen> {
-  String _searchQuery = '';
+  late String _searchQuery;
+  late TextEditingController _searchController;
   String? _selectedCategory;
   List<QueryDocumentSnapshot> _allMentors = [];
   bool _isLoading = true;
@@ -19,27 +22,95 @@ class _MentorListScreenState extends State<MentorListScreen> {
 
   // Professional field categories (must match mentor registration options)
   final List<Map<String, dynamic>> _categories = [
-    {'name': 'Technology & Software', 'icon': Icons.computer, 'color': const Color(0xFF6366F1)},
-    {'name': 'Finance & Banking', 'icon': Icons.account_balance, 'color': const Color(0xFF3B82F6)},
-    {'name': 'Healthcare & Medicine', 'icon': Icons.health_and_safety, 'color': const Color(0xFFEF4444)},
-    {'name': 'Education & Academia', 'icon': Icons.school, 'color': const Color(0xFF14B8A6)},
-    {'name': 'Business & Consulting', 'icon': Icons.business_center, 'color': const Color(0xFFF59E0B)},
-    {'name': 'Marketing & Advertising', 'icon': Icons.campaign, 'color': const Color(0xFFEC4899)},
-    {'name': 'Law & Legal Services', 'icon': Icons.gavel, 'color': const Color(0xFF64748B)},
-    {'name': 'Engineering & Manufacturing', 'icon': Icons.precision_manufacturing, 'color': const Color(0xFF059669)},
-    {'name': 'Creative Arts & Design', 'icon': Icons.palette, 'color': const Color(0xFF8B5CF6)},
-    {'name': 'Media & Entertainment', 'icon': Icons.movie, 'color': const Color(0xFFE11D48)},
-    {'name': 'Government & Public Service', 'icon': Icons.account_balance_wallet, 'color': const Color(0xFF0891B2)},
-    {'name': 'Real Estate & Construction', 'icon': Icons.home_work, 'color': const Color(0xFFCA8A04)},
-    {'name': 'Agriculture & Environment', 'icon': Icons.eco, 'color': const Color(0xFF16A34A)},
-    {'name': 'Non-Profit & Social Impact', 'icon': Icons.volunteer_activism, 'color': const Color(0xFFDB2777)},
-    {'name': 'Entrepreneurship & Startups', 'icon': Icons.rocket_launch, 'color': const Color(0xFFF97316)},
+    {
+      'name': 'Technology & Software',
+      'icon': Icons.computer,
+      'color': const Color(0xFF6366F1),
+    },
+    {
+      'name': 'Finance & Banking',
+      'icon': Icons.account_balance,
+      'color': const Color(0xFF3B82F6),
+    },
+    {
+      'name': 'Healthcare & Medicine',
+      'icon': Icons.health_and_safety,
+      'color': const Color(0xFFEF4444),
+    },
+    {
+      'name': 'Education & Academia',
+      'icon': Icons.school,
+      'color': const Color(0xFF14B8A6),
+    },
+    {
+      'name': 'Business & Consulting',
+      'icon': Icons.business_center,
+      'color': const Color(0xFFF59E0B),
+    },
+    {
+      'name': 'Marketing & Advertising',
+      'icon': Icons.campaign,
+      'color': const Color(0xFFEC4899),
+    },
+    {
+      'name': 'Law & Legal Services',
+      'icon': Icons.gavel,
+      'color': const Color(0xFF64748B),
+    },
+    {
+      'name': 'Engineering & Manufacturing',
+      'icon': Icons.precision_manufacturing,
+      'color': const Color(0xFF059669),
+    },
+    {
+      'name': 'Creative Arts & Design',
+      'icon': Icons.palette,
+      'color': const Color(0xFF8B5CF6),
+    },
+    {
+      'name': 'Media & Entertainment',
+      'icon': Icons.movie,
+      'color': const Color(0xFFE11D48),
+    },
+    {
+      'name': 'Government & Public Service',
+      'icon': Icons.account_balance_wallet,
+      'color': const Color(0xFF0891B2),
+    },
+    {
+      'name': 'Real Estate & Construction',
+      'icon': Icons.home_work,
+      'color': const Color(0xFFCA8A04),
+    },
+    {
+      'name': 'Agriculture & Environment',
+      'icon': Icons.eco,
+      'color': const Color(0xFF16A34A),
+    },
+    {
+      'name': 'Non-Profit & Social Impact',
+      'icon': Icons.volunteer_activism,
+      'color': const Color(0xFFDB2777),
+    },
+    {
+      'name': 'Entrepreneurship & Startups',
+      'icon': Icons.rocket_launch,
+      'color': const Color(0xFFF97316),
+    },
   ];
 
   @override
   void initState() {
     super.initState();
+    _searchQuery = widget.initialQuery ?? '';
+    _searchController = TextEditingController(text: _searchQuery);
     _loadMentors();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadMentors() async {
@@ -48,7 +119,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
           .collection('mentors')
           .where('status', isEqualTo: 'approved')
           .get();
-      
+
       if (mounted) {
         setState(() {
           _allMentors = snapshot.docs;
@@ -66,21 +137,27 @@ class _MentorListScreenState extends State<MentorListScreen> {
     return _allMentors.where((doc) {
       final data = doc.data() as Map<String, dynamic>?;
       if (data == null) return false;
-      
+
       // Search filter
       if (_searchQuery.isNotEmpty) {
         final name = (data['fullName'] ?? '').toString().toLowerCase();
-        final professionalField = (data['professionalField'] ?? '').toString().toLowerCase();
+        final professionalField = (data['professionalField'] ?? '')
+            .toString()
+            .toLowerCase();
         final expertise = (data['expertise'] as List<dynamic>? ?? [])
             .map((e) => e.toString().toLowerCase())
             .toList();
         final bio = (data['bio'] ?? '').toString().toLowerCase();
-        final jobTitle = (data['currentJobTitle'] ?? '').toString().toLowerCase();
+        final jobTitle = (data['currentJobTitle'] ?? '')
+            .toString()
+            .toLowerCase();
         final company = (data['company'] ?? '').toString().toLowerCase();
-        final careerLevel = (data['careerLevel'] ?? '').toString().toLowerCase();
+        final careerLevel = (data['careerLevel'] ?? '')
+            .toString()
+            .toLowerCase();
         final query = _searchQuery.toLowerCase();
-        
-        if (!name.contains(query) && 
+
+        if (!name.contains(query) &&
             !professionalField.contains(query) &&
             !expertise.any((e) => e.contains(query)) &&
             !bio.contains(query) &&
@@ -90,19 +167,21 @@ class _MentorListScreenState extends State<MentorListScreen> {
           return false;
         }
       }
-      
+
       // Category filter - check professionalField
       if (_selectedCategory != null) {
         final professionalField = data['professionalField']?.toString() ?? '';
         final customField = data['professionalBackground']?.toString() ?? '';
-        
+
         // Match either the selected field or custom field if "Other" was selected
-        if (professionalField != _selectedCategory && 
-            !customField.toLowerCase().contains(_selectedCategory!.toLowerCase())) {
+        if (professionalField != _selectedCategory &&
+            !customField.toLowerCase().contains(
+              _selectedCategory!.toLowerCase(),
+            )) {
           return false;
         }
       }
-      
+
       return true;
     }).toList();
   }
@@ -123,7 +202,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Find a Mentor'),
@@ -134,11 +213,22 @@ class _MentorListScreenState extends State<MentorListScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const StudentMentorshipsScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const StudentMentorshipsScreen(),
+                ),
               );
             },
-            icon: Icon(Icons.chat_bubble_outline, color: isDark ? Colors.white70 : Colors.grey[700], size: 20),
-            label: Text('My Mentors', style: TextStyle(color: isDark ? Colors.white70 : Colors.grey[700])),
+            icon: Icon(
+              Icons.chat_bubble_outline,
+              color: isDark ? Colors.white70 : Colors.grey[700],
+              size: 20,
+            ),
+            label: Text(
+              'My Mentors',
+              style: TextStyle(
+                color: isDark ? Colors.white70 : Colors.grey[700],
+              ),
+            ),
           ),
           const SizedBox(width: 8),
         ],
@@ -165,15 +255,22 @@ class _MentorListScreenState extends State<MentorListScreen> {
               children: [
                 Text(
                   'Connect with industry experts',
-                  style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 14),
+                  style: TextStyle(
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    fontSize: 14,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  controller: _searchController,
                   onChanged: (value) => setState(() => _searchQuery = value),
                   decoration: InputDecoration(
                     hintText: 'Search by name, industry, or career...',
-                    prefixIcon: Icon(Icons.search, color: theme.colorScheme.primary),
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: theme.colorScheme.primary,
+                    ),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear),
@@ -181,18 +278,23 @@ class _MentorListScreenState extends State<MentorListScreen> {
                           )
                         : null,
                     filled: true,
-                    fillColor: isDark ? const Color(0xFF1E1E2E) : Colors.grey[100],
+                    fillColor: isDark
+                        ? const Color(0xFF1E1E2E)
+                        : Colors.grey[100],
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide.none,
                     ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          
+
           // Content
           Expanded(
             child: _isLoading
@@ -203,7 +305,9 @@ class _MentorListScreenState extends State<MentorListScreen> {
                       padding: const EdgeInsets.only(top: 16),
                       children: [
                         // Top Rated Section
-                        if (_allMentors.isNotEmpty && _selectedCategory == null && _searchQuery.isEmpty) ...[
+                        if (_allMentors.isNotEmpty &&
+                            _selectedCategory == null &&
+                            _searchQuery.isEmpty) ...[
                           _buildTopRatedSection(),
                           const SizedBox(height: 24),
                         ],
@@ -214,7 +318,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
 
                         // All Mentors Section
                         _buildAllMentorsSection(),
-                        
+
                         const SizedBox(height: 40),
                       ],
                     ),
@@ -262,7 +366,8 @@ class _MentorListScreenState extends State<MentorListScreen> {
             scrollDirection: Axis.horizontal,
             itemCount: topMentors.length,
             itemBuilder: (context, index) {
-              final data = topMentors[index].data() as Map<String, dynamic>? ?? {};
+              final data =
+                  topMentors[index].data() as Map<String, dynamic>? ?? {};
               return _MentorCard(
                 mentorId: topMentors[index].id,
                 mentorData: data,
@@ -278,7 +383,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
 
   Widget _buildCategoryGrid() {
     final theme = Theme.of(context);
-    
+
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       elevation: 2,
@@ -296,7 +401,11 @@ class _MentorListScreenState extends State<MentorListScreen> {
               color: theme.colorScheme.primary.withAlpha(25),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(Icons.filter_list, color: theme.colorScheme.primary, size: 20),
+            child: Icon(
+              Icons.filter_list,
+              color: theme.colorScheme.primary,
+              size: 20,
+            ),
           ),
           title: Row(
             children: [
@@ -311,12 +420,18 @@ class _MentorListScreenState extends State<MentorListScreen> {
               if (_selectedCategory != null) ...[
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primary,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('1', style: TextStyle(color: Colors.white, fontSize: 12)),
+                  child: const Text(
+                    '1',
+                    style: TextStyle(color: Colors.white, fontSize: 12),
+                  ),
                 ),
               ],
             ],
@@ -324,7 +439,10 @@ class _MentorListScreenState extends State<MentorListScreen> {
           trailing: _selectedCategory != null
               ? TextButton(
                   onPressed: () => setState(() => _selectedCategory = null),
-                  child: Text('Clear', style: TextStyle(color: theme.colorScheme.primary)),
+                  child: Text(
+                    'Clear',
+                    style: TextStyle(color: theme.colorScheme.primary),
+                  ),
                 )
               : Icon(
                   _isCategoryExpanded ? Icons.expand_less : Icons.expand_more,
@@ -339,7 +457,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
                 children: _categories.map((cat) {
                   final isSelected = _selectedCategory == cat['name'];
                   final color = cat['color'] as Color;
-                  
+
                   return FilterChip(
                     selected: isSelected,
                     avatar: Icon(
@@ -363,7 +481,9 @@ class _MentorListScreenState extends State<MentorListScreen> {
                     visualDensity: VisualDensity.compact,
                     onSelected: (selected) {
                       setState(() {
-                        _selectedCategory = selected ? cat['name'] as String : null;
+                        _selectedCategory = selected
+                            ? cat['name'] as String
+                            : null;
                       });
                     },
                   );
@@ -378,7 +498,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
 
   Widget _buildAllMentorsSection() {
     final filteredMentors = _getFilteredMentors();
-    
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -389,10 +509,13 @@ class _MentorListScreenState extends State<MentorListScreen> {
               Icon(Icons.people, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 8),
               Text(
-                _selectedCategory != null 
-                    ? '$_selectedCategory Mentors' 
+                _selectedCategory != null
+                    ? '$_selectedCategory Mentors'
                     : 'All Mentors',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const Spacer(),
               Text(
@@ -403,7 +526,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        
+
         if (filteredMentors.isEmpty)
           Padding(
             padding: const EdgeInsets.all(32),
@@ -477,11 +600,15 @@ class _MentorCard extends StatelessWidget {
     final rating = (mentorData['rating'] as num?)?.toDouble() ?? 5.0;
     final photoUrl = mentorData['photoUrl'] as String?;
     final name = mentorData['fullName']?.toString() ?? 'Unknown';
-    final profession = mentorData['professionalField']?.toString() ?? 
-                       mentorData['professionalBackground']?.toString() ??
-                       mentorData['currentJobTitle']?.toString() ?? 
-                       mentorData['careerLevel']?.toString() ?? 'Professional';
-    final mentorshipFocus = (mentorData['mentorshipFocus'] as List<dynamic>?)?.take(2).toList() ?? [];
+    final profession =
+        mentorData['professionalField']?.toString() ??
+        mentorData['professionalBackground']?.toString() ??
+        mentorData['currentJobTitle']?.toString() ??
+        mentorData['careerLevel']?.toString() ??
+        'Professional';
+    final mentorshipFocus =
+        (mentorData['mentorshipFocus'] as List<dynamic>?)?.take(2).toList() ??
+        [];
 
     return Container(
       width: isTopRated ? 160 : null,
@@ -506,7 +633,9 @@ class _MentorCard extends StatelessWidget {
               Stack(
                 children: [
                   ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(16),
+                    ),
                     child: photoUrl != null && photoUrl.isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: photoUrl,
@@ -523,7 +652,10 @@ class _MentorCard extends StatelessWidget {
                     top: 8,
                     right: 8,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black54,
                         borderRadius: BorderRadius.circular(8),
@@ -551,7 +683,10 @@ class _MentorCard extends StatelessWidget {
                       top: 8,
                       left: 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
                             colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
@@ -577,7 +712,7 @@ class _MentorCard extends StatelessWidget {
                     ),
                 ],
               ),
-              
+
               // Details
               Expanded(
                 child: Padding(
@@ -599,24 +734,24 @@ class _MentorCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      
+
                       // Profession
                       Text(
                         profession,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey[600],
-                        ),
+                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      
+
                       const SizedBox(height: 4),
-                      
+
                       // Mentorship Focus Tag (just one)
                       if (mentorshipFocus.isNotEmpty)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: theme.colorScheme.primary.withAlpha(20),
                             borderRadius: BorderRadius.circular(6),

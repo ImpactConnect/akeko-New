@@ -7,10 +7,42 @@ import '../models/goal_task.dart';
 class StudyGoalsService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
+  // ==================== CACHE FOR HOMEPAGE PERFORMANCE ====================
+  // Static cache shared across all instances
+  static List<StudyGoal>? _cachedGoals;
+  static List<GoalTask>? _cachedUpcomingTasks;
+  static String? _cachedUserId;
+  static DateTime? _cacheTime;
+  static const _cacheDuration = Duration(minutes: 2);
+
+  /// Check if cache is still valid
+  bool _isCacheValid(String userId) {
+    if (_cachedUserId != userId) return false;
+    if (_cacheTime == null) return false;
+    return DateTime.now().difference(_cacheTime!) < _cacheDuration;
+  }
+
+  /// Invalidate cache (call after mutations)
+  static void invalidateCache() {
+    _cachedGoals = null;
+    _cachedUpcomingTasks = null;
+    _cacheTime = null;
+    debugPrint('[StudyGoalsService] Cache invalidated');
+  }
+
   // ==================== GOALS ====================
 
-  /// Get all active goals for a user
-  Future<List<StudyGoal>> getActiveGoals(String userId) async {
+  /// Get all active goals for a user (with caching)
+  Future<List<StudyGoal>> getActiveGoals(
+    String userId, {
+    bool forceRefresh = false,
+  }) async {
+    // Return cached data if valid
+    if (!forceRefresh && _isCacheValid(userId) && _cachedGoals != null) {
+      debugPrint('[StudyGoalsService] Returning cached goals');
+      return _cachedGoals!;
+    }
+
     final snapshot = await _db
         .collection('studyGoals')
         .where('userId', isEqualTo: userId)
@@ -18,7 +50,16 @@ class StudyGoalsService {
         .orderBy('deadline')
         .get();
 
-    return snapshot.docs.map((doc) => StudyGoal.fromFirestore(doc)).toList();
+    final goals = snapshot.docs
+        .map((doc) => StudyGoal.fromFirestore(doc))
+        .toList();
+
+    // Update cache
+    _cachedGoals = goals;
+    _cachedUserId = userId;
+    _cacheTime = DateTime.now();
+
+    return goals;
   }
 
   /// Get all goals for a user (including completed/paused)
@@ -173,17 +214,26 @@ class StudyGoalsService {
     return snapshot.docs.map((doc) => GoalTask.fromFirestore(doc)).toList();
   }
 
-  /// Get upcoming tasks across ALL active goals for a user
+  /// Get upcoming tasks across ALL active goals for a user (with caching)
   Future<List<GoalTask>> getUpcomingTasksForUser(
     String userId, {
     int limit = 5,
+    bool forceRefresh = false,
   }) async {
+    // Return cached data if valid
+    if (!forceRefresh &&
+        _isCacheValid(userId) &&
+        _cachedUpcomingTasks != null) {
+      debugPrint('[StudyGoalsService] Returning cached upcoming tasks');
+      return _cachedUpcomingTasks!.take(limit).toList();
+    }
+
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
     final end = start.add(const Duration(days: 7));
 
-    // Get all active goals
-    final goals = await getActiveGoals(userId);
+    // Get all active goals (will use cache if valid)
+    final goals = await getActiveGoals(userId, forceRefresh: forceRefresh);
 
     final allTasks = <GoalTask>[];
     for (final goal in goals) {
@@ -196,7 +246,7 @@ class StudyGoalsService {
           .where('status', isEqualTo: 'pending')
           .orderBy('date')
           .orderBy('scheduledTime')
-          .limit(limit)
+          .limit(10) // Fetch more for cache, then limit on return
           .get();
 
       allTasks.addAll(snapshot.docs.map((doc) => GoalTask.fromFirestore(doc)));
@@ -208,6 +258,9 @@ class StudyGoalsService {
       if (dateCompare != 0) return dateCompare;
       return a.scheduledTime.compareTo(b.scheduledTime);
     });
+
+    // Cache the results
+    _cachedUpcomingTasks = allTasks;
 
     return allTasks.take(limit).toList();
   }
@@ -252,6 +305,7 @@ class StudyGoalsService {
       'totalTasksCount': FieldValue.increment(1),
     });
 
+    invalidateCache(); // Refresh homepage widget
     return docRef.id;
   }
 
@@ -275,6 +329,7 @@ class StudyGoalsService {
     });
 
     await batch.commit();
+    invalidateCache(); // Refresh homepage widget
     debugPrint('Added ${tasks.length} tasks to goal $goalId');
   }
 
@@ -337,6 +392,8 @@ class StudyGoalsService {
       'lastStudyDate': Timestamp.fromDate(now),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+
+    invalidateCache(); // Refresh homepage widget
   }
 
   /// Mark a task as missed
@@ -363,6 +420,8 @@ class StudyGoalsService {
         'completedTasksCount': FieldValue.increment(-1),
       });
     }
+
+    invalidateCache(); // Refresh homepage widget
   }
 
   /// Skip a task
@@ -389,6 +448,8 @@ class StudyGoalsService {
         'completedTasksCount': FieldValue.increment(-1),
       });
     }
+
+    invalidateCache(); // Refresh homepage widget
   }
 
   /// Delete a task
@@ -417,6 +478,8 @@ class StudyGoalsService {
     }
 
     await _db.collection('studyGoals').doc(goalId).update(updates);
+
+    invalidateCache(); // Refresh homepage widget
   }
 
   // ==================== STATS ====================
