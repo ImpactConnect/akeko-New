@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -16,6 +17,7 @@ class _CareerShortlistScreenState extends State<CareerShortlistScreen> {
   bool _loading = true;
   List<Map<String, dynamic>> _items = const [];
   String? _error;
+  String? _lifeStage;
 
   String _sanitizeTitle(String raw) {
     var t = raw.trim();
@@ -43,20 +45,59 @@ class _CareerShortlistScreenState extends State<CareerShortlistScreen> {
     });
     try {
       final uid = FirebaseAuth.instance.currentUser!.uid;
-      final items = await AICareerService().fetchShortlist(
-        uid: uid,
-        assessmentId: widget.assessmentId,
-        force: force,
-      );
-      setState(() {
-        _items = items;
-        _loading = false;
-      });
+
+      // 1. Get Life Stage
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('career_assessments')
+          .doc(widget.assessmentId)
+          .get();
+
+      final stage = doc.data()?['life_stage'] as String?;
+      final service = AICareerService();
+
+      List<Map<String, dynamic>> items;
+
+      if (mounted) {
+        setState(() => _lifeStage = stage);
+      }
+
+      // 2. Dispatch based on stage
+      if (stage == 'tertiary') {
+        items = await service.fetchTertiaryShortlist(
+          uid: uid,
+          assessmentId: widget.assessmentId,
+          force: force,
+        );
+      } else if (stage == 'professional') {
+        items = await service.fetchProfessionalShortlist(
+          uid: uid,
+          assessmentId: widget.assessmentId,
+          force: force,
+        );
+      } else {
+        // Default to secondary / original flow
+        items = await service.fetchShortlist(
+          uid: uid,
+          assessmentId: widget.assessmentId,
+          force: force,
+        );
+      }
+
+      if (mounted) {
+        setState(() {
+          _items = items;
+          _loading = false;
+        });
+      }
     } catch (e) {
-      setState(() {
-        _error = 'Failed to load shortlist';
-        _loading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = 'Failed to load suggestions. Please try again.';
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -195,6 +236,7 @@ class _CareerShortlistScreenState extends State<CareerShortlistScreen> {
                                       arguments: {
                                         'assessmentId': widget.assessmentId,
                                         'careerTitle': title,
+                                        'type': _lifeStage,
                                       },
                                     );
                                   },

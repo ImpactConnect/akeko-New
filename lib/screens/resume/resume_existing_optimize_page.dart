@@ -10,6 +10,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:archive/archive.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart' as pdf;
 import '../../routes/app_routes.dart';
+import '../../utils/network_utils.dart';
 
 class ResumeExistingOptimizePage extends StatefulWidget {
   const ResumeExistingOptimizePage({super.key});
@@ -49,24 +50,24 @@ class _ResumeExistingOptimizePageState
     );
     if (res == null || res.files.isEmpty) return;
     final file = res.files.first;
-    
+
     setState(() {
       _pickedFileName = file.name;
       _extracting = true;
       _extractedText = null;
     });
-    
+
     final bytes = file.bytes;
     if (bytes == null) {
       setState(() => _extracting = false);
       return;
     }
-    
+
     final ext = file.extension?.toLowerCase();
-    
+
     try {
       String extractedText = '';
-      
+
       if (ext == 'pdf') {
         extractedText = await _extractPdfText(bytes);
       } else if (ext == 'docx') {
@@ -76,7 +77,9 @@ class _ResumeExistingOptimizePageState
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('DOC files not fully supported. Please use PDF or DOCX.'),
+              content: Text(
+                'DOC files not fully supported. Please use PDF or DOCX.',
+              ),
               backgroundColor: Colors.orange,
             ),
           );
@@ -84,12 +87,12 @@ class _ResumeExistingOptimizePageState
         setState(() => _extracting = false);
         return;
       }
-      
+
       setState(() {
         _extractedText = extractedText;
         _extracting = false;
       });
-      
+
       if (mounted && extractedText.isNotEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -112,7 +115,7 @@ class _ResumeExistingOptimizePageState
       }
     }
   }
-  
+
   Future<String> _extractPdfText(Uint8List bytes) async {
     final document = pdf.PdfDocument(inputBytes: bytes);
     final text = pdf.PdfTextExtractor(document).extractText();
@@ -138,6 +141,7 @@ class _ResumeExistingOptimizePageState
   }
 
   Future<void> _optimize() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     if (_extractedText == null || _extractedText!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -147,7 +151,7 @@ class _ResumeExistingOptimizePageState
       );
       return;
     }
-    
+
     if (_targetTitles.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -157,18 +161,18 @@ class _ResumeExistingOptimizePageState
       );
       return;
     }
-    
+
     setState(() => _busy = true);
-    
+
     try {
       final user = _auth.currentUser;
       if (user == null) throw Exception('Not logged in');
-      
+
       // Call backend to extract and optimize resume
       final url = Uri.parse(
         '${Constants.functionsBaseUrl}${Constants.optimizeExistingResumeEndpoint}',
       );
-      
+
       final response = await http.post(
         url,
         headers: {'Content-Type': 'application/json'},
@@ -185,14 +189,14 @@ class _ResumeExistingOptimizePageState
           'userId': user.uid,
         }),
       );
-      
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        
+
         // Save to Firestore
         final resumeData = data['resumeData'] as Map<String, dynamic>;
         final docRef = _db.collection('resumes').doc();
-        
+
         await docRef.set({
           ...resumeData,
           'userId': user.uid,
@@ -200,7 +204,7 @@ class _ResumeExistingOptimizePageState
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
-        
+
         // Navigate to resume review
         if (mounted) {
           Navigator.pushReplacementNamed(
@@ -217,7 +221,9 @@ class _ResumeExistingOptimizePageState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ Failed: ${e.toString().contains('SocketException') ? 'Network error' : e.toString()}'),
+            content: Text(
+              '❌ Failed: ${e.toString().contains('SocketException') ? 'Network error' : e.toString()}',
+            ),
             backgroundColor: Colors.red,
             behavior: SnackBarBehavior.floating,
           ),
@@ -242,28 +248,30 @@ class _ResumeExistingOptimizePageState
               style: TextStyle(fontSize: 14, color: Colors.grey),
             ),
             const SizedBox(height: 12),
-            
+
             // Upload Button
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: _extracting ? null : _pickResumeFile,
-                icon: _extracting 
+                icon: _extracting
                     ? const SizedBox(
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.upload_file),
-                label: Text(_extracting 
-                    ? 'Extracting text...' 
-                    : 'Upload Resume (PDF/DOC/DOCX)'),
+                label: Text(
+                  _extracting
+                      ? 'Extracting text...'
+                      : 'Upload Resume (PDF/DOC/DOCX)',
+                ),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.all(16),
                 ),
               ),
             ),
-            
+
             // File name display
             if (_pickedFileName != null) ...[
               const SizedBox(height: 8),
@@ -285,12 +293,16 @@ class _ResumeExistingOptimizePageState
                       ),
                     ),
                     if (_extractedText != null)
-                      const Icon(Icons.check_circle, color: Colors.green, size: 20),
+                      const Icon(
+                        Icons.check_circle,
+                        color: Colors.green,
+                        size: 20,
+                      ),
                   ],
                 ),
               ),
             ],
-            
+
             // Success indicator (no preview)
             if (_extractedText != null && _extractedText!.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -303,7 +315,11 @@ class _ResumeExistingOptimizePageState
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.check_circle, color: Colors.green[700], size: 20),
+                    Icon(
+                      Icons.check_circle,
+                      color: Colors.green[700],
+                      size: 20,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -318,11 +334,11 @@ class _ResumeExistingOptimizePageState
                 ),
               ),
             ],
-            
+
             const SizedBox(height: 24),
             const Divider(),
             const SizedBox(height: 16),
-            
+
             // Target Job Titles
             _TagEditor(
               label: 'Target job title(s)',
@@ -335,9 +351,9 @@ class _ResumeExistingOptimizePageState
                 });
               },
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Industry Keywords
             _TagEditor(
               label: 'Industry or role keywords',
@@ -350,9 +366,9 @@ class _ResumeExistingOptimizePageState
                 });
               },
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Role Requirements
             const Text(
               'Role Requirements',
@@ -368,9 +384,9 @@ class _ResumeExistingOptimizePageState
                 hintText: 'Describe requirements for the target role',
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Job Description (Optional)
             const Text(
               'Job Description (Optional)',
@@ -386,9 +402,9 @@ class _ResumeExistingOptimizePageState
                 hintText: 'Paste the full job description if available',
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Role Level
             const Text(
               'Role Level',
@@ -399,10 +415,16 @@ class _ResumeExistingOptimizePageState
               value: _seniority,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
               ),
               items: const [
-                DropdownMenuItem(value: 'internship', child: Text('Internship')),
+                DropdownMenuItem(
+                  value: 'internship',
+                  child: Text('Internship'),
+                ),
                 DropdownMenuItem(value: 'entry', child: Text('Entry')),
                 DropdownMenuItem(value: 'junior', child: Text('Junior')),
                 DropdownMenuItem(value: 'mid', child: Text('Mid')),
@@ -412,9 +434,9 @@ class _ResumeExistingOptimizePageState
                 if (v != null) setState(() => _seniority = v);
               },
             ),
-            
+
             const SizedBox(height: 24),
-            
+
             // Info note about templates
             Container(
               padding: const EdgeInsets.all(12),
@@ -430,18 +452,15 @@ class _ResumeExistingOptimizePageState
                   Expanded(
                     child: Text(
                       'All 4 resume formats (ATS, Modern, One-page, Skill-based) will be generated',
-                      style: TextStyle(
-                        color: Colors.blue[900],
-                        fontSize: 13,
-                      ),
+                      style: TextStyle(color: Colors.blue[900], fontSize: 13),
                     ),
                   ),
                 ],
               ),
             ),
-            
+
             const SizedBox(height: 24),
-            
+
             // Optimize Button
             SizedBox(
               width: double.infinity,
@@ -457,7 +476,10 @@ class _ResumeExistingOptimizePageState
                           SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           ),
                           SizedBox(width: 12),
                           Text('Optimizing...'),

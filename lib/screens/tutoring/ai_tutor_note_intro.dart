@@ -209,7 +209,13 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     if (size > 10 * 1024 * 1024) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${file.name}: exceeds 10MB limit')),
+          const SnackBar(
+            content: Text(
+              'File exceeds 10MB limit. Please select a smaller file.',
+            ),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
       return;
@@ -1562,8 +1568,8 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                             padding: const EdgeInsets.all(10),
                                             decoration: BoxDecoration(
                                               color: _studyMode == 'chat'
-                                                  ? primaryColor.withOpacity(
-                                                      0.15,
+                                                  ? Colors.white.withOpacity(
+                                                      0.2,
                                                     )
                                                   : theme
                                                         .colorScheme
@@ -1574,7 +1580,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                             child: Icon(
                                               Icons.chat_bubble_outline,
                                               color: _studyMode == 'chat'
-                                                  ? primaryColor
+                                                  ? Colors.white
                                                   : theme.iconTheme.color,
                                               size: 24,
                                             ),
@@ -1585,7 +1591,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                                 ? Icons.check_circle
                                                 : Icons.circle_outlined,
                                             color: _studyMode == 'chat'
-                                                ? primaryColor
+                                                ? Colors.white
                                                 : theme.iconTheme.color
                                                       ?.withOpacity(0.5),
                                             size: 20,
@@ -1599,7 +1605,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                           fontWeight: FontWeight.bold,
                                           fontSize: 16,
                                           color: _studyMode == 'chat'
-                                              ? primaryColor
+                                              ? Colors.white
                                               : theme
                                                     .textTheme
                                                     .bodyLarge
@@ -1611,8 +1617,12 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                         'Ask questions',
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color:
-                                              theme.textTheme.bodySmall?.color,
+                                          color: _studyMode == 'chat'
+                                              ? Colors.white70
+                                              : theme
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.color,
                                         ),
                                       ),
                                     ],
@@ -1693,8 +1703,8 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                             padding: const EdgeInsets.all(10),
                                             decoration: BoxDecoration(
                                               color: _studyMode == 'summary'
-                                                  ? primaryColor.withOpacity(
-                                                      0.15,
+                                                  ? Colors.white.withOpacity(
+                                                      0.2,
                                                     )
                                                   : theme
                                                         .colorScheme
@@ -1705,7 +1715,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                             child: Icon(
                                               Icons.auto_awesome,
                                               color: _studyMode == 'summary'
-                                                  ? primaryColor
+                                                  ? Colors.white
                                                   : theme.iconTheme.color,
                                               size: 24,
                                             ),
@@ -1716,7 +1726,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                                 ? Icons.check_circle
                                                 : Icons.circle_outlined,
                                             color: _studyMode == 'summary'
-                                                ? primaryColor
+                                                ? Colors.white
                                                 : theme.iconTheme.color
                                                       ?.withOpacity(0.5),
                                             size: 20,
@@ -1730,7 +1740,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                           fontWeight: FontWeight.bold,
                                           fontSize: 16,
                                           color: _studyMode == 'summary'
-                                              ? primaryColor
+                                              ? Colors.white
                                               : theme
                                                     .textTheme
                                                     .bodyLarge
@@ -1742,8 +1752,12 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                         'Quick insights',
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color:
-                                              theme.textTheme.bodySmall?.color,
+                                          color: _studyMode == 'summary'
+                                              ? Colors.white70
+                                              : theme
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.color,
                                         ),
                                       ),
                                     ],

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../utils/constants.dart';
+import '../../utils/network_utils.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'dart:convert';
@@ -567,6 +568,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   Future<bool> _sendMessage(String text) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || text.trim().isEmpty) return false;
+    if (!await NetworkUtils.ensureOnline(context)) return false;
     setState(() {
       _isSending = true;
       _awaitingAI = true;

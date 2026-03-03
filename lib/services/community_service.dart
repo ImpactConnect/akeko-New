@@ -16,26 +16,25 @@ class CommunityService {
   /// Fetch hubs from Firestore. Seeds if empty.
   Future<List<CommunityHub>> getHubs() async {
     try {
+      debugPrint('👉 getHubs() started');
+      
+      final currentUser = FirebaseAuth.instance.currentUser;
+      debugPrint('👉 Current Auth State: ${currentUser != null ? "LOGGED IN (${currentUser.uid})" : "NOT LOGGED IN"}');
+      
+      debugPrint('👉 Querying /communityHubs...');
       final snapshot = await _firestore.collection('communityHubs').get();
+      debugPrint('👉 Query successful. Found ${snapshot.docs.length} hubs.');
 
       if (snapshot.docs.isEmpty) {
         return [];
       }
 
       return snapshot.docs.map((doc) {
-        return CommunityHub(
-          id: doc.id,
-          name: doc['name'],
-          description: doc['description'],
-          iconUrl: doc['iconUrl'],
-          coverImageUrl: doc['coverImageUrl'],
-          memberCount: doc['memberCount'] ?? 0,
-          topics: List<String>.from(doc['topics'] ?? []),
-          createdAt: (doc['createdAt'] as Timestamp).toDate(),
-        );
+        return CommunityHub.fromFirestore(doc);
       }).toList();
-    } catch (e) {
+    } catch (e, stackTrace) {
       debugPrint('❌ FAILED TO FETCH HUBS: $e');
+      debugPrint('StackTrace: $stackTrace');
       debugPrint('User ID: ${FirebaseAuth.instance.currentUser?.uid}');
       return [];
     }

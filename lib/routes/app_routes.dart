@@ -43,7 +43,10 @@ class AppRoutes {
   static const String chatDetail = '/chat/detail';
   // Career Assessment
   static const String careerAssessmentIntro = '/assessment/intro';
+  static const String careerAssessmentStage = '/assessment/stage';
   static const String careerAssessmentBasic = '/assessment/basic';
+  static const String careerAssessmentTertiary = '/assessment/tertiary';
+  static const String careerAssessmentProfessional = '/assessment/professional';
   static const String careerAssessmentStrengths = '/assessment/strengths';
   static const String careerAssessmentInterests = '/assessment/interests';
   static const String careerAssessmentPersonality = '/assessment/personality';

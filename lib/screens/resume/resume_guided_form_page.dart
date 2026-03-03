@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
 import '../../services/resume_service.dart';
 import '../../routes/app_routes.dart';
+import '../../utils/network_utils.dart';
 
 class ResumeGuidedFormPage extends StatefulWidget {
   final String? resumeId;
@@ -59,11 +60,11 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
   final _jobDescriptionCtrl = TextEditingController();
   String _seniority = 'entry';
   String _template = 'ats';
-  
+
   // Profile picture
   String? _profileImage;
   final ImagePicker _picker = ImagePicker();
-  
+
   // AI optimization toggle
   bool _useAiOptimization = true;
 
@@ -93,21 +94,24 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
       _portfolio.text = (d['contact']?['portfolio'] ?? '').toString();
       _summary.text = (d['summary'] ?? '').toString();
       _profileImage = d['profilePicture']?.toString();
-      
+
       // Education - safely convert with null checks
       if (d['education'] is List) {
         _education = (d['education'] as List).map((e) {
           if (e is Map) {
             // Convert all values to strings, handling nulls
             return Map<String, String>.from(
-              e.map((key, value) => MapEntry(key.toString(), (value ?? '').toString()))
+              e.map(
+                (key, value) =>
+                    MapEntry(key.toString(), (value ?? '').toString()),
+              ),
             );
           }
           return <String, String>{};
         }).toList();
       }
-      
-      // Experience - safely convert with null checks  
+
+      // Experience - safely convert with null checks
       if (d['experience'] is List) {
         _experience = (d['experience'] as List).map((e) {
           if (e is Map) {
@@ -120,43 +124,49 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
             }
             // Convert all values to strings
             return Map<String, String>.from(
-              expMap.map((key, value) => MapEntry(key.toString(), (value ?? '').toString()))
+              expMap.map(
+                (key, value) =>
+                    MapEntry(key.toString(), (value ?? '').toString()),
+              ),
             );
           }
           return <String, String>{};
         }).toList();
       }
-      
+
       // Skills - safely handle null arrays
       if (d['skills'] != null) {
         if (d['skills']['technical'] is List) {
           _technicalSkills.addAll(
-            (d['skills']['technical'] as List).map((e) => (e ?? '').toString())
+            (d['skills']['technical'] as List).map((e) => (e ?? '').toString()),
           );
         }
         if (d['skills']['soft'] is List) {
           _softSkills.addAll(
-            (d['skills']['soft'] as List).map((e) => (e ?? '').toString())
+            (d['skills']['soft'] as List).map((e) => (e ?? '').toString()),
           );
         }
         if (d['skills']['languages'] is List) {
           _languages.addAll(
-            (d['skills']['languages'] as List).map((e) => (e ?? '').toString())
+            (d['skills']['languages'] as List).map((e) => (e ?? '').toString()),
           );
         }
         if (d['skills']['tools'] is List) {
           _tools.addAll(
-            (d['skills']['tools'] as List).map((e) => (e ?? '').toString())
+            (d['skills']['tools'] as List).map((e) => (e ?? '').toString()),
           );
         }
       }
-      
+
       // Certifications - safely convert with null checks
       if (d['certifications'] is List) {
         _certs = (d['certifications'] as List).map((e) {
           if (e is Map) {
             return Map<String, String>.from(
-              e.map((key, value) => MapEntry(key.toString(), (value ?? '').toString()))
+              e.map(
+                (key, value) =>
+                    MapEntry(key.toString(), (value ?? '').toString()),
+              ),
             );
           }
           return <String, String>{};
@@ -164,11 +174,12 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
       }
       if (d['target'] != null) {
         _targetTitles.addAll(List<String>.from(d['target']['titles'] ?? []));
-        _industryKeywords
-            .addAll(List<String>.from(d['target']['industryKeywords'] ?? []));
+        _industryKeywords.addAll(
+          List<String>.from(d['target']['industryKeywords'] ?? []),
+        );
         _targetCompany.text = d['target']['company'] ?? '';
         _seniority = d['target']['seniority'] ?? 'entry';
-        
+
         // Handle requirements - can be string or list
         final requirements = d['target']['requirements'];
         if (requirements is String) {
@@ -176,7 +187,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         } else if (requirements is List) {
           _roleRequirementsCtrl.text = requirements.join('\n');
         }
-        
+
         // Load job description
         _jobDescriptionCtrl.text = d['target']['jobDescription'] ?? '';
       }
@@ -214,6 +225,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
   }
 
   Future<void> _saveAll() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     setState(() => _saving = true);
     try {
       // Prepare raw data
@@ -243,7 +255,9 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Optimizing your resume with AI... this may take a minute'),
+              content: Text(
+                'Optimizing your resume with AI... this may take a minute',
+              ),
               duration: Duration(seconds: 60),
             ),
           );
@@ -253,9 +267,9 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           resumeData: rawData,
           targetJob: targetJob,
         );
-        
+
         if (optimized == null && mounted) {
-           ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('AI optimization failed. Saving original version.'),
               backgroundColor: Colors.orange,
@@ -272,32 +286,34 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           : _db.collection('resumes').doc();
       final uid = _uid;
 
-      await docRef.set({
-        'userId': uid,
-        'title': '${_firstName.text} ${_lastName.text} Resume',
-        'contact': {
-          'firstName': _firstName.text.trim(),
-          'lastName': _lastName.text.trim(),
-          'email': _email.text.trim(),
-          'phone': _phone.text.trim(),
-          'location': _location.text.trim(),
-          'linkedin': _linkedin.text.trim(),
-          'github': _github.text.trim(),
-          'portfolio': _portfolio.text.trim(),
-        },
-        'summary': (finalData['summary'] ?? _summary.text).toString(),
-        'education': _education,
-        'experience': finalData['experience'] ?? _experience,
-        'skills': finalData['skills'] ?? rawData['skills'],
-        'certifications': _certs,
-        'target': targetJob,
-        'template': _template,
-        'profilePicture': _profileImage,
-        'updatedAt': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-        'status': 'draft',
-        'version': 1,
-      }, SetOptions(merge: true)).timeout(const Duration(seconds: 15));
+      await docRef
+          .set({
+            'userId': uid,
+            'title': '${_firstName.text} ${_lastName.text} Resume',
+            'contact': {
+              'firstName': _firstName.text.trim(),
+              'lastName': _lastName.text.trim(),
+              'email': _email.text.trim(),
+              'phone': _phone.text.trim(),
+              'location': _location.text.trim(),
+              'linkedin': _linkedin.text.trim(),
+              'github': _github.text.trim(),
+              'portfolio': _portfolio.text.trim(),
+            },
+            'summary': (finalData['summary'] ?? _summary.text).toString(),
+            'education': _education,
+            'experience': finalData['experience'] ?? _experience,
+            'skills': finalData['skills'] ?? rawData['skills'],
+            'certifications': _certs,
+            'target': targetJob,
+            'template': _template,
+            'profilePicture': _profileImage,
+            'updatedAt': FieldValue.serverTimestamp(),
+            'createdAt': FieldValue.serverTimestamp(),
+            'status': 'draft',
+            'version': 1,
+          }, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 15));
 
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -313,9 +329,9 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving resume: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error saving resume: $e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -394,9 +410,9 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
                       const CircularProgressIndicator(),
                       const SizedBox(height: 24),
                       Text(
-                        _useAiOptimization 
-                          ? 'Optimizing your resume with AI...\nThis may take a minute'
-                          : 'Saving your resume...',
+                        _useAiOptimization
+                            ? 'Optimizing your resume with AI...\nThis may take a minute'
+                            : 'Saving your resume...',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
@@ -438,7 +454,11 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Icon(_step == _totalSteps - 1 ? Icons.check : Icons.arrow_forward),
+                : Icon(
+                    _step == _totalSteps - 1
+                        ? Icons.check
+                        : Icons.arrow_forward,
+                  ),
             label: Text(_step == _totalSteps - 1 ? 'Finish & Save' : 'Next'),
           ),
         ],
@@ -469,10 +489,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Contact & Bio',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
+        Text('Contact & Bio', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('Let\'s start with your basic information.'),
         const SizedBox(height: 24),
@@ -492,7 +509,12 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           ),
         ),
         const SizedBox(height: 16),
-        Center(child: Text('Tap to add profile picture (for Modern template)', style: Theme.of(context).textTheme.bodySmall)),
+        Center(
+          child: Text(
+            'Tap to add profile picture (for Modern template)',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
         const SizedBox(height: 24),
         Row(
           children: [
@@ -508,65 +530,96 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           ],
         ),
         const SizedBox(height: 16),
-        TextField(            controller: _firstName,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'First Name', border: OutlineInputBorder())),
+        TextField(
+          controller: _firstName,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'First Name',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _lastName,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'Last Name', border: OutlineInputBorder())),
+        TextField(
+          controller: _lastName,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'Last Name',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _email,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'Email', border: OutlineInputBorder())),
+        TextField(
+          controller: _email,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'Email',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _phone,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'Phone', border: OutlineInputBorder())),
+        TextField(
+          controller: _phone,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'Phone',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _location,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'Location', border: OutlineInputBorder())),
+        TextField(
+          controller: _location,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'Location',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _linkedin,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'LinkedIn URL (optional)',
-                border: OutlineInputBorder())),
+        TextField(
+          controller: _linkedin,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'LinkedIn URL (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _github,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'GitHub URL (optional)',
-                border: OutlineInputBorder())),
+        TextField(
+          controller: _github,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'GitHub URL (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(            controller: _portfolio,
-            textAlign: TextAlign.left,
-            textDirection: ui.TextDirection.ltr,
-            decoration: const InputDecoration(
-                labelText: 'Portfolio URL (optional)',
-                border: OutlineInputBorder())),
+        TextField(
+          controller: _portfolio,
+          textAlign: TextAlign.left,
+          textDirection: ui.TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'Portfolio URL (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
         const SizedBox(height: 16),
-        TextField(          controller: _summary,
+        TextField(
+          controller: _summary,
           textAlign: TextAlign.left,
           textDirection: ui.TextDirection.ltr,
           minLines: 5,
           maxLines: 8,
           decoration: const InputDecoration(
             labelText: 'Short bio / professional summary',
-            hintText: 'Example: Results-driven developer with 3+ years in Flutter...',
+            hintText:
+                'Example: Results-driven developer with 3+ years in Flutter...',
             border: OutlineInputBorder(),
           ),
         ),
@@ -578,10 +631,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Education',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
+        Text('Education', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('Add your educational background.'),
         const SizedBox(height: 24),
@@ -592,7 +642,8 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
               child: Text('No education added yet.'),
             ),
           ),
-        ..._education.asMap().entries.map((e) => _EduTile(
+        ..._education.asMap().entries.map(
+          (e) => _EduTile(
             index: e.key,
             data: e.value,
             onChanged: (d) {
@@ -600,18 +651,22 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
             },
             onDelete: () {
               setState(() => _education.removeAt(e.key));
-            })),
+            },
+          ),
+        ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: () => setState(() => _education.add({
-                'school': '',
-                'degree': '',
-                'field': '',
-                'start': '',
-                'end': '',
-                'honors': '',
-                'description': ''
-              })),
+          onPressed: () => setState(
+            () => _education.add({
+              'school': '',
+              'degree': '',
+              'field': '',
+              'start': '',
+              'end': '',
+              'honors': '',
+              'description': '',
+            }),
+          ),
           icon: const Icon(Icons.add),
           label: const Text('Add Education'),
         ),
@@ -623,10 +678,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Experience',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
+        Text('Experience', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('Add your work experience and key achievements.'),
         const SizedBox(height: 24),
@@ -637,7 +689,8 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
               child: Text('No experience added yet.'),
             ),
           ),
-        ..._experience.asMap().entries.map((e) => _ExpTile(
+        ..._experience.asMap().entries.map(
+          (e) => _ExpTile(
             index: e.key,
             data: e.value,
             onChanged: (d) {
@@ -645,18 +698,22 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
             },
             onDelete: () {
               setState(() => _experience.removeAt(e.key));
-            })),
+            },
+          ),
+        ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: () => setState(() => _experience.add({
-                'title': '',
-                'company': '',
-                'start': '',
-                'end': '',
-                'responsibilities': '',
-                'achievements': '',
-                'metrics': ''
-              })),
+          onPressed: () => setState(
+            () => _experience.add({
+              'title': '',
+              'company': '',
+              'start': '',
+              'end': '',
+              'responsibilities': '',
+              'achievements': '',
+              'metrics': '',
+            }),
+          ),
           icon: const Icon(Icons.add),
           label: const Text('Add Job'),
         ),
@@ -676,48 +733,52 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
         const Text('List your technical and soft skills.'),
         const SizedBox(height: 24),
         _TagEditor(
-            label: 'Technical skills',
-            tags: _technicalSkills,
-            onChanged: (tags) {
-              setState(() {
-                _technicalSkills
-                  ..clear()
-                  ..addAll(tags);
-              });
-            }),
+          label: 'Technical skills',
+          tags: _technicalSkills,
+          onChanged: (tags) {
+            setState(() {
+              _technicalSkills
+                ..clear()
+                ..addAll(tags);
+            });
+          },
+        ),
         const SizedBox(height: 24),
         _TagEditor(
-            label: 'Soft skills',
-            tags: _softSkills,
-            onChanged: (tags) {
-              setState(() {
-                _softSkills
-                  ..clear()
-                  ..addAll(tags);
-              });
-            }),
+          label: 'Soft skills',
+          tags: _softSkills,
+          onChanged: (tags) {
+            setState(() {
+              _softSkills
+                ..clear()
+                ..addAll(tags);
+            });
+          },
+        ),
         const SizedBox(height: 24),
         _TagEditor(
-            label: 'Languages',
-            tags: _languages,
-            onChanged: (tags) {
-              setState(() {
-                _languages
-                  ..clear()
-                  ..addAll(tags);
-              });
-            }),
+          label: 'Languages',
+          tags: _languages,
+          onChanged: (tags) {
+            setState(() {
+              _languages
+                ..clear()
+                ..addAll(tags);
+            });
+          },
+        ),
         const SizedBox(height: 16),
         _TagEditor(
-            label: 'Tools',
-            tags: _tools,
-            onChanged: (tags) {
-              setState(() {
-                _tools
-                  ..clear()
-                  ..addAll(tags);
-              });
-            }),
+          label: 'Tools',
+          tags: _tools,
+          onChanged: (tags) {
+            setState(() {
+              _tools
+                ..clear()
+                ..addAll(tags);
+            });
+          },
+        ),
       ],
     );
   }
@@ -740,7 +801,8 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
               child: Text('No certifications added yet.'),
             ),
           ),
-        ..._certs.asMap().entries.map((e) => _CertTile(
+        ..._certs.asMap().entries.map(
+          (e) => _CertTile(
             index: e.key,
             data: e.value,
             onChanged: (d) {
@@ -748,11 +810,15 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
             },
             onDelete: () {
               setState(() => _certs.removeAt(e.key));
-            })),
+            },
+          ),
+        ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: () => setState(() =>
-              _certs.add({'name': '', 'link': '', 'issuer': '', 'date': ''})),
+          onPressed: () => setState(
+            () =>
+                _certs.add({'name': '', 'link': '', 'issuer': '', 'date': ''}),
+          ),
           icon: const Icon(Icons.add),
           label: const Text('Add Certificate'),
         ),
@@ -764,44 +830,48 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Target Role',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
+        Text('Target Role', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('Define your target role and preferences.'),
         const SizedBox(height: 24),
         _TagEditor(
-            label: 'Target job title(s)',
-            tags: _targetTitles,
-            onChanged: (t) {
-              setState(() {
-                _targetTitles
-                  ..clear()
-                  ..addAll(t);
-              });
-            }),
+          label: 'Target job title(s)',
+          tags: _targetTitles,
+          onChanged: (t) {
+            setState(() {
+              _targetTitles
+                ..clear()
+                ..addAll(t);
+            });
+          },
+        ),
         const SizedBox(height: 24),
         _TagEditor(
-            label: 'Industry or role keywords',
-            tags: _industryKeywords,
-            onChanged: (t) {
-              setState(() {
-                _industryKeywords
-                  ..clear()
-                  ..addAll(t);
-              });
-            }),
+          label: 'Industry or role keywords',
+          tags: _industryKeywords,
+          onChanged: (t) {
+            setState(() {
+              _industryKeywords
+                ..clear()
+                ..addAll(t);
+            });
+          },
+        ),
         const SizedBox(height: 24),
-        const Text('Role Requirements',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text(
+          'Role Requirements',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 8),
-        TextField(            controller: _roleRequirementsCtrl,
-            minLines: 3,
-            maxLines: 6,
-            decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'Describe requirements for the target role')),
+        TextField(
+          controller: _roleRequirementsCtrl,
+          minLines: 3,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            hintText: 'Describe requirements for the target role',
+          ),
+        ),
         const SizedBox(height: 24),
         const Text('Role Level', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
@@ -820,16 +890,20 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           },
         ),
         const SizedBox(height: 24),
-        const Text('Job Description (Optional)',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text(
+          'Job Description (Optional)',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: _jobDescriptionCtrl,
           minLines: 4,
           maxLines: 8,
           decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: 'Paste the full job description here for better AI optimization and cover letter generation'),
+            border: OutlineInputBorder(),
+            hintText:
+                'Paste the full job description here for better AI optimization and cover letter generation',
+          ),
         ),
         const SizedBox(height: 24),
         Card(
@@ -852,8 +926,11 @@ class _TagEditor extends StatefulWidget {
   final String label;
   final List<String> tags;
   final ValueChanged<List<String>> onChanged;
-  const _TagEditor(
-      {required this.label, required this.tags, required this.onChanged});
+  const _TagEditor({
+    required this.label,
+    required this.tags,
+    required this.onChanged,
+  });
   @override
   State<_TagEditor> createState() => _TagEditorState();
 }
@@ -874,26 +951,35 @@ class _TagEditorState extends State<_TagEditor> {
         Text(widget.label, style: const TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: widget.tags
-                .map((t) => Chip(
-                    label: Text(t),
-                    onDeleted: () {
-                      final copy = [...widget.tags];
-                      copy.remove(t);
-                      widget.onChanged(copy);
-                    }))
-                .toList()),
+          spacing: 8,
+          runSpacing: 8,
+          children: widget.tags
+              .map(
+                (t) => Chip(
+                  label: Text(t),
+                  onDeleted: () {
+                    final copy = [...widget.tags];
+                    copy.remove(t);
+                    widget.onChanged(copy);
+                  },
+                ),
+              )
+              .toList(),
+        ),
         const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
+        Row(
+          children: [
+            Expanded(
               child: TextField(
-                  controller: _ctrl,
-                  decoration: const InputDecoration(
-                      hintText: 'Add a tag', border: OutlineInputBorder()))),
-          const SizedBox(width: 8),
-          ElevatedButton(
+                controller: _ctrl,
+                decoration: const InputDecoration(
+                  hintText: 'Add a tag',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
               onPressed: () {
                 final v = _ctrl.text.trim();
                 if (v.isEmpty) return;
@@ -901,8 +987,10 @@ class _TagEditorState extends State<_TagEditor> {
                 widget.onChanged(copy);
                 _ctrl.clear();
               },
-              child: const Text('Add')),
-        ])
+              child: const Text('Add'),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -949,13 +1037,20 @@ class _EduTileState extends State<_EduTile> {
   @override
   void didUpdateWidget(covariant _EduTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.data['school'] != _schoolCtrl.text) _schoolCtrl.text = widget.data['school'] ?? '';
-    if (widget.data['degree'] != _degreeCtrl.text) _degreeCtrl.text = widget.data['degree'] ?? '';
-    if (widget.data['field'] != _fieldCtrl.text) _fieldCtrl.text = widget.data['field'] ?? '';
-    if (widget.data['start'] != _startCtrl.text) _startCtrl.text = widget.data['start'] ?? '';
-    if (widget.data['end'] != _endCtrl.text) _endCtrl.text = widget.data['end'] ?? '';
-    if (widget.data['honors'] != _honorsCtrl.text) _honorsCtrl.text = widget.data['honors'] ?? '';
-    if (widget.data['description'] != _descCtrl.text) _descCtrl.text = widget.data['description'] ?? '';
+    if (widget.data['school'] != _schoolCtrl.text)
+      _schoolCtrl.text = widget.data['school'] ?? '';
+    if (widget.data['degree'] != _degreeCtrl.text)
+      _degreeCtrl.text = widget.data['degree'] ?? '';
+    if (widget.data['field'] != _fieldCtrl.text)
+      _fieldCtrl.text = widget.data['field'] ?? '';
+    if (widget.data['start'] != _startCtrl.text)
+      _startCtrl.text = widget.data['start'] ?? '';
+    if (widget.data['end'] != _endCtrl.text)
+      _endCtrl.text = widget.data['end'] ?? '';
+    if (widget.data['honors'] != _honorsCtrl.text)
+      _honorsCtrl.text = widget.data['honors'] ?? '';
+    if (widget.data['description'] != _descCtrl.text)
+      _descCtrl.text = widget.data['description'] ?? '';
   }
 
   @override
@@ -989,89 +1084,103 @@ class _EduTileState extends State<_EduTile> {
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Education #${widget.index + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              IconButton(
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Education #${widget.index + 1}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: widget.onDelete),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
+                  onPressed: widget.onDelete,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _schoolCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'School'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _degreeCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Degree'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _fieldCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Field'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
                   child: TextField(
-                      controller: _startCtrl,
-                      textAlign: TextAlign.left,
-                      textDirection: ui.TextDirection.ltr,
-                      decoration: const InputDecoration(labelText: 'Start'),
-                      readOnly: true,
-                      onTap: () async {
-                        final date = await pickDate(context, _startCtrl.text);
-                        if (date != null) {
-                          _startCtrl.text = date;
-                          _updateData();
-                        }
-                      })),
-              const SizedBox(width: 8),
-              Expanded(
+                    controller: _startCtrl,
+                    textAlign: TextAlign.left,
+                    textDirection: ui.TextDirection.ltr,
+                    decoration: const InputDecoration(labelText: 'Start'),
+                    readOnly: true,
+                    onTap: () async {
+                      final date = await pickDate(context, _startCtrl.text);
+                      if (date != null) {
+                        _startCtrl.text = date;
+                        _updateData();
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
                   child: TextField(
-                      controller: _endCtrl,
-                      textAlign: TextAlign.left,
-                      textDirection: ui.TextDirection.ltr,
-                      decoration: const InputDecoration(labelText: 'End'),
-                      readOnly: true,
-                      onTap: () async {
-                        final date = await pickDate(context, _endCtrl.text);
-                        if (date != null) {
-                          _endCtrl.text = date;
-                          _updateData();
-                        }
-                      })),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
+                    controller: _endCtrl,
+                    textAlign: TextAlign.left,
+                    textDirection: ui.TextDirection.ltr,
+                    decoration: const InputDecoration(labelText: 'End'),
+                    readOnly: true,
+                    onTap: () async {
+                      final date = await pickDate(context, _endCtrl.text);
+                      if (date != null) {
+                        _endCtrl.text = date;
+                        _updateData();
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _honorsCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Honors'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _descCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               minLines: 3,
               maxLines: 6,
               decoration: const InputDecoration(labelText: 'Description'),
-              onChanged: (_) => _updateData()),
-        ]),
+              onChanged: (_) => _updateData(),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1118,13 +1227,20 @@ class _ExpTileState extends State<_ExpTile> {
   @override
   void didUpdateWidget(covariant _ExpTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.data['title'] != _titleCtrl.text) _titleCtrl.text = widget.data['title'] ?? '';
-    if (widget.data['company'] != _companyCtrl.text) _companyCtrl.text = widget.data['company'] ?? '';
-    if (widget.data['start'] != _startCtrl.text) _startCtrl.text = widget.data['start'] ?? '';
-    if (widget.data['end'] != _endCtrl.text) _endCtrl.text = widget.data['end'] ?? '';
-    if (widget.data['responsibilities'] != _respCtrl.text) _respCtrl.text = widget.data['responsibilities'] ?? '';
-    if (widget.data['achievements'] != _achieveCtrl.text) _achieveCtrl.text = widget.data['achievements'] ?? '';
-    if (widget.data['metrics'] != _metricsCtrl.text) _metricsCtrl.text = widget.data['metrics'] ?? '';
+    if (widget.data['title'] != _titleCtrl.text)
+      _titleCtrl.text = widget.data['title'] ?? '';
+    if (widget.data['company'] != _companyCtrl.text)
+      _companyCtrl.text = widget.data['company'] ?? '';
+    if (widget.data['start'] != _startCtrl.text)
+      _startCtrl.text = widget.data['start'] ?? '';
+    if (widget.data['end'] != _endCtrl.text)
+      _endCtrl.text = widget.data['end'] ?? '';
+    if (widget.data['responsibilities'] != _respCtrl.text)
+      _respCtrl.text = widget.data['responsibilities'] ?? '';
+    if (widget.data['achievements'] != _achieveCtrl.text)
+      _achieveCtrl.text = widget.data['achievements'] ?? '';
+    if (widget.data['metrics'] != _metricsCtrl.text)
+      _metricsCtrl.text = widget.data['metrics'] ?? '';
   }
 
   @override
@@ -1158,91 +1274,105 @@ class _ExpTileState extends State<_ExpTile> {
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Job #${widget.index + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              IconButton(
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Job #${widget.index + 1}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: widget.onDelete),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
+                  onPressed: widget.onDelete,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _titleCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Job Title'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _companyCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Company'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
                   child: TextField(
-                      controller: _startCtrl,
-                      textAlign: TextAlign.left,
-                      textDirection: ui.TextDirection.ltr,
-                      decoration: const InputDecoration(labelText: 'Start'),
-                      readOnly: true,
-                      onTap: () async {
-                        final date = await pickDate(context, _startCtrl.text);
-                        if (date != null) {
-                          _startCtrl.text = date;
-                          _updateData();
-                        }
-                      })),
-              const SizedBox(width: 8),
-              Expanded(
+                    controller: _startCtrl,
+                    textAlign: TextAlign.left,
+                    textDirection: ui.TextDirection.ltr,
+                    decoration: const InputDecoration(labelText: 'Start'),
+                    readOnly: true,
+                    onTap: () async {
+                      final date = await pickDate(context, _startCtrl.text);
+                      if (date != null) {
+                        _startCtrl.text = date;
+                        _updateData();
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
                   child: TextField(
-                      controller: _endCtrl,
-                      textAlign: TextAlign.left,
-                      textDirection: ui.TextDirection.ltr,
-                      decoration: const InputDecoration(labelText: 'End'),
-                      readOnly: true,
-                      onTap: () async {
-                        final date = await pickDate(context, _endCtrl.text);
-                        if (date != null) {
-                          _endCtrl.text = date;
-                          _updateData();
-                        }
-                      })),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
+                    controller: _endCtrl,
+                    textAlign: TextAlign.left,
+                    textDirection: ui.TextDirection.ltr,
+                    decoration: const InputDecoration(labelText: 'End'),
+                    readOnly: true,
+                    onTap: () async {
+                      final date = await pickDate(context, _endCtrl.text);
+                      if (date != null) {
+                        _endCtrl.text = date;
+                        _updateData();
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _respCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               minLines: 3,
               maxLines: 6,
               decoration: const InputDecoration(labelText: 'Responsibilities'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _achieveCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               minLines: 2,
               maxLines: 5,
               decoration: const InputDecoration(labelText: 'Achievements'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _metricsCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Metrics'),
-              onChanged: (_) => _updateData()),
-        ]),
+              onChanged: (_) => _updateData(),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1283,10 +1413,14 @@ class _CertTileState extends State<_CertTile> {
   @override
   void didUpdateWidget(covariant _CertTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.data['name'] != _nameCtrl.text) _nameCtrl.text = widget.data['name'] ?? '';
-    if (widget.data['link'] != _linkCtrl.text) _linkCtrl.text = widget.data['link'] ?? '';
-    if (widget.data['issuer'] != _issuerCtrl.text) _issuerCtrl.text = widget.data['issuer'] ?? '';
-    if (widget.data['date'] != _dateCtrl.text) _dateCtrl.text = widget.data['date'] ?? '';
+    if (widget.data['name'] != _nameCtrl.text)
+      _nameCtrl.text = widget.data['name'] ?? '';
+    if (widget.data['link'] != _linkCtrl.text)
+      _linkCtrl.text = widget.data['link'] ?? '';
+    if (widget.data['issuer'] != _issuerCtrl.text)
+      _issuerCtrl.text = widget.data['issuer'] ?? '';
+    if (widget.data['date'] != _dateCtrl.text)
+      _dateCtrl.text = widget.data['date'] ?? '';
   }
 
   @override
@@ -1314,62 +1448,70 @@ class _CertTileState extends State<_CertTile> {
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Certificate #${widget.index + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              IconButton(
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Certificate #${widget.index + 1}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: widget.onDelete),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
+                  onPressed: widget.onDelete,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _nameCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Certificate Name'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _linkCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Link'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          TextField(
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            TextField(
               controller: _issuerCtrl,
               textAlign: TextAlign.left,
               textDirection: ui.TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'Issuing Body'),
-              onChanged: (_) => _updateData()),
-          const SizedBox(height: 8),
-          GestureDetector(
-            onTap: () async {
-              final date = await pickDate(context, _dateCtrl.text);
-              if (date != null) {
-                setState(() {
-                  _dateCtrl.text = date;
-                  _updateData();
-                });
-              }
-            },
-            child: AbsorbPointer(
-              child: TextField(
-                controller: _dateCtrl,
-                textAlign: TextAlign.left,
-                textDirection: ui.TextDirection.ltr,
-                decoration: const InputDecoration(
-                  labelText: 'Date',
-                  suffixIcon: Icon(Icons.calendar_today),
+              onChanged: (_) => _updateData(),
+            ),
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: () async {
+                final date = await pickDate(context, _dateCtrl.text);
+                if (date != null) {
+                  setState(() {
+                    _dateCtrl.text = date;
+                    _updateData();
+                  });
+                }
+              },
+              child: AbsorbPointer(
+                child: TextField(
+                  controller: _dateCtrl,
+                  textAlign: TextAlign.left,
+                  textDirection: ui.TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    labelText: 'Date',
+                    suffixIcon: Icon(Icons.calendar_today),
+                  ),
                 ),
               ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }

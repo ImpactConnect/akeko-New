@@ -12,6 +12,7 @@ import '../../models/action_item.dart';
 import '../../services/mentorship_session_service.dart';
 import 'voice_call_screen.dart';
 import 'mentorship_chat_screen.dart';
+import '../../utils/network_utils.dart';
 
 class SessionRoomScreen extends StatefulWidget {
   final String sessionId;
@@ -79,18 +80,22 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
   }
 
   Future<void> _startSession() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     try {
       await _sessionService.startSession(widget.sessionId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Session started!'), backgroundColor: Colors.green),
+          const SnackBar(
+            content: Text('Session started!'),
+            backgroundColor: Colors.green,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error starting session: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error starting session: $e')));
       }
     }
   }
@@ -109,7 +114,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Session Summary', style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'Session Summary',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: summaryController,
@@ -120,14 +128,19 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   maxLines: 4,
                 ),
                 const SizedBox(height: 16),
-                const Text('Rate this session', style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'Rate this session',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: List.generate(5, (index) {
                     return IconButton(
                       icon: Icon(
-                        rating != null && index < rating! ? Icons.star : Icons.star_border,
+                        rating != null && index < rating!
+                            ? Icons.star
+                            : Icons.star_border,
                         color: Colors.amber,
                         size: 32,
                       ),
@@ -170,7 +183,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Session completed! 🎉'), backgroundColor: Colors.green),
+            const SnackBar(
+              content: Text('Session completed! 🎉'),
+              backgroundColor: Colors.green,
+            ),
           );
           Navigator.pop(context);
         }
@@ -209,11 +225,15 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
     if (confirmed == true && mounted) {
       try {
         final userId = FirebaseAuth.instance.currentUser!.uid;
-        await _sessionService.cancelSession(widget.sessionId, userId, reason: 'Cancelled by user');
+        await _sessionService.cancelSession(
+          widget.sessionId,
+          userId,
+          reason: 'Cancelled by user',
+        );
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Session cancelled')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Session cancelled')));
           Navigator.pop(context);
         }
       } catch (e) {
@@ -227,12 +247,22 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
   }
 
   Future<void> _shareResource() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     setState(() => _isUploadingResource = true);
 
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: [
+          'pdf',
+          'doc',
+          'docx',
+          'xls',
+          'xlsx',
+          'jpg',
+          'jpeg',
+          'png',
+        ],
       );
 
       if (result == null) {
@@ -264,9 +294,9 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error sharing resource: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error sharing resource: $e')));
       }
     } finally {
       if (mounted) setState(() => _isUploadingResource = false);
@@ -305,7 +335,11 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.info, color: Colors.amber.shade700, size: 20),
+                          Icon(
+                            Icons.info,
+                            color: Colors.amber.shade700,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           const Text(
                             'Mentor\'s Feedback',
@@ -315,7 +349,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        session.requestChangesReason ?? 'Please update the session details.',
+                        session.requestChangesReason ??
+                            'Please update the session details.',
                         style: const TextStyle(fontSize: 13),
                       ),
                     ],
@@ -327,7 +362,9 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                 ListTile(
                   leading: const Icon(Icons.calendar_today),
                   title: const Text('Date'),
-                  subtitle: Text(DateFormat('MMM dd, yyyy').format(selectedDate)),
+                  subtitle: Text(
+                    DateFormat('MMM dd, yyyy').format(selectedDate),
+                  ),
                   onTap: () async {
                     final date = await showDatePicker(
                       context: context,
@@ -419,16 +456,18 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Session updated and resubmitted for approval!'),
+                        content: Text(
+                          'Session updated and resubmitted for approval!',
+                        ),
                         backgroundColor: Colors.green,
                       ),
                     );
                   }
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Error: $e')),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text('Error: $e')));
                   }
                 }
               },
@@ -498,9 +537,11 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today),
-                  title: Text(dueDate == null
-                      ? 'Set due date (optional)'
-                      : 'Due: ${DateFormat('MMM dd, yyyy').format(dueDate!)}'),
+                  title: Text(
+                    dueDate == null
+                        ? 'Set due date (optional)'
+                        : 'Due: ${DateFormat('MMM dd, yyyy').format(dueDate!)}',
+                  ),
                   trailing: dueDate != null
                       ? IconButton(
                           icon: const Icon(Icons.clear),
@@ -546,15 +587,20 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
 
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Action item added!'), backgroundColor: Colors.green),
+                          const SnackBar(
+                            content: Text('Action item added!'),
+                            backgroundColor: Colors.green,
+                          ),
                         );
                       } catch (e) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Error: $e')),
-                        );
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text('Error: $e')));
                       }
                     },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepPurple,
+              ),
               child: const Text('Add'),
             ),
           ],
@@ -565,7 +611,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
 
   Widget _buildNotesTab(MentorshipSession session) {
     // Initialize notes controller if not already set
-    if (_notesController.text != session.sharedNotes && session.sharedNotes.isNotEmpty) {
+    if (_notesController.text != session.sharedNotes &&
+        session.sharedNotes.isNotEmpty) {
       _notesController.text = session.sharedNotes;
     }
 
@@ -592,7 +639,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                     SizedBox(width: 8),
-                    Text('Saving...', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    Text(
+                      'Saving...',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
                   ],
                 )
               else
@@ -600,7 +650,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   children: [
                     Icon(Icons.check_circle, size: 14, color: Colors.green),
                     SizedBox(width: 4),
-                    Text('Auto-saved', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    Text(
+                      'Auto-saved',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
                   ],
                 ),
             ],
@@ -615,7 +668,8 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
             child: TextField(
               controller: _notesController,
               decoration: const InputDecoration(
-                hintText: 'Write your notes here...\n\n• Key discussion points\n• Important insights\n• Resources mentioned',
+                hintText:
+                    'Write your notes here...\n\n• Key discussion points\n• Important insights\n• Resources mentioned',
                 border: OutlineInputBorder(),
                 contentPadding: EdgeInsets.all(16),
               ),
@@ -668,15 +722,24 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.playlist_add_check, size: 64, color: Colors.grey[300]),
+                      Icon(
+                        Icons.playlist_add_check,
+                        size: 64,
+                        color: Colors.grey[300],
+                      ),
                       const SizedBox(height: 16),
-                      Text('No action items yet', style: TextStyle(color: Colors.grey[500])),
+                      Text(
+                        'No action items yet',
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
                       const SizedBox(height: 8),
                       ElevatedButton.icon(
                         onPressed: _showAddActionItemDialog,
                         icon: const Icon(Icons.add),
                         label: const Text('Add First Action Item'),
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.deepPurple,
+                        ),
                       ),
                     ],
                   ),
@@ -698,14 +761,19 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         value: item.isCompleted,
                         onChanged: (completed) {
                           if (completed != null) {
-                            _sessionService.toggleActionItem(item.id, completed);
+                            _sessionService.toggleActionItem(
+                              item.id,
+                              completed,
+                            );
                           }
                         },
                       ),
                       title: Text(
                         item.title,
                         style: TextStyle(
-                          decoration: item.isCompleted ? TextDecoration.lineThrough : null,
+                          decoration: item.isCompleted
+                              ? TextDecoration.lineThrough
+                              : null,
                           color: item.isCompleted ? Colors.grey : null,
                         ),
                       ),
@@ -714,14 +782,19 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         children: [
                           if (item.description.isNotEmpty) ...[
                             const SizedBox(height: 4),
-                            Text(item.description, style: const TextStyle(fontSize: 12)),
+                            Text(
+                              item.description,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ],
                           const SizedBox(height: 4),
                           Row(
                             children: [
                               Chip(
                                 label: Text(
-                                  item.assignedTo == 'student' ? 'Student' : 'Mentor',
+                                  item.assignedTo == 'student'
+                                      ? 'Student'
+                                      : 'Mentor',
                                   style: const TextStyle(fontSize: 10),
                                 ),
                                 visualDensity: VisualDensity.compact,
@@ -742,7 +815,9 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: isOverdue ? Colors.red : Colors.grey,
-                                    fontWeight: isOverdue ? FontWeight.bold : null,
+                                    fontWeight: isOverdue
+                                        ? FontWeight.bold
+                                        : null,
                                   ),
                                 ),
                               ],
@@ -751,7 +826,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         ],
                       ),
                       trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.red,
+                        ),
                         onPressed: () async {
                           final confirm = await showDialog<bool>(
                             context: context,
@@ -765,7 +843,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                 ),
                                 TextButton(
                                   onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('Delete', style: TextStyle(color: Colors.red)),
+                                  child: const Text(
+                                    'Delete',
+                                    style: TextStyle(color: Colors.red),
+                                  ),
                                 ),
                               ],
                             ),
@@ -807,10 +888,13 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.upload_file, size: 18),
-                label:Text(_isUploadingResource ? 'Uploading...' : 'Share'),
+                label: Text(_isUploadingResource ? 'Uploading...' : 'Share'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.deepPurple,
                   foregroundColor: Colors.white,
@@ -825,15 +909,24 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.cloud_upload, size: 64, color: Colors.grey[300]),
+                      Icon(
+                        Icons.cloud_upload,
+                        size: 64,
+                        color: Colors.grey[300],
+                      ),
                       const SizedBox(height: 16),
-                      Text('No resources shared yet', style: TextStyle(color: Colors.grey[500])),
+                      Text(
+                        'No resources shared yet',
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
                       const SizedBox(height: 8),
                       ElevatedButton.icon(
                         onPressed: _shareResource,
                         icon: const Icon(Icons.add),
                         label: const Text('Share First Resource'),
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.deepPurple,
+                        ),
                       ),
                     ],
                   ),
@@ -843,30 +936,45 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   itemCount: session.resourceUrls.length,
                   itemBuilder: (context, index) {
                     final url = session.resourceUrls[index];
-                    final fileName = url.split('/').last.split('_').skip(1).join('_');
+                    final fileName = url
+                        .split('/')
+                        .last
+                        .split('_')
+                        .skip(1)
+                        .join('_');
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: ListTile(
-                        leading: const Icon(Icons.insert_drive_file, color: Colors.deepPurple),
+                        leading: const Icon(
+                          Icons.insert_drive_file,
+                          color: Colors.deepPurple,
+                        ),
                         title: Text(Uri.decodeComponent(fileName)),
                         trailing: const Icon(Icons.download),
                         onTap: () async {
                           try {
                             final uri = Uri.parse(url);
                             if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
                             } else {
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Could not open resource')),
+                                  const SnackBar(
+                                    content: Text('Could not open resource'),
+                                  ),
                                 );
                               }
                             }
                           } catch (e) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Error opening resource: $e')),
+                                SnackBar(
+                                  content: Text('Error opening resource: $e'),
+                                ),
                               );
                             }
                           }
@@ -887,7 +995,9 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
           .collection('mentorshipSessions')
           .doc(widget.sessionId)
           .snapshots()
-          .map((doc) => doc.exists ? MentorshipSession.fromFirestore(doc) : null),
+          .map(
+            (doc) => doc.exists ? MentorshipSession.fromFirestore(doc) : null,
+          ),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -918,11 +1028,13 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   isScheduled
                       ? 'Scheduled'
                       : isInProgress
-                          ? 'In Progress'
-                          : 'Completed',
+                      ? 'In Progress'
+                      : 'Completed',
                   style: TextStyle(
                     fontSize: 12,
-                    color: isCompleted ? Colors.grey : (isDark ? Colors.grey[400] : Colors.grey[600]),
+                    color: isCompleted
+                        ? Colors.grey
+                        : (isDark ? Colors.grey[400] : Colors.grey[600]),
                   ),
                 ),
               ],
@@ -952,12 +1064,21 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.flag, color: Theme.of(context).colorScheme.primary, size: 20),
+                        Icon(
+                          Icons.flag,
+                          color: Theme.of(context).colorScheme.primary,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            session.goal.isNotEmpty ? session.goal : 'No goal set',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                            session.goal.isNotEmpty
+                                ? session.goal
+                                : 'No goal set',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
                           ),
                         ),
                       ],
@@ -965,18 +1086,30 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
+                        Icon(
+                          Icons.calendar_today,
+                          size: 16,
+                          color: Colors.grey[600],
+                        ),
                         const SizedBox(width: 4),
                         Text(
-                          DateFormat('MMM dd, yyyy • HH:mm').format(session.scheduledAt),
-                          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                          DateFormat(
+                            'MMM dd, yyyy • HH:mm',
+                          ).format(session.scheduledAt),
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.grey[600],
+                          ),
                         ),
                         const SizedBox(width: 16),
                         Icon(Icons.timer, size: 16, color: Colors.grey[600]),
                         const SizedBox(width: 4),
                         Text(
                           '${session.durationMinutes} min',
-                          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.grey[600],
+                          ),
                         ),
                       ],
                     ),
@@ -1010,7 +1143,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
 
               // Bottom Action Bar
               if (!isCompleted)
-              Container(
+                Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
@@ -1033,19 +1166,27 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         final sessionEnd = session.scheduledAt.add(
                           Duration(minutes: session.durationMinutes),
                         );
-                        
+
                         // Session is active only during its scheduled window
-                        final isSessionTimeActive = now.isAfter(sessionStart.subtract(const Duration(minutes: 5))) && 
-                                                    now.isBefore(sessionEnd);
+                        final isSessionTimeActive =
+                            now.isAfter(
+                              sessionStart.subtract(const Duration(minutes: 5)),
+                            ) &&
+                            now.isBefore(sessionEnd);
                         final hasSessionEnded = now.isAfter(sessionEnd);
-                        
+
                         // For mentees - disable if session is not approved yet
-                        final isApproved = session.status == 'scheduled' || session.status == 'in_progress';
+                        final isApproved =
+                            session.status == 'scheduled' ||
+                            session.status == 'in_progress';
                         final canAccessSession = widget.isMentor || isApproved;
-                        
+
                         // Final button state: active only if session time is active AND approved
-                        final canUseButtons = isSessionTimeActive && canAccessSession && !isCompleted;
-                        
+                        final canUseButtons =
+                            isSessionTimeActive &&
+                            canAccessSession &&
+                            !isCompleted;
+
                         // Determine button label
                         String buttonLabel;
                         if (!canAccessSession) {
@@ -1055,9 +1196,11 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         } else if (!isSessionTimeActive) {
                           buttonLabel = 'Not Yet Time';
                         } else {
-                          buttonLabel = isInProgress ? 'Join Call' : 'Start Call';
+                          buttonLabel = isInProgress
+                              ? 'Join Call'
+                              : 'Start Call';
                         }
-                        
+
                         return Column(
                           children: [
                             Row(
@@ -1066,46 +1209,73 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                 Expanded(
                                   flex: 2,
                                   child: ElevatedButton.icon(
-                                    onPressed: canUseButtons ? () async {
-                                      // Fetch the other user's name
-                                      String otherUserName = 'User';
-                                      try {
-                                        final userId = widget.isMentor ? session.studentId : session.mentorId;
-                                        final userDoc = await FirebaseFirestore.instance
-                                          .collection('users')
-                                          .doc(userId)
-                                          .get();
-                                        if (userDoc.exists) {
-                                          final userData = userDoc.data()!;
-                                          otherUserName = userData['fullName'] ?? userData['name'] ?? (widget.isMentor ? 'Student' : 'Mentor');
-                                        }
-                                      } catch (e) {
-                                        print('Error fetching user name: $e');
-                                      }
-                                      
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => VoiceCallScreen(
-                                            session: session,
-                                            otherUserName: otherUserName,
-                                            isMentor: widget.isMentor,
-                                          ),
-                                        ),
-                                      );
-                                    } : null,
+                                    onPressed: canUseButtons
+                                        ? () async {
+                                            // Fetch the other user's name
+                                            String otherUserName = 'User';
+                                            try {
+                                              final userId = widget.isMentor
+                                                  ? session.studentId
+                                                  : session.mentorId;
+                                              final userDoc =
+                                                  await FirebaseFirestore
+                                                      .instance
+                                                      .collection('users')
+                                                      .doc(userId)
+                                                      .get();
+                                              if (userDoc.exists) {
+                                                final userData = userDoc
+                                                    .data()!;
+                                                otherUserName =
+                                                    userData['fullName'] ??
+                                                    userData['name'] ??
+                                                    (widget.isMentor
+                                                        ? 'Student'
+                                                        : 'Mentor');
+                                              }
+                                            } catch (e) {
+                                              print(
+                                                'Error fetching user name: $e',
+                                              );
+                                            }
+
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (context) =>
+                                                    VoiceCallScreen(
+                                                      session: session,
+                                                      otherUserName:
+                                                          otherUserName,
+                                                      isMentor: widget.isMentor,
+                                                    ),
+                                              ),
+                                            );
+                                          }
+                                        : null,
                                     icon: Icon(
-                                      canUseButtons ? Icons.phone : Icons.phone_disabled,
+                                      canUseButtons
+                                          ? Icons.phone
+                                          : Icons.phone_disabled,
                                       size: 20,
                                     ),
                                     label: Text(
                                       buttonLabel,
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: canUseButtons ? Colors.green : (isDark ? Colors.grey[800] : Colors.grey[400]),
+                                      backgroundColor: canUseButtons
+                                          ? Colors.green
+                                          : (isDark
+                                                ? Colors.grey[800]
+                                                : Colors.grey[400]),
                                       foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
                                       ),
@@ -1116,24 +1286,53 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                 // Convo Room button - disabled for mentees if not approved
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: canUseButtons ? () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => MentorshipChatScreen(
-                                            mentorshipId: widget.mentorshipId,
-                                            otherUserName: widget.isMentor ? 'Student' : 'Mentor',
-                                            otherUserId: widget.isMentor ? session.studentId : session.mentorId,
-                                          ),
-                                        ),
-                                      );
-                                    } : null,
-                                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                                    onPressed: canUseButtons
+                                        ? () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    MentorshipChatScreen(
+                                                      mentorshipId:
+                                                          widget.mentorshipId,
+                                                      otherUserName:
+                                                          widget.isMentor
+                                                          ? 'Student'
+                                                          : 'Mentor',
+                                                      otherUserId:
+                                                          widget.isMentor
+                                                          ? session.studentId
+                                                          : session.mentorId,
+                                                    ),
+                                              ),
+                                            );
+                                          }
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.chat_bubble_outline,
+                                      size: 18,
+                                    ),
                                     label: const Text('Convo'),
                                     style: OutlinedButton.styleFrom(
-                                      foregroundColor: canUseButtons ? Theme.of(context).colorScheme.primary : (isDark ? Colors.grey[600] : Colors.grey),
-                                      side: BorderSide(color: canUseButtons ? Theme.of(context).colorScheme.primary : (isDark ? Colors.grey[700]! : Colors.grey[400]!)),
-                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      foregroundColor: canUseButtons
+                                          ? Theme.of(
+                                              context,
+                                            ).colorScheme.primary
+                                          : (isDark
+                                                ? Colors.grey[600]
+                                                : Colors.grey),
+                                      side: BorderSide(
+                                        color: canUseButtons
+                                            ? Theme.of(
+                                                context,
+                                              ).colorScheme.primary
+                                            : (isDark
+                                                  ? Colors.grey[700]!
+                                                  : Colors.grey[400]!),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
                                       ),
@@ -1157,7 +1356,10 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                             label: const Text('Cancel'),
                             style: TextButton.styleFrom(
                               foregroundColor: Colors.red[400],
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
                             ),
                           ),
                           const Spacer(),
@@ -1167,9 +1369,14 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                               icon: const Icon(Icons.play_arrow, size: 20),
                               label: const Text('Start Session'),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: Theme.of(context).colorScheme.primary,
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.primary,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 12,
+                                ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
@@ -1178,12 +1385,18 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                           if (isInProgress)
                             ElevatedButton.icon(
                               onPressed: _completeSession,
-                              icon: const Icon(Icons.check_circle_outline, size: 20),
+                              icon: const Icon(
+                                Icons.check_circle_outline,
+                                size: 20,
+                              ),
                               label: const Text('Complete'),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.green,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 12,
+                                ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),

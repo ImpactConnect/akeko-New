@@ -5,6 +5,7 @@ const { getAIConfig, getPromptTemplate, fillTemplate, callLLMCareer } = require(
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
+
 exports.chatCareerFollowup = onCall(
   {
     region: "us-central1",
@@ -13,7 +14,7 @@ exports.chatCareerFollowup = onCall(
   },
   async (request) => {
     try {
-      const { chatId, reportId, message, userId: dataUserId } = request.data || {};
+      const { chatId, reportId, message, userId: dataUserId, type, assessmentId } = request.data || {};
 
       // Enhanced auth: use request.auth.uid if available, otherwise fall back to data.userId
       // This handles cases where App Check failures cause request.auth to be null
@@ -31,13 +32,45 @@ exports.chatCareerFollowup = onCall(
 
       const db = admin.firestore();
 
-      // Resolve report context from new users/* path
-      const reportRef = db.collection('users').doc(userId).collection('career_reports').doc(reportId);
+      // Resolve report context based on type
+      let reportRef;
+      if (type === 'tertiary') {
+        // Tertiary reports are stored in a top-level collection under user
+        // reportId is the careerTitle (used as ID)
+        // We might need to handle slight variations if any
+        reportRef = db.collection('users').doc(userId).collection('career_details_tertiary').doc(reportId);
+      } else if (type === 'professional') {
+        // Professional reports are nested under assessment
+        if (!assessmentId) throw new HttpsError('invalid-argument', 'assessmentId required for professional chat');
+        reportRef = db.collection('users').doc(userId)
+          .collection('career_assessments').doc(assessmentId)
+          .collection('career_details').doc(reportId);
+      } else {
+        // Legacy path
+        reportRef = db.collection('users').doc(userId).collection('career_reports').doc(reportId);
+      }
+
       const reportSnap = await reportRef.get();
       const reportDoc = reportSnap.exists ? reportSnap.data() : {};
-      const reportData = reportDoc?.detail_json || {};
-      const reportText = reportDoc?.detail_text || '';
-      const careerTitle = reportDoc?.career_title || '';
+
+      let reportData = {};
+      let reportText = '';
+      let careerTitle = reportDoc.career_title || reportDoc.id || 'Career';
+
+      if (type === 'tertiary') {
+        reportData = reportDoc.detailJson || {};
+        reportText = reportDoc.detailText || '';
+        careerTitle = reportDoc.id; // ID is title in this case
+      } else if (type === 'professional') {
+        reportData = reportDoc; // Flat structure
+        reportText = reportDoc.raw_text || '';
+        careerTitle = reportDoc.careerTitle;
+      } else {
+        // Legacy
+        reportData = reportDoc.detail_json || {};
+        reportText = reportDoc.detail_text || '';
+        careerTitle = reportDoc.career_title;
+      }
 
       const chatRef = db.collection('users').doc(userId).collection('career_followup_chat').doc(chatId);
       const chatDoc = await chatRef.get();

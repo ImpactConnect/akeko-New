@@ -6,6 +6,7 @@ import '../../routes/app_routes.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/validators.dart';
+import '../../utils/network_utils.dart';
 
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -30,6 +31,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   Future<void> _signInWithEmail() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!await NetworkUtils.ensureOnline(context)) return;
 
     setState(() => _isLoading = true);
     try {
@@ -68,6 +70,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   Future<void> _signInWithGoogle() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     setState(() => _isLoading = true);
     try {
       final auth = AuthService();

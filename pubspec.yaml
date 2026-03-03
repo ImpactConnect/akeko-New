@@ -17,7 +17,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # PRODUCTION: Update version for each release, increment build number for each build
-version: 1.0.0+6
+version: 1.0.0+8
 
 environment:
   sdk: ^3.8.1
@@ -84,6 +84,7 @@ dependencies:
   fl_chart: ^0.68.0
   http: ^1.6.0
   flutter_paystack_plus: ^2.4.0
+  connectivity_plus: ^7.0.0
   # Voice calling (audio-only)
 
 

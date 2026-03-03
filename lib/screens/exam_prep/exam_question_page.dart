@@ -8,6 +8,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import '../../services/exam_prep_service.dart';
 import '../../services/exam_ai_service.dart';
 import '../../routes/app_routes.dart';
+import '../../utils/network_utils.dart';
 import '../../widgets/common/toolkits_sheet.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../widgets/common/ai_loading_widget.dart';
@@ -69,10 +70,6 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   final TextEditingController _theoryController = TextEditingController();
   final TextEditingController _partController =
       TextEditingController(); // New: for specifying 1a, 1b etc
-
-  // Passage display state
-  bool _passageExpanded = false;
-  String? _lastPassageId;
 
   // Timer state for Exam Simulation mode
   Timer? _examTimer;
@@ -700,22 +697,62 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Passage card (if question has a comprehension passage)
-                  Builder(
-                    builder: (context) {
-                      final passage =
-                          current['section_text'] as String? ??
-                          current['passage'] as String? ??
-                          '';
-                      if (passage.isNotEmpty) {
-                        return _buildPassageCard(
-                          passage,
-                          current['passage_id'],
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    },
-                  ),
+                  // Passage button (if question has a comprehension passage)
+                  if (current['passage'] != null ||
+                      current['passage_text'] != null)
+                    Builder(
+                      builder: (context) {
+                        final passage =
+                            current['passage'] as String? ??
+                            current['passage_text'] as String?;
+                        if (passage != null && passage.isNotEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: () =>
+                                    _showPassageBottomSheet(passage),
+                                icon: Icon(
+                                  Icons.menu_book,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                                label: Text(
+                                  'Read Comprehension Passage',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Theme.of(
+                                    context,
+                                  ).colorScheme.primaryContainer,
+                                  foregroundColor: Theme.of(
+                                    context,
+                                  ).colorScheme.onPrimaryContainer,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.outlineVariant,
+                                    ),
+                                  ),
+                                  elevation: 0,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
 
                   // Question card
                   Card(
@@ -1450,86 +1487,123 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     );
   }
 
-  /// Builds an expandable passage card for comprehension questions
-  Widget _buildPassageCard(String passage, dynamic passageId) {
-    // Reset expansion state when passage changes
-    final currentPassageId =
-        passageId?.toString() ?? passage.hashCode.toString();
-    if (_lastPassageId != currentPassageId) {
-      _lastPassageId = currentPassageId;
-      _passageExpanded = false;
-    }
-
-    return Card(
-      elevation: 2,
-      color: Colors.blue.shade50,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header with expand/collapse button
-          InkWell(
-            onTap: () => setState(() => _passageExpanded = !_passageExpanded),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
+  /// Shows the passage in a modal bottom sheet
+  void _showPassageBottomSheet(String passage) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          minChildSize: 0.5,
+          maxChildSize: 0.9,
+          builder: (_, controller) {
+            return Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
+              ),
+              child: Column(
                 children: [
-                  Icon(Icons.menu_book, color: Colors.blue.shade700, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Comprehension Passage',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.blue.shade700,
+                  // Drag Handle & Header
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(20),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.grey[600] : Colors.grey[300],
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.menu_book,
+                                color: Theme.of(context).colorScheme.primary,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Comprehension Passage',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(Icons.close),
+                              style: IconButton.styleFrom(
+                                backgroundColor: isDark
+                                    ? Colors.grey[800]
+                                    : Colors.grey.shade100,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  Icon(
-                    _passageExpanded ? Icons.expand_less : Icons.expand_more,
-                    color: Colors.blue.shade700,
+                  // Scrollable Content
+                  Expanded(
+                    child: ListView(
+                      controller: controller,
+                      padding: const EdgeInsets.all(20),
+                      children: [
+                        SelectableText(
+                          passage,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                height: 1.8,
+                                fontSize: 16,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                        ),
+                        const SizedBox(height: 40), // Bottom padding
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ),
-          // Passage content (shown when expanded)
-          AnimatedCrossFade(
-            firstChild: const SizedBox.shrink(),
-            secondChild: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: SelectableText(
-                  passage,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(height: 1.6),
-                ),
-              ),
-            ),
-            crossFadeState: _passageExpanded
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
-            duration: const Duration(milliseconds: 200),
-          ),
-          // Collapsed hint
-          if (!_passageExpanded)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Text(
-                'Tap to read the passage',
-                style: TextStyle(fontSize: 12, color: Colors.blue.shade400),
-              ),
-            ),
-        ],
-      ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -1811,6 +1885,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     List<String> opts, {
     String? overrideQuestionText,
   }) async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
+
     final questionText =
         overrideQuestionText ??
         (current['question'] ?? current['question_text'] ?? current['q'] ?? '')

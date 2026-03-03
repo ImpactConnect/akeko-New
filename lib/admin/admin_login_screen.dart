@@ -37,7 +37,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       debugPrint('[AdminLogin] Starting admin setup...');
       await AdminUserSetup.setupDefaultAdmin();
       debugPrint('[AdminLogin] Admin setup completed successfully');
-      
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -48,7 +48,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         );
       }
     } on FirebaseAuthException catch (e) {
-      debugPrint('[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}');
+      debugPrint(
+        '[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}',
+      );
       if (mounted) {
         setState(() {
           _errorMessage = 'Setup failed [${e.code}]: ${e.message}';
@@ -70,7 +72,6 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       }
     }
   }
-
 
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
@@ -119,7 +120,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         );
       }
     } on FirebaseAuthException catch (e) {
-      debugPrint('[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}');
+      debugPrint(
+        '[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}',
+      );
       setState(() {
         _isLoading = false;
         switch (e.code) {
@@ -136,7 +139,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             _errorMessage = 'This account has been disabled.';
             break;
           case 'invalid-credential':
-            _errorMessage = 'Invalid credentials. User may not exist or password is wrong.';
+            _errorMessage =
+                'Invalid credentials. Check your password or ensure this device is registered in Firebase Console (SHA-1/App Check).';
             break;
           default:
             _errorMessage = 'Login failed [${e.code}]: ${e.message}';
@@ -191,7 +195,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                         color: Colors.deepPurple.shade600,
                       ),
                       const SizedBox(height: 24),
-                      
+
                       // Title
                       const Text(
                         'Admin Portal',
@@ -280,7 +284,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                              Icon(
+                                Icons.error_outline,
+                                color: Colors.red.shade700,
+                                size: 20,
+                              ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -314,7 +322,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 width: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.white,
+                                  ),
                                 ),
                               )
                             : const Text(
@@ -325,9 +335,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 ),
                               ),
                       ),
-                      
+
                       const SizedBox(height: 24),
-                      
+
                       // Footer
                       Text(
                         '© 2025 Akeko Admin Portal',
@@ -349,7 +359,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         onPressed: _isSettingUpAdmin ? null : _setupAdmin,
         backgroundColor: Colors.orange,
         tooltip: 'One-time setup: Create admin user',
-        icon: _isSettingUpAdmin 
+        icon: _isSettingUpAdmin
             ? const SizedBox(
                 width: 20,
                 height: 20,

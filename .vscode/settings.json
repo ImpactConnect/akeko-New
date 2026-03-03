@@ -1,5 +1,6 @@
 {
     "editor.hover.hidingDelay": 0,
     "workbench.sash.hoverDelay": 2000,
-    "workbench.hover.delay": 2000
+    "workbench.hover.delay": 2000,
+    "cmake.sourceDirectory": "/mnt/8242106D42106865/akeko_app/node_modules/nan"
 }

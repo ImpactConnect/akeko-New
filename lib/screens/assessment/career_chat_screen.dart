@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../../services/ai_career_service.dart';
 
@@ -8,11 +9,15 @@ class CareerChatScreen extends StatefulWidget {
   final String chatId;
   final String reportId;
   final String careerTitle;
+  final String? type;
+  final String? assessmentId;
   const CareerChatScreen({
     super.key,
     required this.chatId,
     required this.reportId,
     required this.careerTitle,
+    this.type,
+    this.assessmentId,
   });
 
   @override
@@ -97,7 +102,22 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
                   color: bubbleColor,
                   borderRadius: radius,
                 ),
-                child: Text(content),
+                child: MarkdownBody(
+                  data: content,
+                  styleSheet: MarkdownStyleSheet(
+                    p: TextStyle(
+                      color: isUser
+                          ? theme.colorScheme.onPrimaryContainer
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    strong: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isUser
+                          ? theme.colorScheme.onPrimaryContainer
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ),
             );
           },
@@ -148,23 +168,28 @@ class _CareerChatScreenState extends State<CareerChatScreen> {
 
     try {
       final uid = FirebaseAuth.instance.currentUser!.uid;
-      
+
       // The service now handles the local write (optimistic) + backend call
       await AICareerService().sendChatMessage(
         uid: uid,
         chatId: widget.chatId,
         reportId: widget.reportId,
         message: text,
+        type: widget.type,
+        assessmentId: widget.assessmentId,
       );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Failed to send message'),
-            action: SnackBarAction(label: 'Retry', onPressed: () {
-               _ctrl.text = text; // Restore text on failure
-               _send();
-            }),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () {
+                _ctrl.text = text; // Restore text on failure
+                _send();
+              },
+            ),
             duration: const Duration(seconds: 4),
           ),
         );

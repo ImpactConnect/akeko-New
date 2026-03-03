@@ -28,6 +28,12 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     kotlinOptions {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
@@ -41,6 +47,23 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    flavorDimensions += "app"
+
+    productFlavors {
+        create("user") {
+            dimension = "app"
+            applicationId = "com.akeko.app"
+            resValue("string", "app_name", "Akeko+")
+        }
+        create("admin") {
+            dimension = "app"
+            // Same applicationId as user to match Firebase google-services.json
+            // Admin app will be installed on a dedicated tablet
+            applicationId = "com.akeko.app"
+            resValue("string", "app_name", "Akeko Admin")
+        }
     }
 
     signingConfigs {
@@ -67,6 +90,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Fix for "failed to strip debug symbols" error
+            // Using NONE as SYMBOL_TABLE failed previously
+            ndk {
+                debugSymbolLevel = "NONE"
+            }
         }
         debug {
             // Debug build type uses debug signing

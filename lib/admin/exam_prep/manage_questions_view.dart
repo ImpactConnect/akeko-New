@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:typed_data';
 import 'dart:convert';
 import '../../services/exam_prep_service.dart';
+import 'manage_passages_view.dart';
 
 class ManageQuestionsView extends StatefulWidget {
   const ManageQuestionsView({super.key});
@@ -29,6 +30,9 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
   final List<String> _questionTypes = ['MCQ', 'Theory'];
   final _service = ExamPrepService();
 
+  // Added: Tab index for managing Questions vs Passages
+  int _currentTabIndex = 0; // 0: Questions, 1: Passages
+
   @override
   void initState() {
     super.initState();
@@ -39,7 +43,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
     try {
       // Use the same service method as Manage Subjects tab for consistency
       final types = await _service.getExamTypes();
-      
+
       if (mounted) {
         setState(() {
           _examTypes = types;
@@ -64,7 +68,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
     try {
       // Use the same service method as Manage Subjects tab
       final subjects = await _service.getSubjectsForExam(examType);
-      
+
       if (mounted) {
         setState(() {
           _subjects = subjects;
@@ -90,7 +94,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
           .doc(examType)
           .collection(subject)
           .get();
-      
+
       final yearsSet = <String>{};
       for (final doc in snapshot.docs) {
         final year = doc.data()['year'];
@@ -98,9 +102,10 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
           yearsSet.add(year.toString());
         }
       }
-      
-      final yearsList = yearsSet.toList()..sort((a, b) => b.compareTo(a)); // Descending
-      
+
+      final yearsList = yearsSet.toList()
+        ..sort((a, b) => b.compareTo(a)); // Descending
+
       if (mounted) {
         setState(() {
           _years = yearsList;
@@ -116,7 +121,9 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
   void _showEditDialog(BuildContext context) {
     if (_selectedExamType == null || _selectedSubject == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select an Exam Type and Subject first.')),
+        const SnackBar(
+          content: Text('Please select an Exam Type and Subject first.'),
+        ),
       );
       return;
     }
@@ -135,11 +142,13 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
   void _showBulkUploadDialog(BuildContext context) {
     if (_selectedExamType == null || _selectedSubject == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select an Exam Type and Subject first.')),
+        const SnackBar(
+          content: Text('Please select an Exam Type and Subject first.'),
+        ),
       );
       return;
     }
-    
+
     final controller = TextEditingController();
     showDialog(
       context: context,
@@ -148,57 +157,62 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-             const Text('Paste JSON array of questions here.'),
-             const SizedBox(height: 8),
-             TextField(
-               controller: controller,
-               maxLines: 10,
-               decoration: const InputDecoration(border: OutlineInputBorder()),
-             ),
+            const Text('Paste JSON array of questions here.'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: controller,
+              maxLines: 10,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+            ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () async {
               try {
                 final List<dynamic> jsonList = jsonDecode(controller.text);
                 int count = 0;
                 final batch = FirebaseFirestore.instance.batch();
-                
+
                 for (var item in jsonList) {
                   final docRef = FirebaseFirestore.instance
                       .collection('past_questions')
                       .doc(_selectedExamType)
                       .collection(_selectedSubject!)
                       .doc();
-                  
+
                   // Ensure basic fields
                   final data = Map<String, dynamic>.from(item);
                   data['created_at'] = FieldValue.serverTimestamp();
                   data['year'] = data['year'] ?? _selectedYear ?? 'Unknown';
                   data['type'] = data['type'] ?? _selectedQuestionType ?? 'MCQ';
-                  
+
                   batch.set(docRef, data);
                   count++;
                   if (count % 400 == 0) {
-                     await batch.commit();
+                    await batch.commit();
                   }
                 }
                 if (count > 0) await batch.commit();
-                
+
                 if (mounted) {
                   Navigator.pop(ctx);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Uploaded $count questions successfully')),
+                    SnackBar(
+                      content: Text('Uploaded $count questions successfully'),
+                    ),
                   );
                 }
               } catch (e) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Error: $e')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text('Error: $e')));
               }
-            }, 
+            },
             child: const Text('Upload'),
           ),
         ],
@@ -238,7 +252,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
             ],
           ),
           const SizedBox(height: 24),
-          
+
           // Filters Row 1: Exam Type & Subject
           Row(
             children: [
@@ -251,8 +265,16 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                           border: OutlineInputBorder(),
                         ),
                         value: _selectedExamType,
-                        hint: Text(_examTypes.isEmpty ? 'No exam types found' : 'Select Exam Type'),
-                        items: _examTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                        hint: Text(
+                          _examTypes.isEmpty
+                              ? 'No exam types found'
+                              : 'Select Exam Type',
+                        ),
+                        items: _examTypes
+                            .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)),
+                            )
+                            .toList(),
                         onChanged: (v) {
                           setState(() {
                             _selectedExamType = v;
@@ -273,25 +295,35 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                           border: OutlineInputBorder(),
                         ),
                         value: _selectedSubject,
-                        hint: Text(_selectedExamType == null 
-                            ? 'Select Exam Type first' 
-                            : (_subjects.isEmpty ? 'No subjects found' : 'Select Subject')),
-                        items: _subjects.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                        onChanged: _selectedExamType == null ? null : (v) {
-                          setState(() {
-                            _selectedSubject = v;
-                            _selectedYear = null;
-                          });
-                          if (v != null && _selectedExamType != null) {
-                            _fetchYears(_selectedExamType!, v);
-                          }
-                        },
+                        hint: Text(
+                          _selectedExamType == null
+                              ? 'Select Exam Type first'
+                              : (_subjects.isEmpty
+                                    ? 'No subjects found'
+                                    : 'Select Subject'),
+                        ),
+                        items: _subjects
+                            .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)),
+                            )
+                            .toList(),
+                        onChanged: _selectedExamType == null
+                            ? null
+                            : (v) {
+                                setState(() {
+                                  _selectedSubject = v;
+                                  _selectedYear = null;
+                                });
+                                if (v != null && _selectedExamType != null) {
+                                  _fetchYears(_selectedExamType!, v);
+                                }
+                              },
                       ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          
+
           // Filters Row 2: Year & Question Type
           Row(
             children: [
@@ -304,16 +336,27 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                           border: OutlineInputBorder(),
                         ),
                         value: _selectedYear,
-                        hint: Text(_selectedSubject == null 
-                            ? 'Select Subject first' 
-                            : (_years.isEmpty ? 'No years found' : 'All Years')),
+                        hint: Text(
+                          _selectedSubject == null
+                              ? 'Select Subject first'
+                              : (_years.isEmpty
+                                    ? 'No years found'
+                                    : 'All Years'),
+                        ),
                         items: [
-                          const DropdownMenuItem(value: null, child: Text('All Years')),
-                          ..._years.map((e) => DropdownMenuItem(value: e, child: Text(e))),
+                          const DropdownMenuItem(
+                            value: null,
+                            child: Text('All Years'),
+                          ),
+                          ..._years.map(
+                            (e) => DropdownMenuItem(value: e, child: Text(e)),
+                          ),
                         ],
-                        onChanged: _selectedSubject == null ? null : (v) {
-                          setState(() => _selectedYear = v);
-                        },
+                        onChanged: _selectedSubject == null
+                            ? null
+                            : (v) {
+                                setState(() => _selectedYear = v);
+                              },
                       ),
               ),
               const SizedBox(width: 16),
@@ -325,30 +368,73 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                   ),
                   value: _selectedQuestionType,
                   items: [
-                    const DropdownMenuItem(value: null, child: Text('All Types')),
-                    ..._questionTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))),
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('All Types'),
+                    ),
+                    ..._questionTypes.map(
+                      (e) => DropdownMenuItem(value: e, child: Text(e)),
+                    ),
                   ],
                   onChanged: (v) => setState(() => _selectedQuestionType = v),
                 ),
               ),
             ],
           ),
-          
+
           const SizedBox(height: 24),
+
+          // Custom Tabs: Questions vs Passages
+          if (_selectedExamType != null && _selectedSubject != null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment<int>(
+                        value: 0,
+                        icon: Icon(Icons.quiz),
+                        label: Text('Manage Questions'),
+                      ),
+                      ButtonSegment<int>(
+                        value: 1,
+                        icon: Icon(Icons.menu_book),
+                        label: Text('Manage Passages'),
+                      ),
+                    ],
+                    selected: {_currentTabIndex},
+                    onSelectionChanged: (Set<int> newSelection) {
+                      setState(() {
+                        _currentTabIndex = newSelection.first;
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+          ],
+
           const Divider(),
           const SizedBox(height: 16),
-          
-          // Questions List
+
+          // Content List
           Expanded(
             child: _selectedExamType != null && _selectedSubject != null
-                ? _QuestionsList(
-                    examType: _selectedExamType!,
-                    subject: _selectedSubject!,
-                    year: _selectedYear,
-                    questionType: _selectedQuestionType,
-                  )
+                ? (_currentTabIndex == 0
+                      ? _QuestionsList(
+                          examType: _selectedExamType!,
+                          subject: _selectedSubject!,
+                          year: _selectedYear,
+                          questionType: _selectedQuestionType,
+                        )
+                      : PassagesList(
+                          examType: _selectedExamType!,
+                          subject: _selectedSubject!,
+                          year: _selectedYear,
+                        ))
                 : const Center(
-                    child: Text('Select Exam Type and Subject to view questions'),
+                    child: Text('Select Exam Type and Subject to view Content'),
                   ),
           ),
         ],
@@ -377,12 +463,12 @@ class _QuestionsList extends StatelessWidget {
         .doc(examType)
         .collection(subject)
         .limit(100); // Increased limit for admin view
-    
+
     // Apply filters
     if (year != null && year!.isNotEmpty) {
       query = query.where('year', isEqualTo: year);
     }
-    
+
     if (questionType != null && questionType!.isNotEmpty) {
       query = query.where('type', isEqualTo: questionType);
     }
@@ -465,9 +551,9 @@ class _QuestionCard extends StatelessWidget {
           .delete();
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Question deleted')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Question deleted')));
       }
     }
   }
@@ -544,7 +630,9 @@ class _QuestionCard extends StatelessWidget {
                     entry.value,
                     style: TextStyle(
                       color: isCorrect ? Colors.green : Colors.black87,
-                      fontWeight: isCorrect ? FontWeight.bold : FontWeight.normal,
+                      fontWeight: isCorrect
+                          ? FontWeight.bold
+                          : FontWeight.normal,
                     ),
                   ),
                 );
@@ -552,7 +640,10 @@ class _QuestionCard extends StatelessWidget {
             else
               Text(
                 "Theory/Open Answer (Correct: $correctAnswer)",
-                style: const TextStyle(fontStyle: FontStyle.italic, color: Colors.grey),
+                style: const TextStyle(
+                  fontStyle: FontStyle.italic,
+                  color: Colors.grey,
+                ),
               ),
           ],
         ),
@@ -602,31 +693,54 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   Uint8List? _newImageBytes;
   bool _isUploading = false;
   bool _useUrlInput = false; // New
+  bool _hasPassage = false; // New: Toggle for individual passage
 
   @override
   void initState() {
     super.initState();
-    _questionController = TextEditingController(text: widget.data['question_text']);
-    _sectionTextController = TextEditingController(text: widget.data['section_text'] ?? widget.data['passage']);
+    _questionController = TextEditingController(
+      text: widget.data['question_text'],
+    );
+    final passageText = widget.data['section_text'] ?? widget.data['passage'];
+    _sectionTextController = TextEditingController(text: passageText);
+    _hasPassage =
+        passageText != null && passageText.toString().trim().isNotEmpty;
 
     if (widget.data['sub_questions'] != null) {
-      _subQuestions = List<Map<String, dynamic>>.from(widget.data['sub_questions']);
+      _subQuestions = List<Map<String, dynamic>>.from(
+        widget.data['sub_questions'],
+      );
     }
-    
-    final options = (widget.data['options'] as List<dynamic>?)?.cast<String>() ?? [];
-    _optionAController = TextEditingController(text: options.isNotEmpty ? options[0] : '');
-    _optionBController = TextEditingController(text: options.length > 1 ? options[1] : '');
-    _optionCController = TextEditingController(text: options.length > 2 ? options[2] : '');
-    _optionDController = TextEditingController(text: options.length > 3 ? options[3] : '');
-    
-    _explanationController = TextEditingController(text: widget.data['explanation']);
-    _yearController = TextEditingController(text: widget.data['year']?.toString() ?? widget.defaultYear ?? '');
+
+    final options =
+        (widget.data['options'] as List<dynamic>?)?.cast<String>() ?? [];
+    _optionAController = TextEditingController(
+      text: options.isNotEmpty ? options[0] : '',
+    );
+    _optionBController = TextEditingController(
+      text: options.length > 1 ? options[1] : '',
+    );
+    _optionCController = TextEditingController(
+      text: options.length > 2 ? options[2] : '',
+    );
+    _optionDController = TextEditingController(
+      text: options.length > 3 ? options[3] : '',
+    );
+
+    _explanationController = TextEditingController(
+      text: widget.data['explanation'],
+    );
+    _yearController = TextEditingController(
+      text: widget.data['year']?.toString() ?? widget.defaultYear ?? '',
+    );
     _correctAnswer = widget.data['correct_answer'] ?? 'A';
     _questionType = widget.data['type'] ?? widget.defaultType ?? 'MCQ';
     _mediaUrl = widget.data['media_url'];
     // Initialize controller if URL exists
     _imageUrlController = TextEditingController(text: _mediaUrl ?? '');
-    _questionNumberController = TextEditingController(text: (widget.data['question_number'] ?? 0).toString());
+    _questionNumberController = TextEditingController(
+      text: (widget.data['question_number'] ?? 0).toString(),
+    );
   }
 
   @override
@@ -646,8 +760,10 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
 
   void _addSubQuestion() {
     final qNum = _questionNumberController.text.trim();
-    final prefix = qNum.isNotEmpty ? qNum : (widget.data['question_number']?.toString() ?? '1');
-    
+    final prefix = qNum.isNotEmpty
+        ? qNum
+        : (widget.data['question_number']?.toString() ?? '1');
+
     // Determine next char (a, b, c...)
     String nextLabelChar = 'a';
     if (_subQuestions.isNotEmpty) {
@@ -700,48 +816,65 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
         final ref = FirebaseStorage.instance
             .ref()
             .child('past_questions_media')
-            .child('${widget.docId}_${DateTime.now().millisecondsSinceEpoch}.png');
-        
-        await ref.putData(_newImageBytes!, SettableMetadata(contentType: 'image/png'));
+            .child(
+              '${widget.docId}_${DateTime.now().millisecondsSinceEpoch}.png',
+            );
+
+        await ref.putData(
+          _newImageBytes!,
+          SettableMetadata(contentType: 'image/png'),
+        );
         finalMediaUrl = await ref.getDownloadURL();
       } else if (_useUrlInput && _imageUrlController.text.isNotEmpty) {
         finalMediaUrl = _imageUrlController.text.trim();
       } else if (_mediaUrl == null) {
         // If user cleared the image (reset logic)
-        // If _mediaUrl was null initially, it stays null. 
+        // If _mediaUrl was null initially, it stays null.
         // If it was not null, and they clicked Remove, _mediaUrl became null in setState.
         // So finalMediaUrl should be null.
         // But wait, my logic above: String? finalMediaUrl = _mediaUrl;
-        // _mediaUrl IS THE STATE VARIABLE. 
+        // _mediaUrl IS THE STATE VARIABLE.
         // So if they clicked Remove, _mediaUrl is null. finalMediaUrl is null. Correct.
       }
 
-      final docRef = widget.docId != null 
+      final docRef = widget.docId != null
           ? FirebaseFirestore.instance
-              .collection('past_questions')
-              .doc(widget.examType)
-              .collection(widget.subject)
-              .doc(widget.docId)
+                .collection('past_questions')
+                .doc(widget.examType)
+                .collection(widget.subject)
+                .doc(widget.docId)
           : FirebaseFirestore.instance
-              .collection('past_questions')
-              .doc(widget.examType)
-              .collection(widget.subject)
-              .doc(); // Generate new
+                .collection('past_questions')
+                .doc(widget.examType)
+                .collection(widget.subject)
+                .doc(); // Generate new
 
-      await docRef.set({ // Use set with merge true to handle both create/update essentially
+      final finalPassageText =
+          _hasPassage && _sectionTextController.text.trim().isNotEmpty
+          ? _sectionTextController.text.trim()
+          : null;
+
+      await docRef.set({
+        // Use set with merge true to handle both create/update essentially
         'question_text': _questionController.text,
-        'section_text': _sectionTextController.text,
+        'section_text': finalPassageText,
+        'passage': finalPassageText,
         'sub_questions': _subQuestions,
-        'options': _questionType == 'MCQ' ? [
-          _optionAController.text,
-          _optionBController.text,
-          _optionCController.text,
-          _optionDController.text,
-        ] : [], // Empty options for Theory
+        'options': _questionType == 'MCQ'
+            ? [
+                _optionAController.text,
+                _optionBController.text,
+                _optionCController.text,
+                _optionDController.text,
+              ]
+            : [], // Empty options for Theory
         'correct_answer': _correctAnswer,
         'explanation': _explanationController.text,
-        'year': _yearController.text.trim().isNotEmpty ? _yearController.text.trim() : "Unknown",
-        'question_number': int.tryParse(_questionNumberController.text.trim()) ?? 0,
+        'year': _yearController.text.trim().isNotEmpty
+            ? _yearController.text.trim()
+            : "Unknown",
+        'question_number':
+            int.tryParse(_questionNumberController.text.trim()) ?? 0,
         'type': _questionType,
         'media_url': finalMediaUrl,
         'updated_at': FieldValue.serverTimestamp(),
@@ -756,9 +889,9 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error updating: $e')));
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
@@ -774,7 +907,10 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Edit Question', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const Text(
+              'Edit Question',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 16),
             if (_isUploading) const LinearProgressIndicator(),
             const SizedBox(height: 16),
@@ -789,24 +925,41 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                         Expanded(
                           child: TextField(
                             controller: _yearController,
-                            decoration: const InputDecoration(labelText: 'Year', border: OutlineInputBorder()),
+                            decoration: const InputDecoration(
+                              labelText: 'Year',
+                              border: OutlineInputBorder(),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
+                            decoration: const InputDecoration(
+                              labelText: 'Type',
+                              border: OutlineInputBorder(),
+                            ),
                             value: _questionType,
-                            items: ['MCQ', 'Theory'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                            onChanged: (v) => setState(() => _questionType = v!),
+                            items: ['MCQ', 'Theory']
+                                .map(
+                                  (e) => DropdownMenuItem(
+                                    value: e,
+                                    child: Text(e),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) =>
+                                setState(() => _questionType = v!),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 16),
-                    
+
                     // Image Section
-                    const Text('Diagram / Image (Optional)', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const Text(
+                      'Diagram / Image (Optional)',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,16 +973,31 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                             color: Colors.grey[100],
                           ),
                           child: _newImageBytes != null
-                              ? Image.memory(_newImageBytes!, fit: BoxFit.contain)
-                              : (_useUrlInput && _imageUrlController.text.isNotEmpty)
-                                  ? Image.network(
-                                      _imageUrlController.text, 
-                                      fit: BoxFit.contain,
-                                      errorBuilder: (_,__,___) => const Icon(Icons.broken_image, color: Colors.grey),
-                                    )
-                                  : (_mediaUrl != null
-                                      ? Image.network(_mediaUrl!, fit: BoxFit.contain)
-                                      : const Center(child: Icon(Icons.image_not_supported, color: Colors.grey))),
+                              ? Image.memory(
+                                  _newImageBytes!,
+                                  fit: BoxFit.contain,
+                                )
+                              : (_useUrlInput &&
+                                    _imageUrlController.text.isNotEmpty)
+                              ? Image.network(
+                                  _imageUrlController.text,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.broken_image,
+                                    color: Colors.grey,
+                                  ),
+                                )
+                              : (_mediaUrl != null
+                                    ? Image.network(
+                                        _mediaUrl!,
+                                        fit: BoxFit.contain,
+                                      )
+                                    : const Center(
+                                        child: Icon(
+                                          Icons.image_not_supported,
+                                          color: Colors.grey,
+                                        ),
+                                      )),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
@@ -841,13 +1009,15 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                                   ChoiceChip(
                                     label: const Text('Upload'),
                                     selected: !_useUrlInput,
-                                    onSelected: (s) => setState(() => _useUrlInput = false),
+                                    onSelected: (s) =>
+                                        setState(() => _useUrlInput = false),
                                   ),
                                   const SizedBox(width: 8),
                                   ChoiceChip(
                                     label: const Text('URL'),
                                     selected: _useUrlInput,
-                                    onSelected: (s) => setState(() => _useUrlInput = true),
+                                    onSelected: (s) =>
+                                        setState(() => _useUrlInput = true),
                                   ),
                                 ],
                               ),
@@ -869,14 +1039,20 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                                   label: const Text('Upload File'),
                                 ),
                               const SizedBox(height: 8),
-                              if (_mediaUrl != null || _newImageBytes != null || (_useUrlInput && _imageUrlController.text.isNotEmpty))
+                              if (_mediaUrl != null ||
+                                  _newImageBytes != null ||
+                                  (_useUrlInput &&
+                                      _imageUrlController.text.isNotEmpty))
                                 TextButton(
                                   onPressed: () => setState(() {
                                     _mediaUrl = null;
                                     _newImageBytes = null;
                                     _imageUrlController.clear();
                                   }),
-                                  child: const Text('Remove/Reset Image', style: TextStyle(color: Colors.red)),
+                                  child: const Text(
+                                    'Remove/Reset Image',
+                                    style: TextStyle(color: Colors.red),
+                                  ),
                                 ),
                             ],
                           ),
@@ -887,53 +1063,92 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
 
                     TextField(
                       controller: _questionController,
-                      decoration: const InputDecoration(labelText: 'Question Text', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(
+                        labelText: 'Question Text',
+                        border: OutlineInputBorder(),
+                      ),
                       maxLines: 3,
                     ),
                     const SizedBox(height: 16),
-                    
-                    // Passage / Section Text (Theory Only mostly)
-                    if (_questionType == 'Theory') ...[
-                      const Text('Passage / Context (Optional)', style: TextStyle(fontWeight: FontWeight.bold)),
+
+                    // Passage / Section Text (Theory & MCQ)
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Include Passage / Context?',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        Switch(
+                          value: _hasPassage,
+                          onChanged: (v) => setState(() => _hasPassage = v),
+                        ),
+                      ],
+                    ),
+                    if (_hasPassage) ...[
                       const SizedBox(height: 8),
                       TextField(
                         controller: _sectionTextController,
                         decoration: const InputDecoration(
-                          hintText: 'Enter comprehension passage or scenario description...',
+                          hintText:
+                              'Enter comprehension passage or scenario description...',
                           border: OutlineInputBorder(),
                         ),
                         maxLines: 5,
                       ),
-                      const SizedBox(height: 16),
                     ],
+                    const SizedBox(height: 16),
 
                     if (_questionType == 'MCQ') ...[
-                      const Text('Options', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const Text(
+                        'Options',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                       const SizedBox(height: 8),
                       TextField(
                         controller: _optionAController,
-                        decoration: const InputDecoration(labelText: 'Option A', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'Option A',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _optionBController,
-                        decoration: const InputDecoration(labelText: 'Option B', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'Option B',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _optionCController,
-                        decoration: const InputDecoration(labelText: 'Option C', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'Option C',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _optionDController,
-                        decoration: const InputDecoration(labelText: 'Option D', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'Option D',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(labelText: 'Correct Answer (MCQ)', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'Correct Answer (MCQ)',
+                          border: OutlineInputBorder(),
+                        ),
                         value: _correctAnswer,
-                        items: ['A', 'B', 'C', 'D'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                        items: ['A', 'B', 'C', 'D']
+                            .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)),
+                            )
+                            .toList(),
                         onChanged: (v) => setState(() => _correctAnswer = v!),
                       ),
                     ] else ...[
@@ -941,7 +1156,13 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Sub-Questions (e.g. 1a, 1b)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          const Text(
+                            'Sub-Questions (e.g. 1a, 1b)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
                           OutlinedButton.icon(
                             onPressed: _addSubQuestion,
                             icon: const Icon(Icons.add),
@@ -953,62 +1174,84 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                       if (_subQuestions.isEmpty)
                         const Padding(
                           padding: EdgeInsets.all(16.0),
-                          child: Text('No sub-questions added. Use the button above.', style: TextStyle(color: Colors.grey)),
+                          child: Text(
+                            'No sub-questions added. Use the button above.',
+                            style: TextStyle(color: Colors.grey),
+                          ),
                         ),
                       ..._subQuestions.asMap().entries.map((entry) {
-                         final index = entry.key;
-                         final item = entry.value;
-                         return Card(
-                           margin: const EdgeInsets.only(bottom: 12),
-                           color: Colors.grey[50],
-                           child: Padding(
-                             padding: const EdgeInsets.all(12),
-                             child: Column(
-                               crossAxisAlignment: CrossAxisAlignment.start,
-                               children: [
-                                 Row(
-                                   children: [
-                                     SizedBox(
-                                       width: 80,
-                                       child: TextFormField(
-                                         initialValue: item['label'],
-                                         decoration: const InputDecoration(labelText: 'Label', isDense: true, border: OutlineInputBorder()),
-                                         onChanged: (v) => item['label'] = v,
-                                       ),
-                                     ),
-                                     const SizedBox(width: 12),
-                                     Expanded(
-                                       child: TextFormField(
-                                         initialValue: item['text'],
-                                         decoration: const InputDecoration(labelText: 'Question Text', isDense: true, border: OutlineInputBorder()),
-                                         maxLines: 2,
-                                         onChanged: (v) => item['text'] = v,
-                                       ),
-                                     ),
-                                     IconButton(
-                                       icon: const Icon(Icons.delete, color: Colors.red),
-                                       onPressed: () => _removeSubQuestion(index),
-                                     ),
-                                   ],
-                                 ),
-                                 const SizedBox(height: 8),
-                                 // Model Answer Removed as requested
-                                 TextFormField(
-                                   initialValue: item['image_url'],
-                                   decoration: const InputDecoration(labelText: 'Image URL (Optional)', isDense: true, border: OutlineInputBorder()),
-                                   onChanged: (v) => item['image_url'] = v,
-                                 ),
-                               ],
-                             ),
-                           ),
-                         );
+                        final index = entry.key;
+                        final item = entry.value;
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          color: Colors.grey[50],
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 80,
+                                      child: TextFormField(
+                                        initialValue: item['label'],
+                                        decoration: const InputDecoration(
+                                          labelText: 'Label',
+                                          isDense: true,
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        onChanged: (v) => item['label'] = v,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextFormField(
+                                        initialValue: item['text'],
+                                        decoration: const InputDecoration(
+                                          labelText: 'Question Text',
+                                          isDense: true,
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        maxLines: 2,
+                                        onChanged: (v) => item['text'] = v,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.delete,
+                                        color: Colors.red,
+                                      ),
+                                      onPressed: () =>
+                                          _removeSubQuestion(index),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                // Model Answer Removed as requested
+                                TextFormField(
+                                  initialValue: item['image_url'],
+                                  decoration: const InputDecoration(
+                                    labelText: 'Image URL (Optional)',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (v) => item['image_url'] = v,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
                       }).toList(),
                     ],
-                    
+
                     const SizedBox(height: 16),
                     TextField(
                       controller: _explanationController,
-                      decoration: const InputDecoration(labelText: 'Explanation / Model Answer', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(
+                        labelText: 'Explanation / Model Answer',
+                        border: OutlineInputBorder(),
+                      ),
                       maxLines: 3,
                     ),
                   ],

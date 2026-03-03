@@ -5,6 +5,7 @@ const { getAIConfig, getPromptTemplate, fillTemplate, callLLMCareer } = require(
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
+
 exports.generateShortlist = onCall(
   {
     region: "us-central1",
@@ -71,7 +72,15 @@ exports.generateShortlist = onCall(
       // Attempt to parse structured careers array from the LLM output
       let careers = [];
       try {
-        const parsed = JSON.parse(raw);
+        // Strip markdown code fences if present
+        let jsonStr = raw;
+        if (raw.includes('```json')) {
+          jsonStr = raw.split('```json')[1].split('```')[0].trim();
+        } else if (raw.includes('```')) {
+          jsonStr = raw.split('```')[1].split('```')[0].trim();
+        }
+
+        const parsed = JSON.parse(jsonStr);
         if (Array.isArray(parsed)) {
           careers = parsed.map((c) => ({
             title: c.title || c.name || c.career || '',

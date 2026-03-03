@@ -25,7 +25,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
             children: [
               Icon(Icons.warning_amber_rounded, color: Colors.white),
               SizedBox(width: 8),
-              Expanded(child: Text('Please accept the privacy policy to continue')),
+              Expanded(
+                child: Text('Please accept the privacy policy to continue'),
+              ),
             ],
           ),
           backgroundColor: Colors.orange[700],
@@ -43,7 +45,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please sign in to start the assessment.')),
+        const SnackBar(
+          content: Text('Please sign in to start the assessment.'),
+        ),
       );
       return;
     }
@@ -72,7 +76,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
     } catch (e) {
       id = DateTime.now().millisecondsSinceEpoch.toString();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Starting in offline mode; syncing will resume later.')),
+        const SnackBar(
+          content: Text('Starting in offline mode; syncing will resume later.'),
+        ),
       );
     } finally {
       if (navigator.canPop()) navigator.pop();
@@ -83,7 +89,11 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
     } catch (_) {}
 
     if (mounted) {
-      Navigator.pushNamed(context, AppRoutes.careerAssessmentBasic, arguments: {'assessmentId': id});
+      Navigator.pushNamed(
+        context,
+        AppRoutes.careerAssessmentStage,
+        arguments: {'assessmentId': id},
+      );
     }
   }
 
@@ -93,7 +103,10 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
       builder: (_) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.privacy_tip_outlined, color: Theme.of(context).colorScheme.primary),
+            Icon(
+              Icons.privacy_tip_outlined,
+              color: Theme.of(context).colorScheme.primary,
+            ),
             const SizedBox(width: 8),
             const Text('Privacy Policy'),
           ],
@@ -103,26 +116,62 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('How We Use Your Information', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              Text(
+                'How We Use Your Information',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
               SizedBox(height: 12),
-              Text('Your assessment responses are processed using AI to generate personalized career guidance.'),
+              Text(
+                'Your assessment responses are processed using AI to generate personalized career guidance.',
+              ),
               SizedBox(height: 12),
-              _PolicyItem(icon: Icons.send_outlined, title: 'Data Collected', description: 'Basic info, strengths, interests, personality, and aspirations.'),
+              _PolicyItem(
+                icon: Icons.send_outlined,
+                title: 'Data Collected',
+                description:
+                    'Basic info, strengths, interests, personality, and aspirations.',
+              ),
               SizedBox(height: 8),
-              _PolicyItem(icon: Icons.auto_awesome, title: 'AI Processing', description: 'Your inputs are sent to trusted AI providers for analysis.'),
+              _PolicyItem(
+                icon: Icons.auto_awesome,
+                title: 'AI Processing',
+                description:
+                    'Your inputs are sent to trusted AI providers for analysis.',
+              ),
               SizedBox(height: 8),
-              _PolicyItem(icon: Icons.storage_outlined, title: 'Storage', description: 'Results are stored securely so you can revisit anytime.'),
+              _PolicyItem(
+                icon: Icons.storage_outlined,
+                title: 'Storage',
+                description:
+                    'Results are stored securely so you can revisit anytime.',
+              ),
               SizedBox(height: 8),
-              _PolicyItem(icon: Icons.security_outlined, title: 'Privacy', description: 'We do not sell your data. Access is limited to you and authorized services.'),
+              _PolicyItem(
+                icon: Icons.security_outlined,
+                title: 'Privacy',
+                description:
+                    'We do not sell your data. Access is limited to you and authorized services.',
+              ),
               SizedBox(height: 8),
-              _PolicyItem(icon: Icons.delete_outline, title: 'Control', description: 'You can request deletion of your data via settings or support.'),
+              _PolicyItem(
+                icon: Icons.delete_outline,
+                title: 'Control',
+                description:
+                    'You can request deletion of your data via settings or support.',
+              ),
               SizedBox(height: 16),
-              Text('By proceeding, you agree to our terms of service.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              Text(
+                'By proceeding, you agree to our terms of service.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
         ],
       ),
     );
@@ -138,7 +187,10 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
         title: const Text('Delete Assessment?'),
         content: const Text('This will permanently remove this assessment.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             style: TextButton.styleFrom(foregroundColor: Colors.red),
@@ -156,7 +208,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
           .doc(docId)
           .delete();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Assessment deleted')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Assessment deleted')));
       }
     }
   }
@@ -169,7 +223,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0D0D15) : const Color(0xFFF8F9FC),
+      backgroundColor: isDark
+          ? const Color(0xFF0D0D15)
+          : const Color(0xFFF8F9FC),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -177,7 +233,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.home, (route) => false),
+          onPressed: () => Navigator.of(
+            context,
+          ).pushNamedAndRemoveUntil(AppRoutes.home, (route) => false),
         ),
       ),
       body: Column(
@@ -209,7 +267,11 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                     color: Colors.white.withAlpha(30),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
+                  child: const Icon(
+                    Icons.auto_awesome,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -218,12 +280,19 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                     children: [
                       const Text(
                         'AI Career Assistant',
-                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Answer brief questions to discover personalized career paths',
-                        style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 13),
+                        style: TextStyle(
+                          color: Colors.white.withAlpha(200),
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
@@ -239,7 +308,12 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
               children: [
                 Icon(Icons.history, size: 18, color: colors.primary),
                 const SizedBox(width: 8),
-                Text('Recent Assessments', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                Text(
+                  'Recent Assessments',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ],
             ),
           ),
@@ -252,10 +326,16 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF1A1A2E) : Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: isDark ? Colors.white.withAlpha(10) : Colors.grey.withAlpha(30)),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withAlpha(10)
+                      : Colors.grey.withAlpha(30),
+                ),
               ),
               child: uid == null
-                  ? const Center(child: Text('Sign in to see recent assessments.'))
+                  ? const Center(
+                      child: Text('Sign in to see recent assessments.'),
+                    )
                   : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                       stream: FirebaseFirestore.instance
                           .collection('users')
@@ -266,18 +346,37 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                           .snapshots(),
                       builder: (context, snap) {
                         if (snap.connectionState == ConnectionState.waiting) {
-                          return const Center(child: CircularProgressIndicator());
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
                         }
                         if (!snap.hasData || snap.data!.docs.isEmpty) {
                           return Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.assessment_outlined, size: 48, color: Colors.grey[400]),
+                                Icon(
+                                  Icons.assessment_outlined,
+                                  size: 48,
+                                  color: Colors.grey[400],
+                                ),
                                 const SizedBox(height: 12),
-                                Text('No assessments yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.grey[600])),
+                                Text(
+                                  'No assessments yet',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.grey[600],
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
-                                Text('Start your first career assessment', style: TextStyle(fontSize: 13, color: Colors.grey[500])),
+                                Text(
+                                  'Start your first career assessment',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Colors.grey[500],
+                                  ),
+                                ),
                               ],
                             ),
                           );
@@ -287,30 +386,54 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                         return ListView.separated(
                           padding: const EdgeInsets.all(12),
                           itemCount: docs.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
                           itemBuilder: (context, i) {
                             final d = docs[i];
                             final data = d.data();
-                            final status = (data['status'] ?? 'in_progress').toString();
+                            final status = (data['status'] ?? 'in_progress')
+                                .toString();
                             final isSubmitted = status == 'submitted';
                             final submittedTs = data['submittedAt'];
                             String? submittedDate;
                             if (submittedTs is Timestamp) {
                               final dt = submittedTs.toDate();
-                              submittedDate = '${dt.day}/${dt.month}/${dt.year}';
+                              submittedDate =
+                                  '${dt.day}/${dt.month}/${dt.year}';
                             }
 
                             return _AssessmentCard(
                               id: d.id,
                               isSubmitted: isSubmitted,
                               date: submittedDate,
+                              lifeStage: data['life_stage'] as String?,
                               isDark: isDark,
                               colors: colors,
                               onTap: () {
                                 if (isSubmitted) {
-                                  Navigator.pushNamed(context, AppRoutes.careerShortlist, arguments: {'assessmentId': d.id});
+                                  Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.careerShortlist,
+                                    arguments: {'assessmentId': d.id},
+                                  );
                                 } else {
-                                  Navigator.pushNamed(context, AppRoutes.careerAssessmentBasic, arguments: {'assessmentId': d.id});
+                                  String route;
+                                  if (data['life_stage'] == 'secondary') {
+                                    route = AppRoutes.careerAssessmentBasic;
+                                  } else if (data['life_stage'] == 'tertiary') {
+                                    route = AppRoutes.careerAssessmentTertiary;
+                                  } else if (data['life_stage'] ==
+                                      'professional') {
+                                    route =
+                                        AppRoutes.careerAssessmentProfessional;
+                                  } else {
+                                    route = AppRoutes.careerAssessmentStage;
+                                  }
+                                  Navigator.pushNamed(
+                                    context,
+                                    route,
+                                    arguments: {'assessmentId': d.id},
+                                  );
                                 }
                               },
                               onDelete: () => _deleteAssessment(d.id),
@@ -328,7 +451,9 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF1A1A2E) : Colors.white,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withAlpha(isDark ? 30 : 10),
@@ -345,12 +470,20 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                   // Privacy intro
                   Row(
                     children: [
-                      Icon(Icons.shield_outlined, size: 18, color: colors.primary),
+                      Icon(
+                        Icons.shield_outlined,
+                        size: 18,
+                        color: colors.primary,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Your responses are processed by AI to generate career suggestions',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
                         ),
                       ),
                     ],
@@ -358,7 +491,8 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                   const SizedBox(height: 10),
                   // Privacy Checkbox
                   InkWell(
-                    onTap: () => setState(() => _privacyAccepted = !_privacyAccepted),
+                    onTap: () =>
+                        setState(() => _privacyAccepted = !_privacyAccepted),
                     borderRadius: BorderRadius.circular(8),
                     child: Row(
                       children: [
@@ -367,16 +501,23 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                           height: 24,
                           child: Checkbox(
                             value: _privacyAccepted,
-                            onChanged: (v) => setState(() => _privacyAccepted = v ?? false),
+                            onChanged: (v) =>
+                                setState(() => _privacyAccepted = v ?? false),
                             activeColor: Colors.green,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: RichText(
                             text: TextSpan(
-                              style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[300] : Colors.grey[700]),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? Colors.grey[300]
+                                    : Colors.grey[700],
+                              ),
                               children: [
                                 const TextSpan(text: 'I accept the '),
                                 WidgetSpan(
@@ -384,7 +525,12 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                                     onTap: _showPrivacyDialog,
                                     child: Text(
                                       'privacy policy',
-                                      style: TextStyle(fontSize: 12, color: colors.primary, fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.primary,
+                                        fontWeight: FontWeight.w600,
+                                        decoration: TextDecoration.underline,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -394,7 +540,11 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                           ),
                         ),
                         IconButton(
-                          icon: Icon(Icons.info_outline, size: 18, color: Colors.grey[500]),
+                          icon: Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: Colors.grey[500],
+                          ),
                           onPressed: _showPrivacyDialog,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
@@ -412,9 +562,13 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                       label: const Text('Start Assessment'),
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        backgroundColor: _privacyAccepted ? Colors.indigo : Colors.grey,
+                        backgroundColor: _privacyAccepted
+                            ? Colors.indigo
+                            : Colors.grey,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         elevation: _privacyAccepted ? 2 : 0,
                       ),
                     ),
@@ -434,7 +588,11 @@ class _PolicyItem extends StatelessWidget {
   final String title;
   final String description;
 
-  const _PolicyItem({required this.icon, required this.title, required this.description});
+  const _PolicyItem({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -447,9 +605,18 @@ class _PolicyItem extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(description, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              Text(
+                description,
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
             ],
           ),
         ),
@@ -462,6 +629,7 @@ class _AssessmentCard extends StatelessWidget {
   final String id;
   final bool isSubmitted;
   final String? date;
+  final String? lifeStage;
   final bool isDark;
   final ColorScheme colors;
   final VoidCallback onTap;
@@ -471,11 +639,25 @@ class _AssessmentCard extends StatelessWidget {
     required this.id,
     required this.isSubmitted,
     this.date,
+    this.lifeStage,
     required this.isDark,
     required this.colors,
     required this.onTap,
     required this.onDelete,
   });
+
+  String _stageLabel(String? stage) {
+    switch (stage) {
+      case 'secondary':
+        return 'Career Path Discovery';
+      case 'tertiary':
+        return 'Specialization Finder';
+      case 'professional':
+        return 'Career Switch Planner';
+      default:
+        return 'Career Assessment';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -495,11 +677,14 @@ class _AssessmentCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: (isSubmitted ? Colors.green : colors.primary).withAlpha(20),
+                  color: (isSubmitted ? Colors.green : colors.primary)
+                      .withAlpha(20),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  isSubmitted ? Icons.check_circle_outline : Icons.edit_outlined,
+                  isSubmitted
+                      ? Icons.check_circle_outline
+                      : Icons.edit_outlined,
                   color: isSubmitted ? Colors.green : colors.primary,
                   size: 22,
                 ),
@@ -510,8 +695,11 @@ class _AssessmentCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Assessment ${id.substring(0, 6)}…',
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      _stageLabel(lifeStage),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -519,16 +707,32 @@ class _AssessmentCard extends StatelessWidget {
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: statusColor.withAlpha(25),
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text(statusText, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: statusColor)),
+                          child: Text(
+                            statusText,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: statusColor,
+                            ),
+                          ),
                         ),
                         if (date != null) ...[
                           const SizedBox(width: 8),
-                          Text(date!, style: TextStyle(fontSize: 10, color: Colors.grey[500])),
+                          Text(
+                            date!,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.grey[500],
+                            ),
+                          ),
                         ],
                       ],
                     ),
@@ -536,7 +740,11 @@ class _AssessmentCard extends StatelessWidget {
                 ),
               ),
               IconButton(
-                icon: Icon(Icons.delete_outline, color: Colors.red[400], size: 20),
+                icon: Icon(
+                  Icons.delete_outline,
+                  color: Colors.red[400],
+                  size: 20,
+                ),
                 onPressed: onDelete,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),

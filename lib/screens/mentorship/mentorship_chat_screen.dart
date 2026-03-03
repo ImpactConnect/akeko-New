@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import '../../utils/network_utils.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:record/record.dart';
@@ -32,7 +33,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isSending = false;
-  
+
   // Voice Recording
   final AudioRecorder _audioRecorder = AudioRecorder();
   final AudioPlayer _audioPlayer = AudioPlayer();
@@ -68,7 +69,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.deepPurple.shade50,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
               ),
               child: Row(
                 children: [
@@ -80,7 +83,10 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.add_circle, color: Colors.deepPurple),
+                    icon: const Icon(
+                      Icons.add_circle,
+                      color: Colors.deepPurple,
+                    ),
                     onPressed: () => _showAddGoalDialog(ctx),
                   ),
                 ],
@@ -97,21 +103,30 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(child: CircularProgressIndicator());
                   }
-                  
+
                   if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
                     return Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.flag_outlined, size: 64, color: Colors.grey[300]),
+                          Icon(
+                            Icons.flag_outlined,
+                            size: 64,
+                            color: Colors.grey[300],
+                          ),
                           const SizedBox(height: 16),
-                          Text('No goals set yet', style: TextStyle(color: Colors.grey[500])),
+                          Text(
+                            'No goals set yet',
+                            style: TextStyle(color: Colors.grey[500]),
+                          ),
                           const SizedBox(height: 8),
                           ElevatedButton.icon(
                             onPressed: () => _showAddGoalDialog(ctx),
                             icon: const Icon(Icons.add),
                             label: const Text('Add First Goal'),
-                            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.deepPurple,
+                            ),
                           ),
                         ],
                       ),
@@ -119,7 +134,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                   }
 
                   final goals = snapshot.data!.docs;
-                  final completed = goals.where((g) => (g.data() as Map)['status'] == 'completed').length;
+                  final completed = goals
+                      .where((g) => (g.data() as Map)['status'] == 'completed')
+                      .length;
                   final total = goals.length;
 
                   return Column(
@@ -133,11 +150,18 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                               child: LinearProgressIndicator(
                                 value: total > 0 ? completed / total : 0,
                                 backgroundColor: Colors.grey[200],
-                                valueColor: const AlwaysStoppedAnimation(Colors.deepPurple),
+                                valueColor: const AlwaysStoppedAnimation(
+                                  Colors.deepPurple,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Text('$completed/$total', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            Text(
+                              '$completed/$total',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -150,36 +174,60 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                             final doc = goals[index];
                             final data = doc.data() as Map<String, dynamic>;
                             final isCompleted = data['status'] == 'completed';
-                            
+
                             return Card(
                               margin: const EdgeInsets.only(bottom: 8),
                               child: ListTile(
                                 leading: IconButton(
                                   icon: Icon(
-                                    isCompleted ? Icons.check_circle : Icons.radio_button_unchecked,
-                                    color: isCompleted ? Colors.green : Colors.grey,
+                                    isCompleted
+                                        ? Icons.check_circle
+                                        : Icons.radio_button_unchecked,
+                                    color: isCompleted
+                                        ? Colors.green
+                                        : Colors.grey,
                                   ),
-                                  onPressed: isCompleted ? null : () => _toggleGoal(doc.id, true),
+                                  onPressed: isCompleted
+                                      ? null
+                                      : () => _toggleGoal(doc.id, true),
                                 ),
                                 title: Text(
                                   data['title'] ?? 'Goal',
                                   style: TextStyle(
-                                    decoration: isCompleted ? TextDecoration.lineThrough : null,
+                                    decoration: isCompleted
+                                        ? TextDecoration.lineThrough
+                                        : null,
                                     color: isCompleted ? Colors.grey : null,
                                   ),
                                 ),
-                                subtitle: data['description'] != null && data['description'].toString().isNotEmpty
-                                    ? Text(data['description'], maxLines: 2, overflow: TextOverflow.ellipsis)
+                                subtitle:
+                                    data['description'] != null &&
+                                        data['description']
+                                            .toString()
+                                            .isNotEmpty
+                                    ? Text(
+                                        data['description'],
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      )
                                     : null,
                                 trailing: isCompleted
                                     ? const Chip(
-                                        label: Text('Done', style: TextStyle(fontSize: 10)),
+                                        label: Text(
+                                          'Done',
+                                          style: TextStyle(fontSize: 10),
+                                        ),
                                         backgroundColor: Colors.green,
-                                        labelStyle: TextStyle(color: Colors.white),
+                                        labelStyle: TextStyle(
+                                          color: Colors.white,
+                                        ),
                                         visualDensity: VisualDensity.compact,
                                       )
                                     : IconButton(
-                                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          color: Colors.red,
+                                        ),
                                         onPressed: () => _deleteGoal(doc.id),
                                       ),
                               ),
@@ -201,7 +249,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
   void _showAddGoalDialog(BuildContext ctx) {
     final titleController = TextEditingController();
     final descController = TextEditingController();
-    
+
     showDialog(
       context: ctx,
       builder: (dialogCtx) => AlertDialog(
@@ -230,23 +278,31 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Cancel'),
+          ),
           ElevatedButton(
             onPressed: () async {
               if (titleController.text.trim().isEmpty) return;
-              
-              await FirebaseFirestore.instance.collection('mentorship_goals').add({
-                'mentorshipId': widget.mentorshipId,
-                'title': titleController.text.trim(),
-                'description': descController.text.trim(),
-                'status': 'in_progress',
-                'createdBy': FirebaseAuth.instance.currentUser?.uid,
-                'createdAt': FieldValue.serverTimestamp(),
-              });
-              
+
+              await FirebaseFirestore.instance
+                  .collection('mentorship_goals')
+                  .add({
+                    'mentorshipId': widget.mentorshipId,
+                    'title': titleController.text.trim(),
+                    'description': descController.text.trim(),
+                    'status': 'in_progress',
+                    'createdBy': FirebaseAuth.instance.currentUser?.uid,
+                    'createdAt': FieldValue.serverTimestamp(),
+                  });
+
               Navigator.pop(dialogCtx);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Goal added!'), backgroundColor: Colors.green),
+                const SnackBar(
+                  content: Text('Goal added!'),
+                  backgroundColor: Colors.green,
+                ),
               );
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
@@ -258,11 +314,14 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
   }
 
   Future<void> _toggleGoal(String goalId, bool complete) async {
-    await FirebaseFirestore.instance.collection('mentorship_goals').doc(goalId).update({
-      'status': complete ? 'completed' : 'in_progress',
-      'completedAt': complete ? FieldValue.serverTimestamp() : null,
-    });
-    
+    await FirebaseFirestore.instance
+        .collection('mentorship_goals')
+        .doc(goalId)
+        .update({
+          'status': complete ? 'completed' : 'in_progress',
+          'completedAt': complete ? FieldValue.serverTimestamp() : null,
+        });
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(complete ? 'Goal completed! 🎉' : 'Goal reopened'),
@@ -278,14 +337,23 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         title: const Text('Delete Goal?'),
         content: const Text('This cannot be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
         ],
       ),
     );
-    
+
     if (confirm == true) {
-      await FirebaseFirestore.instance.collection('mentorship_goals').doc(goalId).delete();
+      await FirebaseFirestore.instance
+          .collection('mentorship_goals')
+          .doc(goalId)
+          .delete();
     }
   }
 
@@ -303,26 +371,27 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
     try {
       if (await _audioRecorder.hasPermission()) {
         final directory = await getTemporaryDirectory();
-        final path = '${directory.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        
+        final path =
+            '${directory.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+
         await _audioRecorder.start(const RecordConfig(), path: path);
-        
+
         setState(() {
           _isRecording = true;
           _currentRecordingPath = path;
         });
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error starting recording: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error starting recording: $e')));
     }
   }
 
   Future<void> _stopRecording() async {
     try {
       final path = await _audioRecorder.stop();
-      
+
       setState(() {
         _isRecording = false;
       });
@@ -331,13 +400,14 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         _uploadVoiceNote(path);
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error stopping recording: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error stopping recording: $e')));
     }
   }
 
   Future<void> _uploadVoiceNote(String path) async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     try {
       final file = File(path);
       final fileSize = await file.length();
@@ -361,7 +431,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
       if (user == null) return;
 
       final batch = FirebaseFirestore.instance.batch();
-      
+
       final messageRef = FirebaseFirestore.instance
           .collection('mentorships')
           .doc(widget.mentorshipId)
@@ -398,9 +468,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error uploading voice note: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error uploading voice note: $e')));
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -416,7 +486,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
 
       await _audioPlayer.setUrl(url);
       await _audioPlayer.play();
-      
+
       setState(() => _playingMessageId = messageId);
 
       _playerSubscription = _audioPlayer.playerStateStream.listen((state) {
@@ -425,17 +495,27 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         }
       });
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error playing voice note: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error playing voice note: $e')));
     }
   }
 
   Future<void> _uploadFile() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: [
+          'pdf',
+          'doc',
+          'docx',
+          'xls',
+          'xlsx',
+          'jpg',
+          'jpeg',
+          'png',
+        ],
         allowMultiple: false,
       );
 
@@ -471,7 +551,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
       if (user == null) return;
 
       final batch = FirebaseFirestore.instance.batch();
-      
+
       final messageRef = FirebaseFirestore.instance
           .collection('mentorships')
           .doc(widget.mentorshipId)
@@ -508,9 +588,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error uploading file: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error uploading file: $e')));
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -519,6 +599,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
+    if (!await NetworkUtils.ensureOnline(context)) return;
 
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -528,7 +609,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
 
     try {
       final batch = FirebaseFirestore.instance.batch();
-      
+
       // 1. Add message to subcollection
       final messageRef = FirebaseFirestore.instance
           .collection('mentorships')
@@ -556,7 +637,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
       }, SetOptions(merge: true));
 
       await batch.commit();
-      
+
       // Scroll to bottom
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
@@ -566,9 +647,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error sending message: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error sending message: $e')));
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -577,8 +658,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return const Scaffold(body: Center(child: Text('Please sign in')));
-    
+    if (user == null)
+      return const Scaffold(body: Center(child: Text('Please sign in')));
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).colorScheme.primary;
 
@@ -587,9 +669,13 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
         title: Row(
           children: [
             CircleAvatar(
-              backgroundColor: isDark ? primaryColor.withOpacity(0.2) : Colors.white,
+              backgroundColor: isDark
+                  ? primaryColor.withOpacity(0.2)
+                  : Colors.white,
               child: Text(
-                widget.otherUserName.isNotEmpty ? widget.otherUserName[0].toUpperCase() : '?',
+                widget.otherUserName.isNotEmpty
+                    ? widget.otherUserName[0].toUpperCase()
+                    : '?',
                 style: TextStyle(color: primaryColor),
               ),
             ),
@@ -604,7 +690,10 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                   ),
                   const Text(
                     'Mentorship Chat',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.normal,
+                    ),
                   ),
                 ],
               ),
@@ -639,11 +728,17 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.chat_bubble_outline, size: 64, color: isDark ? Colors.grey[700] : Colors.grey[300]),
+                        Icon(
+                          Icons.chat_bubble_outline,
+                          size: 64,
+                          color: isDark ? Colors.grey[700] : Colors.grey[300],
+                        ),
                         const SizedBox(height: 16),
                         Text(
                           'Start the conversation!',
-                          style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[500]),
+                          style: TextStyle(
+                            color: isDark ? Colors.grey[400] : Colors.grey[500],
+                          ),
                         ),
                       ],
                     ),
@@ -663,20 +758,33 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                     final messageType = data['type'] ?? 'text';
 
                     return Align(
-                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      alignment: isMe
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
                         constraints: BoxConstraints(
                           maxWidth: MediaQuery.of(context).size.width * 0.75,
                         ),
                         decoration: BoxDecoration(
-                          color: isMe ? primaryColor : (isDark ? const Color(0xFF2A2A40) : Colors.grey[200]),
+                          color: isMe
+                              ? primaryColor
+                              : (isDark
+                                    ? const Color(0xFF2A2A40)
+                                    : Colors.grey[200]),
                           borderRadius: BorderRadius.only(
                             topLeft: const Radius.circular(16),
                             topRight: const Radius.circular(16),
-                            bottomLeft: isMe ? const Radius.circular(16) : Radius.zero,
-                            bottomRight: isMe ? Radius.zero : const Radius.circular(16),
+                            bottomLeft: isMe
+                                ? const Radius.circular(16)
+                                : Radius.zero,
+                            bottomRight: isMe
+                                ? Radius.zero
+                                : const Radius.circular(16),
                           ),
                         ),
                         child: Column(
@@ -687,7 +795,11 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                               Text(
                                 data['text'] ?? '',
                                 style: TextStyle(
-                                  color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
+                                  color: isMe
+                                      ? Colors.white
+                                      : (isDark
+                                            ? Colors.white
+                                            : Colors.black87),
                                   fontSize: 16,
                                 ),
                               )
@@ -699,18 +811,33 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                     try {
                                       final uri = Uri.parse(fileUrl);
                                       if (await canLaunchUrl(uri)) {
-                                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                        await launchUrl(
+                                          uri,
+                                          mode: LaunchMode.externalApplication,
+                                        );
                                       } else {
                                         if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            const SnackBar(content: Text('Could not open file')),
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Could not open file',
+                                              ),
+                                            ),
                                           );
                                         }
                                       }
                                     } catch (e) {
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text('Error opening file: $e')),
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Error opening file: $e',
+                                            ),
+                                          ),
                                         );
                                       }
                                     }
@@ -721,27 +848,36 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                   children: [
                                     Icon(
                                       _getFileIcon(data['fileName'] ?? ''),
-                                      color: isMe ? Colors.white : Colors.deepPurple,
+                                      color: isMe
+                                          ? Colors.white
+                                          : Colors.deepPurple,
                                       size: 24,
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             data['fileName'] ?? 'File',
                                             style: TextStyle(
-                                              color: isMe ? Colors.white : Colors.black87,
+                                              color: isMe
+                                                  ? Colors.white
+                                                  : Colors.black87,
                                               fontWeight: FontWeight.w500,
                                             ),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                           Text(
-                                            _formatFileSize(data['fileSize'] ?? 0),
+                                            _formatFileSize(
+                                              data['fileSize'] ?? 0,
+                                            ),
                                             style: TextStyle(
-                                              color: isMe ? Colors.white70 : Colors.black54,
+                                              color: isMe
+                                                  ? Colors.white70
+                                                  : Colors.black54,
                                               fontSize: 12,
                                             ),
                                           ),
@@ -750,7 +886,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                     ),
                                     Icon(
                                       Icons.download,
-                                      color: isMe ? Colors.white70 : Colors.black54,
+                                      color: isMe
+                                          ? Colors.white70
+                                          : Colors.black54,
                                       size: 20,
                                     ),
                                   ],
@@ -762,32 +900,48 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                 children: [
                                   IconButton(
                                     icon: Icon(
-                                      _playingMessageId == doc.id ? Icons.stop : Icons.play_arrow,
-                                      color: isMe ? Colors.white : Colors.deepPurple,
+                                      _playingMessageId == doc.id
+                                          ? Icons.stop
+                                          : Icons.play_arrow,
+                                      color: isMe
+                                          ? Colors.white
+                                          : Colors.deepPurple,
                                     ),
                                     onPressed: () {
                                       if (_playingMessageId == doc.id) {
                                         _audioPlayer.stop();
-                                        setState(() => _playingMessageId = null);
+                                        setState(
+                                          () => _playingMessageId = null,
+                                        );
                                       } else {
-                                        _playVoiceMessage(data['fileUrl'], doc.id);
+                                        _playVoiceMessage(
+                                          data['fileUrl'],
+                                          doc.id,
+                                        );
                                       }
                                     },
                                   ),
                                   Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         'Voice Message',
                                         style: TextStyle(
-                                          color: isMe ? Colors.white : Colors.black87,
+                                          color: isMe
+                                              ? Colors.white
+                                              : Colors.black87,
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),
                                       Text(
-                                        _playingMessageId == doc.id ? 'Playing...' : 'Tap to play',
+                                        _playingMessageId == doc.id
+                                            ? 'Playing...'
+                                            : 'Tap to play',
                                         style: TextStyle(
-                                          color: isMe ? Colors.white70 : Colors.black54,
+                                          color: isMe
+                                              ? Colors.white70
+                                              : Colors.black54,
                                           fontSize: 12,
                                         ),
                                       ),
@@ -795,7 +949,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                   ),
                                 ],
                               ),
-                            
+
                             // Timestamp
                             if (time != null) ...[
                               const SizedBox(height: 4),
@@ -851,7 +1005,11 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                         CircleAvatar(
                           backgroundColor: Colors.deepPurple,
                           child: IconButton(
-                            icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                            icon: const Icon(
+                              Icons.send,
+                              color: Colors.white,
+                              size: 20,
+                            ),
                             onPressed: _stopRecording,
                           ),
                         ),
@@ -875,8 +1033,13 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                 borderSide: BorderSide.none,
                               ),
                               filled: true,
-                              fillColor: isDark ? const Color(0xFF2A2A40) : Colors.grey[100],
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                              fillColor: isDark
+                                  ? const Color(0xFF2A2A40)
+                                  : Colors.grey[100],
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 10,
+                              ),
                             ),
                             onSubmitted: (_) => _sendMessage(),
                           ),
@@ -890,7 +1053,10 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                     width: 16,
                                     height: 16,
                                     child: CircularProgressIndicator(
-                                        color: Colors.white, strokeWidth: 2))
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
                                 : Icon(
                                     _messageController.text.trim().isEmpty
                                         ? Icons.mic
@@ -901,7 +1067,9 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                             onPressed: _isSending
                                 ? null
                                 : () {
-                                    if (_messageController.text.trim().isEmpty) {
+                                    if (_messageController.text
+                                        .trim()
+                                        .isEmpty) {
                                       _startRecording();
                                     } else {
                                       _sendMessage();

@@ -24,14 +24,14 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
   double? _uploadProgress;
   String _statusMessage = '';
 
-  static const int _maxBytes = 7 * 1024 * 1024; // 7MB
+  static const int _maxBytes = 10 * 1024 * 1024; // 10MB
 
   Future<void> _pickNote() async {
     setState(() {
       _error = null;
       _statusMessage = '';
     });
-    
+
     try {
       final res = await FilePicker.platform.pickFiles(
         allowMultiple: false,
@@ -39,15 +39,25 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
         allowedExtensions: const ['pdf', 'docx'],
         withData: true,
       );
-      
+
       if (res == null) return;
       final f = res.files.single;
-      
+
       if (f.size > _maxBytes) {
-        setState(() => _error = 'File too large. Max size is 7MB.');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'File exceeds 10MB limit. Please select a smaller file.',
+              ),
+              backgroundColor: Colors.red,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
         return;
       }
-      
+
       setState(() {
         _file = f;
         _statusMessage = 'File selected: ${f.name}';
@@ -60,11 +70,12 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
   Future<String?> _uploadFile(PlatformFile file) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return null;
-    
+
     // Use a path under 'tutor_sessions' to ensure write permissions
-    final path = 'users/${user.uid}/tutor_sessions/exam_prep_temp/uploads/${DateTime.now().millisecondsSinceEpoch}_${file.name}';
+    final path =
+        'users/${user.uid}/tutor_sessions/exam_prep_temp/uploads/${DateTime.now().millisecondsSinceEpoch}_${file.name}';
     final ref = FirebaseStorage.instance.ref().child(path);
-    
+
     try {
       UploadTask task;
       if (file.bytes != null) {
@@ -84,7 +95,8 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
         if (mounted) {
           setState(() {
             _uploadProgress = snapshot.bytesTransferred / snapshot.totalBytes;
-            _statusMessage = 'Uploading... ${( _uploadProgress! * 100).toInt()}%';
+            _statusMessage =
+                'Uploading... ${(_uploadProgress! * 100).toInt()}%';
           });
         }
       });
@@ -103,20 +115,20 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
       _error = null;
       _statusMessage = 'Preparing...';
     });
-    
+
     final ai = ExamAIService();
     Map<String, dynamic> result = {};
-    
+
     try {
       if (_file != null) {
         final name = _file!.name;
-        
+
         // Upload to Storage
         setState(() => _statusMessage = 'Uploading file...');
         final url = await _uploadFile(_file!);
-        
+
         if (url == null) {
-           setState(() {
+          setState(() {
             _loading = false;
             _error = 'Failed to upload file. Please check your connection.';
             _statusMessage = '';
@@ -124,12 +136,12 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
           });
           return;
         }
-        
+
         setState(() {
           _statusMessage = 'Analyzing document...';
           _uploadProgress = null; // Hide upload progress
         });
-        
+
         result = await ai.summarizeNotesFile(fileName: name, fileUrl: url);
       } else if (_textController.text.trim().isNotEmpty) {
         setState(() => _statusMessage = 'Analyzing text...');
@@ -155,10 +167,10 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
 
     if (!mounted) return;
     if (result.containsKey('error')) {
-       setState(() => _error = result['error']);
-       return;
+      setState(() => _error = result['error']);
+      return;
     }
-    
+
     Navigator.pushNamed(
       context,
       AppRoutes.examPrepNoteSummary,
@@ -181,7 +193,7 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+
     return GradientScaffold(
       appBar: AppBar(title: const Text('Practice from my note')),
       body: SingleChildScrollView(
@@ -192,14 +204,18 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
             // Intro Text
             Text(
               'Upload your study notes (PDF/DOCX) or paste text below. We\'ll generate a summary, key insights, and practice questions.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: Colors.grey[600],
+              ),
             ),
             const SizedBox(height: 20),
 
             // File Upload Card
             Card(
               elevation: 2,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -223,13 +239,20 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceVariant.withOpacity(0.3),
+                          color: theme.colorScheme.surfaceVariant.withOpacity(
+                            0.3,
+                          ),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: theme.colorScheme.outlineVariant),
+                          border: Border.all(
+                            color: theme.colorScheme.outlineVariant,
+                          ),
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.description, color: theme.colorScheme.primary),
+                            Icon(
+                              Icons.description,
+                              color: theme.colorScheme.primary,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -237,7 +260,9 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
                                 children: [
                                   Text(
                                     _file!.name,
-                                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -250,12 +275,14 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.close),
-                              onPressed: _loading ? null : () => setState(() => _file = null),
+                              onPressed: _loading
+                                  ? null
+                                  : () => setState(() => _file = null),
                             ),
                           ],
                         ),
                       ),
-                      
+
                     if (_uploadProgress != null) ...[
                       const SizedBox(height: 12),
                       LinearProgressIndicator(value: _uploadProgress),
@@ -264,9 +291,9 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
                 ),
               ),
             ),
-            
+
             const SizedBox(height: 20),
-            
+
             // Divider
             Row(
               children: [
@@ -278,13 +305,15 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
                 const Expanded(child: Divider()),
               ],
             ),
-            
+
             const SizedBox(height: 20),
 
             // Text Input Card
             Card(
               elevation: 2,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -331,7 +360,7 @@ class _ExamPrepUploadNotesPageState extends State<ExamPrepUploadNotesPage> {
                   ],
                 ),
               ),
-              
+
             // Extra space for scrolling
             const SizedBox(height: 80),
           ],

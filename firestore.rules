@@ -5,11 +5,11 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Admin determination via users/{uid}.role == 'admin' OR presence in admins collection
+    // Admin determination via users/{uid}.role == 'admin' OR 'Admin' OR presence in admins collection
     function isAdmin() {
       return isSignedIn() && (
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin') ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'Admin']) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -631,6 +631,12 @@ service cloud.firestore {
       // Admins can write questions (for manual entry)
       allow create, update, delete: if isAdmin();
     }
+    
+    // Past Questions Passages - Admin-created bulk passages
+    match /past_questions/{examType}/{subject}/passages/all_passages/{passageId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
 
     // ==================== NOTIFICATIONS ====================
     match /notifications/{notificationId} {
@@ -681,10 +687,22 @@ service cloud.firestore {
       // Written by Cloud Functions only
       allow write: if false;
     }
+    // ==================== USER LOGS ====================
+    match /user_logs/{logId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read, update, delete: if isAdmin();
+    }
+
     // ==================== ANNOUNCEMENTS ====================
     match /announcements/{announcementId} {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // ==================== MODERATION REPORTS ====================
+    match /moderation_reports/{reportId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isAdmin();
     }
 
     // ==================== COMMUNITY HUBS ====================
@@ -722,6 +740,12 @@ service cloud.firestore {
       match /resources/{resourceId} {
         allow read: if isSignedIn();
         allow write: if isAdmin();
+      }
+
+      match /events/{eventId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+        allow update, delete: if isSignedIn() && (resource.data.organizerId == request.auth.uid || isAdmin());
       }
 
       // Enclosed Posts

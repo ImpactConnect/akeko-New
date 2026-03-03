@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/validators.dart';
+import '../../utils/network_utils.dart';
 import '../legal/terms_of_service_page.dart';
 
 class SignUpScreen extends StatefulWidget {
@@ -38,6 +39,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   Future<void> _signUpWithEmail() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!await NetworkUtils.ensureOnline(context)) return;
 
     if (!_acceptedTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -102,6 +104,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Future<void> _signUpWithGoogle() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     setState(() => _isLoading = true);
     try {
       final auth = AuthService();

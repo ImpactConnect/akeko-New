@@ -7,10 +7,12 @@ class OpportunitiesManagementView extends StatefulWidget {
   const OpportunitiesManagementView({super.key});
 
   @override
-  State<OpportunitiesManagementView> createState() => _OpportunitiesManagementViewState();
+  State<OpportunitiesManagementView> createState() =>
+      _OpportunitiesManagementViewState();
 }
 
-class _OpportunitiesManagementViewState extends State<OpportunitiesManagementView> {
+class _OpportunitiesManagementViewState
+    extends State<OpportunitiesManagementView> {
   final _db = FirebaseFirestore.instance;
   final _searchController = TextEditingController();
   String _searchQuery = '';
@@ -50,13 +52,16 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.school, size: 28, color: Colors.deepPurple),
+                    const Icon(
+                      Icons.school,
+                      size: 28,
+                      color: Colors.deepPurple,
+                    ),
                     const SizedBox(width: 12),
                     Text(
                       'Opportunities Management',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                     const Spacer(),
                     ElevatedButton.icon(
@@ -85,9 +90,12 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                           ),
                           filled: true,
                           fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                          ),
                         ),
-                        onChanged: (val) => setState(() => _searchQuery = val.toLowerCase()),
+                        onChanged: (val) =>
+                            setState(() => _searchQuery = val.toLowerCase()),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -101,7 +109,9 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                           ),
                           filled: true,
                           fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                          ),
                         ),
                         items: _categories.map((cat) {
                           return DropdownMenuItem(
@@ -109,7 +119,8 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                             child: Text(cat),
                           );
                         }).toList(),
-                        onChanged: (val) => setState(() => _categoryFilter = val),
+                        onChanged: (val) =>
+                            setState(() => _categoryFilter = val),
                       ),
                     ),
                   ],
@@ -120,9 +131,7 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
           // Opportunities list
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: _db
-                  .collection('opportunities')
-                  .snapshots(),
+              stream: _db.collection('opportunities').snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -132,11 +141,18 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.school_outlined, size: 64, color: Colors.grey.shade400),
+                        Icon(
+                          Icons.school_outlined,
+                          size: 64,
+                          color: Colors.grey.shade400,
+                        ),
                         const SizedBox(height: 16),
                         Text(
                           'No opportunities found',
-                          style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
+                          style: TextStyle(
+                            fontSize: 18,
+                            color: Colors.grey.shade600,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         ElevatedButton.icon(
@@ -153,21 +169,24 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                 var docs = snapshot.data!.docs.where((doc) {
                   final data = doc.data() as Map<String, dynamic>;
                   final title = (data['title'] ?? '').toString().toLowerCase();
-                  final org = (data['organization'] ?? data['institution'] ?? '').toString().toLowerCase();
-                  
+                  final org =
+                      (data['organization'] ?? data['institution'] ?? '')
+                          .toString()
+                          .toLowerCase();
+
                   // Search filter
                   if (_searchQuery.isNotEmpty &&
                       !title.contains(_searchQuery) &&
                       !org.contains(_searchQuery)) {
                     return false;
                   }
-                  
+
                   // Category filter
                   if (_categoryFilter != null &&
                       data['category'] != _categoryFilter) {
                     return false;
                   }
-                  
+
                   return true;
                 }).toList();
 
@@ -196,11 +215,18 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
     );
   }
 
-  Widget _buildOpportunityCard(BuildContext context, String id, Map<String, dynamic> data) {
+  Widget _buildOpportunityCard(
+    BuildContext context,
+    String id,
+    Map<String, dynamic> data,
+  ) {
     final title = data['title']?.toString() ?? 'Untitled';
-    final org = data['organization']?.toString() ?? data['institution']?.toString() ?? '—';
+    final org =
+        data['organization']?.toString() ??
+        data['institution']?.toString() ??
+        '—';
     final category = data['category']?.toString() ?? '—';
-    
+
     // Parse deadline - can be Timestamp, string, or null
     final deadlineRaw = data['deadline'];
     DateTime? deadlineDate;
@@ -216,7 +242,8 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
       }
     }
     final thumbnailUrl = data['thumbnailUrl']?.toString();
-    final isExpired = deadlineDate != null && deadlineDate.isBefore(DateTime.now());
+    final isExpired =
+        deadlineDate != null && deadlineDate.isBefore(DateTime.now());
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -270,7 +297,10 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                       ),
                       if (isExpired)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.red.shade100,
                             borderRadius: BorderRadius.circular(4),
@@ -287,10 +317,7 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    org,
-                    style: TextStyle(color: Colors.grey.shade700),
-                  ),
+                  Text(org, style: TextStyle(color: Colors.grey.shade700)),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -312,7 +339,8 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                 IconButton(
                   icon: const Icon(Icons.edit, color: Colors.blue),
                   tooltip: 'Edit',
-                  onPressed: () => _showOpportunityForm(context, id: id, data: data),
+                  onPressed: () =>
+                      _showOpportunityForm(context, id: id, data: data),
                 ),
                 IconButton(
                   icon: const Icon(Icons.delete, color: Colors.red),
@@ -353,12 +381,18 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context, String id, String title) async {
+  Future<void> _confirmDelete(
+    BuildContext context,
+    String id,
+    String title,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Opportunity?'),
-        content: Text('Are you sure you want to delete "$title"? This action cannot be undone.'),
+        content: Text(
+          'Are you sure you want to delete "$title"? This action cannot be undone.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -383,9 +417,9 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to delete: $e')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Failed to delete: $e')));
         }
       }
     }
@@ -414,16 +448,28 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
                     ),
                   ),
                 const SizedBox(height: 12),
-                _previewField('Organization', data['organization'] ?? data['institution']),
+                _previewField(
+                  'Organization',
+                  data['organization'] ?? data['institution'],
+                ),
                 _previewField('Category', data['category']),
                 _previewField('Amount', data['amount']),
                 _previewField('Country', data['country']),
                 _previewField('Level', data['level']),
                 _previewField('Fund Type', data['fundType']),
                 _previewField('Description', data['description']),
-                _previewField('Eligibility', _formatListOrString(data['eligibility'])),
-                _previewField('Requirements', _formatListOrString(data['requirements'])),
-                _previewField('Benefits', _formatListOrString(data['benefits'])),
+                _previewField(
+                  'Eligibility',
+                  _formatListOrString(data['eligibility']),
+                ),
+                _previewField(
+                  'Requirements',
+                  _formatListOrString(data['requirements']),
+                ),
+                _previewField(
+                  'Benefits',
+                  _formatListOrString(data['benefits']),
+                ),
                 _previewField('Application Link', data['applicationLink']),
               ],
             ),
@@ -461,7 +507,11 @@ class _OpportunitiesManagementViewState extends State<OpportunitiesManagementVie
     return value.toString();
   }
 
-  void _showOpportunityForm(BuildContext context, {String? id, Map<String, dynamic>? data}) {
+  void _showOpportunityForm(
+    BuildContext context, {
+    String? id,
+    Map<String, dynamic>? data,
+  }) {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -522,19 +572,40 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
     super.initState();
     final d = widget.initialData ?? {};
     _titleCtrl = TextEditingController(text: d['title']?.toString() ?? '');
-    _orgCtrl = TextEditingController(text: d['organization']?.toString() ?? d['institution']?.toString() ?? '');
+    _orgCtrl = TextEditingController(
+      text: d['organization']?.toString() ?? d['institution']?.toString() ?? '',
+    );
     _descCtrl = TextEditingController(text: d['description']?.toString() ?? '');
     _amountCtrl = TextEditingController(text: d['amount']?.toString() ?? '');
-    _thumbnailCtrl = TextEditingController(text: d['thumbnailUrl']?.toString() ?? '');
-    _linkCtrl = TextEditingController(text: d['applicationLink']?.toString() ?? '');
-    _eligibilityCtrl = TextEditingController(text: _formatListOrString(d['eligibility']));
-    _requirementsCtrl = TextEditingController(text: _formatListOrString(d['requirements'] ?? d['qualification']));
-    _benefitsCtrl = TextEditingController(text: _formatListOrString(d['benefits']));
-    _howToApplyCtrl = TextEditingController(text: d['howToApply']?.toString() ?? d['applicationInstructions']?.toString() ?? '');
+    _thumbnailCtrl = TextEditingController(
+      text: d['thumbnailUrl']?.toString() ?? '',
+    );
+    _linkCtrl = TextEditingController(
+      text: d['applicationLink']?.toString() ?? '',
+    );
+    _eligibilityCtrl = TextEditingController(
+      text: _formatListOrString(d['eligibility']),
+    );
+    _requirementsCtrl = TextEditingController(
+      text: _formatListOrString(d['requirements'] ?? d['qualification']),
+    );
+    _benefitsCtrl = TextEditingController(
+      text: _formatListOrString(d['benefits']),
+    );
+    _howToApplyCtrl = TextEditingController(
+      text:
+          d['howToApply']?.toString() ??
+          d['applicationInstructions']?.toString() ??
+          '',
+    );
     _countryCtrl = TextEditingController(text: d['country']?.toString() ?? '');
     _levelCtrl = TextEditingController(text: d['level']?.toString() ?? '');
-    _fundTypeCtrl = TextEditingController(text: d['fundType']?.toString() ?? '');
-    _locationCtrl = TextEditingController(text: d['location']?.toString() ?? '');
+    _fundTypeCtrl = TextEditingController(
+      text: d['fundType']?.toString() ?? '',
+    );
+    _locationCtrl = TextEditingController(
+      text: d['location']?.toString() ?? '',
+    );
     _fieldCtrl = TextEditingController(text: _formatListOrString(d['field']));
     _selectedCategory = d['category']?.toString();
     // Parse deadline - can be Timestamp, string, or null
@@ -612,6 +683,8 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
       if (isEditing) {
         await _db.collection('opportunities').doc(widget.id).update(data);
       } else {
+        data['status'] = 'active';
+        data['createdAt'] = FieldValue.serverTimestamp();
         data['postedAt'] = FieldValue.serverTimestamp();
         await _db.collection('opportunities').add(data);
       }
@@ -620,15 +693,17 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isEditing ? 'Opportunity updated' : 'Opportunity created'),
+            content: Text(
+              isEditing ? 'Opportunity updated' : 'Opportunity created',
+            ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -664,7 +739,8 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                       child: _textField(
                         controller: _titleCtrl,
                         label: 'Title *',
-                        validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                        validator: (v) =>
+                            v?.isEmpty == true ? 'Required' : null,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -672,7 +748,8 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                       child: _textField(
                         controller: _orgCtrl,
                         label: 'Organization *',
-                        validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                        validator: (v) =>
+                            v?.isEmpty == true ? 'Required' : null,
                       ),
                     ),
                   ],
@@ -690,7 +767,8 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                         items: widget.categories.map((cat) {
                           return DropdownMenuItem(value: cat, child: Text(cat));
                         }).toList(),
-                        onChanged: (val) => setState(() => _selectedCategory = val),
+                        onChanged: (val) =>
+                            setState(() => _selectedCategory = val),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -714,17 +792,39 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                 _sectionHeader('Location & Details'),
                 Row(
                   children: [
-                    Expanded(child: _textField(controller: _countryCtrl, label: 'Country')),
+                    Expanded(
+                      child: _textField(
+                        controller: _countryCtrl,
+                        label: 'Country',
+                      ),
+                    ),
                     const SizedBox(width: 12),
-                    Expanded(child: _textField(controller: _locationCtrl, label: 'Location')),
+                    Expanded(
+                      child: _textField(
+                        controller: _locationCtrl,
+                        label: 'Location',
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(child: _textField(controller: _levelCtrl, label: 'Level', hint: 'e.g., Undergraduate, Masters')),
+                    Expanded(
+                      child: _textField(
+                        controller: _levelCtrl,
+                        label: 'Level',
+                        hint: 'e.g., Undergraduate, Masters',
+                      ),
+                    ),
                     const SizedBox(width: 12),
-                    Expanded(child: _textField(controller: _fundTypeCtrl, label: 'Fund Type', hint: 'e.g., Full, Partial')),
+                    Expanded(
+                      child: _textField(
+                        controller: _fundTypeCtrl,
+                        label: 'Fund Type',
+                        hint: 'e.g., Full, Partial',
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -774,9 +874,13 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                         onTap: () async {
                           final picked = await showDatePicker(
                             context: context,
-                            initialDate: _deadline ?? DateTime.now().add(const Duration(days: 30)),
+                            initialDate:
+                                _deadline ??
+                                DateTime.now().add(const Duration(days: 30)),
                             firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+                            lastDate: DateTime.now().add(
+                              const Duration(days: 365 * 2),
+                            ),
                           );
                           if (picked != null) {
                             setState(() => _deadline = picked);
@@ -850,7 +954,10 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 )
               : Text(isEditing ? 'Update' : 'Create'),
         ),
@@ -886,7 +993,10 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
         labelText: label,
         hintText: hint,
         border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
       ),
       validator: validator,
     );

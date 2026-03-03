@@ -154,14 +154,8 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection>
       return true;
     }
 
-    // Require at least 3 matching criteria (or all available if less than 3 criteria exist)
-    final totalCriteria =
-        (_userInterests.isNotEmpty ? 1 : 0) +
-        (_userFields.isNotEmpty ? 1 : 0) +
-        (_userCountries.isNotEmpty ? 1 : 0) +
-        (_userLevel?.isNotEmpty == true ? 1 : 0);
-
-    final requiredMatches = totalCriteria >= 3 ? 3 : totalCriteria;
+    final requiredMatches =
+        1; // Show opportunities matching at least 1 user preference
     final matchScore = _calculateMatchScore(data);
 
     return matchScore >= requiredMatches;
@@ -192,7 +186,6 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection>
             : StreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
                     .collection('opportunities')
-                    .orderBy('createdAt', descending: true)
                     .limit(30) // Fetch more to filter client-side
                     .snapshots(),
                 builder: (context, snapshot) {
@@ -244,7 +237,7 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection>
                               return MapEntry(doc, _calculateMatchScore(data));
                             })
                             .where(
-                              (e) => e.value >= 2,
+                              (e) => e.value >= 1,
                             ) // Only include items with at least 2 matches
                             .toList()
                           ..sort((a, b) => b.value.compareTo(a.value));

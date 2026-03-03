@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../models/resume_message.dart';
 import '../../services/resume_service.dart';
+import '../../utils/network_utils.dart';
 
 class ResumeChatPage extends StatefulWidget {
   final String resumeId;
@@ -26,7 +27,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
   Future<void> _initializeChat() async {
     if (_initialized) return;
     _initialized = true;
-    
+
     // Check if chat already has messages
     try {
       final db = FirebaseFirestore.instance;
@@ -36,7 +37,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
           .collection('audit_chat')
           .limit(1)
           .get();
-      
+
       // Only send init if no messages exist
       if (existingMessages.docs.isEmpty) {
         await ResumeService().initializeResumeChat(widget.resumeId);
@@ -97,17 +98,17 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                         const SizedBox(height: 24),
                         Text(
                           'Analyzing your resume...',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: Colors.grey[700],
-                            fontWeight: FontWeight.w500,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: Colors.grey[700],
+                                fontWeight: FontWeight.w500,
+                              ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           'Please wait while we prepare your sections',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.grey[500],
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: Colors.grey[500]),
                         ),
                       ],
                     ),
@@ -117,7 +118,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
             ],
           );
         }
-        
+
         return ListView.builder(
           padding: const EdgeInsets.all(16),
           itemCount: docs.length,
@@ -132,7 +133,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
 
   Widget _buildMessage(ResumeMessage msg) {
     final isUser = msg.role == 'user';
-    
+
     // Handle different message types
     if (!isUser) {
       switch (msg.type) {
@@ -146,7 +147,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
           return _buildTextMessage(msg, isUser);
       }
     }
-    
+
     return _buildTextMessage(msg, isUser);
   }
 
@@ -161,7 +162,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
       bottomLeft: Radius.circular(isUser ? 14 : 4),
       bottomRight: Radius.circular(isUser ? 4 : 14),
     );
-    
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -179,8 +180,10 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
   }
 
   Widget _buildSectionListMessage(ResumeMessage msg) {
-    final sections = (msg.metadata?['sections'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    
+    final sections =
+        (msg.metadata?['sections'] as List?)?.cast<Map<String, dynamic>>() ??
+        [];
+
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -197,11 +200,14 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
               ),
               child: Text(
                 msg.content,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
             const SizedBox(height: 12),
-            
+
             // Section chips
             Wrap(
               spacing: 8,
@@ -210,12 +216,14 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                 final icon = section['icon'] as String? ?? '📄';
                 final label = section['label'] as String? ?? '';
                 final sectionId = section['id'] as String? ?? '';
-                
+
                 return ActionChip(
                   avatar: Text(icon, style: const TextStyle(fontSize: 18)),
                   label: Text(label),
                   onPressed: () => _handleSectionTap(sectionId),
-                  backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.secondaryContainer,
                 );
               }).toList(),
             ),
@@ -227,11 +235,15 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
 
   Widget _buildAuditReportMessage(ResumeMessage msg) {
     final score = msg.metadata?['score'] as int? ?? 0;
-    final findings = (msg.metadata?['findings'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    
+    final findings =
+        (msg.metadata?['findings'] as List?)?.cast<Map<String, dynamic>>() ??
+        [];
+
     Color scoreColor = Colors.red;
-    if (score >= 80) scoreColor = Colors.green;
-    else if (score >= 50) scoreColor = Colors.orange;
+    if (score >= 80)
+      scoreColor = Colors.green;
+    else if (score >= 50)
+      scoreColor = Colors.orange;
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -241,7 +253,9 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.05),
@@ -257,7 +271,9 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: scoreColor.withOpacity(0.1),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(16),
+                ),
               ),
               child: Row(
                 children: [
@@ -294,11 +310,16 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                           style: Theme.of(context).textTheme.labelMedium,
                         ),
                         Text(
-                          score >= 80 ? 'Excellent' : (score >= 50 ? 'Needs Improvement' : 'Critical Issues'),
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: scoreColor,
-                          ),
+                          score >= 80
+                              ? 'Excellent'
+                              : (score >= 50
+                                    ? 'Needs Improvement'
+                                    : 'Critical Issues'),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: scoreColor,
+                              ),
                         ),
                       ],
                     ),
@@ -306,7 +327,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                 ],
               ),
             ),
-            
+
             // Findings List
             ListView.separated(
               shrinkWrap: true,
@@ -320,7 +341,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                 final title = finding['title'] as String? ?? 'Finding';
                 final description = finding['description'] as String? ?? '';
                 final action = finding['action'] as Map<String, dynamic>?;
-                
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -335,14 +356,15 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                             children: [
                               Text(
                                 title,
-                                style: const TextStyle(fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 description,
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  color: Colors.grey[700],
-                                ),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: Colors.grey[700]),
                               ),
                             ],
                           ),
@@ -353,12 +375,18 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                       Padding(
                         padding: const EdgeInsets.only(top: 12, left: 32),
                         child: FilledButton.icon(
-                          onPressed: _sending ? null : () => _handleAction(action['id'], '', ''),
+                          onPressed: _sending
+                              ? null
+                              : () => _handleAction(action['id'], '', ''),
                           icon: const Icon(Icons.auto_fix_high, size: 16),
                           label: Text(action['label']),
                           style: FilledButton.styleFrom(
-                            backgroundColor: Theme.of(context).colorScheme.primary.withOpacity(0.1),
-                            foregroundColor: Theme.of(context).colorScheme.primary,
+                            backgroundColor: Theme.of(
+                              context,
+                            ).colorScheme.primary.withOpacity(0.1),
+                            foregroundColor: Theme.of(
+                              context,
+                            ).colorScheme.primary,
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
@@ -375,8 +403,9 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
 
   Widget _buildSectionContentMessage(ResumeMessage msg) {
     final sectionId = msg.metadata?['section'] as String? ?? '';
-    final buttons = (msg.metadata?['buttons'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    
+    final buttons =
+        (msg.metadata?['buttons'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -390,7 +419,9 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
-                border: Border.all(color: Theme.of(context).colorScheme.outline),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outline,
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
@@ -404,32 +435,31 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                     ),
                   ),
                   const Divider(),
-                  Text(
-                    msg.content,
-                    style: const TextStyle(height: 1.5),
-                  ),
+                  Text(msg.content, style: const TextStyle(height: 1.5)),
                 ],
               ),
             ),
             const SizedBox(height: 12),
-            
+
             // Action buttons
             Row(
               children: buttons.map((btn) {
                 final label = btn['label'] as String? ?? '';
                 final action = btn['action'] as String? ?? '';
                 final isEdit = action == 'edit_manual';
-                
+
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ElevatedButton.icon(
-                    onPressed: _sending ? null : () => _handleAction(action, sectionId, msg.content),
+                    onPressed: _sending
+                        ? null
+                        : () => _handleAction(action, sectionId, msg.content),
                     icon: Icon(isEdit ? Icons.edit : Icons.auto_awesome),
                     label: Text(label),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: isEdit 
-                        ? Theme.of(context).colorScheme.secondary
-                        : Theme.of(context).colorScheme.primary,
+                      backgroundColor: isEdit
+                          ? Theme.of(context).colorScheme.secondary
+                          : Theme.of(context).colorScheme.primary,
                       foregroundColor: Colors.white,
                     ),
                   ),
@@ -454,7 +484,11 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
     }
   }
 
-  Future<void> _handleAction(String action, String sectionId, String currentContent) async {
+  Future<void> _handleAction(
+    String action,
+    String sectionId,
+    String currentContent,
+  ) async {
     if (action == 'edit_manual') {
       // Show dialog for manual editing with current content
       _showEditDialog(sectionId, currentContent);
@@ -473,10 +507,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
       // Send fix command to chat (e.g., 'fix_leadership')
       setState(() => _sending = true);
       try {
-        await ResumeService().sendChatMessage(
-          widget.resumeId,
-          action,
-        );
+        await ResumeService().sendChatMessage(widget.resumeId, action);
       } finally {
         if (mounted) setState(() => _sending = false);
       }
@@ -485,7 +516,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
 
   void _showEditDialog(String sectionId, String currentContent) {
     final editController = TextEditingController(text: currentContent);
-    
+
     showDialog(
       context: context,
       barrierDismissible: true,
@@ -530,7 +561,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
       builder: (context, snap) {
         final hasMessages = (snap.data?.docs ?? []).isNotEmpty;
         final isLoading = !hasMessages && _initialized;
-        
+
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -543,11 +574,16 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                     minLines: 1,
                     maxLines: 5,
                     decoration: InputDecoration(
-                      hintText: isLoading ? 'Preparing...' : 'Ask for improvements...',
+                      hintText: isLoading
+                          ? 'Preparing...'
+                          : 'Ask for improvements...',
                       border: const OutlineInputBorder(
                         borderRadius: BorderRadius.all(Radius.circular(24)),
                       ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
                     ),
                   ),
                 ),
@@ -558,7 +594,10 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
                       : const Icon(Icons.send),
                 ),
@@ -573,6 +612,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
   Future<void> _send() async {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
+    if (!await NetworkUtils.ensureOnline(context)) return;
 
     _ctrl.clear();
     setState(() => _sending = true);

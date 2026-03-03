@@ -38,10 +38,22 @@ class RoleSelectionScreen extends StatelessWidget {
               onTap: () => _select(context, 'student'),
             ),
             ListTile(
-              leading: const Icon(Icons.menu_book_outlined),
-              title: const Text('Tutor'),
-              subtitle: const Text('Teach and manage classrooms'),
-              onTap: () => _select(context, 'tutor'),
+              leading: const Icon(Icons.school, color: Colors.grey),
+              title: const Text(
+                'Tutor (Coming Soon)',
+                style: TextStyle(color: Colors.grey),
+              ),
+              subtitle: const Text(
+                'Teach and manage classrooms',
+                style: TextStyle(color: Colors.grey),
+              ),
+              onTap: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Tutor role not available, coming soon'),
+                  ),
+                );
+              },
             ),
             ListTile(
               leading: const Icon(Icons.badge_outlined),

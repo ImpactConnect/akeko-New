@@ -120,14 +120,35 @@ class _OpportunitiesListScreenState extends State<OpportunitiesListScreen> {
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
                     .collection('opportunities')
-                    .where('status', isEqualTo: 'active')
-                    .orderBy('createdAt', descending: true)
                     .snapshots(),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(child: CircularProgressIndicator());
                   }
-                  final docs = snapshot.data?.docs ?? [];
+                  final allDocs = snapshot.data?.docs ?? [];
+
+                  // Filter out explicitly inactive/archived opportunities
+                  // Documents with no 'status' field are treated as active
+                  final docs = allDocs.where((doc) {
+                    final status = doc.data()['status']?.toString();
+                    return status == null ||
+                        status.isEmpty ||
+                        status == 'active';
+                  }).toList();
+
+                  // Sort by createdAt or postedAt (newest first)
+                  docs.sort((a, b) {
+                    final aTime = a.data()['createdAt'] ?? a.data()['postedAt'];
+                    final bTime = b.data()['createdAt'] ?? b.data()['postedAt'];
+                    if (aTime == null && bTime == null) return 0;
+                    if (aTime == null) return 1;
+                    if (bTime == null) return -1;
+                    if (aTime is Timestamp && bTime is Timestamp) {
+                      return bTime.compareTo(aTime);
+                    }
+                    return 0;
+                  });
+
                   if (docs.isEmpty) {
                     return Center(
                       child: Text(

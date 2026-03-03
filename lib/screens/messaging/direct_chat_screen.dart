@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import '../../utils/network_utils.dart';
 
 class DirectChatScreen extends StatefulWidget {
   final String otherUserId;
   final String otherUserName;
-  
+
   const DirectChatScreen({
     super.key,
     required this.otherUserId,
@@ -45,7 +46,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final conversationId = '${ids[0]}_${ids[1]}';
 
     // Check if conversation exists, if not create it
-    final convRef = FirebaseFirestore.instance.collection('conversations').doc(conversationId);
+    final convRef = FirebaseFirestore.instance
+        .collection('conversations')
+        .doc(conversationId);
     final convSnap = await convRef.get();
 
     if (!convSnap.exists) {
@@ -73,20 +76,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   Future<String> _getCurrentUserName() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return 'User';
-    final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
     return doc.data()?['fullName'] ?? 'User';
   }
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty || _conversationId == null) return;
+    if (!await NetworkUtils.ensureOnline(context)) return;
 
     final currentUserId = FirebaseAuth.instance.currentUser?.uid;
     if (currentUserId == null) return;
 
     _messageController.clear();
 
-    final convRef = FirebaseFirestore.instance.collection('conversations').doc(_conversationId);
+    final convRef = FirebaseFirestore.instance
+        .collection('conversations')
+        .doc(_conversationId);
 
     // Add message
     await convRef.collection('messages').add({
@@ -128,7 +137,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               radius: 18,
               backgroundColor: Theme.of(context).primaryColor.withOpacity(0.2),
               child: Text(
-                widget.otherUserName.isNotEmpty ? widget.otherUserName[0].toUpperCase() : 'U',
+                widget.otherUserName.isNotEmpty
+                    ? widget.otherUserName[0].toUpperCase()
+                    : 'U',
                 style: TextStyle(
                   color: Theme.of(context).primaryColor,
                   fontWeight: FontWeight.bold,
@@ -142,12 +153,18 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 children: [
                   Text(
                     widget.otherUserName,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                   const Text(
                     'Direct Message',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.normal,
+                    ),
                   ),
                 ],
               ),
@@ -158,7 +175,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           IconButton(
             icon: const Icon(Icons.person),
             onPressed: () {
-              Navigator.pushNamed(context, '/profile/view', arguments: widget.otherUserId);
+              Navigator.pushNamed(
+                context,
+                '/profile/view',
+                arguments: widget.otherUserId,
+              );
             },
           ),
         ],
@@ -184,16 +205,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey[400]),
+                              Icon(
+                                Icons.chat_bubble_outline,
+                                size: 64,
+                                color: Colors.grey[400],
+                              ),
                               const SizedBox(height: 16),
                               Text(
                                 'Start a conversation!',
-                                style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: Colors.grey[600],
+                                ),
                               ),
                               const SizedBox(height: 8),
                               Text(
                                 'Say hello to ${widget.otherUserName}',
-                                style: TextStyle(fontSize: 14, color: Colors.grey[500]),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Colors.grey[500],
+                                ),
                               ),
                             ],
                           ),
@@ -207,23 +238,32 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         itemBuilder: (context, index) {
                           final msg = messages[index].data();
                           final isMe = msg['senderId'] == currentUserId;
-                          final createdAt = (msg['createdAt'] as Timestamp?)?.toDate();
+                          final createdAt = (msg['createdAt'] as Timestamp?)
+                              ?.toDate();
                           final timeStr = createdAt != null
                               ? DateFormat('h:mm a').format(createdAt)
                               : '';
 
                           return Align(
-                            alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                            alignment: isMe
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
                             child: Container(
                               constraints: BoxConstraints(
-                                maxWidth: MediaQuery.of(context).size.width * 0.75,
+                                maxWidth:
+                                    MediaQuery.of(context).size.width * 0.75,
                               ),
                               margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
                               decoration: BoxDecoration(
                                 color: isMe
                                     ? Theme.of(context).primaryColor
-                                    : (isDark ? Colors.grey[800] : Colors.grey[200]),
+                                    : (isDark
+                                          ? Colors.grey[800]
+                                          : Colors.grey[200]),
                                 borderRadius: BorderRadius.only(
                                   topLeft: const Radius.circular(16),
                                   topRight: const Radius.circular(16),
@@ -237,7 +277,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   Text(
                                     msg['text'] ?? '',
                                     style: TextStyle(
-                                      color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
+                                      color: isMe
+                                          ? Colors.white
+                                          : (isDark
+                                                ? Colors.white
+                                                : Colors.black87),
                                       fontSize: 15,
                                     ),
                                   ),
@@ -246,7 +290,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     timeStr,
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: isMe ? Colors.white70 : Colors.grey[500],
+                                      color: isMe
+                                          ? Colors.white70
+                                          : Colors.grey[500],
                                     ),
                                   ),
                                 ],
@@ -292,7 +338,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             decoration: const InputDecoration(
                               hintText: 'Type a message...',
                               border: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
                             ),
                             maxLines: null,
                             textCapitalization: TextCapitalization.sentences,
@@ -308,7 +357,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         ),
                         child: IconButton(
                           onPressed: _sendMessage,
-                          icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                          icon: const Icon(
+                            Icons.send,
+                            color: Colors.white,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ],

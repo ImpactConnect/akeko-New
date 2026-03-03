@@ -27,7 +27,10 @@ import 'screens/browser/in_app_browser.dart';
 import 'screens/home/post_detail_page.dart';
 // Assessment screens
 import 'screens/assessment/assessment_intro_page.dart';
+import 'screens/assessment/assessment_stage_page.dart';
 import 'screens/assessment/assessment_basic_info_page.dart';
+import 'screens/assessment/assessment_tertiary_page.dart';
+import 'screens/assessment/assessment_professional_page.dart';
 import 'screens/assessment/assessment_strengths_page.dart';
 import 'screens/assessment/assessment_interests_page.dart';
 import 'screens/assessment/assessment_personality_page.dart';
@@ -345,6 +348,23 @@ class MyApp extends StatelessWidget {
                   builder: (_) =>
                       AssessmentBasicInfoPage(assessmentId: id ?? ''),
                 );
+              case AppRoutes.careerAssessmentStage:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) => AssessmentStagePage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentTertiary:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentTertiaryPage(assessmentId: id ?? ''),
+                );
+              case AppRoutes.careerAssessmentProfessional:
+                final id = args?['assessmentId'] as String?;
+                return MaterialPageRoute(
+                  builder: (_) =>
+                      AssessmentProfessionalPage(assessmentId: id ?? ''),
+                );
               case AppRoutes.careerAssessmentStrengths:
                 final id = args?['assessmentId'] as String?;
                 return MaterialPageRoute(
@@ -461,21 +481,27 @@ class MyApp extends StatelessWidget {
               case AppRoutes.careerDetail:
                 final assessmentId = args?['assessmentId'] as String?;
                 final careerTitle = args?['careerTitle'] as String?;
+                final type = args?['type'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => CareerDetailScreen(
                     assessmentId: assessmentId ?? '',
                     careerTitle: careerTitle ?? 'Career Detail',
+                    type: type,
                   ),
                 );
               case AppRoutes.careerChat:
                 final chatId = args?['chatId'] as String?;
                 final reportId = args?['reportId'] as String?;
                 final careerTitle = args?['careerTitle'] as String?;
+                final type = args?['type'] as String?;
+                final assessmentId = args?['assessmentId'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => CareerChatScreen(
                     chatId: chatId ?? '',
                     reportId: reportId ?? '',
                     careerTitle: careerTitle ?? 'Ask AI',
+                    type: type,
+                    assessmentId: assessmentId,
                   ),
                 );
               case AppRoutes.planDetail:

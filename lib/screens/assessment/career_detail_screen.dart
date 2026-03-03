@@ -17,10 +17,12 @@ import '../mentorship/mentor_list_screen.dart';
 class CareerDetailScreen extends StatefulWidget {
   final String assessmentId;
   final String careerTitle;
+  final String? type;
   const CareerDetailScreen({
     super.key,
     required this.assessmentId,
     required this.careerTitle,
+    this.type,
   });
 
   @override
@@ -60,6 +62,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         uid: uid,
         assessmentId: widget.assessmentId,
         careerTitle: widget.careerTitle,
+        type: widget.type,
         force: force,
       );
       setState(() {
@@ -495,6 +498,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     final chatId = await AICareerService().startChat(
       uid: uid,
       reportId: reportId,
+      careerTitle: widget.careerTitle,
     );
     if (!mounted) return;
     Navigator.pushNamed(
@@ -504,6 +508,8 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         'chatId': chatId,
         'reportId': reportId,
         'careerTitle': widget.careerTitle,
+        'type': widget.type,
+        'assessmentId': widget.assessmentId,
       },
     );
   }
@@ -613,99 +619,418 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     var json = Map<String, dynamic>.from(report['detailJson'] ?? {});
     final txt = (report['detailText'] as String?)?.trim() ?? '';
 
-    // Debug: print what we have
-    print('=== CAREER DETAIL DEBUG ===');
-    print('Initial keys: ${json.keys.toList()}');
-    print('JSON isEmpty: ${json.isEmpty}');
-    print('Text length: ${txt.length}');
-
-    // If structured JSON is not available, try to parse detailText if it looks like JSON
+    // If structured JSON is not available, try to parse detailText
     if (json.isEmpty && txt.isNotEmpty) {
-      String cleanTxt = txt.trim();
-      // Remove markdown code blocks if present
-      if (cleanTxt.startsWith('```json')) {
-        cleanTxt = cleanTxt
-            .replaceFirst('```json', '')
-            .replaceFirst('```', '')
-            .trim();
-      } else if (cleanTxt.startsWith('```')) {
-        cleanTxt = cleanTxt
-            .replaceFirst('```', '')
-            .replaceFirst('```', '')
-            .trim();
-      }
-
-      // Try parsing
-      try {
-        if (cleanTxt.startsWith('{') || cleanTxt.startsWith('[')) {
-          // Handle common malformed cases (comma separated objects)
-          if (cleanTxt.startsWith('{') &&
-              !cleanTxt.startsWith('[{') &&
-              cleanTxt.contains('},{')) {
-            cleanTxt = '[$cleanTxt]';
-          }
-
-          final parsed = jsonDecode(cleanTxt);
-
-          if (parsed is Map) {
-            json = Map<String, dynamic>.from(parsed);
-            print('Successfully parsed JSON from text (Map)');
-          } else if (parsed is List) {
-            // Convert list to map using step/title as keys
-            for (var item in parsed) {
-              if (item is Map) {
-                final key =
-                    item['step'] ?? item['title'] ?? item['name'] ?? 'Section';
-                json[key.toString()] = item;
-              }
-            }
-            print('Successfully parsed JSON from text (List -> Map)');
-          }
-        }
-      } catch (e) {
-        print('Failed to parse text as JSON: $e');
-      }
+      json = _tryParseJson(txt);
     }
 
-    print('Final JSON keys: ${json.keys.toList()}');
-    print('==========================');
-
-    // If still empty, fall back to parsing markdown text
     if (json.isEmpty) {
-      if (txt.isEmpty) return const Text('No details');
+      if (txt.isEmpty) return const Text('No details available');
       return _accordionFromText(context, txt);
     }
 
-    // Simple approach: iterate through entries and create sections
-    List<Widget> sections = [];
-    for (final e in json.entries) {
-      String title = _formatTitle(e.key); // Apply capitalization and spacing
-      dynamic value = e.value;
+    // Check if this is the new Tertiary format
+    if (json.containsKey('career_snapshot') ||
+        json.containsKey('why_fits_you')) {
+      return _buildTertiaryLayout(context, json);
+    }
 
-      // If value is a string that looks like JSON, try to parse it
-      if (value is String && value.trim().startsWith('{')) {
-        try {
-          final parsed = jsonDecode(value);
-          value = parsed;
-        } catch (_) {}
-      }
+    // Fallback for Professional or Legacy formats
+    return _buildLegacyAccordion(context, json);
+  }
 
-      sections.add(
-        Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          elevation: 1,
-          child: ExpansionTile(
-            title: Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            children: [_renderValue(context, value)],
+  Map<String, dynamic> _tryParseJson(String raw) {
+    String clean = raw.trim();
+    if (clean.startsWith('```json')) {
+      clean = clean.split('```json')[1].split('```')[0].trim();
+    } else if (clean.startsWith('```')) {
+      clean = clean.split('```')[1].split('```')[0].trim();
+    }
+    try {
+      final parsed = jsonDecode(clean);
+      if (parsed is Map) return Map<String, dynamic>.from(parsed);
+    } catch (_) {}
+    return {};
+  }
+
+  // ─── NEW TERTIARY LAYOUT ─────────────────────────────────────
+
+  Color? _getThemedColor(BuildContext context, Color lightColor) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // In dark mode, return null to use the default Card theme color (uniform dark color).
+    // In light mode, return the specific pastel color.
+    if (isDark) return null;
+    return lightColor;
+  }
+
+  Widget _buildTertiaryLayout(BuildContext context, Map<String, dynamic> data) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (data.containsKey('career_snapshot'))
+          _buildSnapshot(context, data['career_snapshot']),
+
+        if (data.containsKey('why_fits_you'))
+          _buildSectionCard(
+            context,
+            'Why This Fits You',
+            Icons.verified_user_outlined,
+            _buildBulletList(data['why_fits_you']),
+            color: _getThemedColor(context, Colors.green.shade50),
           ),
+
+        if (data.containsKey('daily_reality'))
+          _buildDailyReality(context, data['daily_reality']),
+
+        if (data.containsKey('academic_focus'))
+          _buildSectionCard(
+            context,
+            'Core Academic Focus',
+            Icons.school_outlined,
+            _buildAcademicFocus(context, data['academic_focus']),
+            color: _getThemedColor(context, Colors.blue.shade50),
+          ),
+
+        if (data.containsKey('skills_to_build'))
+          _buildSectionCard(
+            context,
+            'Skills to Build',
+            Icons.construction_outlined,
+            _buildSkills(context, data['skills_to_build']),
+            color: _getThemedColor(context, Colors.indigo.shade50),
+          ),
+
+        if (data.containsKey('certifications'))
+          _buildSectionCard(
+            context,
+            'Certifications & Learning',
+            Icons.card_membership_outlined,
+            _buildKeyValList(data['certifications']),
+            color: _getThemedColor(context, Colors.teal.shade50),
+          ),
+
+        if (data.containsKey('experience_path'))
+          _buildSectionCard(
+            context,
+            'Experience & Exposure',
+            Icons.work_history_outlined,
+            _buildKeyValList(data['experience_path']),
+            color: _getThemedColor(context, Colors.amber.shade50),
+          ),
+
+        if (data.containsKey('roadmap'))
+          _buildSectionCard(
+            context,
+            'Career Roadmap',
+            Icons.map_outlined,
+            _buildRoadmap(context, data['roadmap']),
+            color: _getThemedColor(context, Colors.purple.shade50),
+          ),
+
+        if (data.containsKey('job_roles'))
+          _buildSectionCard(
+            context,
+            'Job Roles & Progression',
+            Icons.stairs_outlined,
+            _buildKeyValList(data['job_roles']),
+            color: _getThemedColor(context, Colors.cyan.shade50),
+          ),
+
+        if (data.containsKey('salary_outlook'))
+          _buildSectionCard(
+            context,
+            'Salary & Outlook',
+            Icons.attach_money_outlined,
+            _buildKeyValList(data['salary_outlook']),
+            color: _getThemedColor(context, Colors.orange.shade50),
+          ),
+
+        if (data.containsKey('challenges'))
+          _buildSectionCard(
+            context,
+            'Challenges & Reality',
+            Icons.warning_amber_rounded,
+            _buildKeyValList(data['challenges']),
+            color: _getThemedColor(context, Colors.red.shade50),
+          ),
+
+        if (data.containsKey('mentorship_community'))
+          _buildSectionCard(
+            context,
+            'Mentorship & Community',
+            Icons.groups_outlined,
+            _buildKeyValList(data['mentorship_community']),
+            color: _getThemedColor(context, Colors.pink.shade50),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSnapshot(BuildContext context, dynamic data) {
+    if (data is! Map) return const SizedBox.shrink();
+    return _buildSectionCard(
+      context,
+      data['title'] ?? 'Overview',
+      Icons.dashboard_outlined,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            data['description'] ?? '',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          _buildLabelValue('Best For', data['ideal_for'], context),
+          const SizedBox(height: 4),
+          _buildLabelValue('Entry Role', data['entry_role'], context),
+          const SizedBox(height: 12),
+          if (data['tags'] is Map)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: (data['tags'] as Map).entries.map((e) {
+                return Chip(
+                  label: Text('${e.key}: ${e.value}'),
+                  padding: EdgeInsets.zero,
+                );
+              }).toList(),
+            ),
+        ],
+      ),
+      color: _getThemedColor(
+        context,
+        Theme.of(context).primaryColor.withOpacity(0.05),
+      ),
+    );
+  }
+
+  Widget _buildDailyReality(BuildContext context, dynamic data) {
+    if (data is! Map) return const SizedBox.shrink();
+    return _buildSectionCard(
+      context,
+      'What You’ll Actually Do',
+      Icons.work_outline,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (data['responsibilities'] != null) ...[
+            const Text(
+              'Daily Responsibilities:',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            _buildBulletList(data['responsibilities']),
+            const SizedBox(height: 12),
+          ],
+          if (data['progression_diffs'] is Map) ...[
+            const Text(
+              'Progression:',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text('Junior: ${data['progression_diffs']['entry'] ?? '-'}'),
+            const SizedBox(height: 4),
+            Text('Senior: ${data['progression_diffs']['mid'] ?? '-'}'),
+          ],
+        ],
+      ),
+      color: _getThemedColor(context, Colors.blueGrey.shade50),
+    );
+  }
+
+  Widget _buildAcademicFocus(BuildContext context, dynamic data) {
+    if (data is! Map) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildLabelList('Key Courses', data['key_courses']),
+        const SizedBox(height: 8),
+        _buildLabelList('Must Master', data['must_master_topics']),
+        const SizedBox(height: 8),
+        _buildLabelList('Common Weak Areas', data['common_weak_areas']),
+        const SizedBox(height: 12),
+        if (data['grade_importance'] != null)
+          Text(
+            'Grade Impact: ${data['grade_importance']}',
+            style: const TextStyle(fontStyle: FontStyle.italic),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSkills(BuildContext context, dynamic data) {
+    if (data is! Map) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildLabelList('Technical Skills', data['technical']),
+        const SizedBox(height: 8),
+        _buildLabelList('Tools & Software', data['tools']),
+        const SizedBox(height: 8),
+        _buildLabelList('Soft Skills', data['soft']),
+      ],
+    );
+  }
+
+  Widget _buildRoadmap(BuildContext context, dynamic data) {
+    if (data is! List) return const SizedBox.shrink();
+    return Column(
+      children: data.map<Widget>((step) {
+        if (step is! Map) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.circle, size: 12, color: Colors.blue),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      step['phase'] ?? 'Phase',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(step['focus'] ?? ''),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  // ─── HELPERS ────────────────────────────────────────────────
+
+  Widget _buildSectionCard(
+    BuildContext context,
+    String title,
+    IconData icon,
+    Widget content, {
+    Color? color,
+  }) {
+    return Card(
+      color: color,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: ExpansionTile(
+        initiallyExpanded: false,
+        leading: Icon(icon, color: Theme.of(context).primaryColor),
+        title: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [Align(alignment: Alignment.topLeft, child: content)],
+      ),
+    );
+  }
+
+  Widget _buildBulletList(dynamic items) {
+    if (items is! List) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: items.map<Widget>((item) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+              Expanded(child: Text(item.toString())),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildLabelList(String label, dynamic items) {
+    if (items is! List || items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label:', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Wrap(
+          spacing: 6,
+          children: items
+              .map(
+                (e) => Chip(
+                  label: Text(e.toString()),
+                  padding: EdgeInsets.zero,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              )
+              .toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildKeyValList(dynamic data) {
+    if (data is Map) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: data.entries.map((e) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _formatTitle(e.key),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+                if (e.value is List)
+                  _buildBulletList(e.value)
+                else
+                  Text(e.value.toString()),
+              ],
+            ),
+          );
+        }).toList(),
       );
     }
-    return Column(children: sections);
+    return Text(data?.toString() ?? '');
+  }
+
+  Widget _buildLabelValue(String label, String? value, BuildContext context) {
+    if (value == null) return const SizedBox.shrink();
+    return Text.rich(
+      TextSpan(
+        style: Theme.of(context).textTheme.bodyMedium,
+        children: [
+          TextSpan(
+            text: '$label: ',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          TextSpan(text: value),
+        ],
+      ),
+    );
+  }
+
+  // ─── LEGACY LAYOUT (Preserved for compatibility) ────────────
+
+  Widget _buildLegacyAccordion(
+    BuildContext context,
+    Map<String, dynamic> json,
+  ) {
+    return Column(
+      children: json.entries.map((e) {
+        return Card(
+          child: ExpansionTile(
+            title: Text(_formatTitle(e.key)),
+            children: [_renderValue(context, e.value)],
+          ),
+        );
+      }).toList(),
+    );
   }
 
   Widget _renderValue(BuildContext context, dynamic val) {

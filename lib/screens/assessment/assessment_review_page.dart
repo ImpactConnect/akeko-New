@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../services/career_assessment_service.dart';
 import '../../widgets/feedback_dialog.dart';
+import '../../utils/network_utils.dart';
 
 class AssessmentReviewPage extends StatefulWidget {
   final String assessmentId;
@@ -17,6 +18,7 @@ class _AssessmentReviewPageState extends State<AssessmentReviewPage> {
   bool _isLoading = false;
 
   Future<void> _submit() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     setState(() => _isLoading = true);
     try {
       final uid = FirebaseAuth.instance.currentUser!.uid;

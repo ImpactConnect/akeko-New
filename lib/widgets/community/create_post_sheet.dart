@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../theme/dark_mode_decorations.dart';
+import '../../utils/network_utils.dart';
 
 class CreatePostSheet extends StatefulWidget {
   final String userId;
@@ -161,6 +162,7 @@ class _CreatePostSheetState extends State<CreatePostSheet> {
   }
 
   Future<void> _submitPost() async {
+    if (!await NetworkUtils.ensureOnline(context)) return;
     setState(() => _isPosting = true);
 
     try {
@@ -209,6 +211,7 @@ class _CreatePostSheetState extends State<CreatePostSheet> {
             setState(() => _isPosting = false);
             return;
           }
+          postData['text'] = _textController.text.trim();
           break;
 
         case 'article':

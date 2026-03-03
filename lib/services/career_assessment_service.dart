@@ -45,4 +45,17 @@ class CareerAssessmentService {
     final snap = await _userAssessments(uid).doc(assessmentId).get();
     return snap.data();
   }
+
+  Future<void> resetAssessment({
+    required String uid,
+    required String assessmentId,
+    required Map<String, dynamic> data,
+  }) async {
+    // Overwrite the document to clear previous data from other stages
+    await _userAssessments(uid).doc(assessmentId).set({
+      ...data,
+      'status': 'in_progress',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }); // No merge: true, so it replaces the document content
+  }
 }

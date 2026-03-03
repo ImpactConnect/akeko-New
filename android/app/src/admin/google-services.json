@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "989002226977",
+    "firebase_url": "https://akeko-b7b96-default-rtdb.firebaseio.com",
+    "project_id": "akeko-b7b96",
+    "storage_bucket": "akeko-b7b96.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:989002226977:android:2045b2ca4ba3f5cba9b260",
+        "android_client_info": {
+          "package_name": "com.akeko.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "989002226977-1vu4hgmjglqbkopr22f9df4qs6ga0tem.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.akeko.app",
+            "certificate_hash": "e58a2160f8db7a6af0a4b00b12376568e151bc18"
+          }
+        },
+        {
+          "client_id": "989002226977-sm8deeu6q5io1qmnt40creht8vjhgr9a.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBO4Z_Wd6zz2V6F3TXEz2EtIUXgGhbTz8A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "989002226977-sm8deeu6q5io1qmnt40creht8vjhgr9a.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

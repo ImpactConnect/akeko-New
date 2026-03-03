@@ -524,7 +524,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       if (_profileImageFile != null) {
         final imageUrl = await _uploadProfilePicture(_profileImageFile!, uid);
         if (imageUrl != null) {
-          data['profileImageUrl'] = imageUrl;
+          data['photoUrl'] = imageUrl;
         }
       }
 

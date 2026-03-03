@@ -24,6 +24,12 @@ if (EXAM_ONLY) {
     exports.generateShortlist = require('./generateShortlist').generateShortlist;
     exports.generateCareerDetail = require('./generateCareerDetail').generateCareerDetail;
     exports.chatCareerFollowup = require('./chatCareerFollowup').chatCareerFollowup;
+    // New separate flows
+    exports.generateTertiaryShortlist = require('./generateTertiaryShortlist').generateTertiaryShortlist;
+    exports.generateProfessionalShortlist = require('./generateProfessionalShortlist').generateProfessionalShortlist;
+    exports.generateTertiaryCareerDetail = require('./generateTertiaryCareerDetail').generateTertiaryCareerDetail;
+    exports.generateProfessionalCareerDetail = require('./generateProfessionalCareerDetail').generateProfessionalCareerDetail;
+
     exports.exportCareerReportPdf = require('./exportCareerReportPdf').exportCareerReportPdf;
     // Resume Builder functions - RESTORED
     exports.generateResume = require('./generateResume').generateResume;
@@ -138,6 +144,7 @@ exports.migrateUsersToCredits = adminTools.migrateUsersToCredits;
 exports.evaluateTheoryExam = require('./evaluateTheoryExam').evaluateTheoryExam;
 exports.evaluateTheoryExamHttp = require('./evaluateTheoryExam').evaluateTheoryExamHttp;
 exports.seedAppPrompts = require('./seedAppPrompts').seedAppPrompts;
+exports.seedCareerPromptsHttp = require('./seed_career_ai_prompts').seedCareerPromptsHttp;
 
 // ==================== SMART LEARNING NOTIFICATIONS ====================
 // Scheduled notifications for study reminders, daily digest, and exam countdown

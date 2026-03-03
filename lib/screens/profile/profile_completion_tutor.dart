@@ -318,7 +318,7 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
       if (_profileImageFile != null) {
         final imageUrl = await _uploadProfilePicture(_profileImageFile!, uid);
         if (imageUrl != null) {
-          data['profileImageUrl'] = imageUrl;
+          data['photoUrl'] = imageUrl;
         }
       }
 
@@ -336,7 +336,7 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
       await prefs.remove('profile_skipped');
 
       if (!mounted) return;
-      Navigator.pushReplacementNamed(context, AppRoutes.profilePage);
+      Navigator.pushReplacementNamed(context, AppRoutes.home);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(

@@ -5,6 +5,7 @@ const { getAIConfig, getPromptTemplate, fillTemplate, callLLMCareer } = require(
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
+
 exports.generateCareerDetail = onCall(
   {
     region: "us-central1",

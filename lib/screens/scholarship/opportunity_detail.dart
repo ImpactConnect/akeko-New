@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:intl/intl.dart';
 import '../../widgets/appbar_global.dart';
 import '../../routes/app_routes.dart';
 import '../../services/scholarship_service.dart';
@@ -119,7 +120,16 @@ class OpportunityDetailScreen extends StatelessWidget {
     final field = data['field'] is List
         ? (data['field'] as List).join(', ')
         : (data['field']?.toString() ?? '—');
-    final deadline = data['deadline']?.toString();
+    final deadlineRaw = data['deadline'];
+    String? deadline;
+    if (deadlineRaw is Timestamp) {
+      deadline = DateFormat('MMMM d, yyyy').format(deadlineRaw.toDate());
+    } else if (deadlineRaw is String) {
+      final parsed = DateTime.tryParse(deadlineRaw);
+      deadline = parsed != null
+          ? DateFormat('MMMM d, yyyy').format(parsed)
+          : deadlineRaw;
+    }
     final link = data['applicationLink']?.toString();
     final thumb = data['thumbnailUrl']?.toString();
 
@@ -149,188 +159,189 @@ class OpportunityDetailScreen extends StatelessWidget {
                   ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
-            const SizedBox(height: 8),
-            // Image below the header
-            if (thumb != null && thumb.isNotEmpty)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  thumb,
-                  height: 180,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (ctx, err, stack) => Container(
+              const SizedBox(height: 8),
+              // Image below the header
+              if (thumb != null && thumb.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    thumb,
                     height: 180,
                     width: double.infinity,
-                    color: Colors.grey.shade200,
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.image_not_supported),
+                    fit: BoxFit.cover,
+                    errorBuilder: (ctx, err, stack) => Container(
+                      height: 180,
+                      width: double.infinity,
+                      color: Colors.grey.shade200,
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.image_not_supported),
+                    ),
                   ),
                 ),
-              ),
-            const SizedBox(height: 12),
-            // Short details following the image
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(org, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text('Country: $country'),
-                Text('Level: $level'),
-                Text('Fund: $fund'),
-                Text('Location: $location'),
-                if (deadline != null) Text('Deadline: $deadline'),
-              ],
-            ),
-            const SizedBox(height: 16),
-            // Tags as plain blue text in a single horizontal scrollable row
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
+              const SizedBox(height: 12),
+              // Short details following the image
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.tab_outlined, color: Colors.blue),
-                  const SizedBox(width: 8),
-                  ..._buildTagTexts(
-                    data['field'],
-                    level,
-                    location,
-                    fund,
-                    country,
+                  Text(org, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text('Country: $country'),
+                  Text('Level: $level'),
+                  Text('Fund: $fund'),
+                  Text('Location: $location'),
+                  if (deadline != null) Text('Deadline: $deadline'),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // Tags as plain blue text in a single horizontal scrollable row
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    const Icon(Icons.tab_outlined, color: Colors.blue),
+                    const SizedBox(width: 8),
+                    ..._buildTagTexts(
+                      data['field'],
+                      level,
+                      location,
+                      fund,
+                      country,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _sectionCard(context, 'About the opportunity', desc),
+              _sectionCard(
+                context,
+                'Eligibility Criteria',
+                data['eligibility'] ?? eligibility,
+              ),
+              _sectionCard(
+                context,
+                'Requirements',
+                data['requirements'] ?? data['qualification'] ?? '',
+              ),
+              _sectionCard(context, 'Benefits', data['benefits'] ?? ''),
+              _howToApply(
+                context,
+                link,
+                (data['howToApply']?.toString() ??
+                    data['applicationInstructions']?.toString() ??
+                    ''),
+              ),
+              // Actions: Icons only with live like count
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('opportunities')
+                    .doc(id)
+                    .collection('likes')
+                    .snapshots(),
+                builder: (ctx, snap) {
+                  final docs = snap.data?.docs ?? [];
+                  final uid = FirebaseAuth.instance.currentUser?.uid;
+                  final liked = uid != null && docs.any((d) => d.id == uid);
+                  final likeCount = docs.length;
+                  return Wrap(
+                    spacing: 4,
+                    runSpacing: 0,
+                    children: [
+                      IconButton(
+                        tooltip: liked ? 'Unlike' : 'Like',
+                        onPressed: () async {
+                          try {
+                            await ScholarshipService().toggleLike(
+                              opportunityId: id,
+                            );
+                          } catch (e) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed: $e')),
+                            );
+                          }
+                        },
+                        icon: Icon(
+                          liked ? Icons.favorite : Icons.favorite_border,
+                          color: liked ? Colors.red : null,
+                        ),
+                      ),
+                      Text('$likeCount'),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Save',
+                        onPressed: () async {
+                          try {
+                            await ScholarshipService().saveOpportunity(
+                              opportunityId: id,
+                              data: data,
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Saved to your list.'),
+                              ),
+                            );
+                          } catch (e) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed to save: $e')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.bookmark_border),
+                      ),
+                      IconButton(
+                        tooltip: 'Share',
+                        onPressed: () async {
+                          final text =
+                              '$title\n${org.isNotEmpty ? org + '\n' : ''}${link ?? ''}';
+                          await Share.share(text);
+                        },
+                        icon: const Icon(Icons.share_outlined),
+                      ),
+                      IconButton(
+                        tooltip: 'Repost',
+                        onPressed: () async {
+                          try {
+                            await ScholarshipService().repostToTimeline(
+                              opportunityId: id,
+                              data: data,
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Reposted to timeline'),
+                              ),
+                            );
+                          } catch (e) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed to repost: $e')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.repeat),
+                      ),
+                      IconButton(
+                        tooltip: 'Open in App',
+                        onPressed: () =>
+                            _openInAppBrowser(context, link, title),
+                        icon: const Icon(Icons.open_in_browser),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.open_in_browser),
+                      label: const Text('Apply Now'),
+                      onPressed: () => _openInAppBrowser(context, link, title),
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            _sectionCard(context, 'About the opportunity', desc),
-            _sectionCard(
-              context,
-              'Eligibility Criteria',
-              data['eligibility'] ?? eligibility,
-            ),
-            _sectionCard(
-              context,
-              'Requirements',
-              data['requirements'] ?? data['qualification'] ?? '',
-            ),
-            _sectionCard(context, 'Benefits', data['benefits'] ?? ''),
-            _howToApply(
-              context,
-              link,
-              (data['howToApply']?.toString() ??
-                  data['applicationInstructions']?.toString() ??
-                  ''),
-            ),
-            // Actions: Icons only with live like count
-            StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('opportunities')
-                  .doc(id)
-                  .collection('likes')
-                  .snapshots(),
-              builder: (ctx, snap) {
-                final docs = snap.data?.docs ?? [];
-                final uid = FirebaseAuth.instance.currentUser?.uid;
-                final liked = uid != null && docs.any((d) => d.id == uid);
-                final likeCount = docs.length;
-                return Wrap(
-                  spacing: 4,
-                  runSpacing: 0,
-                  children: [
-                    IconButton(
-                      tooltip: liked ? 'Unlike' : 'Like',
-                      onPressed: () async {
-                        try {
-                          await ScholarshipService().toggleLike(
-                            opportunityId: id,
-                          );
-                        } catch (e) {
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text('Failed: $e')));
-                        }
-                      },
-                      icon: Icon(
-                        liked ? Icons.favorite : Icons.favorite_border,
-                        color: liked ? Colors.red : null,
-                      ),
-                    ),
-                    Text('$likeCount'),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: 'Save',
-                      onPressed: () async {
-                        try {
-                          await ScholarshipService().saveOpportunity(
-                            opportunityId: id,
-                            data: data,
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Saved to your list.'),
-                            ),
-                          );
-                        } catch (e) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Failed to save: $e')),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.bookmark_border),
-                    ),
-                    IconButton(
-                      tooltip: 'Share',
-                      onPressed: () async {
-                        final text =
-                            '$title\n${org.isNotEmpty ? org + '\n' : ''}${link ?? ''}';
-                        await Share.share(text);
-                      },
-                      icon: const Icon(Icons.share_outlined),
-                    ),
-                    IconButton(
-                      tooltip: 'Repost',
-                      onPressed: () async {
-                        try {
-                          await ScholarshipService().repostToTimeline(
-                            opportunityId: id,
-                            data: data,
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Reposted to timeline'),
-                            ),
-                          );
-                        } catch (e) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Failed to repost: $e')),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.repeat),
-                    ),
-                    IconButton(
-                      tooltip: 'Open in App',
-                      onPressed: () => _openInAppBrowser(context, link, title),
-                      icon: const Icon(Icons.open_in_browser),
-                    ),
-                  ],
-                );
-              },
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.open_in_browser),
-                    label: const Text('Apply Now'),
-                    onPressed: () => _openInAppBrowser(context, link, title),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
-      ),
       ),
       // No global bottom bar on this screen
     );
