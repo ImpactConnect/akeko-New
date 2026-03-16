@@ -65,6 +65,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   late List<Map<String, dynamic>> _questions;
   final Map<int, bool> _retried = {};
   bool _busy = false;
+  String? _busyMessage; // Track what operation is busy
   bool _isLoading = false;
   bool _savedQuestionsOnce = false;
   final TextEditingController _theoryController = TextEditingController();
@@ -799,7 +800,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                         children: [
                           FilledButton.tonalIcon(
                             onPressed: () async {
-                              setState(() => _busy = true);
+                              setState(() {
+                                _busy = true;
+                                _busyMessage = 'Generating Hints...';
+                              });
                               final questionText =
                                   (current['question'] ??
                                           current['question_text'] ??
@@ -813,7 +817,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 passage: current['passage'] as String?,
                                 imageUrl: mediaUrl,
                               );
-                              if (mounted) setState(() => _busy = false);
+                              if (mounted) setState(() {
+                                _busy = false;
+                                _busyMessage = null;
+                              });
                               if (!mounted) return;
                               _showMarkdownDialog(
                                 context: context,
@@ -940,7 +947,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               final uid =
                                   FirebaseAuth.instance.currentUser?.uid ?? '';
                               final sessionId = widget.sessionId ?? '';
-                              setState(() => _busy = true);
+                              setState(() {
+                                _busy = true;
+                                _busyMessage = 'Evaluating Your Answer...';
+                              });
                               feedback = await _ai.evaluateAnswer(
                                 uid: uid,
                                 sessionId: sessionId,
@@ -959,7 +969,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 explanation: current['explanation'] as String?,
                                 imageUrl: mediaUrl,
                               );
-                              if (mounted) setState(() => _busy = false);
+                              if (mounted) setState(() {
+                                _busy = false;
+                                _busyMessage = null;
+                              });
                               final isCorrect =
                                   (feedback?['is_correct'] == true);
                               final alreadyRetried = _retried[index] == true;
@@ -1041,7 +1054,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               final uid =
                                   FirebaseAuth.instance.currentUser?.uid ?? '';
                               final sessionId = widget.sessionId ?? '';
-                              setState(() => _busy = true);
+                              setState(() {
+                                _busy = true;
+                                _busyMessage = 'Evaluating Your Answer...';
+                              });
                               feedback = await _ai.evaluateAnswer(
                                 uid: uid,
                                 sessionId: sessionId,
@@ -1060,7 +1076,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 explanation: current['explanation'] as String?,
                                 imageUrl: mediaUrl,
                               );
-                              if (mounted) setState(() => _busy = false);
+                              if (mounted) setState(() {
+                                _busy = false;
+                                _busyMessage = null;
+                              });
                               final isCorrect =
                                   (feedback?['is_correct'] == true);
                               // ... dialog logic ...
@@ -1249,8 +1268,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               ),
             ),
             if (_busy)
-              const Positioned.fill(
-                child: AILoadingWidget(message: 'Analysing Your Answer...'),
+              Positioned.fill(
+                child: AILoadingWidget(message: _busyMessage ?? 'Processing...'),
               ),
           ],
         ),
@@ -1359,7 +1378,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                           ),
                         ),
                         onPressed: () async {
-                          setState(() => _busy = true);
+                          setState(() {
+                            _busy = true;
+                            _busyMessage = 'Generating Hints...';
+                          });
                           final mainQ =
                               (current['question'] ??
                                       current['question_text'] ??
@@ -1389,7 +1411,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 ? imageUrl.toString()
                                 : (current['media_url'] as String?),
                           );
-                          if (mounted) setState(() => _busy = false);
+                          if (mounted) setState(() {
+                            _busy = false;
+                            _busyMessage = null;
+                          });
                           if (!mounted) return;
                           _showMarkdownDialog(
                             context: context,

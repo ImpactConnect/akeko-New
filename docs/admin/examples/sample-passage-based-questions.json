@@ -1,0 +1,47 @@
+[
+  {
+    "question_number": 1,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes were developed, and the use of steam power became widespread. This period saw rapid urbanization as people moved from rural areas to cities in search of work in factories.",
+    "question_text": "When did the Industrial Revolution begin?",
+    "options": ["Early 17th century", "Late 18th century", "Early 19th century", "Late 19th century"],
+    "correct_answer": "Late 18th century",
+    "type": "MCQ",
+    "year": "2016"
+  },
+  {
+    "question_number": 2,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes were developed, and the use of steam power became widespread. This period saw rapid urbanization as people moved from rural areas to cities in search of work in factories.",
+    "question_text": "What type of economy existed before the Industrial Revolution?",
+    "options": ["Industrial", "Agrarian", "Service-based", "Digital"],
+    "correct_answer": "Agrarian",
+    "type": "MCQ",
+    "year": "2016"
+  },
+  {
+    "question_number": 3,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes were developed, and the use of steam power became widespread. This period saw rapid urbanization as people moved from rural areas to cities in search of work in factories.",
+    "question_text": "What power source became widespread during this period?",
+    "options": ["Solar power", "Wind power", "Steam power", "Nuclear power"],
+    "correct_answer": "Steam power",
+    "type": "MCQ",
+    "year": "2016"
+  },
+  {
+    "question_number": 4,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes were developed, and the use of steam power became widespread. This period saw rapid urbanization as people moved from rural areas to cities in search of work in factories.",
+    "question_text": "What demographic shift occurred during the Industrial Revolution?",
+    "options": ["Rural to urban migration", "Urban to rural migration", "International migration", "No significant migration"],
+    "correct_answer": "Rural to urban migration",
+    "type": "MCQ",
+    "year": "2016"
+  },
+  {
+    "question_number": 5,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes were developed, and the use of steam power became widespread. This period saw rapid urbanization as people moved from rural areas to cities in search of work in factories.",
+    "question_text": "Where did people seek work during this period?",
+    "options": ["Farms", "Factories", "Offices", "Schools"],
+    "correct_answer": "Factories",
+    "type": "MCQ",
+    "year": "2016"
+  }
+]

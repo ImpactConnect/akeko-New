@@ -540,7 +540,7 @@ ${finalPrompt}`;
 
     // Send response to client first (HTTP only, no Firestore write to avoid duplicates)
     // Frontend will echo this and write to Firestore, preventing double messages
-    res.status(200).json({ ok: true, reply: llmText, voice_url: voiceUrl });
+    res.status(200).json({ ok: true, text: llmText, reply: llmText, voice_url: voiceUrl });
 
     // Background: Only cache and log (no Firestore message write)
     Promise.all([

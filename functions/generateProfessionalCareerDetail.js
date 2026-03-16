@@ -50,17 +50,9 @@ exports.generateProfessionalCareerDetail = onCall(
                 years_experience: assessData.years_experience || '',
                 industry_sector: assessData.industry_sector || '',
                 top_skills: (assessData.top_skills || []).join(', '),
-                preferred_company_size: assessData.preferred_company_size || 'Flexible',
-                work_environment_preference: assessData.work_environment_preference || 'Flexible',
 
-                time_commitment: assessData.time_commitment || 'Flexible',
-                training_duration_commitment: assessData.training_duration_commitment || 'Flexible',
-                willing_to_train: assessData.willing_to_train || 'Yes',
-                willing_to_go_back_to_school: assessData.willing_to_go_back_to_school || 'Maybe',
-                willing_to_take_online_course: assessData.willing_to_take_online_course || 'Yes',
-                learning_style_preference: assessData.learning_style_preference || 'Flexible',
-                budget_for_training: assessData.budget_for_training || 'Free',
-
+                time_commitment: assessData.time_commitment || '',
+                budget_for_training: assessData.budget_for_training || '',
                 willing_salary_cut: assessData.willing_salary_cut || 'No',
             };
 

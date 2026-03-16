@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -6,6 +7,73 @@ import '../utils/constants.dart';
 
 class ExamAIService {
   final String _base = Constants.functionsBaseUrl;
+  final http.Client _httpClient = http.Client();
+
+  /// Get tutor response (non-streaming) from the cloud function
+  Future<String> generateTutorResponse({
+    required String uid,
+    required String sessionId,
+    required String subject,
+    required String level,
+    required String topic,
+    required String text,
+    String? stage,
+    String? selectedArea,
+    List<Map<String, String>>? conversationHistory,
+  }) async {
+    try {
+      final url = Uri.parse(
+        _base + Constants.generateTutorResponseEndpoint,
+      );
+
+      final payload = {
+        'uid': uid,
+        'sessionId': sessionId,
+        'subject': subject,
+        'level': level,
+        'topic': topic,
+        'text': text,
+        'stage': stage ?? 'qa',
+        if (selectedArea != null) 'selected_area': selectedArea,
+        if (conversationHistory != null) 'conversation_history': conversationHistory,
+      };
+
+      debugPrint('[TutorResponse] Calling generateTutorResponse endpoint');
+      debugPrint('[TutorResponse] Payload keys: ${payload.keys}');
+
+      final response = await _httpClient.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+
+      if (response.statusCode != 200) {
+        debugPrint('[TutorResponse] Error: ${response.statusCode}');
+        debugPrint('[TutorResponse] Response: ${response.body}');
+        return 'Error: Server returned ${response.statusCode}';
+      }
+
+      try {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final responseText = data['text']?.toString() ?? data['response']?.toString() ?? '';
+        
+        if (responseText.isEmpty) {
+          debugPrint('[TutorResponse] Empty response from server');
+          return 'No response received from AI tutor.';
+        }
+
+        debugPrint('[TutorResponse] Success: ${responseText.length} chars');
+        return responseText;
+      } catch (e) {
+        debugPrint('[TutorResponse] JSON parse error: $e');
+        return response.body;
+      }
+    } catch (e, stack) {
+      debugPrint('[TutorResponse] Fatal error: $e');
+      debugPrint('[TutorResponse] Stack: $stack');
+      return 'Error: ${e.toString()}';
+    }
+  }
 
   Future<Map<String, dynamic>> evaluateAnswer({
     required String uid,

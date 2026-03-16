@@ -1,0 +1,46 @@
+[✓] Flutter (Channel stable, 3.38.2, on Manjaro Linux 6.12.73-1-MANJARO, locale en_GB.UTF-8) [437ms]
+    • Flutter version 3.38.2 on channel stable at /opt/flutter
+    • Upstream repository https://github.com/flutter/flutter.git
+    • Framework revision f5a8537f90 (4 months ago), 2025-11-18 09:27:21 -0500
+    • Engine revision b5990e5ccc
+    • Dart version 3.10.0
+    • DevTools version 2.51.1
+    • Feature flags: enable-web, enable-linux-desktop, enable-macos-desktop, enable-windows-desktop, enable-android, enable-ios, cli-animations, enable-native-assets, omit-legacy-version-file, enable-lldb-debugging
+
+[✓] Android toolchain - develop for Android devices (Android SDK version 34.0.0) [14.7s]
+    • Android SDK at /opt/android-sdk
+    • Emulator version unknown
+    • Platform android-36, build-tools 34.0.0
+    • ANDROID_HOME = /opt/android-sdk
+    • ANDROID_SDK_ROOT = /opt/android-sdk
+    • Java binary at: /opt/android-studio/jbr/bin/java
+      This is the JDK bundled with the latest Android Studio installation on this machine.
+      To manually set the JDK path, use: `flutter config --jdk-dir="path/to/jdk"`.
+    • Java version OpenJDK Runtime Environment (build 21.0.9+-14649483-b1163.86)
+    • All Android licenses accepted.
+
+[✗] Chrome - develop for the web (Cannot find Chrome executable at google-chrome) [685ms]
+    ! Cannot find Chrome. Try setting CHROME_EXECUTABLE to a Chrome executable.
+
+[✓] Linux toolchain - develop for Linux desktop [3.3s]
+    • clang version 21.1.8
+    • cmake version 4.2.3
+    • ninja version 1.13.2
+    • pkg-config version 2.5.1
+    • OpenGL core renderer: Mesa Intel(R) UHD Graphics (CML GT2)
+    • OpenGL core version: 4.6 (Core Profile) Mesa 25.3.5-arch1.1
+    • OpenGL core shading language version: 4.60
+    • OpenGL ES renderer: Mesa Intel(R) UHD Graphics (CML GT2)
+    • OpenGL ES version: OpenGL ES 3.2 Mesa 25.3.5-arch1.1
+    • OpenGL ES shading language version: OpenGL ES GLSL ES 3.20
+    • GL_EXT_framebuffer_blit: yes
+    • GL_EXT_texture_format_BGRA8888: yes
+
+[✓] Connected device (2 available) [1,759ms]
+    • sdk gphone64 x86 64 (mobile) • emulator-5554 • android-x64 • Android 16 (API 36) (emulator)
+    • Linux (desktop)              • linux         • linux-x64   • Manjaro Linux 6.12.73-1-MANJARO
+
+[✓] Network resources [3.1s]
+    • All expected network resources are available.
+
+! Doctor found issues in 1 category.

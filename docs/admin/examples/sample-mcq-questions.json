@@ -1,0 +1,47 @@
+[
+  {
+    "question_number": 1,
+    "question_text": "What is the capital of Nigeria?",
+    "options": ["Lagos", "Abuja", "Kano", "Port Harcourt"],
+    "correct_answer": "Abuja",
+    "type": "MCQ",
+    "year": "2014",
+    "explanation": "Abuja became the capital of Nigeria in 1991, replacing Lagos."
+  },
+  {
+    "question_number": 2,
+    "question_text": "Which of the following is a prime number?",
+    "options": ["4", "6", "7", "8"],
+    "correct_answer": "7",
+    "type": "MCQ",
+    "year": "2014",
+    "explanation": "A prime number is only divisible by 1 and itself. 7 is only divisible by 1 and 7."
+  },
+  {
+    "question_number": 3,
+    "question_text": "What is the chemical symbol for water?",
+    "options": ["H2O", "CO2", "O2", "H2"],
+    "correct_answer": "H2O",
+    "type": "MCQ",
+    "year": "2014",
+    "explanation": "Water is composed of two hydrogen atoms and one oxygen atom."
+  },
+  {
+    "question_number": 4,
+    "question_text": "Who wrote 'Things Fall Apart'?",
+    "options": ["Wole Soyinka", "Chinua Achebe", "Chimamanda Adichie", "Ben Okri"],
+    "correct_answer": "Chinua Achebe",
+    "type": "MCQ",
+    "year": "2014",
+    "explanation": "Chinua Achebe published 'Things Fall Apart' in 1958."
+  },
+  {
+    "question_number": 5,
+    "question_text": "What is 15% of 200?",
+    "options": ["20", "25", "30", "35"],
+    "correct_answer": "30",
+    "type": "MCQ",
+    "year": "2014",
+    "explanation": "15% of 200 = (15/100) × 200 = 30"
+  }
+]

@@ -91,9 +91,9 @@ android {
                 "proguard-rules.pro"
             )
             // Fix for "failed to strip debug symbols" error
-            // Using NONE as SYMBOL_TABLE failed previously
+            // Using NONE as SYMBOL_TABLE failed previously, but we're trying SYMBOL_TABLE again with local NDK
             ndk {
-                debugSymbolLevel = "NONE"
+                debugSymbolLevel = "SYMBOL_TABLE"
             }
         }
         debug {
@@ -117,4 +117,7 @@ dependencies {
     
     // Core library desugaring for flutter_local_notifications
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+
+    // Android 15 Edge-to-Edge support
+    implementation("androidx.activity:activity-ktx:1.9.3")
 }

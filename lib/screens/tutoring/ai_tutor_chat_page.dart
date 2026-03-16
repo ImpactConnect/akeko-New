@@ -1865,7 +1865,7 @@ Just let me know how I can help!""";
                                                 child: InkWell(
                                                   onTap: () {
                                                     _controller.clear();
-                                                    _sendMessage(topic);
+                                                    _sendMessageWithStreaming(topic);
                                                   },
                                                   borderRadius:
                                                       BorderRadius.circular(20),
@@ -1917,7 +1917,7 @@ Just let me know how I can help!""";
                                       // Hide keyboard when user submits
                                       FocusManager.instance.primaryFocus
                                           ?.unfocus();
-                                      _sendMessage(text);
+                                      _sendMessageWithStreaming(text);
                                     },
                                     minLines: 1,
                                     maxLines: 4,
@@ -1953,8 +1953,8 @@ Just let me know how I can help!""";
                                           // Hide keyboard on send
                                           FocusManager.instance.primaryFocus
                                               ?.unfocus();
-                                          // Fire-and-forget send; don't await to avoid UI lock
-                                          _sendMessage(text);
+                                          // Fire-and-forget send with streaming; don't await to avoid UI lock
+                                          _sendMessageWithStreaming(text);
                                         },
                                   child: const Icon(Icons.send),
                                 ),
@@ -2175,6 +2175,263 @@ Just let me know how I can help!""";
         await _triggerFallbackMessage('send_timeout');
       }
     });
+  }
+
+  /// Stream tutor response in real-time using Server-Sent Events
+  Future<void> _sendMessageWithStreaming(String text) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || text.trim().isEmpty) return;
+    if (!await NetworkUtils.ensureOnline(context)) return;
+
+    setState(() {
+      _isSending = true;
+      _awaitingAI = true;
+      _lastUserSendAt = DateTime.now();
+    });
+
+    // Hide keyboard immediately after send
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    // Immediately add user message to local cache
+    final localMsg = {
+      'role': 'user',
+      'type': 'text',
+      'content': text.trim(),
+      'createdAt': DateTime.now().toIso8601String(),
+    };
+    _cachedMessages = List<Map<String, dynamic>>.from(_cachedMessages)
+      ..add(Map<String, dynamic>.from(localMsg));
+
+    // Fire-and-forget cache write
+    Future(() => _saveCacheToDisk(_cachedMessages));
+
+    try {
+      // Add user message to Firestore
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .add({
+            'role': 'user',
+            'type': 'text',
+            'content': text.trim(),
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+      await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .update({'last_updated': FieldValue.serverTimestamp()});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to send (queued offline): ${e is FirebaseException ? e.message ?? 'Firestore error' : 'Network error'}',
+          ),
+        ),
+      );
+    }
+
+    // Determine stage based on session mode/area selection
+    String stage = 'qa';
+    Map<String, dynamic> extra = {};
+    if ((_mode == 'area_selection') &&
+        ((_currentArea == null) || _currentArea!.isEmpty)) {
+      stage = 'area_content';
+      extra['selected_area'] = text.trim();
+      // Persist area selection on session
+      try {
+        await _db
+            .collection('users')
+            .doc(user.uid)
+            .collection('tutor_sessions')
+            .doc(widget.sessionId)
+            .set({
+              'current_area': text.trim(),
+              'mode': 'study',
+            }, SetOptions(merge: true));
+        _currentArea = text.trim();
+        _mode = 'study';
+      } catch (_) {}
+    }
+
+    // Fetch recent conversation history for context
+    List<Map<String, String>> recentHistory = [];
+    try {
+      final historySnap = await _db
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(widget.sessionId)
+          .collection('messages')
+          .orderBy('createdAt', descending: true)
+          .limit(10)
+          .get();
+
+      for (var doc in historySnap.docs) {
+        final data = doc.data();
+        final role = data['role'] ?? data['sender'] ?? 'user';
+        final content = data['content'] ?? '';
+        if (content.isNotEmpty &&
+            (role == 'user' ||
+                role == 'assistant' ||
+                role == 'ai' ||
+                role == 'student')) {
+          recentHistory.insert(0, {'role': role, 'content': content});
+        }
+      }
+      debugPrint(
+        '[TutorStreamSend] Fetched ${recentHistory.length} messages for context',
+      );
+    } catch (e) {
+      debugPrint('[TutorStreamSend] Failed to fetch history: $e');
+    }
+
+    setState(() => _isSending = false);
+
+    // Start streaming response
+    _streamTutorResponse(
+      uid: user.uid,
+      sessionId: widget.sessionId,
+      subject: widget.subject,
+      level: widget.level,
+      topic: _sessionTopic ?? widget.topic,
+      text: text.trim(),
+      stage: stage,
+      selectedArea: extra['selected_area'] as String?,
+      conversationHistory: recentHistory,
+    );
+
+    // Timeout guard: if no response after 65 seconds, show fallback
+    _aiTimeoutTimer?.cancel();
+    _aiTimeoutTimer = Timer(const Duration(seconds: 65), () async {
+      if (!mounted) return;
+      if (_awaitingAI) {
+        await _triggerFallbackMessage('stream_timeout');
+      }
+    });
+  }
+
+  /// Get tutor response (non-streaming) and display it
+  Future<void> _streamTutorResponse({
+    required String uid,
+    required String sessionId,
+    required String subject,
+    required String level,
+    required String topic,
+    required String text,
+    required String stage,
+    String? selectedArea,
+    List<Map<String, String>>? conversationHistory,
+  }) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    try {
+      debugPrint('[TutorResponse] Starting tutor response...');
+
+      final aiService = ExamAIService();
+
+      // Get response (non-streaming)
+      final response = await aiService.generateTutorResponse(
+        uid: uid,
+        sessionId: sessionId,
+        subject: subject,
+        level: level,
+        topic: topic,
+        text: text,
+        stage: stage,
+        selectedArea: selectedArea,
+        conversationHistory: conversationHistory,
+      );
+
+      if (!mounted) return;
+
+      _aiTimeoutTimer?.cancel();
+
+      if (response.startsWith('Error:')) {
+        debugPrint('[TutorResponse] Error response: $response');
+        await _triggerFallbackMessage('response_error');
+        return;
+      }
+
+      if (response.isEmpty) {
+        debugPrint('[TutorResponse] Empty response');
+        await _triggerFallbackMessage('empty_response');
+        return;
+      }
+
+      // Clean response
+      String cleanReply = response.trim();
+      if (cleanReply.startsWith('For the topic you selected') ||
+          cleanReply.startsWith('For your selected topic')) {
+        final idx = cleanReply.indexOf(':');
+        if (idx != -1 && idx < 150) {
+          cleanReply = cleanReply.substring(idx + 1).trim();
+        }
+      }
+
+      debugPrint('[TutorResponse] Response complete: ${cleanReply.length} chars');
+
+      // Add response to Firestore
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('tutor_sessions')
+          .doc(sessionId)
+          .collection('messages')
+          .add({
+            'role': 'assistant',
+            'type': 'text',
+            'content': cleanReply,
+            'stage': stage,
+            'error': false,
+            'createdAt': FieldValue.serverTimestamp(),
+            'meta': {'source': 'tutor_response'},
+          });
+
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('tutor_sessions')
+          .doc(sessionId)
+          .update({'last_updated': FieldValue.serverTimestamp()});
+
+      // Update local cache
+      final localMsg = {
+        'role': 'assistant',
+        'type': 'text',
+        'content': cleanReply,
+        'stage': stage,
+        'error': false,
+        'createdAt': DateTime.now().toIso8601String(),
+        'meta': {'source': 'tutor_response'},
+      };
+      _cachedMessages = List<Map<String, dynamic>>.from(_cachedMessages)
+        ..add(Map<String, dynamic>.from(localMsg));
+
+      // Fire-and-forget cache write
+      Future(() => _saveCacheToDisk(_cachedMessages));
+
+      if (mounted) {
+        setState(() {
+          _awaitingAI = false;
+        });
+      }
+
+      debugPrint('[TutorResponse] Response saved to Firestore');
+    } catch (e, stack) {
+      debugPrint('[TutorResponse] Fatal error: $e');
+      debugPrint('[TutorResponse] Stack: $stack');
+
+      if (mounted && _awaitingAI) {
+        await _triggerFallbackMessage('response_fatal_error');
+      }
+    }
   }
 
   Future<void> _triggerFallbackMessage(String source) async {

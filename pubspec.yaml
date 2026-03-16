@@ -2,7 +2,7 @@ name: akeko_app
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
-publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+publish_to: "none" # Remove this line if you wish to publish to pub.dev
 
 # The following defines the version and build number for your application.
 # A version number is three numbers separated by dots, like 1.2.43
@@ -17,7 +17,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # PRODUCTION: Update version for each release, increment build number for each build
-version: 1.0.0+8
+version: 1.0.4+12
 
 environment:
   sdk: ^3.8.1
@@ -35,26 +35,26 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  
+
   # Firebase dependencies
   firebase_core: ^4.3.0
   firebase_auth: ^6.1.3
   cloud_firestore: ^6.1.1
   firebase_storage: ^13.0.5
   firebase_messaging: ^16.1.0
-  google_sign_in: ^7.2.0  
+  google_sign_in: ^7.2.0
   cloud_functions: ^6.0.5
   firebase_app_check: ^0.4.1+3
   # State management
   provider: ^6.1.2
-  
+
   # UI utilities
   flutter_svg: ^2.0.10+1
   cached_network_image: ^3.3.1
   image_picker: ^1.0.7
   file_picker: ^10.3.8
   record: ^6.1.2
-  
+
   # Utils
   intl: ^0.20.2
   url_launcher: ^6.2.5
@@ -73,10 +73,10 @@ dependencies:
   archive: ^4.0.7
   syncfusion_flutter_pdf: ^31.1.19
   flutter_markdown: ^0.7.3+2
-  flutter_math_fork: ^0.7.2  # LaTeX math equation rendering
+  flutter_math_fork: ^0.7.2 # LaTeX math equation rendering
   just_audio: ^0.10.5
   permission_handler: ^12.0.1
-  image: ^4.0.17  # For profile picture compression
+  image: ^4.0.17 # For profile picture compression
   timeago: ^3.7.1
   flutter_local_notifications: ^18.0.1
   # Audio calling with 100ms
@@ -86,7 +86,6 @@ dependencies:
   flutter_paystack_plus: ^2.4.0
   connectivity_plus: ^7.0.0
   # Voice calling (audio-only)
-
 
 dev_dependencies:
   flutter_test:
@@ -125,7 +124,6 @@ dependency_overrides:
 
 # The following section is specific to Flutter packages.
 flutter:
-
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

@@ -132,9 +132,6 @@ class _AssessmentProfessionalPageState
   double _targetKnowledgeLevel = 1; // 1-10
   final _expectationsCtrl = TextEditingController();
   String? _transitionPreference;
-  String? _targetIndustry;
-  String? _preferredCompanySize;
-  String? _workEnvironmentPreference;
 
   static const _transitionOptions = [
     'Lateral Pivot (Use current skills)',
@@ -142,27 +139,8 @@ class _AssessmentProfessionalPageState
     'Vertical Growth (Advance in current field)',
   ];
 
-  static const _companySizeOptions = [
-    'Startup (Fast-paced, agile)',
-    'Mid-size (Established, room to grow)',
-    'Large Enterprise (Structured, corporate)',
-    'No Preference',
-  ];
-
-  static const _workEnvironmentOptions = [
-    'Highly Collaborative / Team-oriented',
-    'Independent / Solo worker',
-    'Client-facing / Customer-centric',
-    'No Preference',
-  ];
-
   // ─── 5. Capacity & Constraints ───────────────────────────
   String? _timeCommitment;
-  String? _trainingDurationCommitment;
-  String? _willingToTrain;
-  String? _willingToGoBackToSchool;
-  String? _willingToTakeOnlineCourse;
-  String? _learningStylePreference;
   String? _budgetForTraining;
 
   static const _timeOptions = [
@@ -172,29 +150,11 @@ class _AssessmentProfessionalPageState
     '20+ hours/week (Full-time)',
   ];
 
-  static const _trainingDurationOptions = [
-    '< 3 months',
-    '3-6 months',
-    '6-12 months',
-    '1-2 years',
-    '2+ years (Long-term)',
-  ];
-
-  static const _yesNoMaybeOptions = ['Yes', 'No', 'Maybe'];
-
-  static const _learningStyleOptions = [
-    'Self-paced (I learn on my own time)',
-    'Instructor-led (Structured classes)',
-    'Hands-on / Bootcamp (Intensive, practical)',
-    'Mentorship-driven (1-on-1 guidance)',
-  ];
-
   static const _budgetOptions = [
     'Free resources only',
     'Up to ₦50,000 / \$30',
     'Up to ₦200,000 / \$120',
     'Bootcamp (₦500K+ / \$300+)',
-    'Willing to invest in Degree/Masters (₦1M+ / \$1k+)',
     'Company sponsored',
   ];
 
@@ -273,20 +233,11 @@ class _AssessmentProfessionalPageState
               double.tryParse(data['target_knowledge_level'].toString()) ?? 1;
         }
         _expectationsCtrl.text = data['expectations_vs_reality'] ?? '';
-
         _transitionPreference =
             data['transition_type_preference'] ??
             'Lateral Pivot (Use current skills)';
-        _targetIndustry = data['target_industry'];
-        _preferredCompanySize = data['preferred_company_size'];
-        _workEnvironmentPreference = data['work_environment_preference'];
 
         _timeCommitment = data['time_commitment'];
-        _trainingDurationCommitment = data['training_duration_commitment'];
-        _willingToTrain = data['willing_to_train'];
-        _willingToGoBackToSchool = data['willing_to_go_back_to_school'];
-        _willingToTakeOnlineCourse = data['willing_to_take_online_course'];
-        _learningStylePreference = data['learning_style_preference'];
         _budgetForTraining = data['budget_for_training'];
 
         _willingToStartEntry = data['willing_to_start_entry'] ?? 'Maybe';
@@ -316,23 +267,12 @@ class _AssessmentProfessionalPageState
         'switch_reasons': _switchReasons.toList(),
         'pain_points': _painPointsCtrl.text.trim(),
         'success_definition': _successDefinitionCtrl.text.trim(),
-
         'target_role': _targetRoleCtrl.text.trim(),
         'target_knowledge_level': _targetKnowledgeLevel,
         'expectations_vs_reality': _expectationsCtrl.text.trim(),
         'transition_type_preference': _transitionPreference,
-        'target_industry': _targetIndustry,
-        'preferred_company_size': _preferredCompanySize,
-        'work_environment_preference': _workEnvironmentPreference,
-
         'time_commitment': _timeCommitment,
-        'training_duration_commitment': _trainingDurationCommitment,
-        'willing_to_train': _willingToTrain,
-        'willing_to_go_back_to_school': _willingToGoBackToSchool,
-        'willing_to_take_online_course': _willingToTakeOnlineCourse,
-        'learning_style_preference': _learningStylePreference,
         'budget_for_training': _budgetForTraining,
-
         'willing_to_start_entry': _willingToStartEntry,
         'willing_salary_cut': _willingSalaryCut,
         'remote_preference': _remotePreference,
@@ -627,34 +567,6 @@ class _AssessmentProfessionalPageState
               maxLines: 3,
             ),
           ),
-          const SizedBox(height: 12),
-          _buildQuestionCard(
-            title: 'Target Industry / Sector',
-            content: _Dropdown(
-              'Select Industry',
-              [..._industryOptions, 'Not Sure', 'Open to Any'],
-              _targetIndustry,
-              (v) => setState(() => _targetIndustry = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Preferred Company Size',
-            content: _Dropdown(
-              'Select Company Size',
-              _companySizeOptions,
-              _preferredCompanySize,
-              (v) => setState(() => _preferredCompanySize = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Work Environment',
-            content: _Dropdown(
-              'Select Environment Preferences',
-              _workEnvironmentOptions,
-              _workEnvironmentPreference,
-              (v) => setState(() => _workEnvironmentPreference = v),
-            ),
-          ),
         ],
       ),
     );
@@ -674,51 +586,6 @@ class _AssessmentProfessionalPageState
               _timeOptions,
               _timeCommitment,
               (v) => setState(() => _timeCommitment = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Training Duration Commitment',
-            content: _Dropdown(
-              'Select duration',
-              _trainingDurationOptions,
-              _trainingDurationCommitment,
-              (v) => setState(() => _trainingDurationCommitment = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Willing to undergo new training?',
-            content: _Dropdown(
-              'Select Option',
-              _yesNoMaybeOptions,
-              _willingToTrain,
-              (v) => setState(() => _willingToTrain = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Willing to go back to school (Degree/Masters)?',
-            content: _Dropdown(
-              'Select Option',
-              _yesNoMaybeOptions,
-              _willingToGoBackToSchool,
-              (v) => setState(() => _willingToGoBackToSchool = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Willing to take online courses/certifications?',
-            content: _Dropdown(
-              'Select Option',
-              _yesNoMaybeOptions,
-              _willingToTakeOnlineCourse,
-              (v) => setState(() => _willingToTakeOnlineCourse = v),
-            ),
-          ),
-          _buildQuestionCard(
-            title: 'Preferred Learning Style',
-            content: _Dropdown(
-              'Select style',
-              _learningStyleOptions,
-              _learningStylePreference,
-              (v) => setState(() => _learningStylePreference = v),
             ),
           ),
           _buildQuestionCard(

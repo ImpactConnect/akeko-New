@@ -4,6 +4,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../../services/exam_prep_service.dart';
 import 'manage_questions_view.dart';
+import 'migrate_question_numbers.dart';
+import 'fix_question_order.dart';
 
 class ExamPrepDashboard extends StatefulWidget {
   const ExamPrepDashboard({super.key});
@@ -28,6 +30,20 @@ class _ExamPrepDashboardState extends State<ExamPrepDashboard>
     super.dispose();
   }
 
+  void _showMigrationDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => const MigrationDialog(),
+    );
+  }
+
+  void _showFixOrderDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => const FixQuestionOrderDialog(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -42,6 +58,24 @@ class _ExamPrepDashboardState extends State<ExamPrepDashboard>
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
               ),
               const Spacer(),
+              OutlinedButton.icon(
+                onPressed: _showFixOrderDialog,
+                icon: const Icon(Icons.sort),
+                label: const Text('Fix Question Order'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.orange,
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: _showMigrationDialog,
+                icon: const Icon(Icons.sync_alt),
+                label: const Text('Migrate Question Numbers'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.deepPurple,
+                ),
+              ),
+              const SizedBox(width: 16),
               TabBar(
                 controller: _tabController,
                 isScrollable: true,

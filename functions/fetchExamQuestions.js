@@ -3,15 +3,6 @@ const admin = require("firebase-admin");
 
 const db = admin.firestore();
 
-// Fisher-Yates shuffle algorithm
-function shuffleArray(array) {
-    for (let i = array.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [array[i], array[j]] = [array[j], array[i]];
-    }
-    return array;
-}
-
 exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
     console.log("[FetchQuestions] Function invoked");
     console.log("[FetchQuestions] Request data:", JSON.stringify(request.data));
@@ -48,63 +39,41 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             query = query.where("type", "==", qType);
         }
 
-        // if (!isAllYears) {
-        //     query = query.orderBy("question_number", "asc");
-        // }
+        // NOTE: orderBy('question_number') removed temporarily until Firestore indexes are built
+        // We'll sort in-memory instead (see below)
+        console.log("[FetchQuestions] Using in-memory sorting (Firestore index not ready)");
 
         let questions;
 
+        // Fetch questions with limit
+        query = query.limit(limit);
+
+        console.log("[FetchQuestions] Executing query...");
+        const snapshot = await query.get();
+        console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
+
+        questions = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+        }));
+
+        // Sort by question_number to maintain sequential order
+        // This is critical for passage-based questions and sequential question sets
+        questions.sort((a, b) => {
+            const numA = parseInt(a.question_number) || 0;
+            const numB = parseInt(b.question_number) || 0;
+            return numA - numB;
+        });
+
+        console.log("[FetchQuestions] Sorted", questions.length, "questions by question_number");
+
+        // Log year distribution for debugging (if all years mode)
         if (isAllYears) {
-            // For "all years" mode: fetch more questions and shuffle for random selection
-            const fetchLimit = Math.min(limit * 3, 100); // Fetch 3x requested or max 100
-            query = query.limit(fetchLimit);
-
-            console.log("[FetchQuestions] All years mode - fetching", fetchLimit, "for randomization");
-            const snapshot = await query.get();
-            console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
-
-            let allQuestions = snapshot.docs.map((doc) => ({
-                id: doc.id,
-                ...doc.data(),
-            }));
-
-            // Shuffle and take the requested limit
-            allQuestions = shuffleArray(allQuestions);
-            questions = allQuestions.slice(0, limit);
-
-            // Log year distribution for debugging
             const yearDistribution = {};
             questions.forEach(q => {
                 yearDistribution[q.year] = (yearDistribution[q.year] || 0) + 1;
             });
             console.log("[FetchQuestions] Year distribution in result:", JSON.stringify(yearDistribution));
-
-        } else {
-            // For specific year: fetch and shuffle for theory questions
-            query = query.limit(limit);
-
-            console.log("[FetchQuestions] Executing query...");
-            const snapshot = await query.get();
-            console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
-
-            questions = snapshot.docs.map((doc) => ({
-                id: doc.id,
-                ...doc.data(),
-            }));
-
-            // Shuffle theory questions to randomize order across sessions
-            const questionType = request.data.type;
-            if (questionType && questionType.toLowerCase() === 'theory') {
-                console.log("[FetchQuestions] Shuffling theory questions for randomization");
-                questions = shuffleArray(questions);
-            } else {
-                // Sort MCQs by question number for consistency
-                questions.sort((a, b) => {
-                    const numA = parseInt(a.question_number) || 0;
-                    const numB = parseInt(b.question_number) || 0;
-                    return numA - numB;
-                });
-            }
         }
 
         console.log("[FetchQuestions] SUCCESS! Returning", questions.length, "questions");

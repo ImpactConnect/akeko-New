@@ -181,7 +181,7 @@ Return strictly valid JSON. Do not use Markdown notation like \`\`\`json.
 // ─────────────────────────────────────────────────────────
 const professionalShortlistPrompt = `You are a Specialist Career Transition Coach.
 Your client is a professional wanting career guidance.
-Instead of relying on rigid rules, synthesize the rich constraints below to organically generate exactly 8 highly tailored career transition paths.
+Analyze their transferable skills, transition preference, risk tolerance, and constraints to recommend 3 transition paths.
 
 ## Client Profile
 ### 1. Professional Background
@@ -201,41 +201,36 @@ Instead of relying on rigid rules, synthesize the rich constraints below to orga
 
 ### 4. Target & Clarity
 - Transition Preference: {{transition_type_preference}}
-- Target Industry: {{target_industry}}
 - Target Role/Field: {{target_role}} (Knowledge Level: {{target_knowledge}}/10)
 - Expectation: {{expectations_vs_reality}}
-- Preferred Company Size: {{preferred_company_size}}
-- Work Environment: {{work_environment_preference}}
 
-### 5. Capacity & Learning Preferences
-- Weekly Time: {{time_commitment}}
-- Training Duration Commitment: {{training_duration_commitment}}
-- Willing to Train: {{willing_to_train}}
-- Schooling (Degree/Master's): {{willing_to_go_back_to_school}}
-- Online Courses: {{willing_to_take_online_course}}
-- Learning Style: {{learning_style_preference}}
-- Financial Budget: {{budget_for_training}}
-
-### 6. Risk & Market Preferences
+### 5. Constraints & Risk
+- Time: {{time_commitment}}
+- Budget: {{budget_for_training}}
 - Risk Tolerance: Enter Entry Level: {{willing_to_start_entry}}, Salary Cut: {{willing_salary_cut}}
+
+### 6. Market Preferences
 - Preference: {{remote_preference}}, Relocate: {{willing_to_relocate}}
 
 ## Analysis Instructions
-1. **Holistic Synthesis**: Do not use rigid mapping. Look at their budget, schooling willingness, and learning style to generate realistic paths. If they refuse to go back to school, strictly exclude degree-gated professions (e.g., Medicine, Law).
-2. **Transition Preference Alignment**: If "Complete Pivot", prioritize entirely new industries that fit their Duration/Budget constraints. If "Lateral Pivot", lean into transferable skills.
-3. **Quantity**: You must return exactly 8 distinct recommendations.
+1. **Rule of Transition**: Strictly respect the client's "Transition Preference".
+   - If "Complete Pivot": Do NOT restrict them to their past skills. Prioritize entirely new industries that fit their Target Role/Field and Constraints (Budget + Time).
+   - If "Lateral Pivot": Focus on roles that heavily leverage their existing transferable skills but apply them in a new domain or slightly different function.
+   - If "Vertical Growth": Focus on senior promotions or advanced specializations in their current trajectory.
+2. **Feasibility**: Ensure the cost of transitioning aligns strictly with their "Budget" and "Time". If they have a zero budget, do not recommend paths requiring expensive masters degrees.
+3. **Risk Profile**: If they cannot take a salary cut, do not recommend entry-level complete pivots unless absolutely necessary based on their Transition Preference.
 
 ## Output Format
-Return strictly valid JSON with exactly 8 recommendations:
+Return strictly valid JSON with exactly 3 recommendations:
 [
   {
     "title": "Job Title",
-    "shortSummary": "One sentence on why this is a smart path based on their unique learning/budget capacity.",
+    "shortSummary": "One sentence on why this is a smart pivot based on their Transition Preference.",
     "matchScore": 85,
     "transition_type": "Lateral Move / Vertical Growth / Complete Restart",
-    "transferable_skills_used": ["Skill A (or None)"],
+    "transferable_skills_used": ["Skill A (or None for complete pivot)"],
     "gap_skills": ["Critical Skill X to acquire"],
-    "estimated_timeline": "Estimated timeframe based on their training duration capacity",
+    "estimated_timeline": "Estimated timeframe to transition (e.g., 3-6 Months)",
     "category": "Industry Category"
   }
 ]
@@ -247,18 +242,11 @@ Your client wants to transition from "{{current_job}}" to "{{career_title}}".
 ## Client Context
 - Experience: {{years_experience}} in {{industry_sector}}
 - Transferable Skills: {{top_skills}}
-- Environment Preference: {{work_environment_preference}} inside a {{preferred_company_size}} company.
+- Constraints: Money: {{budget_for_training}}, Time: {{time_commitment}}
 - Risk Tolerance: Willing to take Salary Cut: {{willing_salary_cut}}
 
-### Learning & Capacity Profile
-- Time & Duration: {{time_commitment}} for {{training_duration_commitment}}.
-- Financial Budget: {{budget_for_training}}
-- Formal Schooling (Degree/Masters): {{willing_to_go_back_to_school}}
-- Online Courses: {{willing_to_take_online_course}}
-- Learning Style: {{learning_style_preference}}
-
 ## 13-Point Analysis Framework
-Your goal is to provide a highly realistic transition roadmap explicitly tailored to their Learning & Capacity Profile.
+Your goal is to provide a highly realistic transition roadmap.
 1. **Snapshot**: Fast overview of the target role.
 2. **Transferability Strategy**: How to pitch their past experience for this new role.
 3. **Reality Check**: Honest assessment of the difficulty (and likely temporary salary drop).

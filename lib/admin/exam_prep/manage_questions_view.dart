@@ -159,6 +159,11 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
           children: [
             const Text('Paste JSON array of questions here.'),
             const SizedBox(height: 8),
+            const Text(
+              'Required fields: question_text, options (for MCQ), correct_answer',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 8),
             TextField(
               controller: controller,
               maxLines: 10,
@@ -175,21 +180,105 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
             onPressed: () async {
               try {
                 final List<dynamic> jsonList = jsonDecode(controller.text);
+                
+                // VALIDATION PHASE
+                final List<String> errors = [];
+                for (int i = 0; i < jsonList.length; i++) {
+                  final item = jsonList[i];
+                  if (item is! Map) {
+                    errors.add('Item ${i + 1} is not a valid object');
+                    continue;
+                  }
+                  
+                  // Check required fields
+                  if (item['question_text'] == null || 
+                      item['question_text'].toString().trim().isEmpty) {
+                    errors.add('Question ${i + 1}: Missing question_text');
+                  }
+                  
+                  // For MCQ, validate options
+                  final questionType = item['type']?.toString() ?? _selectedQuestionType ?? 'MCQ';
+                  if (questionType == 'MCQ') {
+                    if (item['options'] == null || 
+                        item['options'] is! List || 
+                        (item['options'] as List).length < 2) {
+                      errors.add('Question ${i + 1}: MCQ must have at least 2 options');
+                    }
+                  }
+                  
+                  if (item['correct_answer'] == null || 
+                      item['correct_answer'].toString().trim().isEmpty) {
+                    errors.add('Question ${i + 1}: Missing correct_answer');
+                  }
+                }
+                
+                // Show errors if any
+                if (errors.isNotEmpty) {
+                  if (context.mounted) {
+                    showDialog(
+                      context: context,
+                      builder: (errorCtx) => AlertDialog(
+                        title: const Text('Validation Errors'),
+                        content: SizedBox(
+                          width: 400,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: errors.map((e) => Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  '• $e',
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              )).toList(),
+                            ),
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(errorCtx),
+                            child: const Text('OK'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  return;
+                }
+                
+                // UPLOAD PHASE
                 int count = 0;
                 final batch = FirebaseFirestore.instance.batch();
 
-                for (var item in jsonList) {
+                for (int i = 0; i < jsonList.length; i++) {
+                  final item = jsonList[i];
                   final docRef = FirebaseFirestore.instance
                       .collection('past_questions')
                       .doc(_selectedExamType)
                       .collection(_selectedSubject!)
                       .doc();
 
-                  // Ensure basic fields
+                  // Preserve all fields from JSON
                   final data = Map<String, dynamic>.from(item);
+                  
+                  // Add/override system fields
                   data['created_at'] = FieldValue.serverTimestamp();
                   data['year'] = data['year'] ?? _selectedYear ?? 'Unknown';
                   data['type'] = data['type'] ?? _selectedQuestionType ?? 'MCQ';
+                  
+                  // CRITICAL: Ensure question_number exists
+                  // Use from JSON if present, otherwise auto-assign based on position
+                  if (data['question_number'] == null) {
+                    data['question_number'] = i + 1;
+                  } else {
+                    // Ensure it's an integer
+                    if (data['question_number'] is String) {
+                      data['question_number'] = int.tryParse(data['question_number']) ?? (i + 1);
+                    } else if (data['question_number'] is num) {
+                      data['question_number'] = (data['question_number'] as num).toInt();
+                    }
+                  }
 
                   batch.set(docRef, data);
                   count++;
@@ -203,14 +292,20 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                   Navigator.pop(ctx);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Uploaded $count questions successfully'),
+                      content: Text('✅ Uploaded $count questions successfully'),
+                      backgroundColor: Colors.green,
                     ),
                   );
                 }
               } catch (e) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text('Error: $e')));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Error: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
               }
             },
             child: const Text('Upload'),
@@ -222,12 +317,16 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(32.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final isMobile = MediaQuery.of(context).size.width < 1200;
+    
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Fixed Header with Title and Buttons
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(16),
+          child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
@@ -243,7 +342,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                   ),
                   const SizedBox(width: 12),
                   FilledButton.icon(
-                    onPressed: () => _showEditDialog(context), // Add New
+                    onPressed: () => _showEditDialog(context),
                     icon: const Icon(Icons.add),
                     label: const Text('Add Question'),
                   ),
@@ -251,142 +350,130 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
-
-          // Filters Row 1: Exam Type & Subject
-          Row(
-            children: [
-              Expanded(
-                child: _loadingExams
-                    ? const LinearProgressIndicator()
-                    : DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Exam Type',
-                          border: OutlineInputBorder(),
-                        ),
-                        value: _selectedExamType,
-                        hint: Text(
-                          _examTypes.isEmpty
-                              ? 'No exam types found'
-                              : 'Select Exam Type',
-                        ),
-                        items: _examTypes
-                            .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          setState(() {
-                            _selectedExamType = v;
-                            _selectedSubject = null;
-                            _selectedYear = null;
-                          });
-                          if (v != null) _fetchSubjects(v);
-                        },
-                      ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _loadingSubjects
-                    ? const LinearProgressIndicator()
-                    : DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Subject',
-                          border: OutlineInputBorder(),
-                        ),
-                        value: _selectedSubject,
-                        hint: Text(
-                          _selectedExamType == null
-                              ? 'Select Exam Type first'
-                              : (_subjects.isEmpty
-                                    ? 'No subjects found'
-                                    : 'Select Subject'),
-                        ),
-                        items: _subjects
-                            .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)),
-                            )
-                            .toList(),
-                        onChanged: _selectedExamType == null
-                            ? null
-                            : (v) {
-                                setState(() {
-                                  _selectedSubject = v;
-                                  _selectedYear = null;
-                                });
-                                if (v != null && _selectedExamType != null) {
-                                  _fetchYears(_selectedExamType!, v);
-                                }
-                              },
-                      ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Filters Row 2: Year & Question Type
-          Row(
-            children: [
-              Expanded(
-                child: _loadingYears
-                    ? const LinearProgressIndicator()
-                    : DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Year',
-                          border: OutlineInputBorder(),
-                        ),
-                        value: _selectedYear,
-                        hint: Text(
-                          _selectedSubject == null
-                              ? 'Select Subject first'
-                              : (_years.isEmpty
-                                    ? 'No years found'
-                                    : 'All Years'),
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: null,
-                            child: Text('All Years'),
+        ),
+        
+        // Fixed Filters Row (Single Row, Responsive)
+        Container(
+          color: Colors.grey[50],
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                // Exam Type
+                SizedBox(
+                  width: isMobile ? 150 : 180,
+                  child: _loadingExams
+                      ? const LinearProgressIndicator()
+                      : DropdownButtonFormField<String>(
+                          decoration: const InputDecoration(
+                            labelText: 'Exam Type',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                           ),
-                          ..._years.map(
-                            (e) => DropdownMenuItem(value: e, child: Text(e)),
-                          ),
-                        ],
-                        onChanged: _selectedSubject == null
-                            ? null
-                            : (v) {
-                                setState(() => _selectedYear = v);
-                              },
-                      ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(
-                    labelText: 'Question Type',
-                    border: OutlineInputBorder(),
-                  ),
-                  value: _selectedQuestionType,
-                  items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('All Types'),
-                    ),
-                    ..._questionTypes.map(
-                      (e) => DropdownMenuItem(value: e, child: Text(e)),
-                    ),
-                  ],
-                  onChanged: (v) => setState(() => _selectedQuestionType = v),
+                          value: _selectedExamType,
+                          hint: const Text('Select'),
+                          items: _examTypes
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                              .toList(),
+                          onChanged: (v) {
+                            setState(() {
+                              _selectedExamType = v;
+                              _selectedSubject = null;
+                              _selectedYear = null;
+                            });
+                            if (v != null) _fetchSubjects(v);
+                          },
+                        ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                
+                // Subject
+                SizedBox(
+                  width: isMobile ? 150 : 200,
+                  child: _loadingSubjects
+                      ? const LinearProgressIndicator()
+                      : DropdownButtonFormField<String>(
+                          decoration: const InputDecoration(
+                            labelText: 'Subject',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                          ),
+                          value: _selectedSubject,
+                          hint: const Text('Select'),
+                          items: _subjects
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                              .toList(),
+                          onChanged: _selectedExamType == null
+                              ? null
+                              : (v) {
+                                  setState(() {
+                                    _selectedSubject = v;
+                                    _selectedYear = null;
+                                  });
+                                  if (v != null && _selectedExamType != null) {
+                                    _fetchYears(_selectedExamType!, v);
+                                  }
+                                },
+                        ),
+                ),
+                const SizedBox(width: 12),
+                
+                // Year
+                SizedBox(
+                  width: isMobile ? 120 : 140,
+                  child: _loadingYears
+                      ? const LinearProgressIndicator()
+                      : DropdownButtonFormField<String>(
+                          decoration: const InputDecoration(
+                            labelText: 'Year',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                          ),
+                          value: _selectedYear,
+                          hint: const Text('All'),
+                          items: [
+                            const DropdownMenuItem(value: null, child: Text('All Years')),
+                            ..._years.map((e) => DropdownMenuItem(value: e, child: Text(e))),
+                          ],
+                          onChanged: _selectedSubject == null ? null : (v) => setState(() => _selectedYear = v),
+                        ),
+                ),
+                const SizedBox(width: 12),
+                
+                // Question Type
+                SizedBox(
+                  width: isMobile ? 130 : 150,
+                  child: DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      labelText: 'Type',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    ),
+                    value: _selectedQuestionType,
+                    hint: const Text('All'),
+                    items: [
+                      const DropdownMenuItem(value: null, child: Text('All Types')),
+                      ..._questionTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))),
+                    ],
+                    onChanged: (v) => setState(() => _selectedQuestionType = v),
+                  ),
+                ),
+              ],
+            ),
           ),
+        ),
 
-          const SizedBox(height: 24),
-
-          // Custom Tabs: Questions vs Passages
-          if (_selectedExamType != null && _selectedSubject != null) ...[
-            Row(
+        // Tab Selector (if filters are set)
+        if (_selectedExamType != null && _selectedSubject != null)
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
               children: [
                 Expanded(
                   child: SegmentedButton<int>(
@@ -394,12 +481,12 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                       ButtonSegment<int>(
                         value: 0,
                         icon: Icon(Icons.quiz),
-                        label: Text('Manage Questions'),
+                        label: Text('Questions'),
                       ),
                       ButtonSegment<int>(
                         value: 1,
                         icon: Icon(Icons.menu_book),
-                        label: Text('Manage Passages'),
+                        label: Text('Passages'),
                       ),
                     ],
                     selected: {_currentTabIndex},
@@ -412,33 +499,31 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
-          ],
-
-          const Divider(),
-          const SizedBox(height: 16),
-
-          // Content List
-          Expanded(
-            child: _selectedExamType != null && _selectedSubject != null
-                ? (_currentTabIndex == 0
-                      ? _QuestionsList(
-                          examType: _selectedExamType!,
-                          subject: _selectedSubject!,
-                          year: _selectedYear,
-                          questionType: _selectedQuestionType,
-                        )
-                      : PassagesList(
-                          examType: _selectedExamType!,
-                          subject: _selectedSubject!,
-                          year: _selectedYear,
-                        ))
-                : const Center(
-                    child: Text('Select Exam Type and Subject to view Content'),
-                  ),
           ),
-        ],
-      ),
+
+        // Scrollable Content Area
+        Expanded(
+          child: _selectedExamType != null && _selectedSubject != null
+              ? (_currentTabIndex == 0
+                    ? _QuestionsList(
+                        examType: _selectedExamType!,
+                        subject: _selectedSubject!,
+                        year: _selectedYear,
+                        questionType: _selectedQuestionType,
+                      )
+                    : PassagesList(
+                        examType: _selectedExamType!,
+                        subject: _selectedSubject!,
+                        year: _selectedYear,
+                      ))
+              : Center(
+                  child: Text(
+                    'Select Exam Type and Subject to view questions',
+                    style: TextStyle(color: Colors.grey[600]),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }
@@ -461,10 +546,9 @@ class _QuestionsList extends StatelessWidget {
     Query query = FirebaseFirestore.instance
         .collection('past_questions')
         .doc(examType)
-        .collection(subject)
-        .limit(100); // Increased limit for admin view
+        .collection(subject);
 
-    // Apply filters
+    // Apply filters first
     if (year != null && year!.isNotEmpty) {
       query = query.where('year', isEqualTo: year);
     }
@@ -472,6 +556,10 @@ class _QuestionsList extends StatelessWidget {
     if (questionType != null && questionType!.isNotEmpty) {
       query = query.where('type', isEqualTo: questionType);
     }
+
+    // NOTE: orderBy removed to avoid index requirement
+    // We'll sort in-memory after fetching
+    query = query.limit(100);
 
     return StreamBuilder<QuerySnapshot>(
       stream: query.snapshots(),
@@ -484,11 +572,21 @@ class _QuestionsList extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
 
-        final docs = snapshot.data?.docs ?? [];
-
-        if (docs.isEmpty) {
-          return const Center(child: Text('No questions found'));
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return const Center(
+            child: Text('No questions found. Upload some questions to get started.'),
+          );
         }
+
+        // Sort in-memory by question_number
+        final docs = snapshot.data!.docs.toList();
+        docs.sort((a, b) {
+          final aData = a.data() as Map<String, dynamic>;
+          final bData = b.data() as Map<String, dynamic>;
+          final aNum = aData['question_number'] as int? ?? 0;
+          final bNum = bData['question_number'] as int? ?? 0;
+          return aNum.compareTo(bNum);
+        });
 
         return ListView.builder(
           itemCount: docs.length,

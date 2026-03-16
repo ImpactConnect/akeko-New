@@ -1,0 +1,42 @@
+[
+  {
+    "question_number": 1,
+    "question_text": "Define photosynthesis and explain its importance to life on Earth.",
+    "correct_answer": "Photosynthesis is the process by which green plants and some other organisms use sunlight to synthesize nutrients from carbon dioxide and water. It is important because it produces oxygen that most organisms need to survive and forms the base of most food chains by converting light energy into chemical energy stored in glucose.",
+    "type": "Theory",
+    "year": "2015",
+    "topic": "Biology - Plant Physiology"
+  },
+  {
+    "question_number": 2,
+    "question_text": "Explain Newton's first law of motion with an example.",
+    "correct_answer": "Newton's first law states that an object at rest stays at rest and an object in motion stays in motion with the same speed and direction unless acted upon by an external force. Example: A book on a table remains at rest until someone pushes it, and a moving car continues moving until brakes are applied.",
+    "type": "Theory",
+    "year": "2015",
+    "topic": "Physics - Mechanics"
+  },
+  {
+    "question_number": 3,
+    "question_text": "Describe the water cycle and name its main stages.",
+    "correct_answer": "The water cycle is the continuous movement of water on, above, and below the Earth's surface. The main stages are: (1) Evaporation - water changes from liquid to gas, (2) Condensation - water vapor cools and forms clouds, (3) Precipitation - water falls as rain, snow, or hail, (4) Collection - water gathers in rivers, lakes, and oceans, and the cycle repeats.",
+    "type": "Theory",
+    "year": "2015",
+    "topic": "Geography - Physical Geography"
+  },
+  {
+    "question_number": 4,
+    "question_text": "What are the three branches of government and their functions?",
+    "correct_answer": "The three branches are: (1) Legislative - makes laws (Parliament/Congress), (2) Executive - enforces laws (President/Prime Minister and cabinet), (3) Judicial - interprets laws (Courts and judges). This separation ensures checks and balances in government.",
+    "type": "Theory",
+    "year": "2015",
+    "topic": "Government - Civics"
+  },
+  {
+    "question_number": 5,
+    "question_text": "Explain the difference between renewable and non-renewable energy sources with examples.",
+    "correct_answer": "Renewable energy sources can be replenished naturally and include solar, wind, hydro, and geothermal energy. Non-renewable energy sources are finite and include fossil fuels like coal, oil, and natural gas. Renewable sources are sustainable and environmentally friendly, while non-renewable sources contribute to pollution and will eventually be depleted.",
+    "type": "Theory",
+    "year": "2015",
+    "topic": "Environmental Science"
+  }
+]

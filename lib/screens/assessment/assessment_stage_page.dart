@@ -35,13 +35,14 @@ class _AssessmentStagePageState extends State<AssessmentStagePage> {
       icon: Icons.account_balance_outlined,
       color: Colors.purple,
     ),
-    _StageOption(
-      id: 'professional',
-      title: 'Plan Your Career Switch',
-      subtitle: 'Transition into a new field tailored to your skills',
-      icon: Icons.work_outline,
-      color: Colors.teal,
-    ),
+    // TODO: Re-enable the Professional Career Switch assessment when the expanded logic is ready
+    // _StageOption(
+    //   id: 'professional',
+    //   title: 'Plan Your Career Switch',
+    //   subtitle: 'Transition into a new field tailored to your skills',
+    //   icon: Icons.work_outline,
+    //   color: Colors.teal,
+    // ),
   ];
 
   @override
