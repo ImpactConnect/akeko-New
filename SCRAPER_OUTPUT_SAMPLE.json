@@ -1,0 +1,41 @@
+[
+  {
+    "question_number": 1,
+    "question_text": "A plant which grows on another plant without apparent harm to the host plant is called",
+    "options": [
+      "A. a parasite",
+      "B. an epiphyte",
+      "C. a saprophyte",
+      "D. a predator"
+    ],
+    "type": "MCQ",
+    "year": "2020"
+  },
+  {
+    "question_number": 2,
+    "instruction": "Given the equation: 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂ (Under sunlight & Chlorophyll).",
+    "question_text": "The process represented by the above equation is?",
+    "options": [
+      "A. protein synthesis",
+      "B. respiration",
+      "C. photosynthesis",
+      "D. transpiration"
+    ],
+    "type": "MCQ",
+    "year": "2020"
+  },
+  {
+    "question_number": 3,
+    "instruction": "The diagram above is an illustration of some parts of a mammalian ear. Study it and answer this question.",
+    "question_text": "Which part is responsible for balance?",
+    "image_url": "https://myschool.ng/images/ear-diagram.png",
+    "options": [
+      "A. I",
+      "B. II",
+      "C. III",
+      "D. IV"
+    ],
+    "type": "MCQ",
+    "year": "2020"
+  }
+]

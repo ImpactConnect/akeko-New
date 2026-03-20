@@ -283,6 +283,19 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
           _questions = list.map((e) => Map<String, dynamic>.from(e)).toList();
           _isLoading = false;
         });
+        
+        // DEBUG: Log all questions with their question_number
+        debugPrint('[ExamQuestion] ===== FETCHED QUESTIONS DEBUG =====');
+        debugPrint('[ExamQuestion] Total questions fetched: ${_questions.length}');
+        for (int i = 0; i < _questions.length; i++) {
+          final q = _questions[i];
+          final qNum = q['question_number'];
+          final qTextFull = (q['question'] ?? q['question_text'] ?? 'N/A').toString();
+          final qText = qTextFull.length > 60 ? qTextFull.substring(0, 60) + '...' : qTextFull;
+          debugPrint('[ExamQuestion] [$i] question_number: $qNum | type: ${qNum.runtimeType} | text: $qText');
+        }
+        debugPrint('[ExamQuestion] ===== END QUESTIONS DEBUG =====');
+        
         _resumeIfNeeded();
       }
     } catch (e, stack) {
@@ -776,6 +789,28 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 ),
                               ),
                             ),
+                          // Optional instruction/context text (displays between image and question)
+                          if (current['instruction'] != null || current['context'] != null || current['instruction_text'] != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.5),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: Theme.of(context).colorScheme.outline.withOpacity(0.3),
+                                  ),
+                                ),
+                                child: _buildRichContent(
+                                  (current['instruction'] ?? current['context'] ?? current['instruction_text'] ?? '').toString(),
+                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    fontStyle: FontStyle.italic,
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
                           _buildRichContent(
                             (current['question'] ??
                                     current['question_text'] ??
@@ -810,8 +845,14 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                           current['q'] ??
                                           '')
                                       .toString();
+                              // Include instruction/context if available
+                              final instructionText = (current['instruction'] ?? current['context'] ?? current['instruction_text'] ?? '').toString();
+                              final fullQuestion = instructionText.isNotEmpty 
+                                  ? '$instructionText\n\n$questionText'
+                                  : questionText;
+                              
                               final text = await _ai.explainQuestion(
-                                question: questionText,
+                                question: fullQuestion,
                                 subject: widget.subject,
                                 options: opts,
                                 passage: current['passage'] as String?,
@@ -951,15 +992,21 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 _busy = true;
                                 _busyMessage = 'Evaluating Your Answer...';
                               });
-                              feedback = await _ai.evaluateAnswer(
-                                uid: uid,
-                                sessionId: sessionId,
-                                question:
-                                    (current['question'] ??
+                              // Include instruction/context if available
+                              final questionText = (current['question'] ??
                                             current['question_text'] ??
                                             current['q'] ??
                                             '')
-                                        .toString(),
+                                        .toString();
+                              final instructionText = (current['instruction'] ?? current['context'] ?? current['instruction_text'] ?? '').toString();
+                              final fullQuestion = instructionText.isNotEmpty 
+                                  ? '$instructionText\n\n$questionText'
+                                  : questionText;
+                              
+                              feedback = await _ai.evaluateAnswer(
+                                uid: uid,
+                                sessionId: sessionId,
+                                question: fullQuestion,
                                 options: opts,
                                 correctOption: currentAns,
                                 studentAnswer: selectedOption!,
@@ -1058,12 +1105,18 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 _busy = true;
                                 _busyMessage = 'Evaluating Your Answer...';
                               });
+                              // Include instruction/context if available
+                              final questionText = (current['question'] ?? current['q'] ?? '')
+                                        .toString();
+                              final instructionText = (current['instruction'] ?? current['context'] ?? current['instruction_text'] ?? '').toString();
+                              final fullQuestion = instructionText.isNotEmpty 
+                                  ? '$instructionText\n\n$questionText'
+                                  : questionText;
+                              
                               feedback = await _ai.evaluateAnswer(
                                 uid: uid,
                                 sessionId: sessionId,
-                                question:
-                                    (current['question'] ?? current['q'] ?? '')
-                                        .toString(),
+                                question: fullQuestion,
                                 options: const [],
                                 correctOption: null,
                                 studentAnswer:
@@ -1916,6 +1969,12 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         overrideQuestionText ??
         (current['question'] ?? current['question_text'] ?? current['q'] ?? '')
             .toString();
+    // Include instruction/context if available
+    final instructionText = (current['instruction'] ?? current['context'] ?? current['instruction_text'] ?? '').toString();
+    final fullQuestion = instructionText.isNotEmpty 
+        ? '$instructionText\n\n$questionText'
+        : questionText;
+    
     final totalCount = _questions.length;
 
     // Show dialog immediately with loading state
@@ -1933,7 +1992,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
           if (isLoading && detectedTopic == null) {
             _ai
                 .detectTopic(
-                  question: questionText,
+                  question: fullQuestion,
                   subject: widget.subject,
                   options: opts,
                   imageUrl:

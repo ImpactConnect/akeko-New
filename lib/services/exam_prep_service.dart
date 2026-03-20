@@ -462,6 +462,39 @@ class ExamPrepService {
     final subjects = existing.map((s) => s.toString()).toList();
     subjects.remove(subject);
 
+    // CASCADE DELETE: Delete all questions for this subject
+    try {
+      final questionsSnapshot = await _db
+          .collection('past_questions')
+          .doc(examType)
+          .collection(subject)
+          .get();
+
+      // Delete all question documents in batches
+      final batch = _db.batch();
+      int count = 0;
+      for (final doc in questionsSnapshot.docs) {
+        batch.delete(doc.reference);
+        count++;
+        
+        // Firestore batch limit is 500 operations
+        if (count >= 500) {
+          await batch.commit();
+          count = 0;
+        }
+      }
+      
+      // Commit remaining deletions
+      if (count > 0) {
+        await batch.commit();
+      }
+
+      debugPrint('[ExamPrepService] Deleted ${questionsSnapshot.docs.length} questions for $examType/$subject');
+    } catch (e) {
+      debugPrint('[ExamPrepService] Error deleting questions: $e');
+      // Continue with subject deletion even if question deletion fails
+    }
+
     await docRef.update({
       'subjects': subjects,
       'updatedAt': FieldValue.serverTimestamp(),

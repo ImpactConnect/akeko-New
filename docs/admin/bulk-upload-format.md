@@ -25,6 +25,8 @@ Every question must include these fields:
 - `type` (string): Question type ("MCQ" or "Theory")
 - `passage` (string): Reading passage for passage-based questions
 - `image_url` (string): URL to question image
+- `instruction` (string): **NEW** - Instructional text that appears between the image and question (e.g., "The diagram above is an illustration of some parts of a mammalian ear. Study it and answer this question.")
+- `context` (string): Alternative field name for instruction text
 - `explanation` (string): Explanation of the correct answer
 - `sub_questions` (array): Array of sub-questions for multi-part questions
 - `difficulty` (string): Difficulty level ("Easy", "Medium", "Hard")
@@ -126,6 +128,36 @@ The system will automatically assign question_number as 1 and 2.
 ]
 ```
 
+## Example: Questions with Images and Instructions
+
+```json
+[
+  {
+    "question_number": 1,
+    "image_url": "https://example.com/mammalian-ear-diagram.png",
+    "instruction": "The diagram above is an illustration of some parts of a mammalian ear. Study it and answer this question.",
+    "question_text": "Which part is responsible for balance?",
+    "options": ["I", "II", "III", "IV"],
+    "correct_answer": "III",
+    "type": "MCQ",
+    "year": "2020",
+    "explanation": "The semicircular canals (part III) are responsible for maintaining balance."
+  },
+  {
+    "question_number": 2,
+    "image_url": "https://example.com/plant-cell-diagram.png",
+    "instruction": "Study the diagram of a plant cell above carefully.",
+    "question_text": "What is the function of the structure labeled Y?",
+    "options": ["Photosynthesis", "Respiration", "Protein synthesis", "Cell division"],
+    "correct_answer": "Photosynthesis",
+    "type": "MCQ",
+    "year": "2020"
+  }
+]
+```
+
+**Note**: The `instruction` field is optional and only displays when present. It appears in a highlighted box between the image and the question text. This is useful for diagram-based questions that need context.
+
 ## Example: Multi-Part Questions
 
 ```json
@@ -193,10 +225,32 @@ The system will automatically assign question_number as 1 and 2.
 - Questions will be available to users in the same sequential order
 - Use the "Migrate Question Numbers" button if you need to fix ordering for existing questions
 
+## Comprehensive Example
+
+For a complete example showing all question types (simple MCQ, MCQ with images, MCQ with instructions, passage-based, theory, multi-part theory), see:
+- `docs/admin/examples/comprehensive-sample-questions.json`
+
+This file demonstrates:
+- Questions without any special fields (simple MCQ)
+- Questions with images and instruction text
+- Questions with passages (comprehension)
+- Theory questions with sub-questions
+- Questions using different instruction field names (instruction, context, instruction_text)
+
+## Field Name Normalization
+
+The system automatically normalizes instruction field names during bulk upload:
+- `context` → converted to `instruction`
+- `instruction_text` → converted to `instruction`
+- `instruction` → kept as is
+
+This means you can use any of these field names in your JSON, and they will all be stored as `instruction` in the database.
+
 ## Need Help?
 
 If you encounter issues with bulk upload:
 1. Check this guide for the correct format
 2. Validate your JSON syntax using an online JSON validator
 3. Test with a small sample (2-3 questions) first
-4. Contact technical support if problems persist
+4. Review the comprehensive example file for reference
+5. Contact technical support if problems persist

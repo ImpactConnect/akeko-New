@@ -773,6 +773,7 @@ class _EditQuestionDialog extends StatefulWidget {
 
 class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   late TextEditingController _questionController;
+  late TextEditingController _instructionController; // NEW: For instruction text
   late TextEditingController _sectionTextController; // New
   late TextEditingController _optionAController;
   late TextEditingController _optionBController;
@@ -798,6 +799,10 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
     super.initState();
     _questionController = TextEditingController(
       text: widget.data['question_text'],
+    );
+    // NEW: Initialize instruction controller
+    _instructionController = TextEditingController(
+      text: widget.data['instruction'] ?? widget.data['context'] ?? widget.data['instruction_text'] ?? '',
     );
     final passageText = widget.data['section_text'] ?? widget.data['passage'];
     _sectionTextController = TextEditingController(text: passageText);
@@ -844,6 +849,7 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   @override
   void dispose() {
     _questionController.dispose();
+    _instructionController.dispose(); // NEW
     _sectionTextController.dispose();
     _optionAController.dispose();
     _optionBController.dispose();
@@ -955,6 +961,7 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
       await docRef.set({
         // Use set with merge true to handle both create/update essentially
         'question_text': _questionController.text,
+        'instruction': _instructionController.text.trim().isNotEmpty ? _instructionController.text.trim() : null, // NEW
         'section_text': finalPassageText,
         'passage': finalPassageText,
         'sub_questions': _subQuestions,
@@ -1156,6 +1163,23 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // NEW: Instruction/Context Text Field
+                    const Text(
+                      'Instruction / Context (Optional)',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _instructionController,
+                      decoration: const InputDecoration(
+                        hintText: 'e.g., "The diagram above is an illustration of some parts of a mammalian ear. Study it and answer this question."',
+                        border: OutlineInputBorder(),
+                        helperText: 'Instructional text that appears between the image and question',
+                      ),
+                      maxLines: 3,
                     ),
                     const SizedBox(height: 16),
 

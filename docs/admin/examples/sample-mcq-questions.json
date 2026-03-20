@@ -19,12 +19,14 @@
   },
   {
     "question_number": 3,
-    "question_text": "What is the chemical symbol for water?",
-    "options": ["H2O", "CO2", "O2", "H2"],
-    "correct_answer": "H2O",
+    "media_url": "https://example.com/diagram.jpg",
+    "instruction": "The diagram above is an illustration of some parts of a mammalian ear. Study it and answer this question.",
+    "question_text": "Which part is responsible for balance?",
+    "options": ["I", "II", "III", "IV"],
+    "correct_answer": "III",
     "type": "MCQ",
     "year": "2014",
-    "explanation": "Water is composed of two hydrogen atoms and one oxygen atom."
+    "explanation": "The semicircular canals (part III) are responsible for maintaining balance."
   },
   {
     "question_number": 4,

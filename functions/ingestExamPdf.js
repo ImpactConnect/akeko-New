@@ -86,12 +86,14 @@ exports.ingestExamPdf = onCall({
                 const rawData = JSON.parse(jsonText);
                 if (Array.isArray(rawData)) {
                     allQuestions = rawData.map(q => ({
-                        // Map JSON fields to schema
-                        question_text: q.question,
+                        // Map JSON fields to schema - support both formats
+                        question_number: q.question_number || null,
+                        question_text: q.question_text || q.question, // Support both field names
+                        instruction: q.instruction || null, // Instruction field for context
                         options: q.options || [],
-                        correct_answer: q.answer || null, // Optional for AI evaluation
+                        correct_answer: q.correct_answer || q.answer || null, // Optional for AI evaluation
                         explanation: q.explanation || null,
-                        media_url: q.media_url || null, // Diagram support
+                        media_url: q.media_url || q.image_url || null, // Support both field names
                         year: qYear || q.year || "Unknown",
                         topic: q.topic || "General",
                         passage: q.passage || null,
@@ -103,6 +105,7 @@ exports.ingestExamPdf = onCall({
                 }
                 console.log(`[IngestExam] Parsed ${allQuestions.length} questions from JSON.`);
             } catch (e) {
+                console.error("[IngestExam] JSON parsing error:", e);
                 throw new Error(`Invalid JSON format: ${e.message}`);
             }
         } else {
@@ -221,6 +224,7 @@ ${chunk}`;
                 year: yearVal.toString(),
                 type: typeVal, // 'MCQ' or 'Theory'
                 media_url: q.media_url || null,
+                question_number: q.question_number ? parseInt(q.question_number) : null, // Ensure integer
                 createdAt: admin.firestore.FieldValue.serverTimestamp(),
             });
 

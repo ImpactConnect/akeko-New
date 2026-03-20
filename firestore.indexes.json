@@ -1,165 +1,545 @@
 {
   "indexes": [
     {
-      "collectionGroup": "past_questions",
+      "collectionGroup": "Biology",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "year",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "question_number",
-          "order": "ASCENDING"
-        }
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Chemistry",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Physics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Mathematics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "English",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Economics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Commerce",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Geography",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Government",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Literature",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "CRK",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Agricultural Science",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Further Mathematics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Accounting",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Business Studies",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "History",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Islamic Religious Knowledge",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Yoruba",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Igbo",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Hausa",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "French",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Arabic",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Civic Education",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Physical Education",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Fine Arts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Music",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Home Economics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Technical Drawing",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Computer Science",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Information Technology",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Integrated Science",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "General Knowledge",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Quantitative Reasoning",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Verbal Reasoning",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Use of English",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Nutrition",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Clothing and Textiles",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Food and Nutrition",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Metalwork",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Woodwork",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Electrical Installation",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Welding",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Automobile Mechanics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Building Construction",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Surveying",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Catering Craft Practice",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Hairdressing and Cosmetology",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Pharmacy",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Nursing",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Medicine",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Law",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Engineering",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Architecture",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
       ]
     },
     {
       "collectionGroup": "past_questions",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "type",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "question_number",
-          "order": "ASCENDING"
-        }
+        {"fieldPath": "published", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
       ]
     },
     {
       "collectionGroup": "past_questions",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "year",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "type",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "question_number",
-          "order": "ASCENDING"
-        }
+        {"fieldPath": "draft_status", "order": "ASCENDING"},
+        {"fieldPath": "updated_at", "order": "DESCENDING"}
       ]
     },
     {
       "collectionGroup": "past_questions",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "published",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "question_number",
-          "order": "ASCENDING"
-        }
+        {"fieldPath": "success_rate", "order": "ASCENDING"},
+        {"fieldPath": "attempt_count", "order": "DESCENDING"}
       ]
     },
     {
       "collectionGroup": "past_questions",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "draft_status",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "updated_at",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "past_questions",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "success_rate",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "attempt_count",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "past_questions",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "view_count",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "updated_at",
-          "order": "DESCENDING"
-        }
+        {"fieldPath": "view_count", "order": "DESCENDING"},
+        {"fieldPath": "updated_at", "order": "DESCENDING"}
       ]
     },
     {
       "collectionGroup": "audit_logs",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "user_id",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "timestamp",
-          "order": "DESCENDING"
-        }
+        {"fieldPath": "user_id", "order": "ASCENDING"},
+        {"fieldPath": "timestamp", "order": "DESCENDING"}
       ]
     },
     {
       "collectionGroup": "audit_logs",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "action",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "timestamp",
-          "order": "DESCENDING"
-        }
+        {"fieldPath": "action", "order": "ASCENDING"},
+        {"fieldPath": "timestamp", "order": "DESCENDING"}
       ]
     },
     {
       "collectionGroup": "audit_logs",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "resource_type",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "timestamp",
-          "order": "DESCENDING"
-        }
+        {"fieldPath": "resource_type", "order": "ASCENDING"},
+        {"fieldPath": "timestamp", "order": "DESCENDING"}
       ]
     },
     {
       "collectionGroup": "question_templates",
       "queryScope": "COLLECTION",
       "fields": [
-        {
-          "fieldPath": "exam_type",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "subject",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "created_at",
-          "order": "DESCENDING"
-        }
+        {"fieldPath": "exam_type", "order": "ASCENDING"},
+        {"fieldPath": "subject", "order": "ASCENDING"},
+        {"fieldPath": "created_at", "order": "DESCENDING"}
       ]
     }
   ],

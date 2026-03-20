@@ -39,16 +39,16 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             query = query.where("type", "==", qType);
         }
 
-        // NOTE: orderBy('question_number') removed temporarily until Firestore indexes are built
-        // We'll sort in-memory instead (see below)
-        console.log("[FetchQuestions] Using in-memory sorting (Firestore index not ready)");
+        // NOTE: Temporarily removing orderBy due to index issues
+        // Will sort in-memory instead
+        // IMPORTANT: Fetch MORE questions than needed, sort, then limit
+        // This ensures we get sequential questions (1, 2, 3...) not random ones
+        console.log("[FetchQuestions] Will fetch all questions and sort in-memory");
 
         let questions;
 
-        // Fetch questions with limit
-        query = query.limit(limit);
-
-        console.log("[FetchQuestions] Executing query...");
+        // Fetch ALL questions (no limit yet)
+        console.log("[FetchQuestions] Executing query (fetching all)...");
         const snapshot = await query.get();
         console.log("[FetchQuestions] Query returned", snapshot.docs.length, "documents");
 
@@ -57,15 +57,28 @@ exports.fetchExamQuestions = onCall({ timeoutSeconds: 60 }, async (request) => {
             ...doc.data(),
         }));
 
-        // Sort by question_number to maintain sequential order
-        // This is critical for passage-based questions and sequential question sets
+        // Sort by question_number in-memory to maintain sequential order
         questions.sort((a, b) => {
             const numA = parseInt(a.question_number) || 0;
             const numB = parseInt(b.question_number) || 0;
             return numA - numB;
         });
 
-        console.log("[FetchQuestions] Sorted", questions.length, "questions by question_number");
+        console.log("[FetchQuestions] Sorted", questions.length, "questions by question_number (in-memory)");
+
+        // NOW apply the limit to get first N sequential questions
+        questions = questions.slice(0, limit);
+        console.log("[FetchQuestions] Limited to first", questions.length, "questions");
+        
+        // DEBUG: Log all questions with their question_number
+        console.log("[FetchQuestions] ===== SORTED QUESTIONS DEBUG =====");
+        for (let i = 0; i < questions.length; i++) {
+            const q = questions[i];
+            const qNum = q.question_number;
+            const qText = (q.question_text || q.question || 'N/A').substring(0, 60);
+            console.log(`[FetchQuestions] [${i}] question_number: ${qNum} | type: ${typeof qNum} | text: ${qText}...`);
+        }
+        console.log("[FetchQuestions] ===== END SORTED QUESTIONS DEBUG =====");
 
         // Log year distribution for debugging (if all years mode)
         if (isAllYears) {

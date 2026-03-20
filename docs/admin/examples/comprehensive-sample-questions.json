@@ -1,0 +1,92 @@
+[
+  {
+    "question_number": 1,
+    "question_text": "What is the capital of Nigeria?",
+    "options": ["A. Lagos", "B. Abuja", "C. Kano", "D. Port Harcourt"],
+    "correct_answer": "B",
+    "type": "MCQ",
+    "year": "2020",
+    "explanation": "Abuja became the capital of Nigeria in 1991, replacing Lagos."
+  },
+  {
+    "question_number": 2,
+    "image_url": "https://example.com/mammalian-ear-diagram.png",
+    "instruction": "The diagram above is an illustration of some parts of a mammalian ear. Study it and answer this question.",
+    "question_text": "Which part is responsible for balance?",
+    "options": ["A. I", "B. II", "C. III", "D. IV"],
+    "correct_answer": "C",
+    "type": "MCQ",
+    "year": "2020",
+    "explanation": "The semicircular canals (part III) are responsible for maintaining balance and spatial orientation."
+  },
+  {
+    "question_number": 3,
+    "image_url": "https://example.com/plant-cell-diagram.png",
+    "instruction": "Study the diagram of a plant cell above carefully.",
+    "question_text": "What is the function of the structure labeled X?",
+    "options": ["A. Photosynthesis", "B. Respiration", "C. Protein synthesis", "D. Cell division"],
+    "correct_answer": "A",
+    "type": "MCQ",
+    "year": "2020",
+    "explanation": "The chloroplast (labeled X) is responsible for photosynthesis in plant cells."
+  },
+  {
+    "question_number": 4,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes, steam power, and mechanization led to unprecedented economic growth.",
+    "question_text": "When did the Industrial Revolution begin?",
+    "options": ["A. Early 17th century", "B. Late 18th century", "C. Early 19th century", "D. Late 19th century"],
+    "correct_answer": "B",
+    "type": "MCQ",
+    "year": "2020"
+  },
+  {
+    "question_number": 5,
+    "passage": "The Industrial Revolution began in Britain in the late 18th century. It marked a major turning point in history, transforming economies from agrarian to industrial. New manufacturing processes, steam power, and mechanization led to unprecedented economic growth.",
+    "question_text": "What type of economy existed before the Industrial Revolution?",
+    "options": ["A. Industrial", "B. Agrarian", "C. Service-based", "D. Digital"],
+    "correct_answer": "B",
+    "type": "MCQ",
+    "year": "2020"
+  },
+  {
+    "question_number": 6,
+    "question_text": "Define photosynthesis and explain its importance to life on Earth.",
+    "correct_answer": "Photosynthesis is the process by which plants convert light energy into chemical energy stored in glucose. It is important because it produces oxygen for respiration and forms the base of most food chains.",
+    "type": "Theory",
+    "year": "2020"
+  },
+  {
+    "question_number": 7,
+    "question_text": "Answer the following questions about the water cycle:",
+    "sub_questions": [
+      {
+        "label": "a",
+        "text": "What is evaporation?",
+        "image_url": null
+      },
+      {
+        "label": "b",
+        "text": "What is condensation?",
+        "image_url": null
+      },
+      {
+        "label": "c",
+        "text": "Explain the role of precipitation in the water cycle.",
+        "image_url": null
+      }
+    ],
+    "correct_answer": "See model answers in explanation",
+    "type": "Theory",
+    "year": "2020",
+    "explanation": "a) Evaporation is the process of water changing from liquid to gas. b) Condensation is the process of water vapor changing to liquid. c) Precipitation returns water from the atmosphere to Earth's surface."
+  },
+  {
+    "question_number": 8,
+    "image_url": "https://example.com/chemical-equation.png",
+    "instruction": "The equation above shows a chemical reaction. Use it to answer the question below.",
+    "question_text": "Balance the chemical equation and identify the products.",
+    "correct_answer": "2H2 + O2 → 2H2O. The product is water (H2O).",
+    "type": "Theory",
+    "year": "2020"
+  }
+]

@@ -1,0 +1,89 @@
+[
+  {
+    "question_number": 1,
+    "instruction": "The experimental setup shown above was used to investigate photosynthesis.",
+    "passage": "In this experiment, a plant was placed in a sealed container with a light source. The amount of oxygen produced was measured over time.",
+    "questions": [
+      {
+        "part": "a",
+        "text": "What is the purpose of this experiment?"
+      },
+      {
+        "part": "b",
+        "text": "Why is oxygen produced during photosynthesis?"
+      },
+      {
+        "part": "c",
+        "text": "How would the results differ if the plant was placed in darkness?"
+      }
+    ],
+    "type": "Theory",
+    "year": "2020"
+  },
+  {
+    "question_number": 2,
+    "instruction": "Study the chemical equation below carefully.",
+    "passage": "2H₂ + O₂ → 2H₂O (This reaction occurs when hydrogen burns in oxygen)",
+    "questions": [
+      {
+        "part": "a",
+        "text": "Balance the chemical equation and identify the products."
+      },
+      {
+        "part": "b",
+        "text": "What type of reaction is this?"
+      },
+      {
+        "part": "c",
+        "text": "Calculate the mass of water produced if 4g of hydrogen reacts with oxygen."
+      },
+      {
+        "part": "d",
+        "text": "Explain why this reaction is exothermic."
+      }
+    ],
+    "type": "Theory",
+    "year": "2020"
+  },
+  {
+    "question_number": 3,
+    "passage": "The human circulatory system consists of the heart, blood vessels, and blood. The heart pumps blood through arteries to all parts of the body.",
+    "questions": [
+      {
+        "part": "a",
+        "text": "Describe the structure of the heart."
+      },
+      {
+        "part": "b",
+        "text": "Explain the difference between arteries and veins."
+      },
+      {
+        "part": "c",
+        "text": "What is the function of red blood cells?"
+      }
+    ],
+    "type": "Theory",
+    "year": "2020"
+  },
+  {
+    "question_number": 4,
+    "instruction": "The table below shows the results of an experiment on enzyme activity at different temperatures.",
+    "passage": "Temperature (°C) | Enzyme Activity (%) | 10 | 20 | 20 | 45 | 30 | 80 | 40 | 95 | 50 | 90 | 60 | 40 | 70 | 10",
+    "questions": [
+      {
+        "part": "a",
+        "text": "At what temperature is enzyme activity highest?"
+      },
+      {
+        "part": "b",
+        "text": "Explain why enzyme activity decreases at very high temperatures."
+      },
+      {
+        "part": "c",
+        "text": "What is the optimal temperature for this enzyme?"
+      }
+    ],
+    "type": "Theory",
+    "year": "2020"
+  }
+]
