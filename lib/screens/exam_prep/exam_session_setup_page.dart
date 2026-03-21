@@ -388,15 +388,6 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
           colorScheme: colorScheme,
           isDark: isDark,
         ),
-        const SizedBox(height: 10),
-        _buildModeOption(
-          title: 'Exam Simulation',
-          subtitle: 'Timed session with results at the end',
-          icon: Icons.timer,
-          value: 'Exam',
-          colorScheme: colorScheme,
-          isDark: isDark,
-        ),
       ],
     );
   }

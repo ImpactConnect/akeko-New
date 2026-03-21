@@ -160,7 +160,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
             const Text('Paste JSON array of questions here.'),
             const SizedBox(height: 8),
             const Text(
-              'Required fields: question_text, options (for MCQ), correct_answer',
+              'Required fields: question_text, options (for MCQ)',
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 8),
@@ -204,11 +204,6 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
                         (item['options'] as List).length < 2) {
                       errors.add('Question ${i + 1}: MCQ must have at least 2 options');
                     }
-                  }
-                  
-                  if (item['correct_answer'] == null || 
-                      item['correct_answer'].toString().trim().isEmpty) {
-                    errors.add('Question ${i + 1}: Missing correct_answer');
                   }
                 }
                 
@@ -672,7 +667,6 @@ class _QuestionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final questionText = data['question_text'] ?? 'No question text';
     final options = (data['options'] as List<dynamic>?)?.cast<String>() ?? [];
-    final correctAnswer = data['correct_answer'] ?? '';
     final year = data['year']?.toString() ?? 'Unknown';
     final topic = data['topic'] ?? '';
     final type = data['type'] ?? 'MCQ';
@@ -721,24 +715,18 @@ class _QuestionCard extends StatelessWidget {
             const SizedBox(height: 12),
             if (type == 'MCQ')
               ...options.asMap().entries.map((entry) {
-                final isCorrect = entry.value.startsWith(correctAnswer);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: Text(
                     entry.value,
-                    style: TextStyle(
-                      color: isCorrect ? Colors.green : Colors.black87,
-                      fontWeight: isCorrect
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
+                    style: const TextStyle(color: Colors.black87),
                   ),
                 );
               })
             else
-              Text(
-                "Theory/Open Answer (Correct: $correctAnswer)",
-                style: const TextStyle(
+              const Text(
+                "Theory/Open Answer",
+                style: TextStyle(
                   fontStyle: FontStyle.italic,
                   color: Colors.grey,
                 ),
@@ -779,14 +767,12 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
   late TextEditingController _optionBController;
   late TextEditingController _optionCController;
   late TextEditingController _optionDController;
-  late TextEditingController _explanationController;
   late TextEditingController _yearController;
   late TextEditingController _questionNumberController;
   late TextEditingController _imageUrlController;
 
   List<Map<String, dynamic>> _subQuestions = []; // New
 
-  String _correctAnswer = 'A';
   String _questionType = 'MCQ';
   String? _mediaUrl;
   Uint8List? _newImageBytes;
@@ -830,13 +816,9 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
       text: options.length > 3 ? options[3] : '',
     );
 
-    _explanationController = TextEditingController(
-      text: widget.data['explanation'],
-    );
     _yearController = TextEditingController(
       text: widget.data['year']?.toString() ?? widget.defaultYear ?? '',
     );
-    _correctAnswer = widget.data['correct_answer'] ?? 'A';
     _questionType = widget.data['type'] ?? widget.defaultType ?? 'MCQ';
     _mediaUrl = widget.data['media_url'];
     // Initialize controller if URL exists
@@ -855,7 +837,6 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
     _optionBController.dispose();
     _optionCController.dispose();
     _optionDController.dispose();
-    _explanationController.dispose();
     _yearController.dispose();
     _questionNumberController.dispose();
     _imageUrlController.dispose();
@@ -973,8 +954,6 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                 _optionDController.text,
               ]
             : [], // Empty options for Theory
-        'correct_answer': _correctAnswer,
-        'explanation': _explanationController.text,
         'year': _yearController.text.trim().isNotEmpty
             ? _yearController.text.trim()
             : "Unknown",
@@ -1260,19 +1239,6 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Correct Answer (MCQ)',
-                          border: OutlineInputBorder(),
-                        ),
-                        value: _correctAnswer,
-                        items: ['A', 'B', 'C', 'D']
-                            .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)),
-                            )
-                            .toList(),
-                        onChanged: (v) => setState(() => _correctAnswer = v!),
-                      ),
                     ] else ...[
                       // THEORY SUB-QUESTIONS
                       Row(
@@ -1368,14 +1334,6 @@ class _EditQuestionDialogState extends State<_EditQuestionDialog> {
                     ],
 
                     const SizedBox(height: 16),
-                    TextField(
-                      controller: _explanationController,
-                      decoration: const InputDecoration(
-                        labelText: 'Explanation / Model Answer',
-                        border: OutlineInputBorder(),
-                      ),
-                      maxLines: 3,
-                    ),
                   ],
                 ),
               ),

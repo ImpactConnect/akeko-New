@@ -1,0 +1,101 @@
+# Implementation Plan
+
+- [ ] 1. Write bug condition exploration tests
+  - **Property 1: Bug Condition** - Exam Session Status, Answer Review, and Score Calculation Bugs
+  - **CRITICAL**: These tests MUST FAIL on unfixed code - failure confirms the bugs exist
+  - **DO NOT attempt to fix the tests or the code when they fail**
+  - **NOTE**: These tests encode the expected behavior - they will validate the fixes when they pass after implementation
+  - **GOAL**: Surface counterexamples that demonstrate the three bugs exist
+  - **Scoped PBT Approach**: Scope properties to concrete failing cases to ensure reproducibility
+  - Test Bug 1: Complete 5 questions in exam mode, click "Finish" with timer remaining, verify session status shows "in_progress" (bug condition from design)
+  - Test Bug 2: Complete exam session with AI feedback, view summary page, verify "Detailed Answer Review" section is hidden (bug condition from design)
+  - Test Bug 3: Select correct answers in exam mode (e.g., student_answer="A", correct_option="A"), complete session, verify score shows 0/5 (bug condition from design)
+  - The test assertions should match the Expected Behavior Properties from design (status="completed", review visible, accurate score)
+  - Run tests on UNFIXED code
+  - **EXPECTED OUTCOME**: Tests FAIL (this is correct - it proves the bugs exist)
+  - Document counterexamples found to understand root causes (cache issue, conditional UI logic, missing isCorrect flag)
+  - Mark task complete when tests are written, run, and failures are documented
+  - _Requirements: 1.1, 1.2, 1.3_
+
+- [ ] 2. Write preservation property tests (BEFORE implementing fixes)
+  - **Property 2: Preservation** - Timer-Based Completion, Practice Mode, and Navigation
+  - **IMPORTANT**: Follow observation-first methodology
+  - Observe behavior on UNFIXED code for non-buggy inputs (timer expiration, practice mode, navigation)
+  - Observe: Timer-based exam completion marks session as "completed" correctly on unfixed code
+  - Observe: Practice mode summary displays "Detailed Answer Review" section correctly on unfixed code
+  - Observe: Practice mode score calculation works correctly on unfixed code
+  - Observe: Question navigation and progress saving work correctly on unfixed code
+  - Write property-based tests capturing observed behavior patterns from Preservation Requirements
+  - Test: For all exam sessions completed by timer expiration, status is marked correctly
+  - Test: For all practice mode sessions, summary displays answer review section when AI feedback exists
+  - Test: For all practice mode sessions, score calculation counts correct answers accurately
+  - Test: For all incomplete sessions, navigation preserves progress and allows resumption
+  - Property-based testing generates many test cases for stronger guarantees
+  - Run tests on UNFIXED code
+  - **EXPECTED OUTCOME**: Tests PASS (this confirms baseline behavior to preserve)
+  - Mark task complete when tests are written, run, and passing on unfixed code
+  - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5_
+
+- [ ] 3. Fix exam simulation bugs
+
+  - [ ] 3.1 Fix session status caching issue
+    - Modify `completeSession` method in `lib/services/exam_prep_service.dart`
+    - Add explicit cache update after Firestore status update to ensure consistency
+    - Ensure atomic update completes before method returns (verify await chain)
+    - Add cache invalidation or refresh logic to prevent stale data in recent sessions list
+    - _Bug_Condition: isBugCondition1(input) where input.action='click_finish_button' AND input.mode='exam' AND input.timerRemaining>0_
+    - _Expected_Behavior: sessionStatusInList(input.sessionId) == 'completed' from design_
+    - _Preservation: Timer-based completion behavior unchanged (Preservation Requirements 3.1)_
+    - _Requirements: 1.1, 2.1, 3.1_
+
+  - [ ] 3.2 Enable answer review in exam mode
+    - Modify `build` method in `lib/screens/exam_prep/exam_summary_page.dart` (around line 1095)
+    - Remove any conditional logic that gates "Detailed Answer Review" section based on isExamMode
+    - Ensure condition only checks: `if (_answers.any((a) => a['ai_feedback'] != null))`
+    - Remove any `&& !isExamMode` or similar conditions that hide the section
+    - _Bug_Condition: isBugCondition2(input) where input.mode='exam' AND input.sessionCompleted=true AND ai_feedback exists_
+    - _Expected_Behavior: detailedReviewSectionVisible() == true from design_
+    - _Preservation: Practice mode summary display unchanged (Preservation Requirements 3.2)_
+    - _Requirements: 1.2, 2.2, 3.2_
+
+  - [ ] 3.3 Fix score calculation by setting isCorrect flags
+    - Modify answer submission logic in `lib/screens/exam_prep/exam_question_page.dart` (around line 1261)
+    - When recording answers in exam mode, explicitly set `isCorrect` flag by comparing student answer to correct option
+    - Add logic: `answer['isCorrect'] = (studentAnswer.toLowerCase().trim() == correctOption.toLowerCase().trim())`
+    - Ensure consistent field naming: use `student_answer` for user responses, `correct_option` for correct answers
+    - Apply same changes to `lib/screens/exam_prep/note_question_page.dart` (around line 708)
+    - Normalize field names across all answer objects for consistency
+    - _Bug_Condition: isBugCondition3(input) where input.student_answer==input.correct_option AND input.isCorrect!=true_
+    - _Expected_Behavior: result.score > 0 AND result.isCorrect == true from design_
+    - _Preservation: Practice mode score calculation unchanged (Preservation Requirements 3.3)_
+    - _Requirements: 1.3, 2.3, 3.3_
+
+  - [ ] 3.4 Verify bug condition exploration tests now pass
+    - **Property 1: Expected Behavior** - Exam Session Status, Answer Review, and Score Calculation Fixed
+    - **IMPORTANT**: Re-run the SAME tests from task 1 - do NOT write new tests
+    - The tests from task 1 encode the expected behavior
+    - When these tests pass, it confirms the expected behavior is satisfied
+    - Run bug condition exploration tests from step 1
+    - Verify Bug 1 fix: Session status shows "completed" after manual finish
+    - Verify Bug 2 fix: "Detailed Answer Review" section displays in exam mode summaries
+    - Verify Bug 3 fix: Score accurately reflects correct answers (e.g., 5/5 when all correct)
+    - **EXPECTED OUTCOME**: Tests PASS (confirms bugs are fixed)
+    - _Requirements: 2.1, 2.2, 2.3_
+
+  - [ ] 3.5 Verify preservation tests still pass
+    - **Property 2: Preservation** - Timer-Based Completion, Practice Mode, and Navigation Preserved
+    - **IMPORTANT**: Re-run the SAME tests from task 2 - do NOT write new tests
+    - Run preservation property tests from step 2
+    - Verify timer-based completion still works correctly
+    - Verify practice mode summary, score, and answer review unchanged
+    - Verify navigation and progress saving unchanged
+    - Verify recent sessions list for practice mode unchanged
+    - **EXPECTED OUTCOME**: Tests PASS (confirms no regressions)
+    - Confirm all tests still pass after fixes (no regressions)
+
+- [ ] 4. Checkpoint - Ensure all tests pass
+  - Run all bug condition tests and verify they pass (session status, answer review, score calculation)
+  - Run all preservation tests and verify they pass (timer completion, practice mode, navigation)
+  - Test full exam flow: start session → answer questions → click finish → verify status in recent sessions list
+  - Test full summary flow: complete exam → view summary → verify answer review displays → verify score is accurate
+  - Ensure all tests pass, ask the user if questions arise

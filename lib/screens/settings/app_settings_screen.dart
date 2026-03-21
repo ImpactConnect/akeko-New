@@ -949,10 +949,10 @@ Your personal AI learning companion:
                       content: '''
 Ace your exams with smart practice:
 
-**Practice Modes:**
-• **Exam Practice:** Practice with immediate feedback and explanations
-• **Exam Simulation:** Timed full-length exams to build speed and confidence
+**Practice Mode:**
+• **Instant Feedback:** Get immediate AI-powered feedback and explanations after each question
 • **Question Types:** Support for both Multi-Choice Questions (MCQ) and Theory
+• **Adaptive Learning:** AI identifies your weak areas and suggests targeted practice
 
 **Assessment & Analytics:**
 • **AI Assessment:** Get a detailed analysis of your performance after every session
