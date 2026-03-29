@@ -8,7 +8,16 @@ import '../../services/exam_prep_service.dart';
 import 'manage_passages_view.dart';
 
 class ManageQuestionsView extends StatefulWidget {
-  const ManageQuestionsView({super.key});
+  final String? examType;
+  final String? subject;
+  final String? year;
+
+  const ManageQuestionsView({
+    super.key,
+    this.examType,
+    this.subject,
+    this.year,
+  });
 
   @override
   State<ManageQuestionsView> createState() => _ManageQuestionsViewState();
@@ -36,7 +45,33 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
   @override
   void initState() {
     super.initState();
-    _fetchExamTypes();
+    
+    // If parameters are provided, pre-select them
+    if (widget.examType != null) {
+      _selectedExamType = widget.examType;
+      _selectedSubject = widget.subject;
+      // Don't set _selectedYear yet - wait for _years list to load
+      
+      // Load exam types first, then subjects and years
+      _fetchExamTypes().then((_) {
+        if (widget.examType != null && widget.subject != null) {
+          _fetchSubjects(widget.examType!).then((_) {
+            if (widget.subject != null) {
+              _fetchYears(widget.examType!, widget.subject!).then((_) {
+                // Now set the year after the list is loaded
+                if (widget.year != null && mounted) {
+                  setState(() {
+                    _selectedYear = widget.year;
+                  });
+                }
+              });
+            }
+          });
+        }
+      });
+    } else {
+      _fetchExamTypes();
+    }
   }
 
   Future<void> _fetchExamTypes() async {
@@ -60,9 +95,12 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
     setState(() {
       _loadingSubjects = true;
       _subjects = [];
-      _selectedSubject = null;
+      // Don't reset selected subject if it was pre-selected from widget
+      if (widget.subject == null) {
+        _selectedSubject = null;
+      }
       _years = [];
-      _selectedYear = null;
+      _selectedYear = null; // Always reset year when subjects change
     });
 
     try {
@@ -85,7 +123,7 @@ class _ManageQuestionsViewState extends State<ManageQuestionsView> {
     setState(() {
       _loadingYears = true;
       _years = [];
-      _selectedYear = null;
+      _selectedYear = null; // Always reset while loading
     });
 
     try {

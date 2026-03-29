@@ -2129,6 +2129,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                           questionText,
                           detectedTopic ?? widget.subject,
                           opts,
+                          imageUrl: (current['imageUrl'] as String?) ??
+                              (current['image_url'] as String?) ??
+                              (current['mediaUrl'] as String?) ??
+                              (current['media_url'] as String?),
                         );
                       },
                 icon: const Icon(Icons.rocket_launch, size: 18),
@@ -2145,8 +2149,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   Future<void> _navigateToTutor(
     String questionText,
     String topic,
-    List<String> opts,
-  ) async {
+    List<String> opts, {
+    String? imageUrl,
+  }) async {
     // Save progress before leaving
     await _saveProgress(index);
 
@@ -2186,6 +2191,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         'source': 'exam_practice',
         'source_question': questionText,
         'source_options': opts,
+        if (imageUrl != null && imageUrl.isNotEmpty) 'source_image_url': imageUrl,
         'source_session_id': widget.sessionId,
         'source_question_index': index,
         'created_at': FieldValue.serverTimestamp(),

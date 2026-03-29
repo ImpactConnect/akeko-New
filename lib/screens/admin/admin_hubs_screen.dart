@@ -3,6 +3,7 @@ import '../../models/community_hub_model.dart';
 import '../../services/community_service.dart';
 import 'admin_hub_members_screen.dart';
 import '../community/hub_detail_screen.dart';
+import 'admin_posts_management_view.dart';
 
 class AdminHubsScreen extends StatefulWidget {
   const AdminHubsScreen({super.key});
@@ -11,15 +12,23 @@ class AdminHubsScreen extends StatefulWidget {
   State<AdminHubsScreen> createState() => _AdminHubsScreenState();
 }
 
-class _AdminHubsScreenState extends State<AdminHubsScreen> {
+class _AdminHubsScreenState extends State<AdminHubsScreen> with SingleTickerProviderStateMixin {
   final CommunityService _communityService = CommunityService();
   bool _isLoading = true;
   List<CommunityHub> _hubs = [];
+  late TabController _tabController;
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this);
     _loadHubs();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadHubs() async {
@@ -188,75 +197,98 @@ class _AdminHubsScreenState extends State<AdminHubsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Community Management'),
+        automaticallyImplyLeading: false,
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: 'Hubs', icon: Icon(Icons.group_work)),
+            Tab(text: 'Posts', icon: Icon(Icons.article)),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildHubsTab(),
+          _buildPostsTab(),
+        ],
+      ),
+      floatingActionButton: _tabController.index == 0
+          ? FloatingActionButton(
+              onPressed: () => _showHubDialog(),
+              child: const Icon(Icons.add),
+            )
+          : null,
+    );
+  }
+
+  Widget _buildHubsTab() {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Community Hubs Management'),
-        automaticallyImplyLeading: false,
-      ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: _hubs.length,
-        itemBuilder: (context, index) {
-          final hub = _hubs[index];
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: ListTile(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => HubDetailScreen(hub: hub)),
-                );
-              },
-              leading: CircleAvatar(
-                backgroundImage: NetworkImage(hub.iconUrl),
-                onBackgroundImageError: (_, __) => const Icon(Icons.error),
-              ),
-              title: Text(
-                hub.name,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                '${hub.memberCount} members • ${hub.topics.length} topics',
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.people, color: Colors.blue),
-                    tooltip: 'Manage Members',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AdminHubMembersScreen(hub: hub),
-                        ),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit, color: Colors.orange),
-                    tooltip: 'Edit',
-                    onPressed: () => _showHubDialog(hub),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete, color: Colors.red),
-                    tooltip: 'Delete',
-                    onPressed: () => _deleteHub(hub),
-                  ),
-                ],
-              ),
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _hubs.length,
+      itemBuilder: (context, index) {
+        final hub = _hubs[index];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => HubDetailScreen(hub: hub)),
+              );
+            },
+            leading: CircleAvatar(
+              backgroundImage: NetworkImage(hub.iconUrl),
+              onBackgroundImageError: (_, __) => const Icon(Icons.error),
             ),
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showHubDialog(),
-        child: const Icon(Icons.add),
-      ),
+            title: Text(
+              hub.name,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              '${hub.memberCount} members • ${hub.topics.length} topics',
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.people, color: Colors.blue),
+                  tooltip: 'Manage Members',
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminHubMembersScreen(hub: hub),
+                      ),
+                    );
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit, color: Colors.orange),
+                  tooltip: 'Edit',
+                  onPressed: () => _showHubDialog(hub),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete, color: Colors.red),
+                  tooltip: 'Delete',
+                  onPressed: () => _deleteHub(hub),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
+  }
+
+  Widget _buildPostsTab() {
+    return const AdminPostsManagementView();
   }
 }

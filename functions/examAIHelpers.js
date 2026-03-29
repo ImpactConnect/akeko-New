@@ -203,6 +203,11 @@ exports.examEvaluate = onCall(
         // If there's an image, add instruction to consider it
         if (imageUrl) {
             userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image when evaluating the answer.`;
+            
+            // If no correct answer is provided, instruct AI to determine correctness from the image
+            if (!correctAnswer) {
+                userPrompt += `\n\nSince no correct answer is provided, you must determine the correct answer by analyzing the diagram/image and the question. Then evaluate if the student's answer is correct based on your analysis. Start your response with either "CORRECT:" or "INCORRECT:" followed by your explanation.`;
+            }
         }
 
         console.log("[examEvaluate] systemPrompt:", systemPrompt);
@@ -238,6 +243,19 @@ exports.examEvaluate = onCall(
             const responseText = completion.choices[0]?.message?.content || "";
             console.log("[examEvaluate] Raw AI Response:", responseText);
 
+            // If no correct answer was provided, extract correctness from AI response
+            let aiDeterminedCorrectness = null;
+            if (!correctAnswer && imageUrl) {
+                const responseUpper = responseText.toUpperCase();
+                // IMPORTANT: Check for INCORRECT first (before CORRECT) since "INCORRECT" contains "CORRECT"
+                if (responseUpper.startsWith("INCORRECT:") || responseUpper.includes("INCORRECT:")) {
+                    aiDeterminedCorrectness = false;
+                } else if (responseUpper.startsWith("CORRECT:") || responseUpper.includes("CORRECT:")) {
+                    aiDeterminedCorrectness = true;
+                }
+                console.log("[examEvaluate] AI determined correctness from image:", aiDeterminedCorrectness);
+            }
+
             // Try to parse JSON response
             let parsed = null;
             try {
@@ -252,7 +270,7 @@ exports.examEvaluate = onCall(
 
             if (parsed) {
                 // Use parsed JSON for structured response
-                const aiIsCorrect = parsed.is_correct ?? parsed.isCorrect ?? null;
+                const aiIsCorrect = parsed.is_correct ?? parsed.isCorrect ?? aiDeterminedCorrectness;
                 return {
                     isCorrect: isCorrect ?? aiIsCorrect,
                     feedback: parsed.feedback || parsed.explanation || responseText,
@@ -260,9 +278,9 @@ exports.examEvaluate = onCall(
                 };
             }
 
-            // Fallback: Use text response and known isCorrect
+            // Fallback: Use text response and determined correctness
             return {
-                isCorrect: isCorrect,
+                isCorrect: isCorrect ?? aiDeterminedCorrectness,
                 feedback: responseText,
                 explanation: responseText,
             };

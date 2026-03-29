@@ -26,8 +26,8 @@ service cloud.firestore {
       // Authors can create their own posts
       allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid;
 
-      // Authors can fully update/delete their own posts
-      allow update, delete: if isPostOwner(resource.data);
+      // Authors OR ADMINS can fully update/delete posts
+      allow update, delete: if isPostOwner(resource.data) || isAdmin();
 
       // Non-owners can update engagement-only fields (likes, comments count, reposts, poll votes)
       allow update: if isSignedIn() &&

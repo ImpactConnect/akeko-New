@@ -5,6 +5,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import '../../services/exam_prep_service.dart';
 import 'manage_questions_view.dart';
 import 'cleanup_orphaned_questions.dart';
+import 'subject_years_view.dart';
 
 class ExamPrepDashboard extends StatefulWidget {
   const ExamPrepDashboard({super.key});
@@ -363,6 +364,17 @@ class _ManageSubjectsViewState extends State<ManageSubjectsView> {
                                 return ListTile(
                                   leading: const Icon(Icons.menu_book),
                                   title: Text(subject),
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => SubjectYearsView(
+                                          examType: _selectedExamType!,
+                                          subject: subject,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                   trailing: IconButton(
                                     icon: const Icon(
                                       Icons.delete_outline,

@@ -34,17 +34,79 @@ class _CreditsManagementViewState extends State<CreditsManagementView> with Sing
   }
 
   Future<void> _loadPlans() async {
-    final snapshot = await _db.collection('credit_plans').orderBy('price').get();
-    setState(() {
-      _plans = snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList();
-    });
+    try {
+      debugPrint('[CreditsManagement] Loading credit plans...');
+      final snapshot = await _db.collection('credit_plans').orderBy('price').get();
+      debugPrint('[CreditsManagement] Loaded ${snapshot.docs.length} plans');
+      
+      if (mounted) {
+        setState(() {
+          _plans = snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList();
+        });
+      }
+    } catch (e) {
+      debugPrint('[CreditsManagement] Error loading plans: $e');
+      // Try without orderBy if index doesn't exist
+      try {
+        final snapshot = await _db.collection('credit_plans').get();
+        debugPrint('[CreditsManagement] Loaded ${snapshot.docs.length} plans (no ordering)');
+        
+        if (mounted) {
+          setState(() {
+            _plans = snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList();
+            // Sort in memory by price
+            _plans.sort((a, b) => (a['price'] ?? 0).compareTo(b['price'] ?? 0));
+          });
+        }
+      } catch (e2) {
+        debugPrint('[CreditsManagement] Error loading plans (fallback): $e2');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error loading plans: $e2'), backgroundColor: Colors.red),
+          );
+        }
+      }
+    }
   }
 
   Future<void> _loadCodes() async {
-    final snapshot = await _db.collection('sponsor_codes').orderBy('created_at', descending: true).limit(50).get();
-    setState(() {
-      _codes = snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList();
-    });
+    try {
+      debugPrint('[CreditsManagement] Loading sponsor codes...');
+      final snapshot = await _db.collection('sponsor_codes').orderBy('created_at', descending: true).limit(50).get();
+      debugPrint('[CreditsManagement] Loaded ${snapshot.docs.length} codes');
+      
+      if (mounted) {
+        setState(() {
+          _codes = snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList();
+        });
+      }
+    } catch (e) {
+      debugPrint('[CreditsManagement] Error loading codes: $e');
+      // Try without orderBy if index doesn't exist
+      try {
+        final snapshot = await _db.collection('sponsor_codes').limit(50).get();
+        debugPrint('[CreditsManagement] Loaded ${snapshot.docs.length} codes (no ordering)');
+        
+        if (mounted) {
+          setState(() {
+            _codes = snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList();
+            // Sort in memory by created_at if available
+            _codes.sort((a, b) {
+              final aTime = (a['created_at'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+              final bTime = (b['created_at'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+              return bTime.compareTo(aTime); // Descending
+            });
+          });
+        }
+      } catch (e2) {
+        debugPrint('[CreditsManagement] Error loading codes (fallback): $e2');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error loading codes: $e2'), backgroundColor: Colors.red),
+          );
+        }
+      }
+    }
   }
 
   void _showPlanDialog([Map<String, dynamic>? plan]) {

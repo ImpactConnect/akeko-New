@@ -32,6 +32,12 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+        // Exclude permissions from merged manifest
+        resources {
+            excludes += setOf(
+                "**/AndroidManifest.xml"
+            )
+        }
     }
 
     kotlinOptions {
@@ -47,6 +53,13 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        
+        // Explicitly remove storage permissions from all dependencies
+        manifestPlaceholders["excludeReadExternalStorage"] = "true"
+        manifestPlaceholders["excludeWriteExternalStorage"] = "true"
+        manifestPlaceholders["excludeReadMediaImages"] = "true"
+        manifestPlaceholders["excludeReadMediaVideo"] = "true"
+        manifestPlaceholders["excludeReadMediaAudio"] = "true"
     }
 
     flavorDimensions += "app"
@@ -90,15 +103,20 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Fix for "failed to strip debug symbols" error
-            // Using NONE as SYMBOL_TABLE failed previously, but we're trying SYMBOL_TABLE again with local NDK
-            ndk {
-                debugSymbolLevel = "SYMBOL_TABLE"
-            }
         }
         debug {
             // Debug build type uses debug signing
             isMinifyEnabled = false
+        }
+    }
+    
+    // Configure manifest merger to remove storage permissions
+    packagingOptions {
+        resources {
+            // Exclude manifest files from dependencies that declare storage permissions
+            pickFirsts += setOf(
+                "AndroidManifest.xml"
+            )
         }
     }
 }

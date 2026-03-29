@@ -100,6 +100,7 @@ exports.generateTutorResponse = functions.https.onRequest({
     const sessionSource = (session.source || '').toString();
     const sourceQuestion = (session.source_question || '').toString();
     const sourceOptions = session.source_options || [];
+    const sourceImageUrl = (session.source_image_url || '').toString();
 
     if (currentStage === 'init' && (sessionSource === 'exam_practice' || sessionSource === 'notes_practice') && sourceQuestion) {
       // SPECIAL HANDLING: Exam Practice Question Teaching
@@ -121,6 +122,7 @@ exports.generateTutorResponse = functions.https.onRequest({
           sessionId,
           topic: tpc,
           questionLength: sourceQuestion.length,
+          hasImage: !!sourceImageUrl,
           timestamp: new Date().toISOString(),
         });
       } catch (_) { }
@@ -424,10 +426,52 @@ ${finalPrompt}`;
 
       const tLLMStart = Date.now();
       // Enforce strict timeout for LLM call to avoid UI spinner ending without a message
-      llmText = await Promise.race([
-        callLLMProvider(modelCfg, messagesForLLM),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('LLM call timeout after 55000ms')), 55000)),
-      ]);
+      
+      // VISION SUPPORT: If teaching exam practice question with image, use vision-capable format
+      if (promptId === 'tutor_question_teach_prompt' && sourceImageUrl) {
+        console.log(`[TutorFn] Using vision model for exam practice question with image`);
+        
+        // Use OpenAI for vision (Gemini vision support can be added later)
+        const { OpenAI } = require('openai');
+        const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+        
+        const visionMessages = [
+          { role: 'system', content: 'You are a friendly and expert tutor helping students understand exam questions.' },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: finalPrompt },
+              { type: 'image_url', image_url: { url: sourceImageUrl, detail: 'high' } }
+            ]
+          }
+        ];
+        
+        const completion = await openai.chat.completions.create({
+          model: 'gpt-4o',
+          messages: visionMessages,
+          max_tokens: 1000,
+          temperature: 0.7,
+        });
+        
+        llmText = completion.choices[0]?.message?.content || '';
+        
+        try {
+          await admin.firestore().collection('ai_logs').add({
+            function: 'generateTutorResponse',
+            step: 'vision_model_used',
+            model: 'gpt-4o',
+            imageUrl: sourceImageUrl.substring(0, 50),
+            timestamp: new Date().toISOString(),
+          });
+        } catch (_) { }
+      } else {
+        // Normal text-only LLM call
+        llmText = await Promise.race([
+          callLLMProvider(modelCfg, messagesForLLM),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('LLM call timeout after 55000ms')), 55000)),
+        ]);
+      }
+      
       const tLLMDur = Date.now() - tLLMStart;
       try {
         await admin.firestore().collection('ai_logs').add({
