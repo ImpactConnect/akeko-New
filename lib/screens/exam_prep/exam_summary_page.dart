@@ -60,6 +60,11 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
         _questionType?.toUpperCase() == 'THEORY';
   }
 
+  /// Check if this exam session has any answers pending AI evaluation (null isCorrect)
+  bool get _hasPendingEvaluation {
+    return _answers.any((a) => a['isCorrect'] == null && a['student_answer'] != null);
+  }
+
   Future<void> _evaluateBatchAnswers() async {
     if (_evaluating || _answers.isEmpty) return;
     setState(() => _evaluating = true);
@@ -132,51 +137,61 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
         }
       }
 
-      // Fallback: Old per-answer evaluation logic (for MCQ or non-standard)
+      // Evaluate MCQ exam-mode answers and any unevaluated answers
+      // Exam-mode MCQ answers arrive with isCorrect == null (pending batch evaluation)
       int gradedCount = 0;
       for (int i = 0; i < _answers.length; i++) {
         final ans = _answers[i];
 
+        // Skip if already evaluated with AI feedback
         if (ans['isCorrect'] != null && ans['ai_feedback'] != null) continue;
-        if (ans['isCorrect'] == true) continue;
+        // Skip if already marked correct without AI (shouldn't happen, but safety check)
+        if (ans['isCorrect'] == true && ans['ai_feedback'] != null) continue;
 
-        if (ans['ai_feedback'] == null) {
-          final qText = ans['question']?.toString() ?? '';
-          final sAnswer = ans['student_answer']?.toString() ?? '';
-          if (qText.isEmpty || sAnswer.isEmpty) continue;
+        final qText = ans['question']?.toString() ?? '';
+        final sAnswer = ans['student_answer']?.toString() ?? '';
+        if (qText.isEmpty || sAnswer.isEmpty) continue;
 
-          final passage = ans['passage']?.toString();
-          final imageUrl = ans['image_url']?.toString();
-          String contextQ = qText;
-          if (ans['sub_questions'] != null) {
-            final subs = (ans['sub_questions'] as List);
-            final subContext = subs
-                .map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}")
-                .join('\n');
-            contextQ = "$qText\n\nReference Sub-Questions:\n$subContext";
-            if (ans['question_part'] != null) {
-              contextQ = "Focus on Part ${ans['question_part']}\n$contextQ";
-            }
+        final passage = ans['passage']?.toString();
+        final imageUrl = ans['image_url']?.toString();
+        final instructionText = ans['instruction']?.toString() ?? '';
+        // Combine instruction + question for better AI context
+        String contextQ = instructionText.isNotEmpty
+            ? '$instructionText\n\n$qText'
+            : qText;
+
+        // For theory questions, include sub-question context
+        if (ans['sub_questions'] != null) {
+          final subs = (ans['sub_questions'] as List);
+          final subContext = subs
+              .map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}")
+              .join('\n');
+          contextQ = "$contextQ\n\nReference Sub-Questions:\n$subContext";
+          if (ans['question_part'] != null) {
+            contextQ = "Focus on Part ${ans['question_part']}\n$contextQ";
           }
+        }
 
-          final feedback = await _ai.evaluateAnswer(
-            uid: uid,
-            sessionId: sessionId,
-            question: contextQ,
-            options: const [],
-            correctOption: ans['correct_option']?.toString(),
-            studentAnswer: sAnswer,
-            subject: _subject,
-            examType: _examType ?? _mode,
-            passage: passage,
-            imageUrl: imageUrl,
-          );
+        // Pass the real options list for MCQ so the AI can reason through choices
+        final optionsList = (ans['options'] as List<dynamic>?)?.cast<String>() ?? const <String>[];
 
-          if (feedback.isNotEmpty) {
-            _answers[i]['ai_feedback'] = feedback;
-            _answers[i]['isCorrect'] = (feedback['is_correct'] == true);
-            gradedCount++;
-          }
+        final feedback = await _ai.evaluateAnswer(
+          uid: uid,
+          sessionId: sessionId,
+          question: contextQ,
+          options: optionsList,
+          correctOption: ans['correct_option']?.toString(),
+          studentAnswer: sAnswer,
+          subject: _subject,
+          examType: _examType ?? _mode,
+          passage: passage,
+          imageUrl: imageUrl,
+        );
+
+        if (feedback.isNotEmpty) {
+          _answers[i]['ai_feedback'] = feedback;
+          _answers[i]['isCorrect'] = (feedback['is_correct'] == true);
+          gradedCount++;
         }
       }
 
@@ -326,6 +341,11 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     // Auto-trigger evaluation for Standard Theory exams
     if (_isStandardTheory && _theoryEvaluation == null && _answers.isNotEmpty) {
       debugPrint('[Summary] Auto-triggering evaluation for Standard Theory');
+      _evaluateBatchAnswers();
+    }
+    // Auto-trigger batch AI evaluation for Exam mode MCQ answers (deferred from question page)
+    else if (!_isStandardTheory && _hasPendingEvaluation) {
+      debugPrint('[Summary] Auto-triggering batch evaluation for pending MCQ answers (exam mode)');
       _evaluateBatchAnswers();
     }
   }
@@ -1349,7 +1369,8 @@ Return JSON:
     );
 
     String qType = _questionType ?? 'MCQ';
-    const int maxQuestionCount = 20;
+    int getMaxForType(String type) => type == 'MCQ' ? 20 : 10;
+    int maxQuestionCount = getMaxForType(qType);
     final int defaultCount =
         (_questionCount > 0 && _questionCount <= maxQuestionCount)
         ? _questionCount
@@ -1373,6 +1394,17 @@ Return JSON:
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheet) {
+            void updateType(String newType) {
+              setSheet(() {
+                qType = newType;
+                maxQuestionCount = getMaxForType(qType);
+                if (sliderVal > maxQuestionCount) {
+                  sliderVal = maxQuestionCount.toDouble();
+                  textController.text = maxQuestionCount.toString();
+                }
+              });
+            }
+
             return SafeArea(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
@@ -1415,7 +1447,7 @@ Return JSON:
                       groupValue: qType,
                       onChanged: isLoading
                           ? null
-                          : (v) => setSheet(() => qType = v ?? 'MCQ'),
+                          : (v) => updateType(v ?? 'MCQ'),
                     ),
                     RadioListTile<String>(
                       title: const Text('Theory / Open Answer'),
@@ -1423,7 +1455,7 @@ Return JSON:
                       groupValue: qType,
                       onChanged: isLoading
                           ? null
-                          : (v) => setSheet(() => qType = v ?? 'Theory'),
+                          : (v) => updateType(v ?? 'Theory'),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -1445,10 +1477,10 @@ Return JSON:
                               ),
                             ),
                             child: Slider(
-                              value: sliderVal,
+                              value: sliderVal.clamp(1.0, maxQuestionCount.toDouble()),
                               min: 1,
                               max: maxQuestionCount.toDouble(),
-                              divisions: maxQuestionCount - 1,
+                              divisions: (maxQuestionCount > 1 ? maxQuestionCount - 1 : 1),
                               label: sliderVal.round().toString(),
                               onChanged: isLoading
                                   ? null

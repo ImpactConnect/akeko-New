@@ -213,26 +213,36 @@ class _ExamPrepFocusPracticePageState extends State<ExamPrepFocusPracticePage> {
                       title: const Text('Multiple Choice (MCQ)'),
                       value: 'MCQ',
                       groupValue: questionType,
-                      onChanged: (v) =>
-                          setState(() => questionType = v ?? 'MCQ'),
+                      onChanged: (v) {
+                        setState(() {
+                          questionType = v ?? 'MCQ';
+                          final maxCount = questionType == 'MCQ' ? 20 : 10;
+                          if (questionCount > maxCount) questionCount = maxCount;
+                        });
+                      },
                     ),
                     RadioListTile<String>(
                       title: const Text('Theory / Open Answer'),
                       value: 'Theory',
                       groupValue: questionType,
-                      onChanged: (v) =>
-                          setState(() => questionType = v ?? 'MCQ'),
+                      onChanged: (v) {
+                        setState(() {
+                          questionType = v ?? 'Theory';
+                          final maxCount = questionType == 'MCQ' ? 20 : 10;
+                          if (questionCount > maxCount) questionCount = maxCount;
+                        });
+                      },
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Number of questions',
+                      'Number of questions (Max: ${questionType == "MCQ" ? 20 : 10})',
                       style: theme.textTheme.titleSmall,
                     ),
                     Slider(
-                      value: questionCount.toDouble(),
-                      min: 5,
-                      max: 50,
-                      divisions: 9,
+                      value: questionCount.toDouble().clamp(1.0, (questionType == 'MCQ' ? 20 : 10).toDouble()),
+                      min: 1,
+                      max: (questionType == 'MCQ' ? 20 : 10).toDouble(),
+                      divisions: ((questionType == 'MCQ' ? 20 : 10) - 1),
                       label: '$questionCount',
                       onChanged: (v) =>
                           setState(() => questionCount = v.round()),

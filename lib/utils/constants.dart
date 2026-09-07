@@ -19,6 +19,7 @@ class Constants {
       '/processDocumentForStudy';
   static const String processTextForStudyEndpoint = '/processTextForStudy';
   static const String generateTutorTtsEndpoint = '/generateTTS';
+  static const String createVoiceSessionEndpoint = '/createVoiceSession';
   // Translate uses Cloud Run v2 format (full URL)
   static const String translateTextUrl = 'https://translatetext-3l5v3jaqqa-uc.a.run.app';
 

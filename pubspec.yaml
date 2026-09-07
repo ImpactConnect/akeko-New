@@ -85,7 +85,8 @@ dependencies:
   http: ^1.6.0
   flutter_paystack_plus: ^2.4.0
   connectivity_plus: ^7.0.0
-  # Voice calling (audio-only)
+  # Voice conversation mode (ElevenLabs / OpenAI Realtime)
+  web_socket_channel: ^3.0.1
 
 dev_dependencies:
   flutter_test:

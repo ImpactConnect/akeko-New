@@ -35,6 +35,7 @@ import '../../widgets/common/gradient_scaffold.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/logging_service.dart';
+import 'voice_tutor_page.dart';
 
 class AITutorChatPage extends StatefulWidget {
   final String sessionId;
@@ -863,6 +864,24 @@ Just let me know how I can help!""";
           ).textTheme.titleMedium?.copyWith(fontSize: 14),
         ),
         actions: [
+          // Voice Mode button
+          IconButton(
+            icon: const Icon(Icons.mic),
+            tooltip: 'Switch to Voice Mode',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => VoiceTutorPage(
+                    sessionId: widget.sessionId,
+                    subject: widget.subject,
+                    level: widget.level,
+                    topic: _sessionTopic ?? widget.topic,
+                  ),
+                ),
+              );
+            },
+          ),
           // Test button - test knowledge on the current topic
           IconButton(
             icon: const Icon(Icons.quiz_outlined),

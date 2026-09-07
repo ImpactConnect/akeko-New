@@ -12,6 +12,7 @@ import '../screens/admin/admin_hubs_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_feedback_screen.dart';
 import '../screens/admin/admin_logs_screen.dart';
+import 'tutor/tutor_ai_settings_view.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -36,6 +37,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const AdminReportsScreen(),
     const AdminFeedbackScreen(),
     const AdminLogsScreen(),
+    const TutorAISettingsView(),
   ];
 
   Future<void> _logout() async {
@@ -184,6 +186,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         NavigationRailDestination(
                           icon: Icon(Icons.bug_report),
                           label: Text('Logs'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.record_voice_over),
+                          label: Text('Voice AI'),
                         ),
                       ],
                     ),

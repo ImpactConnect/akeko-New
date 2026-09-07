@@ -197,18 +197,18 @@ exports.examEvaluate = onCall(
             if (correctAnswer) userPrompt += `\nCorrect Answer: ${correctAnswer}`;
         }
 
-        // FORCE plain text instruction to override any Firestore prompt settings
-        userPrompt += `\n\nIMPORTANT: Provide the response in PLAIN TEXT. Do NOT use JSON format. Do not use markdown code blocks. Use LaTeX with $ delimiters for math.`;
-
         // If there's an image, add instruction to consider it
         if (imageUrl) {
-            userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image when evaluating the answer.`;
-            
-            // If no correct answer is provided, instruct AI to determine correctness from the image
-            if (!correctAnswer) {
-                userPrompt += `\n\nSince no correct answer is provided, you must determine the correct answer by analyzing the diagram/image and the question. Then evaluate if the student's answer is correct based on your analysis. Start your response with either "CORRECT:" or "INCORRECT:" followed by your explanation.`;
-            }
+            userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image carefully when evaluating the answer.`;
         }
+
+        // ALWAYS mandate structured JSON output so is_correct is reliably parseable
+        userPrompt += `\n\nIMPORTANT: You MUST respond with a valid JSON object in exactly this format (no markdown code blocks, no extra text outside the JSON):
+{
+  "is_correct": true or false,
+  "explanation": "your explanation here"
+}
+Deduce the correct answer by reasoning through the question and all provided options — do not assume an answer key. Set "is_correct" to true only if the student's selected answer is the best/correct option. Use LaTeX with $ delimiters for math within JSON string values.`;
 
         console.log("[examEvaluate] systemPrompt:", systemPrompt);
         console.log("[examEvaluate] userPrompt:", userPrompt);
@@ -243,18 +243,16 @@ exports.examEvaluate = onCall(
             const responseText = completion.choices[0]?.message?.content || "";
             console.log("[examEvaluate] Raw AI Response:", responseText);
 
-            // If no correct answer was provided, extract correctness from AI response
+            // Fallback correctness signal from text prefix (applies to ALL questions if JSON parse fails)
             let aiDeterminedCorrectness = null;
-            if (!correctAnswer && imageUrl) {
-                const responseUpper = responseText.toUpperCase();
-                // IMPORTANT: Check for INCORRECT first (before CORRECT) since "INCORRECT" contains "CORRECT"
-                if (responseUpper.startsWith("INCORRECT:") || responseUpper.includes("INCORRECT:")) {
-                    aiDeterminedCorrectness = false;
-                } else if (responseUpper.startsWith("CORRECT:") || responseUpper.includes("CORRECT:")) {
-                    aiDeterminedCorrectness = true;
-                }
-                console.log("[examEvaluate] AI determined correctness from image:", aiDeterminedCorrectness);
+            const responseUpper = responseText.toUpperCase().trim();
+            // IMPORTANT: Check INCORRECT first because "INCORRECT" contains "CORRECT"
+            if (responseUpper.startsWith("INCORRECT:") || responseUpper.includes("\"IS_CORRECT\": FALSE") || responseUpper.includes("\"IS_CORRECT\":FALSE")) {
+                aiDeterminedCorrectness = false;
+            } else if (responseUpper.startsWith("CORRECT:") || responseUpper.includes("\"IS_CORRECT\": TRUE") || responseUpper.includes("\"IS_CORRECT\":TRUE")) {
+                aiDeterminedCorrectness = true;
             }
+            console.log("[examEvaluate] AI text-based correctness signal:", aiDeterminedCorrectness);
 
             // Try to parse JSON response
             let parsed = null;
@@ -269,18 +267,25 @@ exports.examEvaluate = onCall(
             }
 
             if (parsed) {
-                // Use parsed JSON for structured response
-                const aiIsCorrect = parsed.is_correct ?? parsed.isCorrect ?? aiDeterminedCorrectness;
+                // Normalize both snake_case and camelCase field names
+                const aiIsCorrect = (parsed.is_correct !== undefined ? parsed.is_correct : null)
+                    ?? (parsed.isCorrect !== undefined ? parsed.isCorrect : null)
+                    ?? aiDeterminedCorrectness;
+                
+                // Primary authority is aiIsCorrect from LLM. Only fallback to local string comparison if aiIsCorrect is null.
+                const finalIsCorrect = (aiIsCorrect !== null && aiIsCorrect !== undefined) ? aiIsCorrect : isCorrect;
+                console.log(`[examEvaluate] Parsed JSON - aiIsCorrect: ${aiIsCorrect}, localIsCorrect: ${isCorrect}, final: ${finalIsCorrect}`);
                 return {
-                    isCorrect: isCorrect ?? aiIsCorrect,
-                    feedback: parsed.feedback || parsed.explanation || responseText,
-                    explanation: parsed.feedback || parsed.explanation || responseText,
+                    isCorrect: finalIsCorrect,
+                    feedback: parsed.explanation || parsed.feedback || responseText,
+                    explanation: parsed.explanation || parsed.feedback || responseText,
                 };
             }
 
-            // Fallback: Use text response and determined correctness
+            // Fallback: Use text response and determined correctness (prioritize AI signal)
+            const finalIsCorrect = (aiDeterminedCorrectness !== null && aiDeterminedCorrectness !== undefined) ? aiDeterminedCorrectness : isCorrect;
             return {
-                isCorrect: isCorrect ?? aiDeterminedCorrectness,
+                isCorrect: finalIsCorrect,
                 feedback: responseText,
                 explanation: responseText,
             };

@@ -67,6 +67,7 @@ if (EXAM_ONLY) {
     exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
     exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
     exports.generateTTS = require('./generateTTS').generateTTS;
+    exports.createVoiceSession = require('./createVoiceSession').createVoiceSession;
     exports.translateText = require('./translateText').translateText;
     // Note Summary (comprehensive, different from exam prep)
     exports.summarizeNote = require('./summarizeNote').summarizeNote;

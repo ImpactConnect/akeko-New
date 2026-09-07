@@ -1194,18 +1194,18 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               if (result == 'retry') {
                                 return;
                               }
-                              if (isCorrect) {
-                                correctCount += 1;
-                              }
+                              // NOTE: Do NOT increment correctCount here.
+                              // The single authoritative tally happens below at isAnswerCorrect.
                             }
 
                             // Calculate if answer is correct:
-                            // 1. Use AI feedback if available (practice mode)
-                            // 2. Fall back to string comparison if correct answer exists
-                            final isAnswerCorrect =
-                                (feedback?['is_correct'] == true) ||
-                                (currentAns != null &&
-                                    selectedOption == currentAns);
+                            // - Practice mode: Use AI feedback (always available via evaluateAnswer call above)
+                            // - Exam mode: Defer to null (pending) — resolved by batch AI at summary page
+                            final bool? isAnswerCorrect = isExamMode
+                                ? null // pending AI batch evaluation
+                                : (feedback?['is_correct'] == true) ? true
+                                  : (feedback?['is_correct'] == false) ? false
+                                  : null;
 
                             // Record FINAL answer only once
                             final studentAnswerText = isTheory
@@ -1215,12 +1215,16 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 : selectedOption;
 
                             final entry = {
+                              // Core question data — saved for both Practice and Exam mode
                               'question':
                                   (current['question'] ??
                                           current['question_text'] ??
                                           current['q'] ??
                                           '')
                                       .toString(),
+                              // Save instruction/context for batch AI evaluation
+                              if ((current['instruction'] ?? current['context'] ?? current['instruction_text']) != null)
+                                'instruction': (current['instruction'] ?? current['context'] ?? current['instruction_text']).toString(),
                               'options': opts,
                               'correct_option': currentAns,
                               'student_answer': studentAnswerText,
@@ -1230,14 +1234,13 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 'sub_answers': Map<String, dynamic>.from(
                                   _subQuestionTextInputs,
                                 ),
+                              // null in exam mode = pending batch evaluation
                               'isCorrect': isAnswerCorrect,
                               if (feedback != null) 'ai_feedback': feedback,
-                              // Save full question context for batch evaluation
-                              if (isTheory) ...{
-                                'passage': current['passage'],
-                                'image_url': mediaUrl,
-                                'sub_questions': current['sub_questions'],
-                              },
+                              // Save full question context for batch evaluation (MCQ + Theory)
+                              'passage': current['passage'],
+                              'image_url': mediaUrl,
+                              if (isTheory) 'sub_questions': current['sub_questions'],
                             };
                             if (_answers.length > index) {
                               _answers[index] = entry;
@@ -1246,8 +1249,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                             }
                             // Mark this question as answered for the grid
                             _answeredIndices.add(index);
-                            // Tally correctness based on FINAL selection
-                            if (isAnswerCorrect) {
+                            // Tally correctness — only count in practice mode (exam mode defers to summary)
+                            if (!isExamMode && isAnswerCorrect == true) {
                               correctCount += 1;
                             }
                             if (index + 1 >= totalCount) {

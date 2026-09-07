@@ -116,11 +116,11 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                 onPressed: questions.isEmpty
                     ? null
                     : () {
-                        final maxCount = questions.length;
                         String qType = 'MCQ';
-                        // Allow selecting up to 50 questions; cap by available count
+                        int getMaxForType(String type) => type == 'MCQ' ? 20 : 10;
+                        
                         double sliderVal = 1;
-                        final effectiveMax = (maxCount >= 50 ? 50 : maxCount).toDouble();
+                        double effectiveMax = getMaxForType(qType).toDouble();
                         final textController = TextEditingController(text: '1');
 
                         showModalBottomSheet(
@@ -135,6 +135,17 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                           builder: (ctx) {
                             return StatefulBuilder(
                               builder: (ctx, setSheet) {
+                                void updateType(String newType) {
+                                  setSheet(() {
+                                    qType = newType;
+                                    effectiveMax = getMaxForType(qType).toDouble();
+                                    if (sliderVal > effectiveMax) {
+                                      sliderVal = effectiveMax;
+                                      textController.text = effectiveMax.toInt().toString();
+                                    }
+                                  });
+                                }
+
                                 return SafeArea(
                                   child: Padding(
                                     padding: EdgeInsets.fromLTRB(
@@ -156,13 +167,13 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                                           title: const Text('Multiple Choice (MCQ)'),
                                           value: 'MCQ',
                                           groupValue: qType,
-                                          onChanged: (v) => setSheet(() => qType = v ?? 'MCQ'),
+                                          onChanged: (v) => updateType(v ?? 'MCQ'),
                                         ),
                                         RadioListTile<String>(
                                           title: const Text('Theory / Open Answer'),
                                           value: 'Theory',
                                           groupValue: qType,
-                                          onChanged: (v) => setSheet(() => qType = v ?? 'Theory'),
+                                          onChanged: (v) => updateType(v ?? 'Theory'),
                                         ),
                                         const SizedBox(height: 12),
                                         Text(
@@ -174,7 +185,7 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                                           children: [
                                             Expanded(
                                               child: Slider(
-                                                value: sliderVal,
+                                                value: sliderVal.clamp(1.0, effectiveMax),
                                                 min: 1,
                                                 max: effectiveMax,
                                                 divisions: (effectiveMax > 1 ? effectiveMax.toInt() - 1 : 1),
@@ -230,8 +241,13 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                                                 }).toList();
                                               }
                                               
-                                              final count = sliderVal.round().clamp(1, filtered.length);
-                                              final trimmed = filtered.take(count).toList();
+                                              final targetCount = sliderVal.round().clamp(1, effectiveMax.toInt());
+                                              List<Map<String, dynamic>> trimmed = [];
+                                              if (filtered.isNotEmpty) {
+                                                for (int i = 0; i < targetCount; i++) {
+                                                  trimmed.add(Map<String, dynamic>.from(filtered[i % filtered.length]));
+                                                }
+                                              }
                                               
                                               Navigator.pop(ctx);
                                               
@@ -249,17 +265,19 @@ class ExamPrepNoteSummaryPage extends StatelessWidget {
                                                     subject: subjectFinal,
                                                     questionCount: trimmed.length,
                                                   );
-                                                  await service.saveSessionData(
-                                                    sessionId: newSessionId!,
-                                                    uid: uid,
-                                                    questions: trimmed,
-                                                    focusAreas: focusAreas,
-                                                    extra: {
-                                                      'question_type': qType,
-                                                      'source_type': source.isNotEmpty ? source : 'typed',
-                                                      'summary': summary,
-                                                    },
-                                                  );
+                                                  if (newSessionId != null) {
+                                                    await service.saveSessionData(
+                                                      sessionId: newSessionId,
+                                                      uid: uid,
+                                                      questions: trimmed,
+                                                      focusAreas: focusAreas,
+                                                      extra: {
+                                                        'question_type': qType,
+                                                        'source_type': source.isNotEmpty ? source : 'typed',
+                                                        'summary': summary,
+                                                      },
+                                                    );
+                                                  }
                                                 } catch (_) {}
                                               }
                                               
