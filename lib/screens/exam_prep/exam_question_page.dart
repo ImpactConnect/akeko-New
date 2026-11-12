@@ -32,6 +32,13 @@ class ExamPrepQuestionPage extends StatefulWidget {
   final int? correctCount;
   final List<Map<String, dynamic>>? savedAnswers;
 
+  // Syllabus mock exam parameters
+  final String? syllabusId;
+  final String? topicId;
+  final String? topic;
+  final List<String>? topicObjectives;
+  final int? passMarkPercentage;
+
   const ExamPrepQuestionPage({
     super.key,
     required this.exam,
@@ -49,6 +56,12 @@ class ExamPrepQuestionPage extends StatefulWidget {
     this.answeredIndices,
     this.correctCount,
     this.savedAnswers,
+    // Syllabus parameters
+    this.syllabusId,
+    this.topicId,
+    this.topic,
+    this.topicObjectives,
+    this.passMarkPercentage,
   });
 
   @override
@@ -241,6 +254,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         'year': widget.year,
         'questionType': widget.questionType,
         'questionCount': widget.questionCount,
+        'syllabusId': widget.syllabusId,
+        'topicId': widget.topicId,
+        'topic': widget.topic,
+        'topicObjectives': widget.topicObjectives,
+        'passMarkPercentage': widget.passMarkPercentage,
       },
     );
   }
@@ -1301,6 +1319,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                   'year': widget.year,
                                   'questionType': widget.questionType,
                                   'questionCount': widget.questionCount,
+                                  'syllabusId': widget.syllabusId,
+                                  'topicId': widget.topicId,
+                                  'topic': widget.topic,
+                                  'topicObjectives': widget.topicObjectives,
+                                  'passMarkPercentage': widget.passMarkPercentage,
                                 },
                               );
                             } else {

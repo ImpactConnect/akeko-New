@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:open_filex/open_filex.dart';
@@ -14,8 +15,10 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_markdown/flutter_markdown.dart';
+import '../../models/syllabus/syllabus_topic.dart';
+import '../../services/syllabus_service.dart';
+import '../tutoring/ai_tutor_chat_page.dart';
 
 class ExamPrepSummaryPage extends StatefulWidget {
   const ExamPrepSummaryPage({super.key});
@@ -45,6 +48,16 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   String? _weaknessTestTopic;
   String? _weaknessTestSubject;
   bool _isWeaknessTest = false;
+
+  // Syllabus Mock Test tracking
+  String? _syllabusId;
+  String? _topicId;
+  String? _syllabusTopic;
+  List<String>? _syllabusObjectives;
+  int? _passMarkPercentage;
+  bool _syllabusStatusUpdated = false;
+  bool _topicPassed = false;
+  int _topicScorePercentage = 0;
 
   // Batch Evaluation
   bool _evaluating = false;
@@ -239,6 +252,14 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
     _isWeaknessTest = args?['mode'] == 'weakness_test';
     _weaknessTestTopic = args?['topic'] as String?;
     _weaknessTestSubject = args?['subject'] as String?;
+
+    // Check if this is a syllabus mock test
+    _syllabusId = args?['syllabusId'] as String?;
+    _topicId = args?['topicId'] as String?;
+    _syllabusTopic = args?['topic'] as String?;
+    final objsRaw = args?['topicObjectives'] as List?;
+    _syllabusObjectives = objsRaw?.map((e) => e.toString()).toList();
+    _passMarkPercentage = args?['passMarkPercentage'] as int? ?? 70;
 
     final rawAnswers = (args?['answers'] as List?) ?? const [];
     debugPrint('[Summary] raw answers from args length: ${rawAnswers.length}');
@@ -497,6 +518,32 @@ Return JSON:
         debugPrint('[Summary] Marked weakness as resolved!');
       }
     }
+
+    // Track syllabus topic mastery if this is a syllabus mock exam
+    if (_syllabusId != null && _topicId != null && !_syllabusStatusUpdated) {
+      _syllabusStatusUpdated = true;
+      final scoreRatio = currentTotal > 0 ? (currentScore / currentTotal) : 0.0;
+      final pct = (scoreRatio * 100).round();
+      _topicScorePercentage = pct;
+      final passMark = _passMarkPercentage ?? 70;
+      _topicPassed = pct >= passMark;
+      final newStatus = _topicPassed ? TopicStatus.mastered : TopicStatus.needsRevision;
+
+      debugPrint('[Summary] Syllabus mock test - topic: $_topicId, score: $pct%, passed: $_topicPassed');
+
+      try {
+        await SyllabusService().updateTopicStatus(
+          userId: uid,
+          syllabusId: _syllabusId!,
+          topicId: _topicId!,
+          newStatus: newStatus,
+          mockScore: pct,
+        );
+        debugPrint('[Summary] Updated syllabus topic status to $newStatus');
+      } catch (e) {
+        debugPrint('[Summary] Failed to update syllabus topic status: $e');
+      }
+    }
     // Notify once if we encountered a network error
     if (_networkError != null && mounted && !_errorSnackShown) {
       ScaffoldMessenger.of(
@@ -558,6 +605,19 @@ Return JSON:
         title: const Text('Session Summary'),
         centerTitle: true,
         automaticallyImplyLeading: false,
+        leading: _syllabusId != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Return to Roadmap',
+                onPressed: () {
+                  Navigator.pop(context, {
+                    'scorePercentage': _topicScorePercentage,
+                    'passed': _topicPassed,
+                    'topicId': _topicId,
+                  });
+                },
+              )
+            : null,
         actions: [
           IconButton(
             tooltip: 'Export PDF',
@@ -568,6 +628,14 @@ Return JSON:
       ),
       body: WillPopScope(
         onWillPop: () async {
+          if (_syllabusId != null) {
+            Navigator.pop(context, {
+              'scorePercentage': _topicScorePercentage,
+              'passed': _topicPassed,
+              'topicId': _topicId,
+            });
+            return false;
+          }
           Navigator.pushNamedAndRemoveUntil(
             context,
             AppRoutes.examPrepIntro,
@@ -651,6 +719,10 @@ Return JSON:
                       ),
                     ),
                   if (!_isStandardTheory) const SizedBox(height: 16),
+                  if (_syllabusId != null) ...[
+                    _buildSyllabusMasteryCard(context),
+                    const SizedBox(height: 16),
+                  ],
                   if (false)
                     Row(
                       children: [
@@ -1336,22 +1408,185 @@ Return JSON:
                   ),
                 ),
               if (_sessionId != null) const SizedBox(height: 12),
-              // Back to ExamPrep button
+              // Back to ExamPrep / Return to Roadmap button
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () {
+                    if (_syllabusId != null) {
+                      Navigator.pop(context, {
+                        'scorePercentage': _topicScorePercentage,
+                        'passed': _topicPassed,
+                        'topicId': _topicId,
+                      });
+                      return;
+                    }
                     Navigator.pushNamedAndRemoveUntil(
                       context,
                       AppRoutes.examPrepIntro,
                       (route) => false,
                     );
                   },
-                  child: const Text('Back to ExamPrep'),
+                  child: Text(_syllabusId != null ? 'Return to Syllabus Roadmap' : 'Back to ExamPrep'),
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSyllabusMasteryCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final passMark = _passMarkPercentage ?? 70;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _topicPassed
+            ? (isDark ? const Color(0xFF064E3B) : const Color(0xFFECFDF5))
+            : (isDark ? const Color(0xFF78350F) : const Color(0xFFFFFBEB)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _topicPassed
+              ? (isDark ? const Color(0xFF059669) : const Color(0xFFA7F3D0))
+              : (isDark ? const Color(0xFFD97706) : const Color(0xFFFDE68A)),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: _topicPassed
+                      ? Colors.green.withAlpha(40)
+                      : Colors.amber.withAlpha(40),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _topicPassed ? Icons.emoji_events_rounded : Icons.lightbulb_rounded,
+                  color: _topicPassed ? Colors.green.shade600 : Colors.amber.shade700,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _topicPassed ? '🎉 Topic Mastered!' : '⚠️ Needs Revision',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: _topicPassed
+                            ? (isDark ? Colors.green.shade300 : const Color(0xFF065F46))
+                            : (isDark ? Colors.amber.shade300 : const Color(0xFF92400E)),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Score: $_topicScorePercentage% • Pass Mark: $passMark%',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _topicPassed
+                ? 'Outstanding work! You have satisfied the mastery standard for "${_syllabusTopic ?? 'this topic'}". The next topic in your journey is now unlocked.'
+                : 'Your score was below the $passMark% mastery standard. Take a quick moment to review your missed concepts with the AI Tutor before re-attempting.',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (!_topicPassed) ...[
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _openAITutorForMistakes(context),
+                icon: const Icon(Icons.psychology_rounded, size: 20),
+                label: const Text('Ask AI Tutor to Explain My Mistakes'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0A66C2),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(context, {
+                  'scorePercentage': _topicScorePercentage,
+                  'passed': _topicPassed,
+                  'topicId': _topicId,
+                });
+              },
+              icon: Icon(_topicPassed ? Icons.rocket_launch_rounded : Icons.alt_route_rounded, size: 18),
+              label: Text(_topicPassed ? 'Continue Learning Journey 🚀' : 'Return to Roadmap'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openAITutorForMistakes(BuildContext context) {
+    final missed = _answers.where((a) => a['isCorrect'] == false).take(3).toList();
+    final buffer = StringBuffer();
+    buffer.writeln('I just took my topic mock test on "${_syllabusTopic ?? _subject}" and scored $_topicScorePercentage%.');
+    if (missed.isNotEmpty) {
+      buffer.writeln('I missed the following questions:');
+      for (int i = 0; i < missed.length; i++) {
+        final m = missed[i];
+        final q = m['question'] ?? m['question_text'] ?? '';
+        final sAns = m['student_answer'] ?? m['selected_option'] ?? 'None';
+        final cAns = m['correct_answer'] ?? m['correct_option'] ?? '';
+        buffer.writeln('\n[Question ${i + 1}]: $q');
+        buffer.writeln('My Answer: $sAns');
+        if (cAns.isNotEmpty) buffer.writeln('Correct Answer: $cAns');
+      }
+    }
+    buffer.writeln('\nPlease explain the key concepts I missed, why the correct answers are right, and how to avoid these mistakes.');
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AITutorChatPage(
+          sessionId: 'syllabus_${_syllabusId}_${_topicId}',
+          subject: _subject,
+          level: 'Exam Prep',
+          topic: _syllabusTopic ?? _subject,
+          examType: _examType,
+          syllabusObjectives: _syllabusObjectives,
+          source: 'syllabus',
+          initialStudyContext: buffer.toString(),
         ),
       ),
     );

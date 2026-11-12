@@ -693,6 +693,187 @@ class _ProfileViewPageState extends State<ProfileViewPage>
     );
   }
 
+  // ==================== VOICE TUTOR PREFERENCES ====================
+  Widget _buildVoiceTutorPreferencesSection() {
+    if (!_isOwnProfile || _viewedRole != 'student') return const SizedBox.shrink();
+
+    final rawLang = _userData?['preferred_voice_language'] as String? ??
+        _userData?['preferred_voice_language_code'] as String? ?? 'en';
+    final rawVoice = _userData?['preferred_voice'] as String? ?? 'female_01';
+
+    String langDisplay;
+    String langFlag;
+    if (rawLang.startsWith('yo')) {
+      langDisplay = 'Yorùbá (yo-NG)';
+      langFlag = '🇳🇬';
+    } else if (rawLang.startsWith('ha')) {
+      langDisplay = 'Hausa (ha-NG)';
+      langFlag = '🇳🇬';
+    } else if (rawLang.startsWith('ig')) {
+      langDisplay = 'Igbo (ig-NG)';
+      langFlag = '🇳🇬';
+    } else if (rawLang.startsWith('pcm') || rawLang.contains('pidgin')) {
+      langDisplay = 'Nigerian Pidgin (pcm-NG)';
+      langFlag = '🇳🇬';
+    } else {
+      langDisplay = 'Nigerian English (en-NG)';
+      langFlag = '🇺🇸';
+    }
+
+    final voiceDisplay = rawVoice.toLowerCase().contains('male') ? 'Male Teacher' : 'Female Teacher';
+    final voiceIcon = rawVoice.toLowerCase().contains('male') ? Icons.face : Icons.face_3;
+
+    return _buildSection(
+      title: 'Voice Tutor Preferences',
+      icon: Icons.record_voice_over_rounded,
+      onEdit: _editVoiceTutorPreferences,
+      content: Column(
+        children: [
+          _buildDetailRow(
+            Icons.translate_rounded,
+            'Language',
+            '$langFlag  $langDisplay',
+          ),
+          _buildDetailRow(
+            voiceIcon,
+            'Persona',
+            voiceDisplay,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _editVoiceTutorPreferences() {
+    final rawLang = _userData?['preferred_voice_language'] as String? ??
+        _userData?['preferred_voice_language_code'] as String? ?? 'en';
+    String currentLang = 'en';
+    if (rawLang.startsWith('yo')) {
+      currentLang = 'yo';
+    } else if (rawLang.startsWith('ha')) {
+      currentLang = 'ha';
+    } else if (rawLang.startsWith('ig')) {
+      currentLang = 'ig';
+    } else if (rawLang.startsWith('pcm') || rawLang.contains('pidgin')) {
+      currentLang = 'pidgin';
+    }
+
+    String currentVoice = _userData?['preferred_voice'] as String? ?? 'female_01';
+
+    final langs = {
+      'en': ('English', '🇺🇸', 'en-NG'),
+      'yo': ('Yorùbá', '🇳🇬', 'yo-NG'),
+      'ha': ('Hausa', '🇳🇬', 'ha-NG'),
+      'ig': ('Igbo', '🇳🇬', 'ig-NG'),
+      'pidgin': ('Nigerian Pidgin', '🇳🇬', 'pcm-NG'),
+    };
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.record_voice_over_rounded, color: AppColors.primaryBlue),
+              SizedBox(width: 10),
+              Text('Voice Preferences', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Preferred Language', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 8),
+                ...langs.entries.map((e) {
+                  final (name, flag, bcp) = e.value;
+                  return RadioListTile<String>(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: e.key,
+                    groupValue: currentLang,
+                    title: Text('$flag $name ($bcp)', style: const TextStyle(fontSize: 14)),
+                    onChanged: (val) {
+                      if (val != null) setDialogState(() => currentLang = val);
+                    },
+                  );
+                }),
+                const SizedBox(height: 14),
+                const Text('Voice Persona', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 8),
+                RadioListTile<String>(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: 'female_01',
+                  groupValue: currentVoice.contains('male') ? 'male_01' : 'female_01',
+                  title: const Row(
+                    children: [
+                      Icon(Icons.face_3, size: 18),
+                      SizedBox(width: 8),
+                      Text('Female Teacher', style: TextStyle(fontSize: 14)),
+                    ],
+                  ),
+                  onChanged: (val) {
+                    if (val != null) setDialogState(() => currentVoice = val);
+                  },
+                ),
+                RadioListTile<String>(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: 'male_01',
+                  groupValue: currentVoice.contains('male') ? 'male_01' : 'female_01',
+                  title: const Row(
+                    children: [
+                      Icon(Icons.face, size: 18),
+                      SizedBox(width: 8),
+                      Text('Male Teacher', style: TextStyle(fontSize: 14)),
+                    ],
+                  ),
+                  onChanged: (val) {
+                    if (val != null) setDialogState(() => currentVoice = val);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final bcpMap = {'yo': 'yo-NG', 'ha': 'ha-NG', 'ig': 'ig-NG', 'pidgin': 'pcm-NG', 'en': 'en-NG'};
+                final bcp = bcpMap[currentLang] ?? 'en-NG';
+                await FirebaseFirestore.instance.collection('users').doc(widget.userId).set({
+                  'preferred_voice_language': bcp,
+                  'preferred_voice_language_code': currentLang,
+                  'preferred_voice': currentVoice,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                }, SetOptions(merge: true));
+
+                setState(() {
+                  _userData?['preferred_voice_language'] = bcp;
+                  _userData?['preferred_voice_language_code'] = currentLang;
+                  _userData?['preferred_voice'] = currentVoice;
+                });
+
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Voice tutor preferences updated!')),
+                  );
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ==================== SECTION BUILDERS ====================
   Widget _buildSection({
     required String title,
@@ -4106,6 +4287,9 @@ class _ProfileViewPageState extends State<ProfileViewPage>
 
                         // My Mentors Section (Students Only - Own Profile)
                         _buildMyMentorsSection(),
+
+                        // Voice Tutor Preferences (Students Only - Own Profile)
+                        _buildVoiceTutorPreferencesSection(),
 
                         // My Mentees Section (Mentors Only - Own Profile)
                         _buildMyMenteesSection(),

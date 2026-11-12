@@ -1077,7 +1077,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                       children: [
                         if ((cert['issuer']?.toString() ?? '').isNotEmpty)
                           pw.Expanded(child: pw.Text(cert['issuer'].toString(),
-                                  style: const pw.TextStyle(fontStyle: pw.FontStyle.italic, fontSize: 10))),
+                                  style: pw.TextStyle(fontStyle: pw.FontStyle.italic, fontSize: 10))),
                         if ((cert['date']?.toString() ?? '').isNotEmpty || 
                             (cert['year']?.toString() ?? '').isNotEmpty)
                           pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',

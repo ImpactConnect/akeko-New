@@ -89,9 +89,10 @@ exports.generateAgoraToken = functions.https.onCall(async (data, context) => {
         );
     }
 
-    // Agora credentials from environment
-    const appId = functions.config().agora?.app_id;
-    const appCertificate = functions.config().agora?.app_certificate;
+    let agoraConfig = {};
+    try { agoraConfig = functions.config().agora || {}; } catch (_) {}
+    const appId = process.env.AGORA_APP_ID || agoraConfig.app_id;
+    const appCertificate = process.env.AGORA_APP_CERTIFICATE || agoraConfig.app_certificate;
 
     if (!appId || !appCertificate) {
         console.error('❌ Agora credentials not configured');

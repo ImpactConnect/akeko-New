@@ -57,4 +57,7 @@ class Constants {
   // Resume Enhancements
   static const String analyzeKeywordsEndpoint = '/analyzeKeywords';
   static const String generateCoverLetterEndpoint = '/generateCoverLetter';
+
+  // AI Syllabus & Learning Journey
+  static const String generateSyllabusEndpoint = '/generateSyllabus';
 }

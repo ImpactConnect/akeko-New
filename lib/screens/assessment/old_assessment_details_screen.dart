@@ -104,11 +104,10 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
         // Fallback: generate local PDF and save
         try {
           final bytes = await _buildLocalPdfBytes(_report!);
-          final name = '${_sanitizeTitle(widget.careerTitle)}-${DateTime.now().millisecondsSinceEpoch}';
+          final name = '${_sanitizeTitle(widget.careerTitle)}-${DateTime.now().millisecondsSinceEpoch}.pdf';
           await FileSaver.instance.saveFile(
             name: name,
             bytes: bytes,
-            ext: 'pdf',
             mimeType: MimeType.pdf,
           );
           if (mounted) {
@@ -128,11 +127,10 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           final resp = await http.get(Uri.parse(url));
           if (resp.statusCode == 200) {
             final bytes = resp.bodyBytes;
-            final name = '${_sanitizeTitle(widget.careerTitle)}-${DateTime.now().millisecondsSinceEpoch}';
+            final name = '${_sanitizeTitle(widget.careerTitle)}-${DateTime.now().millisecondsSinceEpoch}.pdf';
             await FileSaver.instance.saveFile(
               name: name,
               bytes: Uint8List.fromList(bytes),
-              ext: 'pdf',
               mimeType: MimeType.pdf,
             );
             if (mounted) {
@@ -224,6 +222,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
     final chatId = await AICareerService().startChat(
       uid: uid,
       reportId: reportId,
+      careerTitle: widget.careerTitle,
     );
     if (!mounted) return;
     Navigator.pushNamed(

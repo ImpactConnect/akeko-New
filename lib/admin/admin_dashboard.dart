@@ -13,6 +13,8 @@ import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_feedback_screen.dart';
 import '../screens/admin/admin_logs_screen.dart';
 import 'tutor/tutor_ai_settings_view.dart';
+import 'syllabus/syllabus_ai_settings_view.dart';
+
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -38,7 +40,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
     const AdminFeedbackScreen(),
     const AdminLogsScreen(),
     const TutorAISettingsView(),
+    const SyllabusAISettingsView(),
   ];
+
 
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
@@ -190,6 +194,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         NavigationRailDestination(
                           icon: Icon(Icons.record_voice_over),
                           label: Text('Voice AI'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.auto_stories),
+                          label: Text('Syllabus AI'),
                         ),
                       ],
                     ),

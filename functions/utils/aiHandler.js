@@ -23,6 +23,8 @@ function resolveApiKey(providerId, initialKey) {
       key = process.env.DEEPSEEK_API_KEY || functionsConfig.deepseek?.api_key || '';
     } else if (prov === 'openrouter') {
       key = process.env.OPENROUTER_API_KEY || functionsConfig.openrouter?.api_key || '';
+    } else if (prov === 'natlas') {
+      key = process.env.NATLAS_API_KEY || process.env.N_ATLAS_API_KEY || functionsConfig.natlas?.api_key || functionsConfig.natlas?.key || '';
     }
   }
   return key;
@@ -136,14 +138,20 @@ async function loadExamProviderConfig(providerId) {
   const d = doc.data() || {};
   // Resolve API key from env if placeholder present
   const resolvedKey = resolveApiKey(d.provider || pid || 'openai', d.apiKey || d.api_key || '');
+  const defaultModel = (pid === 'google' || pid === 'gemini')
+    ? 'gemini-2.0-pro'
+    : (pid === 'natlas' ? 'n-atlas-8b-instruct' : 'gpt-4o-mini');
+  const defaultBaseUrl = pid === 'openrouter'
+    ? 'https://openrouter.ai/api/v1'
+    : (pid === 'natlas' ? 'https://api.natlas.ai/v1' : undefined);
   return {
     provider: d.provider || pid || 'openai',
     apiKey: resolvedKey,
-    apiBase: d.apiBase || d.base_url || undefined,
-    model: d.model || 'gpt-4o-mini',
+    apiBase: d.apiBase || d.base_url || defaultBaseUrl,
+    model: d.model || defaultModel,
     temperature: d.temperature ?? 0.4,
     maxTokens: d.maxTokens ?? d.max_tokens ?? 2048,
-    extraHeaders: d.extra_headers || undefined,
+    extraHeaders: d.extra_headers || d.extraHeaders || undefined,
   };
 }
 
@@ -176,15 +184,20 @@ async function loadTutorProviderConfig(providerId) {
   if (!doc.exists) throw new Error(`Tutor provider config missing: ${pid}`);
   const d = doc.data() || {};
   const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
-  const defaultModel = (pid === 'google' || pid === 'gemini') ? 'gemini-1.5-flash' : 'gpt-4o-mini';
+  const defaultModel = (pid === 'google' || pid === 'gemini')
+    ? 'gemini-1.5-flash'
+    : (pid === 'natlas' ? 'n-atlas-8b-instruct' : 'gpt-4o-mini');
+  const defaultBaseUrl = pid === 'openrouter'
+    ? 'https://openrouter.ai/api/v1'
+    : (pid === 'natlas' ? 'https://api.natlas.ai/v1' : undefined);
   return {
     provider: pid,
     apiKey: resolvedKey,
-    apiBase: d.apiBase || d.base_url || undefined,
+    apiBase: d.apiBase || d.base_url || defaultBaseUrl,
     model: d.model || defaultModel,
     temperature: d.temperature ?? 0.7,
     maxTokens: d.maxTokens ?? d.max_tokens ?? 1200,
-    extraHeaders: d.extra_headers || undefined,
+    extraHeaders: d.extra_headers || d.extraHeaders || undefined,
   };
 }
 
@@ -336,7 +349,7 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
     return (out || '').trim();
   }
 
-  // Default: OpenAI-compatible providers (OpenAI, OpenRouter, DeepSeek)
+  // Default: OpenAI-compatible providers (OpenAI, OpenRouter, DeepSeek, N-ATLAS)
   const apiBase = providerCfg.apiBase || 'https://api.openai.com/v1';
   const body = {
     model,
@@ -345,11 +358,13 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
     messages,
   };
   const url = `${apiBase}/chat/completions`;
+  const extraHeaders = providerCfg.extraHeaders || providerCfg.extra_headers || {};
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${providerCfg.apiKey}`,
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
   });
@@ -362,7 +377,7 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
   return data.choices?.[0]?.message?.content || '';
 }
 
-// High-level provider switch using config.provider field
+// High-level provider switch using config.provider field with auto-failover
 async function callLLMProvider(config, messagesOrPrompt) {
   // Accept either a string prompt or messages array; convert to OpenAI messages
   let messages;
@@ -375,16 +390,66 @@ async function callLLMProvider(config, messagesOrPrompt) {
   }
 
   const provider = (config.provider || 'openai').toLowerCase();
+  const defaultBase = provider === 'openrouter'
+    ? 'https://openrouter.ai/api/v1'
+    : (provider === 'natlas' ? 'https://api.natlas.ai/v1' : 'https://api.openai.com/v1');
+
   // Map config into callLLMGeneric-compatible shape
   const providerCfg = {
     providerId: provider,
-    apiBase: config.apiBase || (provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1'),
+    apiBase: config.apiBase || defaultBase,
     apiKey: config.apiKey,
     model: config.model,
     temperature: config.temperature ?? 0.7,
     maxTokens: config.maxTokens ?? 1200,
+    extraHeaders: config.extraHeaders || config.extra_headers || undefined,
   };
-  return callLLMGeneric(providerCfg, messages);
+
+  try {
+    return await callLLMGeneric(providerCfg, messages);
+  } catch (primaryErr) {
+    // Resilient failover: If N-ATLAS fails, fail over to OpenAI gpt-4o-mini
+    if (provider === 'natlas') {
+      let oaiKey = process.env.OPENAI_API_KEY || '';
+      if (!oaiKey) {
+        try {
+          const oaiDoc = await admin.firestore().doc('tutor_ai/ai_providers/items/openai').get();
+          if (oaiDoc.exists) {
+            oaiKey = resolveApiKey('openai', oaiDoc.data()?.apiKey || oaiDoc.data()?.api_key || '');
+          }
+          if (!oaiKey) {
+            const vsDoc = await admin.firestore().doc('tutor_ai/voice_settings').get();
+            if (vsDoc.exists) {
+              oaiKey = resolveApiKey('openai', vsDoc.data()?.openai?.api_key || '');
+            }
+          }
+        } catch (_) {}
+      }
+      if (oaiKey) {
+        console.warn(`[callLLMProvider] N-ATLAS failed (${primaryErr.message}), auto-failing over to OpenAI gpt-4o-mini`);
+        try {
+          await admin.firestore().collection('ai_logs').add({
+            function: 'callLLMProvider',
+            step: 'auto_failover',
+            from: 'natlas',
+            to: 'openai',
+            error: primaryErr.message,
+            timestamp: new Date().toISOString(),
+          });
+        } catch (_) {}
+        const fallbackCfg = {
+          providerId: 'openai',
+          apiBase: 'https://api.openai.com/v1',
+          apiKey: oaiKey,
+          model: 'gpt-4o-mini',
+          temperature: config.temperature ?? 0.7,
+          maxTokens: config.maxTokens ?? 1200,
+        };
+        return await callLLMGeneric(fallbackCfg, messages);
+      }
+    }
+    throw primaryErr;
+  }
 }
 
 // Google Vision OCR via HTTP API (expects public URL)
@@ -647,6 +712,66 @@ module.exports = {
     const file = bucket.file(filePath);
     const token = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
     await file.save(buffer, { contentType, metadata: { metadata: { firebaseStorageDownloadTokens: token } }, resumable: false });
+    const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(filePath)}?alt=media&token=${token}`;
+    return publicUrl;
+  },
+  // 9jaLingo TTS uploader
+  synthesize9jaLingoTTSAndUpload: async function (text, apiKey, { endpoint, language = 'en', voice = 'Funke', responseFormat = 'mp3' } = {}, { uid, sessionId } = {}) {
+    if (!apiKey) throw new Error('9jaLingo API key missing');
+    const cleanEndpoint = (endpoint && endpoint.trim().length > 0) ? endpoint.trim() : 'https://api.9jalingo.com/v1/tts';
+    const authHeader = apiKey.toLowerCase().startsWith('bearer ') ? apiKey : `Bearer ${apiKey}`;
+    const payload = {
+      text,
+      language,
+      voice,
+      response_format: responseFormat,
+      format: responseFormat,
+    };
+    const resp = await fetch(cleanEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': authHeader,
+        'x-api-key': apiKey.replace(/^bearer\s+/i, ''),
+        'Accept': 'audio/mpeg, audio/mp3, audio/wav, application/json, */*',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      throw new Error(`9jaLingo TTS HTTP ${resp.status}: ${t}`);
+    }
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    let buffer;
+    if (contentType.includes('application/json')) {
+      const json = await resp.json();
+      if (json.audio_base64) {
+        buffer = Buffer.from(json.audio_base64, 'base64');
+      } else if (json.data && typeof json.data === 'string' && json.data.length > 50) {
+        buffer = Buffer.from(json.data, 'base64');
+      } else if (json.audio && typeof json.audio === 'string' && json.audio.length > 50) {
+        buffer = Buffer.from(json.audio, 'base64');
+      } else if (json.audio_url || json.url) {
+        const fResp = await fetch(json.audio_url || json.url);
+        buffer = await fResp.buffer();
+      } else {
+        throw new Error('9jaLingo JSON response missing audio data');
+      }
+    } else {
+      buffer = await resp.buffer();
+    }
+
+    const bucket = admin.storage().bucket();
+    const ext = responseFormat === 'wav' ? 'wav' : 'mp3';
+    const cType = ext === 'wav' ? 'audio/wav' : 'audio/mpeg';
+    const filePath = `users/${uid}/tutor_sessions/${sessionId}/tts/tts_${Date.now()}.${ext}`;
+    const file = bucket.file(filePath);
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    await file.save(buffer, {
+      contentType: cType,
+      metadata: { metadata: { firebaseStorageDownloadTokens: token } },
+      resumable: false,
+    });
     const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(filePath)}?alt=media&token=${token}`;
     return publicUrl;
   },

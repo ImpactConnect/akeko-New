@@ -9,7 +9,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'Admin']) ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'Admin', 'super_admin', 'superadmin', 'owner']) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -286,6 +286,14 @@ service cloud.firestore {
 
       // Update/Delete allowed for the session owner
       allow update, delete: if isSignedIn() && request.auth.uid == resource.data.user_id;
+    }
+
+    // Exam Prep AI Configuration, Providers & Prompts (Admin-controlled)
+    match /exam_prep/{document=**} {
+      // Signed in users can read settings
+      allow read: if isSignedIn();
+      // Admins can create/update/delete settings, providers and system prompts
+      allow write: if isAdmin();
     }
 
     // Mentor applications - users can create/read their own applications, admins can read all
@@ -850,6 +858,27 @@ service cloud.firestore {
       
       // Only admins can update/delete
       allow update, delete: if isAdmin();
+    }
+
+    // ==================== TUTOR AI & VOICE SETTINGS ====================
+    match /tutor_ai/{document=**} {
+      // Signed in users can read settings
+      allow read: if isSignedIn();
+      // Admins can create/update/delete settings and system prompts
+      allow write: if isAdmin();
+    }
+
+    // ==================== SYLLABUS AI SETTINGS ====================
+    match /syllabus_ai/{document=**} {
+      // Signed in users can read settings & prompts
+      allow read: if isSignedIn();
+      // Admins can create/update/delete settings and system prompts
+      allow write: if isAdmin();
+    }
+
+    // ==================== USER SYLLABUSES & ROADMAPS ====================
+    match /users/{userId}/syllabuses/{syllabusId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
     }
 
   }

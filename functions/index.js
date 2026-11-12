@@ -4,8 +4,14 @@ admin.initializeApp();
 const EXAM_ONLY = false; // process.env.DEPLOY_EXAM_ONLY === '1';
 const TUTOR_TRANSLATE_ONLY = false; // process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
 const SMART_LEARNING_ONLY = false; // process.env.DEPLOY_SMART_LEARNING_ONLY === '1';
+const VOICE_ONLY = true;
 
-if (EXAM_ONLY) {
+if (VOICE_ONLY) {
+    exports.createVoiceSession = require('./createVoiceSession').createVoiceSession;
+    exports.voiceTutorQuery = require('./voiceTutorQuery').voiceTutorQuery;
+    exports.examExplainQuestion = require('./generateExamExplainQuestion').examExplainQuestion;
+    exports.examExplainLike10 = require('./generateExamExplainLike10').examExplainLike10;
+} else if (EXAM_ONLY) {
     // Export ONLY the two exam endpoints to avoid secret manager requirements during targeted deploys
     exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
     exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
@@ -122,6 +128,9 @@ exports.updateAccountabilityOnTaskChange = require('./updateAccountability').upd
 
 // Learning Gap AI function
 exports.generateLearningGapAnalysis = require('./generateLearningGapAnalysis').generateLearningGapAnalysis;
+
+// AI Syllabus Generator & Learning Journey
+exports.generateSyllabus = require('./generateSyllabus').generateSyllabus;
 
 // ==================== PHASE 1 PUSH NOTIFICATIONS ====================
 // Mentorship & Chat notifications using subcollection tokens (multi-device support)

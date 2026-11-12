@@ -126,6 +126,33 @@ exports.generateTutorResponse = functions.https.onRequest({
           timestamp: new Date().toISOString(),
         });
       } catch (_) { }
+    } else if (currentStage === 'init' && (sessionSource === 'syllabus' || data.source === 'syllabus')) {
+      // SPECIAL HANDLING: Syllabus Topic Learning Journey
+      promptId = 'topic_tutor_prompt';
+      const rawObjectives = session.objectives || data.objectives;
+      const objectivesStr = Array.isArray(rawObjectives)
+        ? rawObjectives.map(o => `• ${o}`).join('\n')
+        : (rawObjectives ? String(rawObjectives) : 'Master core syllabus concepts and exam questions');
+
+      variables = {
+        exam_type: session.exam || data.exam || 'Official Exam',
+        level: lvl || session.level || 'Standard',
+        subject: subj,
+        module_title: session.module || data.module || 'Core Module',
+        topic_title: tpc,
+        objectives: objectivesStr,
+      };
+
+      try {
+        await admin.firestore().collection('ai_logs').add({
+          function: 'generateTutorResponse',
+          step: 'syllabus_topic_teach',
+          sessionId,
+          topic: tpc,
+          exam: session.exam || data.exam,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (_) { }
     } else if (currentStage === 'init') {
       // Normal topic/note flow - show study areas
       promptId = 'tutor_area_list_prompt';
@@ -150,7 +177,30 @@ exports.generateTutorResponse = functions.https.onRequest({
       template = typeof promptDoc?.content === 'string' ? promptDoc.content : '';
     } catch (e) {
       // Fallback templates for prompts that might not exist in Firestore yet
-      if (promptId === 'tutor_question_teach_prompt') {
+      if (promptId === 'topic_tutor_prompt') {
+        try {
+          const cfgDoc = await admin.firestore().doc('syllabus_ai/config').get();
+          if (cfgDoc.exists && cfgDoc.data()?.topic_tutor_prompt) {
+            template = cfgDoc.data().topic_tutor_prompt;
+          }
+        } catch (_) {}
+        if (!template) {
+          template = `You are an expert, patient, and encouraging AI tutor in Akeko+ guiding a student studying for {{exam_type}} ({{level}}).
+The student is currently working on:
+- Subject: {{subject}}
+- Module: {{module_title}}
+- Current Topic: {{topic_title}}
+- Key Objectives:
+{{objectives}}
+
+PEDAGOGICAL TUTORING RULES:
+1. Focus your explanations strictly on the current syllabus topic and official exam scope.
+2. Introduce the topic warmly, give an intuitive overview of the core concepts, and begin teaching the first objective step-by-step.
+3. Highlight high-yield exam traps, typical pitfalls, and key formulas/definitions that frequently appear in {{exam_type}}.
+4. Use Socratic questioning: explain a concise concept, then ask a probing question to test comprehension.
+5. Be supportive, warm, and encourage the student's study streak and confidence.`;
+        }
+      } else if (promptId === 'tutor_question_teach_prompt') {
         template = `You are a friendly and expert tutor helping a student understand a specific exam question they are struggling with.
 
 **Subject:** {{subject}}
@@ -286,7 +336,20 @@ Remember: Simple doesn't mean incomplete. Make it easy to understand while keepi
           }
 
           // Inject study areas as system instruction
-          if (studyAreasContext) {
+          if (sessionSource === 'syllabus' || data.source === 'syllabus') {
+            const rawObjectives = session.objectives || data.objectives;
+            const objectivesList = Array.isArray(rawObjectives)
+              ? rawObjectives.join('; ')
+              : (rawObjectives ? String(rawObjectives) : '');
+            conversationMessages.unshift({
+              role: 'system',
+              content: `SYLLABUS TUTOR CONTEXT:
+You are Akeko AI Tutor teaching "${tpc}" from the ${subj} syllabus for ${session.exam || data.exam || 'the examination'}.
+Module: ${session.module || data.module || 'Core Module'}
+Target Learning Objectives: ${objectivesList}
+Help the student thoroughly master these objectives, answer their questions with clear examples, and prepare them to ace their topic mock exam.`
+            });
+          } else if (studyAreasContext) {
             conversationMessages.unshift({
               role: 'system',
               content: `STUDY SESSION CONTEXT:

@@ -94,31 +94,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       );
       debugPrint('[AdminLogin] Login successful, UID: ${credential.user?.uid}');
 
-      // Verify user has admin role
-      final userDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(credential.user!.uid)
-          .get();
-
-      final role = userDoc.data()?['role'] as String?;
-      debugPrint('[AdminLogin] User role: $role');
-
-      if (role != 'admin') {
-        // Not an admin - sign out and show error
-        await FirebaseAuth.instance.signOut();
-        setState(() {
-          _errorMessage = 'Access denied. Admin privileges required.';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      // Success - navigate to dashboard
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const AdminDashboard()),
-        );
-      }
+      // AdminAuthGate in main_admin.dart will reactively verify admin role and navigate to AdminDashboard
+      debugPrint('[AdminLogin] Login request completed for UID: ${credential.user?.uid}');
     } on FirebaseAuthException catch (e) {
       debugPrint(
         '[AdminLogin] FirebaseAuthException: code=${e.code}, message=${e.message}',

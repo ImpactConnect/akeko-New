@@ -46,6 +46,11 @@ class AITutorChatPage extends StatefulWidget {
   final String? imageUrl; // For image analysis
   final String? extractedText; // OCR extracted text
   final String? mode; // 'image_analysis' or null
+  final String? examType;
+  final String? moduleTitle;
+  final List<String>? syllabusObjectives;
+  final String? source; // 'syllabus' or null
+  final String? initialStudyContext;
 
   const AITutorChatPage({
     super.key,
@@ -57,6 +62,11 @@ class AITutorChatPage extends StatefulWidget {
     this.imageUrl,
     this.extractedText,
     this.mode,
+    this.examType,
+    this.moduleTitle,
+    this.syllabusObjectives,
+    this.source,
+    this.initialStudyContext,
   });
 
   @override
@@ -88,6 +98,10 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   String? _currentArea;
   String? _mode; // 'area_selection' | 'study' | null
   String? _sessionTopic; // Topic loaded from Firestore session document
+  String? _sessionExam;
+  String? _sessionModule;
+  String? _sessionSource;
+  List<String>? _sessionObjectives;
   bool _initialKickoffDone = false;
   // Preferences: TTS and Translation languages
   String _ttsLang = 'en-US'; // en-US | yo-NG | ha-NG | ig-NG
@@ -111,7 +125,329 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
   bool _isAudioPlayerVisible = false;
   int _prevMsgCount = 0;
 
+  /// Shows a dialog to inform the user they are switching to Voice Mode and
+  /// lets them pick their conversation language before entering the voice screen.
+  Future<void> _showVoiceModeDialog() async {
+    String _selectedLang = 'en'; // default
+    String _selectedVoice = 'female_01'; // default
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      try {
+        final uDoc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+        if (uDoc.exists) {
+          final pref = uDoc.data()?['preferred_voice_language'] as String? ??
+              uDoc.data()?['preferred_voice_language_code'] as String?;
+          final prefVoice = uDoc.data()?['preferred_voice'] as String?;
+          if (pref != null && pref.isNotEmpty) {
+            if (pref.startsWith('yo')) _selectedLang = 'yo';
+            else if (pref.startsWith('ha')) _selectedLang = 'ha';
+            else if (pref.startsWith('ig')) _selectedLang = 'ig';
+            else if (pref.startsWith('pcm') || pref.contains('pidgin')) _selectedLang = 'pidgin';
+            else _selectedLang = 'en';
+          }
+          if (prefVoice != null && prefVoice.isNotEmpty) {
+            _selectedVoice = prefVoice;
+          }
+        }
+      } catch (_) {}
+    }
+
+    final Map<String, String> langOptions = {
+      'en': '🇺🇸  English',
+      'yo': '🇳🇬  Yorùbá',
+      'ig': '🇳🇬  Igbo',
+      'ha': '🇳🇬  Hausa',
+      'pidgin': '🇳🇬  Nigerian Pidgin',
+    };
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          backgroundColor: const Color(0xFF161922),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Icon header
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: const Icon(Icons.record_voice_over_rounded,
+                        color: Colors.white, size: 30),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Switching to Voice Mode',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your AI Tutor will speak with you in real-time. '
+                    'Select your conversation language and voice persona:',
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.65),
+                        fontSize: 13,
+                        height: 1.5),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  // Language selection chips
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.center,
+                    children: langOptions.entries.map((entry) {
+                      final selected = _selectedLang == entry.key;
+                      return GestureDetector(
+                        onTap: () => setDialogState(() => _selectedLang = entry.key),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(30),
+                            gradient: selected
+                                ? const LinearGradient(
+                                    colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)])
+                                : null,
+                            color: selected ? null : Colors.white.withValues(alpha: 0.08),
+                            border: Border.all(
+                              color: selected
+                                  ? Colors.transparent
+                                  : Colors.white.withValues(alpha: 0.15),
+                            ),
+                          ),
+                          child: Text(
+                            entry.value,
+                            style: TextStyle(
+                              color: selected ? Colors.white : Colors.white70,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  // Voice persona selector
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setDialogState(() => _selectedVoice = 'female_01'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              color: !_selectedVoice.contains('male')
+                                  ? const Color(0xFF9B59FF).withValues(alpha: 0.2)
+                                  : Colors.white.withValues(alpha: 0.05),
+                              border: Border.all(
+                                color: !_selectedVoice.contains('male')
+                                    ? const Color(0xFF9B59FF)
+                                    : Colors.white.withValues(alpha: 0.1),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.face_3, size: 16,
+                                    color: !_selectedVoice.contains('male') ? Colors.white : Colors.white60),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Female Teacher',
+                                  style: TextStyle(
+                                    color: !_selectedVoice.contains('male') ? Colors.white : Colors.white70,
+                                    fontSize: 12,
+                                    fontWeight: !_selectedVoice.contains('male') ? FontWeight.w700 : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setDialogState(() => _selectedVoice = 'male_01'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              color: _selectedVoice.contains('male')
+                                  ? const Color(0xFF9B59FF).withValues(alpha: 0.2)
+                                  : Colors.white.withValues(alpha: 0.05),
+                              border: Border.all(
+                                color: _selectedVoice.contains('male')
+                                    ? const Color(0xFF9B59FF)
+                                    : Colors.white.withValues(alpha: 0.1),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.face, size: 16,
+                                    color: _selectedVoice.contains('male') ? Colors.white : Colors.white60),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Male Teacher',
+                                  style: TextStyle(
+                                    color: _selectedVoice.contains('male') ? Colors.white : Colors.white70,
+                                    fontSize: 12,
+                                    fontWeight: _selectedVoice.contains('male') ? FontWeight.w700 : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  // Action buttons
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.15)),
+                            ),
+                          ),
+                          child: const Text('Cancel',
+                              style: TextStyle(color: Colors.white54)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+
+                            // Persist user voice language & voice preference to profile
+                            final currentUser = FirebaseAuth.instance.currentUser;
+                            if (currentUser != null) {
+                              FirebaseFirestore.instance.collection('users').doc(currentUser.uid).set({
+                                'preferred_voice_language': _selectedLang,
+                                'preferred_voice_language_code': _selectedLang,
+                                'preferred_voice': _selectedVoice,
+                              }, SetOptions(merge: true));
+                            }
+
+                            // Build a brief summary of the existing text session so the
+                            // Voice AI is aware of the current study context.
+                            final summaryLines = <String>[];
+                            if (_currentArea != null && _currentArea!.isNotEmpty) {
+                              summaryLines.add('Study area in focus: $_currentArea');
+                            }
+                            // Include the last few AI messages for context (max 4)
+                            final recentAI = _cachedMessages
+                                .where((m) => m['role'] == 'assistant' && (m['content'] as String? ?? '').isNotEmpty)
+                                .take(4)
+                                .toList();
+                            if (recentAI.isNotEmpty) {
+                              summaryLines.add('Recent AI tutor study notes:');
+                              for (final m in recentAI) {
+                                final text = (m['content'] as String? ?? '').trim();
+                                if (text.isNotEmpty) {
+                                  summaryLines.add('- ${text.length > 200 ? text.substring(0, 200) + '...' : text}');
+                                }
+                              }
+                            }
+                            final chatSummary = summaryLines.join('\n');
+
+                            // Navigate to voice screen with chosen language + voice + context
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => VoiceTutorPage(
+                                  sessionId: widget.sessionId,
+                                  subject: widget.subject,
+                                  level: widget.level,
+                                  topic: _sessionTopic ?? widget.topic,
+                                  language: _selectedLang,
+                                  voice: _selectedVoice,
+                                  chatSummary: chatSummary,
+                                ),
+                              ),
+                            );
+                          },
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ).copyWith(
+                          backgroundColor: WidgetStateProperty.all(
+                              Colors.transparent),
+                          overlayColor: WidgetStateProperty.all(
+                              Colors.white.withValues(alpha: 0.1)),
+                        ),
+                        child: Ink(
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            child: const Text(
+                              '🎙 Start Voice Session',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
   void _showSubscriptionDialog() {
+
     // Navigate directly to credits page instead of showing dialog
     Navigator.pop(context); // Exit chat
     Navigator.pushNamed(context, AppRoutes.aiCreditPurchase);
@@ -143,6 +479,15 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       Future.delayed(const Duration(milliseconds: 500), () {
         if (mounted) {
           _sendImageAnalysisIntro();
+        }
+      });
+    }
+
+    // Handle mistake review mode (e.g., from Syllabus Topic Mock Exam)
+    if (widget.initialStudyContext != null && widget.initialStudyContext!.isNotEmpty) {
+      Future.delayed(const Duration(milliseconds: 800), () {
+        if (mounted) {
+          _sendMistakeReviewIntro(widget.initialStudyContext!);
         }
       });
     }
@@ -291,6 +636,15 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         _mode = (data['mode'] as String?) ?? _mode;
         _currentArea = (data['current_area'] as String?) ?? _currentArea;
         _sessionTopic = (data['topic'] as String?) ?? _sessionTopic;
+        _sessionExam = (data['exam'] as String?) ?? widget.examType;
+        _sessionModule = (data['module'] as String?) ?? widget.moduleTitle;
+        _sessionSource = (data['source'] as String?) ?? widget.source;
+        final rawObjs = data['objectives'] as List?;
+        if (rawObjs != null) {
+          _sessionObjectives = rawObjs.map((e) => e.toString()).toList();
+        } else if (widget.syllabusObjectives != null) {
+          _sessionObjectives = widget.syllabusObjectives;
+        }
 
         // OPTIMIZATION: Check if this is a Note Study session
         final mode = data['mode'] as String?;
@@ -358,6 +712,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
         });
         _initialKickoffDone = true;
         // Fire-and-forget init call to list areas of study
+        final isSyllabus = (_sessionSource == 'syllabus') || (widget.source == 'syllabus');
         final payload = {
           'uid': user.uid,
           'sessionId': widget.sessionId,
@@ -367,6 +722,13 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
           'stage': 'init',
           'input_type': 'init',
           'text': '',
+          if (isSyllabus) 'source': 'syllabus',
+          if (isSyllabus && (_sessionExam != null || widget.examType != null))
+            'exam': _sessionExam ?? widget.examType,
+          if (isSyllabus && (_sessionModule != null || widget.moduleTitle != null))
+            'module': _sessionModule ?? widget.moduleTitle,
+          if (isSyllabus && (_sessionObjectives != null || widget.syllabusObjectives != null))
+            'objectives': _sessionObjectives ?? widget.syllabusObjectives,
         };
         // Attach App Check token for environments with enforcement
         String? appCheckToken;
@@ -848,6 +1210,17 @@ Just let me know how I can help!""";
     }
   }
 
+  Future<void> _sendMistakeReviewIntro(String reviewContext) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      _controller.text = reviewContext;
+      _sendMessage(reviewContext);
+    } catch (e) {
+      debugPrint('[AITutorChat] Error sending mistake review intro: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -868,19 +1241,7 @@ Just let me know how I can help!""";
           IconButton(
             icon: const Icon(Icons.mic),
             tooltip: 'Switch to Voice Mode',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => VoiceTutorPage(
-                    sessionId: widget.sessionId,
-                    subject: widget.subject,
-                    level: widget.level,
-                    topic: _sessionTopic ?? widget.topic,
-                  ),
-                ),
-              );
-            },
+            onPressed: () => _showVoiceModeDialog(),
           ),
           // Test button - test knowledge on the current topic
           IconButton(
@@ -1385,6 +1746,28 @@ Just let me know how I can help!""";
                                                         fontSize:
                                                             11, // UI IMPROVEMENT: Smaller timestamp (Area 3)
                                                       ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                              ],
+                                              if (m['type'] == 'voice') ...[
+                                                Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      Icons.mic,
+                                                      size: 13,
+                                                      color: contentColor.withOpacity(0.75),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      'Spoken via Voice Tutor',
+                                                      style: theme.textTheme.bodySmall?.copyWith(
+                                                        color: contentColor.withOpacity(0.75),
+                                                        fontSize: 10,
+                                                        fontWeight: FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                                 const SizedBox(height: 4),
                                               ],
@@ -1919,6 +2302,71 @@ Just let me know how I can help!""";
                             },
                           ),
                         ),
+                        // Embedded quick toggle for Voice Tutor Mode
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFF1E2230)
+                                : const Color(0xFFF0F4FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFF9B59FF).withOpacity(0.25),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF9B59FF).withOpacity(0.15),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.headset_mic_rounded, size: 14, color: Color(0xFF9B59FF)),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Hands-free Voice Tutor available for this topic',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: Theme.of(context).colorScheme.onSurface.withOpacity(0.75),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () => _showVoiceModeDialog(),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)],
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Start Call',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      SizedBox(width: 2),
+                                      Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 9),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         SafeArea(
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -1948,16 +2396,22 @@ Just let me know how I can help!""";
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  icon: const Icon(Icons.headset_mic_rounded, color: Color(0xFF9B59FF)),
+                                  tooltip: 'Voice Tutor Mode',
+                                  onPressed: (showThinking || _isSending)
+                                      ? null
+                                      : () => _showVoiceModeDialog(),
+                                ),
                                 IconButton(
                                   icon: const Icon(Icons.mic_none),
-                                  tooltip: 'Voice input',
+                                  tooltip: 'Voice note attachment',
                                   onPressed: (showThinking || _isSending)
                                       ? null
                                       : _startVoiceNote,
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 4),
                                 ElevatedButton(
                                   onPressed:
                                       (_isSending ||

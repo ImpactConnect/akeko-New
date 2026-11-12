@@ -11,6 +11,7 @@ const {
   synthesizeTTSAndUpload,
   synthesizeYarnGPTTTSAndUpload,
   synthesizeOpenAITTSAndUpload,
+  synthesize9jaLingoTTSAndUpload,
 } = require('./utils/aiHandler');
 const { generateTTSCacheKey, getCachedTTS, setCachedTTS } = require('./ttsCache');
 
@@ -19,8 +20,9 @@ const GOOGLE_TTS_API_KEY = defineSecret('GOOGLE_TTS_API_KEY');
 const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
 const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const YARNGPT_API_KEY = defineSecret('YARNGPT_API_KEY');
+const JALINGO_API_KEY = defineSecret('JALINGO_API_KEY');
 
-exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, YARNGPT_API_KEY] }, async (req, res) => {
+exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, YARNGPT_API_KEY, JALINGO_API_KEY] }, async (req, res) => {
   try {
     const data = req.body || {};
     const { uid, sessionId, text, language, voiceName } = data;
@@ -85,7 +87,7 @@ exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, 
         return defaultVoiceMap.english || 'Idera';
       })();
       const responseFormat = (settings?.response_format || ttsProviderCfg?.responseFormat || 'mp3').toLowerCase();
-      const yarnKey = ttsProviderCfg?.apiKey || process.env.YARNGPT_API_KEY || (require('firebase-functions').config()?.yarngpt?.api_key) || '';
+      const yarnKey = ttsProviderCfg?.apiKey || process.env.YARNGPT_API_KEY || '';
       if (!yarnKey) {
         return res.status(400).json({ error: 'YarnGPT API key missing' });
       }
@@ -105,6 +107,38 @@ exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, 
       try {
         const voiceUrl = await synthesizeOpenAITTSAndUpload(translated, openaiKey, { voice, model, responseFormat: fmt }, { uid, sessionId });
         // Cache the result
+        await setCachedTTS(cacheKey, voiceUrl, text, language);
+        return res.status(200).json({ ok: true, voice_url: voiceUrl });
+      } catch (e) {
+        const msg = (e && e.message) ? e.message : 'Internal error';
+        return res.status(500).json({ error: msg });
+      }
+    }
+
+    // 9jaLingo Nigerian TTS
+    if (provider === '9jalingo' || provider === 'jalingo') {
+      const defaultVoiceMap = settings?.tts?.default_voice_map || { english: 'Blessing', yoruba: 'Funke', igbo: 'Chidinma', hausa: 'Amina' };
+      const resolvedVoice = (function () {
+        if (voiceName) return voiceName;
+        const key = (targetLangName || 'English').toLowerCase();
+        if (key.includes('yoruba')) return defaultVoiceMap.yoruba || 'Funke';
+        if (key.includes('igbo')) return defaultVoiceMap.igbo || 'Chidinma';
+        if (key.includes('hausa')) return defaultVoiceMap.hausa || 'Amina';
+        return defaultVoiceMap.english || 'Blessing';
+      })();
+      const responseFormat = (settings?.response_format || ttsProviderCfg?.responseFormat || 'mp3').toLowerCase();
+      const jalingoKey = ttsProviderCfg?.apiKey || process.env['9JALINGO_API_KEY'] || process.env.NINEJALINGO_API_KEY || process.env.JALINGO_API_KEY || '';
+      const endpoint = ttsProviderCfg?.endpoint || process.env['9JALINGO_ENDPOINT'] || 'https://api.9jalingo.com/v1/tts';
+      if (!jalingoKey) {
+        return res.status(400).json({ error: '9jaLingo API key missing' });
+      }
+      try {
+        const voiceUrl = await synthesize9jaLingoTTSAndUpload(
+          translated,
+          jalingoKey,
+          { endpoint, language: langKey || 'en', voice: resolvedVoice, responseFormat },
+          { uid, sessionId }
+        );
         await setCachedTTS(cacheKey, voiceUrl, text, language);
         return res.status(200).json({ ok: true, voice_url: voiceUrl });
       } catch (e) {

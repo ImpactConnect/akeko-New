@@ -90,6 +90,11 @@ class AppRoutes {
   static const String weeklyReport = '/study/weekly_report';
   // Credits
   static const String aiCreditPurchase = '/credits/purchase';
+  // AI Syllabus & Learning Journey
+  static const String syllabusHome = '/syllabus';
+  static const String syllabusWizard = '/syllabus/wizard';
+  static const String syllabusPreview = '/syllabus/preview';
+  static const String syllabusJourney = '/syllabus/journey';
   // Legal
   static const String privacyPolicy = '/legal/privacy';
   static const String termsOfService = '/legal/terms';

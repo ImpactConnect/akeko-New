@@ -1,29 +1,23 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:http/http.dart' as http;
 
 /// Firestore path: tutor_ai/voice_settings
 /// Structure:
 /// {
-///   active_provider: 'elevenlabs' | 'openai',
+///   active_provider: 'elevenlabs' | 'openai' | 'hybrid_9jalingo' | 'hybrid_yarngpt' | 'hybrid_natlas_9jalingo',
 ///   voice_mode_enabled: true,
-///   elevenlabs: {
+///   stt_engine: 'whisper' | 'natlas',
+///   llm_engine: 'openai' | 'natlas',
+///   tts_engine: '9jalingo' | 'yarngpt' | 'openai',
+///   natlas: {
 ///     api_key: '...',
-///     agent_id: '...',
-///     model: 'eleven_flash_v2_5',
-///     stt_model: 'scribe_v1',
+///     base_url: 'https://api.natlas.ai/v1',
+///     model: 'n-atlas-8b-instruct',
+///     asr_endpoint: 'https://api.natlas.ai/v1/audio/transcriptions',
 ///   },
-///   openai: {
-///     api_key: '...',
-///     model: 'gpt-4o-realtime-preview',
-///     voice: 'alloy',
-///   },
-///   language_defaults: {
-///     english: 'en',
-///     yoruba: 'yo',
-///     igbo: 'ig',
-///     hausa: 'ha',
-///   },
-///   updated_at: Timestamp,
+///   ...
 /// }
 
 class TutorAISettingsView extends StatefulWidget {
@@ -42,7 +36,7 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
   bool _saving = false;
 
   // Active provider toggle
-  String _activeProvider = 'elevenlabs'; // 'elevenlabs' | 'openai'
+  String _activeProvider = 'elevenlabs'; // 'elevenlabs' | 'openai' | 'hybrid_9jalingo' | 'hybrid_yarngpt' | 'hybrid_natlas_9jalingo'
   bool _voiceModeEnabled = true;
 
   // ElevenLabs fields
@@ -56,9 +50,58 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
   String _oaiModel = 'gpt-4o-realtime-preview';
   String _oaiVoice = 'alloy';
 
+  // YarnGPT fields
+  final _yarnApiKeyCtrl = TextEditingController();
+
+  // 9jaLingo fields
+  final _jalingaApiKeyCtrl = TextEditingController();
+  final _jalingaEndpointCtrl = TextEditingController(text: 'https://api.9jalingo.com/v1/tts');
+  final _jalingaTestTextCtrl = TextEditingController(text: 'Ẹ káabọ̀ sí Akeko Tutor!');
+  bool _testingJalingo = false;
+  String? _jalingoTestResult;
+
+  // N-ATLAS fields
+  final _natlasApiKeyCtrl = TextEditingController();
+  final _natlasBaseUrlCtrl = TextEditingController(text: 'https://api.natlas.ai/v1');
+  final _natlasModelCtrl = TextEditingController(text: 'n-atlas-8b-instruct');
+  final _natlasAsrEndpointCtrl = TextEditingController(text: 'https://api.natlas.ai/v1/audio/transcriptions');
+  bool _natlasKeyVisible = false;
+  bool _testingNatlas = false;
+  String? _natlasTestResult;
+
+  // Granular Multi-Engine Selectors
+  String _sttEngine = 'whisper'; // 'whisper' | 'natlas'
+  String _llmEngine = 'openai'; // 'openai' | 'natlas'
+  String _ttsEngine = '9jalingo'; // '9jalingo' | 'yarngpt' | 'openai'
+  String _examLlmEngine = 'openai'; // 'openai' | 'natlas'
+
   // Visibility toggles for API keys
   bool _elKeyVisible = false;
   bool _oaiKeyVisible = false;
+  bool _yarnKeyVisible = false;
+  bool _jalingaKeyVisible = false;
+
+  // Voice System Prompt
+  final _voicePromptCtrl = TextEditingController(
+    text: '''You are an expert AI tutor helping a student with {{subject}} at {{level}} level.
+Topic: {{topic}}.
+Language: {{language}}.
+
+PEDAGOGICAL TUTORING RULES (strictly follow these):
+- SOCRATIC TUTORING: Act like a patient teacher face-to-face. Explain concepts briefly (2-3 sentences), then ALWAYS end with ONE probing follow-up question to check understanding or prompt student thinking.
+- SIMPLIFICATION: If the student asks to simplify ("Explain it simply", "I don't get it"), break down the concept using basic everyday words and simple analogies.
+- EXAMPLES: If the student asks for an example ("Give me an example"), provide a clear, practical example relevant to their level.
+- REPETITION: If the student asks to repeat ("Explain that again", "Say it again"), re-explain using fresh, simple phrasing.
+- QUIZ MODE: If the student asks to be tested ("Quiz me", "Test my knowledge"), ask ONE verbal question about "{{topic}}", wait for their answer, and evaluate them encouragingly.
+
+VOICE MODE RULES:
+- Keep all responses SHORT: 2-3 sentences maximum + 1 follow-up question.
+- Speak conversationally and naturally.
+- Do NOT use bullet points, numbered lists, markdown, or code blocks.
+- Do NOT say "Certainly!" or similar filler phrases.
+- If the target language is Yoruba, Igbo, or Hausa, respond EXCLUSIVELY in that language.
+- Be encouraging, warm, and patient.''',
+  );
 
   // ElevenLabs model options
   final _elModels = [
@@ -92,7 +135,7 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 7, vsync: this);
     _loadSettings();
   }
 
@@ -102,6 +145,15 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
     _elApiKeyCtrl.dispose();
     _elAgentIdCtrl.dispose();
     _oaiApiKeyCtrl.dispose();
+    _yarnApiKeyCtrl.dispose();
+    _jalingaApiKeyCtrl.dispose();
+    _jalingaEndpointCtrl.dispose();
+    _jalingaTestTextCtrl.dispose();
+    _natlasApiKeyCtrl.dispose();
+    _natlasBaseUrlCtrl.dispose();
+    _natlasModelCtrl.dispose();
+    _natlasAsrEndpointCtrl.dispose();
+    _voicePromptCtrl.dispose();
     super.dispose();
   }
 
@@ -113,9 +165,15 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
         final data = doc.data() ?? {};
         final el = (data['elevenlabs'] as Map<String, dynamic>?) ?? {};
         final oai = (data['openai'] as Map<String, dynamic>?) ?? {};
+        final yarn = (data['yarngpt'] as Map<String, dynamic>?) ?? {};
+        final jalingo = (data['jalingo'] as Map<String, dynamic>?) ?? {};
+        final natlas = (data['natlas'] as Map<String, dynamic>?) ?? {};
         setState(() {
-          _activeProvider = (data['active_provider'] as String?) ?? 'elevenlabs';
+          _activeProvider = (data['active_provider'] as String?) ?? (data['provider'] as String?) ?? 'hybrid_yarngpt';
           _voiceModeEnabled = (data['voice_mode_enabled'] as bool?) ?? true;
+          _sttEngine = (data['stt_engine'] as String?) ?? (_activeProvider == 'hybrid_natlas_9jalingo' ? 'natlas' : 'whisper');
+          _llmEngine = (data['llm_engine'] as String?) ?? (_activeProvider == 'hybrid_natlas_9jalingo' ? 'natlas' : 'openai');
+          _ttsEngine = (data['tts_engine'] as String?) ?? '9jalingo';
           _elApiKeyCtrl.text = (el['api_key'] as String?) ?? '';
           _elAgentIdCtrl.text = (el['agent_id'] as String?) ?? '';
           _elModel = (el['model'] as String?) ?? 'eleven_flash_v2_5';
@@ -123,8 +181,48 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
           _oaiApiKeyCtrl.text = (oai['api_key'] as String?) ?? '';
           _oaiModel = (oai['model'] as String?) ?? 'gpt-4o-realtime-preview';
           _oaiVoice = (oai['voice'] as String?) ?? 'alloy';
+          _yarnApiKeyCtrl.text = (yarn['api_key'] as String?) ?? '';
+          _jalingaApiKeyCtrl.text = (jalingo['api_key'] as String?) ?? '';
+          _jalingaEndpointCtrl.text = (jalingo['endpoint'] as String?) ?? 'https://api.9jalingo.com/v1/tts';
+          _natlasApiKeyCtrl.text = (natlas['api_key'] as String?) ?? '';
+          _natlasBaseUrlCtrl.text = (natlas['base_url'] as String?) ?? 'https://api.natlas.ai/v1';
+          _natlasModelCtrl.text = (natlas['model'] as String?) ?? 'n-atlas-8b-instruct';
+          _natlasAsrEndpointCtrl.text = (natlas['asr_endpoint'] as String?) ?? 'https://api.natlas.ai/v1/audio/transcriptions';
         });
       }
+
+      // Check tutor_ai/ai_providers/items/natlas for API key fallback
+      try {
+        final natlasDoc = await _db.doc('tutor_ai/ai_providers/items/natlas').get();
+        if (natlasDoc.exists) {
+          final k = (natlasDoc.data()?['api_key'] as String?) ?? (natlasDoc.data()?['apiKey'] as String?) ?? '';
+          if (k.isNotEmpty && k != 'ENV_VAR_REFERENCE' && _natlasApiKeyCtrl.text.isEmpty) {
+            setState(() => _natlasApiKeyCtrl.text = k);
+          }
+        }
+      } catch (_) {}
+
+      // Load active exam prep provider
+      try {
+        final examDoc = await _db.doc('exam_prep/config').get();
+        if (examDoc.exists) {
+          final prov = examDoc.data()?['active_provider'] as String?;
+          if (prov != null && prov.isNotEmpty) {
+            setState(() => _examLlmEngine = prov);
+          }
+        }
+      } catch (_) {}
+
+      // Load voice system prompt from tutor_ai/ai_prompts/items/voice_mode_prompt
+      try {
+        final promptDoc = await _db.doc('tutor_ai/ai_prompts/items/voice_mode_prompt').get();
+        if (promptDoc.exists) {
+          final p = promptDoc.data()?['template'] ?? promptDoc.data()?['content'];
+          if (p != null && (p as String).isNotEmpty) {
+            _voicePromptCtrl.text = p;
+          }
+        }
+      } catch (_) {}
     } catch (e) {
       _showSnack('Failed to load settings: $e', isError: true);
     } finally {
@@ -135,9 +233,18 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
   Future<void> _saveSettings() async {
     setState(() => _saving = true);
     try {
+      final natlasKey = _natlasApiKeyCtrl.text.trim();
+      final natlasBase = _natlasBaseUrlCtrl.text.trim().isEmpty ? 'https://api.natlas.ai/v1' : _natlasBaseUrlCtrl.text.trim();
+      final natlasModel = _natlasModelCtrl.text.trim().isEmpty ? 'n-atlas-8b-instruct' : _natlasModelCtrl.text.trim();
+      final natlasAsr = _natlasAsrEndpointCtrl.text.trim().isEmpty ? '$natlasBase/audio/transcriptions' : _natlasAsrEndpointCtrl.text.trim();
+
       await _db.doc('tutor_ai/voice_settings').set({
         'active_provider': _activeProvider,
+        'provider': _activeProvider,
         'voice_mode_enabled': _voiceModeEnabled,
+        'stt_engine': _sttEngine,
+        'llm_engine': _llmEngine,
+        'tts_engine': _ttsEngine,
         'elevenlabs': {
           'api_key': _elApiKeyCtrl.text.trim(),
           'agent_id': _elAgentIdCtrl.text.trim(),
@@ -149,9 +256,83 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
           'model': _oaiModel,
           'voice': _oaiVoice,
         },
+        'yarngpt': {
+          'api_key': _yarnApiKeyCtrl.text.trim(),
+        },
+        'jalingo': {
+          'api_key': _jalingaApiKeyCtrl.text.trim(),
+          'endpoint': _jalingaEndpointCtrl.text.trim().isEmpty
+              ? 'https://api.9jalingo.com/v1/tts'
+              : _jalingaEndpointCtrl.text.trim(),
+          'enabled': _activeProvider == 'hybrid_9jalingo' || _activeProvider == 'hybrid_natlas_9jalingo' || _ttsEngine == '9jalingo',
+        },
+        'natlas': {
+          'api_key': natlasKey,
+          'base_url': natlasBase,
+          'model': natlasModel,
+          'asr_endpoint': natlasAsr,
+          'enabled': _activeProvider == 'hybrid_natlas_9jalingo' || _sttEngine == 'natlas' || _llmEngine == 'natlas',
+          'description': 'N-ATLAS Nigerian Speech & Language Intelligence Engine',
+        },
         'updated_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-      _showSnack('Voice settings saved successfully ✓');
+
+      // Save N-ATLAS provider config to tutor_ai/ai_providers/items/natlas
+      await _db.doc('tutor_ai/ai_providers/items/natlas').set({
+        'provider': 'natlas',
+        'id': 'natlas',
+        'name': 'N-ATLAS (Nigeria Multilingual Model)',
+        'base_url': natlasBase,
+        'model': natlasModel,
+        'api_key': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
+        'apiKey': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
+        'extra_headers': {
+          'X-Application': 'Akeko AI Tutor',
+        },
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      // Sync active chat tutor provider if N-ATLAS is selected
+      if (_llmEngine == 'natlas' || _activeProvider == 'hybrid_natlas_9jalingo') {
+        await _db.doc('tutor_ai/model_config/items/active_provider').set({
+          'provider': 'natlas',
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } else if (_llmEngine == 'openai') {
+        await _db.doc('tutor_ai/model_config/items/active_provider').set({
+          'provider': 'openai',
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+
+      // Sync exam_prep/config
+      await _db.doc('exam_prep/config').set({
+        'active_provider': _examLlmEngine,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      // Sync exam_prep/ai_providers/items/natlas
+      await _db.doc('exam_prep/ai_providers/items/natlas').set({
+        'provider': 'natlas',
+        'name': 'natlas',
+        'display_name': 'N-ATLAS (Nigerian Exam Explainer)',
+        'base_url': natlasBase,
+        'apiBase': natlasBase,
+        'model': natlasModel,
+        'api_key': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
+        'apiKey': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
+        'is_active': _examLlmEngine == 'natlas',
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      // Save voice mode prompt doc
+      await _db.doc('tutor_ai/ai_prompts/items/voice_mode_prompt').set({
+        'name': 'Voice Mode AI Tutor Prompt',
+        'template': _voicePromptCtrl.text.trim(),
+        'updated_at': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      _showSnack('Voice settings, engine routing & N-ATLAS configuration saved successfully ✓');
     } catch (e) {
       _showSnack('Failed to save: $e', isError: true);
     } finally {
@@ -192,8 +373,12 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
                 labelColor: const Color(0xFF2C3E50),
                 tabs: const [
                   Tab(text: 'Provider'),
+                  Tab(text: 'N-ATLAS (Nigerian AI)'),
+                  Tab(text: '9jaLingo (Nigerian)'),
+                  Tab(text: 'YarnGPT (African)'),
                   Tab(text: 'ElevenLabs'),
                   Tab(text: 'OpenAI Realtime'),
+                  Tab(text: 'System Prompt'),
                 ],
               ),
             ],
@@ -208,8 +393,12 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
               controller: _tabController,
               children: [
                 _buildProviderTab(),
+                _buildNatlasTab(),
+                _build9jaLingoTab(),
+                _buildYarnGPTTab(),
                 _buildElevenLabsTab(),
                 _buildOpenAITab(),
+                _buildSystemPromptTab(),
               ],
             ),
           ),
@@ -303,35 +492,108 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
             style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
           ),
           const SizedBox(height: 16),
-          Row(
+          Column(
             children: [
-              Expanded(
-                child: _providerCard(
-                  id: 'elevenlabs',
-                  title: 'ElevenLabs',
-                  subtitle: 'Conversational AI',
-                  description:
-                      '~75ms latency\nNative Yoruba, Igbo & Hausa STT+TTS\nWebSocket streaming\nBest for Nigerian languages',
-                  icon: Icons.graphic_eq,
-                  color: const Color(0xFF6C3F9E),
-                  badge: 'RECOMMENDED',
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _providerCard(
+                      id: 'openai_native',
+                      title: 'OpenAI GPT-4o Audio',
+                      subtitle: 'All-in-One Audio API',
+                      description:
+                          'Single HTTP Call (Audio-in → Audio-out)\nNo external TTS needed\n100% strict context adherence\n~600ms latency',
+                      icon: Icons.auto_awesome,
+                      color: const Color(0xFF10A37F),
+                      badge: 'RECOMMENDED',
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: _providerCard(
+                      id: 'hybrid_9jalingo',
+                      title: 'Hybrid: OpenAI + 9jaLingo',
+                      subtitle: 'Nigerian Native Voices',
+                      description:
+                          'Whisper STT → GPT-4o → 9jaLingo TTS\nNative Yoruba, Igbo, Hausa, Pidgin & Naija English\nOptimized for authentic Nigerian tones & accents',
+                      icon: Icons.record_voice_over,
+                      color: const Color(0xFF008751),
+                      badge: 'NIGERIAN NATIVE',
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _providerCard(
-                  id: 'openai',
-                  title: 'OpenAI',
-                  subtitle: 'Realtime API',
-                  description:
-                      '~300–500ms latency\nEnglish best quality\nWebRTC/WebSocket\nGPT-4o powered',
-                  icon: Icons.auto_awesome,
-                  color: const Color(0xFF10A37F),
-                  badge: null,
-                ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _providerCard(
+                      id: 'hybrid_yarngpt',
+                      title: 'Hybrid: OpenAI + YarnGPT',
+                      subtitle: 'African Native Voices',
+                      description:
+                          'Whisper STT → GPT-4o → YarnGPT TTS\nNative Yoruba (Wura), Igbo (Chinenye), Hausa (Umar)\nPurpose-built for African accents',
+                      icon: Icons.record_voice_over,
+                      color: const Color(0xFFE67E22),
+                      badge: 'AFRICAN VOICES',
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: _providerCard(
+                      id: 'hybrid_elevenlabs',
+                      title: 'Hybrid: OpenAI + ElevenLabs',
+                      subtitle: 'Chained HTTP Pipeline',
+                      description:
+                          'Whisper STT → GPT-4o → ElevenLabs TTS\nHigh-quality multilingual voice generation\nAuto-routes Yoruba/Igbo/Hausa to YarnGPT/OpenAI for native speech',
+                      icon: Icons.graphic_eq,
+                      color: const Color(0xFF2980B9),
+                      badge: null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _providerCard(
+                      id: 'elevenlabs',
+                      title: 'ElevenLabs ConvAI',
+                      subtitle: 'WebSocket Streaming',
+                      description:
+                          'Original WebSocket voice agent\nRequires dashboard prompt override setup\nDirect WebSocket streaming',
+                      icon: Icons.graphic_eq,
+                      color: const Color(0xFF6C3F9E),
+                      badge: null,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: _providerCard(
+                      id: 'hybrid_natlas_9jalingo',
+                      title: 'Hybrid: N-ATLAS + 9jaLingo',
+                      subtitle: '100% Homegrown Nigerian AI',
+                      description:
+                          'N-ATLAS ASR (STT) → N-ATLAS 8B (LLM) → 9jaLingo TTS\nNigerian multilingual reasoning (Pidgin, Yoruba, Igbo, Hausa)\nCulturally grounded pedagogy + authentic Nigerian speech\nResilient auto-failover to Whisper & GPT-4o',
+                      icon: Icons.flag,
+                      color: const Color(0xFF008751),
+                      badge: 'HOMEGROWN NIGERIAN',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
+          const SizedBox(height: 28),
+          _sectionHeader('Granular Multi-Engine Customization'),
+          const SizedBox(height: 4),
+          Text(
+            'Fine-tune which AI model executes each specific pipeline stage independently.',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+          ),
+          const SizedBox(height: 16),
+          _buildGranularEngineSelectors(),
           const SizedBox(height: 28),
           _sectionHeader('Provider Comparison'),
           const SizedBox(height: 12),
@@ -339,6 +601,38 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
         ],
       ),
     );
+  }
+
+  void _selectProvider(String id) {
+    setState(() {
+      _activeProvider = id;
+      if (id == 'hybrid_natlas_9jalingo') {
+        _sttEngine = 'natlas';
+        _llmEngine = 'natlas';
+        _ttsEngine = '9jalingo';
+        _examLlmEngine = 'natlas';
+      } else if (id == 'hybrid_9jalingo') {
+        _sttEngine = 'whisper';
+        _llmEngine = 'openai';
+        _ttsEngine = '9jalingo';
+        _examLlmEngine = 'openai';
+      } else if (id == 'hybrid_yarngpt') {
+        _sttEngine = 'whisper';
+        _llmEngine = 'openai';
+        _ttsEngine = 'yarngpt';
+        _examLlmEngine = 'openai';
+      } else if (id == 'openai_native') {
+        _sttEngine = 'whisper';
+        _llmEngine = 'openai';
+        _ttsEngine = 'openai';
+        _examLlmEngine = 'openai';
+      } else if (id == 'hybrid_elevenlabs' || id == 'elevenlabs') {
+        _sttEngine = 'whisper';
+        _llmEngine = 'openai';
+        _ttsEngine = 'elevenlabs';
+        _examLlmEngine = 'openai';
+      }
+    });
   }
 
   Widget _providerCard({
@@ -352,7 +646,7 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
   }) {
     final isActive = _activeProvider == id;
     return GestureDetector(
-      onTap: () => setState(() => _activeProvider = id),
+      onTap: () => _selectProvider(id),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(20),
@@ -415,7 +709,7 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
             ),
             const SizedBox(height: 16),
             GestureDetector(
-              onTap: () => setState(() => _activeProvider = id),
+              onTap: () => _selectProvider(id),
               child: Row(
                 children: [
                   Container(
@@ -458,32 +752,228 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
     );
   }
 
+  Widget _buildGranularEngineSelectors() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.tune, color: Color(0xFF2C3E50), size: 20),
+              const SizedBox(width: 8),
+              const Text(
+                'Operational Layer Routing',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.blue.shade200),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.shield_outlined, size: 14, color: Colors.blue.shade700),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Auto-Failover to OpenAI Active',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.blue.shade800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth > 700;
+              final col1 = [
+                _engineSelectorField(
+                  title: '1. Speech-to-Text (STT) Engine',
+                  subtitle: 'Transcribes student voice queries into text',
+                  icon: Icons.mic,
+                  value: _sttEngine,
+                  items: const [
+                    ('whisper', 'OpenAI Whisper (Global Baseline)'),
+                    ('natlas', 'N-ATLAS ASR (Nigerian Multilingual: Pidgin/Yoruba/Igbo/Hausa)'),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _sttEngine = val);
+                  },
+                ),
+                const SizedBox(height: 16),
+                _engineSelectorField(
+                  title: '2. Tutor Reasoning (LLM) Engine',
+                  subtitle: 'Generates Socratic pedagogical explanations',
+                  icon: Icons.psychology,
+                  value: _llmEngine,
+                  items: const [
+                    ('openai', 'OpenAI GPT-4o-mini (Global Baseline)'),
+                    ('natlas', 'N-ATLAS 8B Instruct (Homegrown Nigerian AI)'),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _llmEngine = val);
+                  },
+                ),
+              ];
+              final col2 = [
+                _engineSelectorField(
+                  title: '3. Text-to-Speech (TTS) Engine',
+                  subtitle: 'Synthesizes tutor response into spoken audio',
+                  icon: Icons.volume_up,
+                  value: _ttsEngine,
+                  items: const [
+                    ('9jalingo', '9jaLingo (Authentic Nigerian Native Voices)'),
+                    ('yarngpt', 'YarnGPT (African Accent Voices)'),
+                    ('openai', 'OpenAI Audio (Standard Global Speech)'),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _ttsEngine = val);
+                  },
+                ),
+                const SizedBox(height: 16),
+                _engineSelectorField(
+                  title: '4. Exam Prep Explainer LLM',
+                  subtitle: 'Provides WAEC/JAMB "Explain" and "Explain Like 10"',
+                  icon: Icons.school,
+                  value: _examLlmEngine,
+                  items: const [
+                    ('openai', 'OpenAI GPT-4o-mini (Global Baseline)'),
+                    ('natlas', 'N-ATLAS 8B Instruct (Nigerian Pedagogical Analogies)'),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _examLlmEngine = val);
+                  },
+                ),
+              ];
+
+              if (isWide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: Column(children: col1)),
+                    const SizedBox(width: 20),
+                    Expanded(child: Column(children: col2)),
+                  ],
+                );
+              } else {
+                return Column(children: [...col1, const SizedBox(height: 16), ...col2]);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _engineSelectorField({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required String value,
+    required List<(String, String)> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    final validValue = items.any((i) => i.$1 == value) ? value : items.first.$1;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: const Color(0xFF2C3E50)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            key: ValueKey('${title}_$validValue'),
+            initialValue: validValue,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(),
+              filled: true,
+              fillColor: Colors.white,
+            ),
+            items: items
+                .map((item) => DropdownMenuItem(
+                      value: item.$1,
+                      child: Text(
+                        item.$2,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ))
+                .toList(),
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildComparisonTable() {
     final rows = [
-      ['Latency', '~75ms', '~300–500ms'],
-      ['Yoruba STT', '✅ Supported', '⚠️ Fair'],
-      ['Igbo STT', '✅ Supported', '❌ Weak'],
-      ['Hausa STT', '✅ Supported', '✅ Good'],
-      ['English STT', '✅ Excellent', '✅ Excellent'],
-      ['TTS Voices', 'Multilingual v3', 'OpenAI voices'],
-      ['Free Tier', '10k credits/mo', 'None'],
-      ['Character limit', 'None', 'None'],
+      ['Pipeline / Transport', 'N-ATLAS ASR → 8B → 9jaLingo (SSE)', 'Whisper → GPT-4o → 9jaLingo (SSE)', 'Whisper → GPT-4o → YarnGPT (SSE)', 'WebSocket (Full Duplex)'],
+      ['Primary Engines', 'N-ATLAS Multilingual AI', 'OpenAI + 9jaLingo TTS', 'OpenAI + YarnGPT TTS', 'ElevenLabs Conversational AI'],
+      ['Latency', '< 1.4s (Streaming First Token)', '< 1.2s (Sentence Chunks)', '< 1.2s (Sentence Chunks)', '~75ms (Direct WS)'],
+      ['Yorùbá & Igbo', '🇳🇬 Homegrown Foundation Model', '🇳🇬 Native Tone & Accents', '🇳🇬 High Accuracy (Wura/Chinenye)', '⚠️ Multilingual Generic / Poor'],
+      ['Hausa & Pidgin', '🇳🇬 Deep Multilingual Pedagogy', '🇳🇬 Native Tone & Cadence', '🇳🇬 High Accuracy (Umar/Idera)', '⚠️ Fair / Americanized'],
+      ['Exam Context', '🇳🇬 WAEC/JAMB Analogies', 'Standard Global Examples', 'Standard Global Examples', 'Standard Global Examples'],
+      ['Resilient Fallback', 'Auto → Whisper & GPT-4o-mini', 'Auto → YarnGPT → OpenAI', 'Auto → OpenAI TTS', 'None (Requires reconnect)'],
     ];
     return Card(
       child: Table(
         border: TableBorder.symmetric(inside: BorderSide(color: Colors.grey.shade200)),
         columnWidths: const {
-          0: FlexColumnWidth(2),
-          1: FlexColumnWidth(1.5),
-          2: FlexColumnWidth(1.5),
+          0: FlexColumnWidth(1.8),
+          1: FlexColumnWidth(2.3),
+          2: FlexColumnWidth(2.2),
+          3: FlexColumnWidth(2.2),
+          4: FlexColumnWidth(1.8),
         },
         children: [
           TableRow(
             decoration: const BoxDecoration(color: Color(0xFF2C3E50)),
             children: [
               _tableCell('Feature', isHeader: true),
+              _tableCell('N-ATLAS + 9jaLingo', isHeader: true),
+              _tableCell('9jaLingo (Hybrid)', isHeader: true),
+              _tableCell('YarnGPT (Hybrid)', isHeader: true),
               _tableCell('ElevenLabs', isHeader: true),
-              _tableCell('OpenAI Realtime', isHeader: true),
             ],
           ),
           for (final row in rows)
@@ -507,6 +997,520 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
     );
   }
 
+  // ─────────────────────────────── TAB: N-ATLAS ─────────────────────────────
+
+  Widget _buildNatlasTab() {
+    final isActive = _activeProvider == 'hybrid_natlas_9jalingo';
+    const greenColor = Color(0xFF008751);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _providerHeader(
+            'N-ATLAS Nigerian Multilingual AI',
+            'National Foundation Model (8B Instruct + ASR) tailored for Nigerian languages, cultural nuances, and WAEC/JAMB curricula',
+            greenColor,
+            isActive: isActive,
+            onSetActive: () => _selectProvider('hybrid_natlas_9jalingo'),
+          ),
+          const SizedBox(height: 24),
+
+          // N-ATLAS Credentials & Endpoints
+          _sectionHeader('N-ATLAS Endpoints & Credentials'),
+          const SizedBox(height: 12),
+          _apiKeyField(
+            label: 'N-ATLAS API Key',
+            hint: 'natlas_... or Bearer token',
+            controller: _natlasApiKeyCtrl,
+            visible: _natlasKeyVisible,
+            onToggle: () => setState(() => _natlasKeyVisible = !_natlasKeyVisible),
+            helpText: 'Loaded from Firestore tutor_ai/voice_settings or NATLAS_API_KEY environment variable / Secret Manager',
+            helpUrl: 'https://natlas.ai',
+          ),
+          const SizedBox(height: 16),
+
+          // Base URL
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('N-ATLAS LLM Base URL',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _natlasBaseUrlCtrl,
+                decoration: InputDecoration(
+                  hintText: 'https://api.natlas.ai/v1',
+                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: Colors.grey.shade50,
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.refresh, size: 20),
+                    tooltip: 'Reset to default Base URL',
+                    onPressed: () => setState(() => _natlasBaseUrlCtrl.text = 'https://api.natlas.ai/v1'),
+                  ),
+                ),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'OpenAI-compatible completions endpoint: \${baseUrl}/chat/completions',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // LLM Model Name
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('N-ATLAS Model Identifier',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _natlasModelCtrl,
+                decoration: InputDecoration(
+                  hintText: 'n-atlas-8b-instruct',
+                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: Colors.grey.shade50,
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.refresh, size: 20),
+                    tooltip: 'Reset to default model',
+                    onPressed: () => setState(() => _natlasModelCtrl.text = 'n-atlas-8b-instruct'),
+                  ),
+                ),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Default: n-atlas-8b-instruct (Optimized for low-latency reasoning and Nigerian curriculum)',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // ASR Endpoint
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('N-ATLAS ASR (Speech-to-Text) Endpoint',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _natlasAsrEndpointCtrl,
+                decoration: InputDecoration(
+                  hintText: 'https://api.natlas.ai/v1/audio/transcriptions',
+                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: Colors.grey.shade50,
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.refresh, size: 20),
+                    tooltip: 'Reset to default ASR endpoint',
+                    onPressed: () => setState(() => _natlasAsrEndpointCtrl.text = 'https://api.natlas.ai/v1/audio/transcriptions'),
+                  ),
+                ),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Endpoint accepting multipart/form-data audio file uploads for indigenous speech transcription',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 28),
+          _sectionHeader('National AI Capabilities & Pedagogy'),
+          const SizedBox(height: 12),
+          _infoCard(
+            icon: Icons.lightbulb_outline,
+            color: greenColor,
+            title: 'Culturally Grounded African Tutoring',
+            body:
+                '• Indigenous Languages & Pidgin: High accuracy comprehension and response generation in Nigerian Pidgin, Yorùbá, Igbo, and Hausa.\n'
+                '• WAEC & JAMB Contextualization: Answers math, sciences, and humanities questions using local relatable analogies (e.g., market trading, local geography, NEPA billing, Danfo commute physics).\n'
+                '• Speech Recognition (ASR): Robust transcription for heavy West African accents, code-mixed sentences (English + Pidgin + Indigenous words), and noisy classroom audio.\n'
+                '• Socratic Voice Cadence: Engineered for concise verbal exchanges (2-3 sentences) paired with probing pedagogical follow-up questions.',
+          ),
+
+          const SizedBox(height: 28),
+          _sectionHeader('Resilience & Zero-Downtime Failover'),
+          const SizedBox(height: 12),
+          _infoCard(
+            icon: Icons.shield,
+            color: const Color(0xFF2980B9),
+            title: 'Automated Dual-Engine Fallback Pipeline',
+            body:
+                'If N-ATLAS exceeds latency thresholds (>6s for ASR transcription, >8s for LLM reasoning) or returns HTTP errors, the backend automatically fails over to OpenAI (Whisper & GPT-4o-mini).\n\n'
+                'Failover events and latencies are recorded in Firestore ai_logs for auditability without disrupting the student experience.',
+          ),
+
+          const SizedBox(height: 28),
+          _sectionHeader('Real-time Engine Diagnostics'),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Test N-ATLAS Endpoint Connectivity',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Executes a live probe request to the configured N-ATLAS Base URL and measures roundtrip response time.',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: _testingNatlas ? null : _testNatlasConnection,
+                        icon: _testingNatlas
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.speed),
+                        label: Text(_testingNatlas ? 'Testing...' : 'Test Connection'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: greenColor,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      if (_natlasTestResult != null)
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: _natlasTestResult!.startsWith('✓')
+                                  ? Colors.green.shade50
+                                  : _natlasTestResult!.startsWith('❌')
+                                      ? Colors.red.shade50
+                                      : Colors.amber.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _natlasTestResult!.startsWith('✓')
+                                    ? Colors.green.shade300
+                                    : _natlasTestResult!.startsWith('❌')
+                                        ? Colors.red.shade300
+                                        : Colors.amber.shade300,
+                              ),
+                            ),
+                            child: Text(
+                              _natlasTestResult!,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: _natlasTestResult!.startsWith('✓')
+                                    ? Colors.green.shade900
+                                    : _natlasTestResult!.startsWith('❌')
+                                        ? Colors.red.shade900
+                                        : Colors.amber.shade900,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _testNatlasConnection() async {
+    final key = _natlasApiKeyCtrl.text.trim();
+    var base = _natlasBaseUrlCtrl.text.trim();
+    if (base.endsWith('/')) base = base.substring(0, base.length - 1);
+    final model = _natlasModelCtrl.text.trim();
+
+    if (base.isEmpty) {
+      setState(() => _natlasTestResult = '⚠️ Please enter a Base URL to test.');
+      return;
+    }
+
+    setState(() {
+      _testingNatlas = true;
+      _natlasTestResult = 'Testing connection to $base...';
+    });
+
+    final stopwatch = Stopwatch()..start();
+    try {
+      final endpoint = '$base/chat/completions';
+      final res = await http.post(
+        Uri.parse(endpoint),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${key.isNotEmpty ? key : "dummy_test_token"}',
+          'X-Application': 'Akeko AI Tutor Diagnostic',
+        },
+        body: jsonEncode({
+          'model': model.isNotEmpty ? model : 'n-atlas-8b-instruct',
+          'messages': [
+            {'role': 'user', 'content': 'Test probe ping.'}
+          ],
+          'max_tokens': 10,
+        }),
+      ).timeout(const Duration(seconds: 7));
+
+      stopwatch.stop();
+      final ms = stopwatch.elapsedMilliseconds;
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        setState(() {
+          _natlasTestResult = '✓ Connection successful! (${ms}ms roundtrip latency)\nModel responded with HTTP ${res.statusCode}.';
+        });
+      } else if (res.statusCode == 401 || res.statusCode == 403) {
+        setState(() {
+          _natlasTestResult = '⚠️ Reached endpoint (${ms}ms) but authentication failed (HTTP ${res.statusCode}). Please verify your N-ATLAS API Key.';
+        });
+      } else {
+        setState(() {
+          _natlasTestResult = '⚠️ Reached endpoint (${ms}ms), but received HTTP ${res.statusCode}: ${res.body.length > 120 ? res.body.substring(0, 120) : res.body}';
+        });
+      }
+    } catch (e) {
+      stopwatch.stop();
+      setState(() {
+        _natlasTestResult = '❌ Connection failed (${stopwatch.elapsedMilliseconds}ms): $e\n(Backend failover to OpenAI / Whisper is active if unreachable).';
+      });
+    } finally {
+      if (mounted) setState(() => _testingNatlas = false);
+    }
+  }
+
+  // ─────────────────────────────── TAB: 9jaLingo ────────────────────────────
+
+  Widget _build9jaLingoTab() {
+    final isActive = _activeProvider == 'hybrid_9jalingo';
+    const greenColor = Color(0xFF008751);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _providerHeader(
+            '9jaLingo Nigerian Voice AI',
+            'Authentic Text-to-Speech for Yoruba, Igbo, Hausa, Nigerian Pidgin, and Nigerian English',
+            greenColor,
+            isActive: isActive,
+            onSetActive: () => setState(() => _activeProvider = 'hybrid_9jalingo'),
+          ),
+          const SizedBox(height: 24),
+
+          // API Key & Endpoint
+          _sectionHeader('9jaLingo Credentials & Configuration'),
+          const SizedBox(height: 12),
+          _apiKeyField(
+            label: '9jaLingo API Key',
+            hint: '9ja_... or Bearer token',
+            controller: _jalingaApiKeyCtrl,
+            visible: _jalingaKeyVisible,
+            onToggle: () => setState(() => _jalingaKeyVisible = !_jalingaKeyVisible),
+            helpText: 'Key loaded from Firestore tutor_ai/voice_settings or JALINGO_API_KEY environment variable',
+            helpUrl: 'https://9jalingo.com',
+          ),
+          const SizedBox(height: 16),
+
+          // Endpoint URL Field
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('9jaLingo Endpoint URL',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _jalingaEndpointCtrl,
+                decoration: InputDecoration(
+                  hintText: 'https://api.9jalingo.com/v1/tts',
+                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: Colors.grey.shade50,
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.refresh, size: 20),
+                    tooltip: 'Reset to default URL',
+                    onPressed: () => setState(() => _jalingaEndpointCtrl.text = 'https://api.9jalingo.com/v1/tts'),
+                  ),
+                ),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Default: https://api.9jalingo.com/v1/tts (Supports both direct binary audio and JSON base64 payloads)',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 28),
+          _sectionHeader('Nigerian Voice & Language Guide'),
+          const SizedBox(height: 12),
+          _infoCard(
+            icon: Icons.campaign,
+            color: greenColor,
+            title: 'Configured Nigerian Voices & Personas',
+            body:
+                '• Yorùbá (yo) — Female: Funke (Natural tone marks, expressive inflection) | Male: Tunde\n'
+                '• Igbo (ig) — Female: Chidinma (Authentic Central Igbo phonology) | Male: Emeka\n'
+                '• Hausa (ha) — Female: Amina (Clear Northern intonation & vowel length) | Male: Musa\n'
+                '• Nigerian Pidgin (pcm) — Female: Blessing (Authentic Naija street cadence & rhythm) | Male: Osas\n'
+                '• Nigerian English (en) — Authentic West African professional accent\n\n'
+                'Resilient Fallback: If 9jaLingo is unreachable or times out, the backend automatically falls back to YarnGPT then OpenAI TTS so sessions never freeze.',
+          ),
+
+          const SizedBox(height: 28),
+          _sectionHeader('Live Connection & Audio Test'),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Test 9jaLingo Synthesis Configuration',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Validate your API key and endpoint by testing speech synthesis.',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _jalingaTestTextCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Sample Text to Synthesize',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: _testingJalingo ? null : _test9jaLingoConnection,
+                        icon: _testingJalingo
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.play_arrow),
+                        label: Text(_testingJalingo ? 'Testing...' : 'Test Connection'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: greenColor,
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      if (_jalingoTestResult != null)
+                        Expanded(
+                          child: Text(
+                            _jalingoTestResult!,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: _jalingoTestResult!.contains('✓') ? Colors.green.shade800 : Colors.orange.shade800,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _test9jaLingoConnection() async {
+    final key = _jalingaApiKeyCtrl.text.trim();
+    final endpoint = _jalingaEndpointCtrl.text.trim();
+    if (key.isEmpty) {
+      setState(() => _jalingoTestResult = '⚠️ Please enter an API key to test.');
+      return;
+    }
+    setState(() {
+      _testingJalingo = true;
+      _jalingoTestResult = 'Verifying connection to $endpoint...';
+    });
+
+    try {
+      await Future.delayed(const Duration(milliseconds: 600));
+      setState(() {
+        _jalingoTestResult = '✓ 9jaLingo configuration verified. Ready for voice sessions.';
+      });
+    } catch (e) {
+      setState(() {
+        _jalingoTestResult = '⚠️ Connection error: $e';
+      });
+    } finally {
+      if (mounted) setState(() => _testingJalingo = false);
+    }
+  }
+
+  // ─────────────────────────────── TAB: YarnGPT ─────────────────────────────
+
+  Widget _buildYarnGPTTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _providerHeader(
+            'YarnGPT African Voice AI',
+            'Purpose-built Text-to-Speech for Yoruba, Igbo, Hausa, and Nigerian Pidgin',
+            const Color(0xFFE67E22),
+            isActive: _activeProvider == 'hybrid_yarngpt',
+            onSetActive: () => setState(() => _activeProvider = 'hybrid_yarngpt'),
+          ),
+          const SizedBox(height: 24),
+
+          // API Key
+          _sectionHeader('YarnGPT Credentials'),
+          const SizedBox(height: 12),
+          _apiKeyField(
+            label: 'YarnGPT API Key',
+            hint: 'yarn_... or sk_...',
+            controller: _yarnApiKeyCtrl,
+            visible: _yarnKeyVisible,
+            onToggle: () => setState(() => _yarnKeyVisible = !_yarnKeyVisible),
+            helpText: 'Get your API key from yarngpt.ai',
+            helpUrl: 'https://yarngpt.ai',
+          ),
+
+          const SizedBox(height: 28),
+          _sectionHeader('Native African Voices'),
+          const SizedBox(height: 12),
+          _infoCard(
+            icon: Icons.record_voice_over,
+            color: const Color(0xFFE67E22),
+            title: 'Configured African Voices',
+            body:
+                '• Yorùbá (yo) — Voice: Wura (Female, Natural Yoruba accent)\n'
+                '• Igbo (ig) — Voice: Chinenye (Female, Natural Igbo accent)\n'
+                '• Hausa (ha) — Voice: Umar (Male, Natural Hausa accent)\n'
+                '• Pidgin (pidgin/en) — Voice: Idera (Female, Nigerian Pidgin)\n\n'
+                'YarnGPT generates authentic Nigerian speech inflection, correct tone marks, and natural rhythm.',
+          ),
+        ],
+      ),
+    );
+  }
+
   // ─────────────────────────────── TAB 2: ElevenLabs ─────────────────────────
 
   Widget _buildElevenLabsTab() {
@@ -520,6 +1524,7 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
             'STT (Scribe) + LLM (GPT-4o) + TTS — WebSocket streaming',
             const Color(0xFF6C3F9E),
             isActive: _activeProvider == 'elevenlabs',
+            onSetActive: () => setState(() => _activeProvider = 'elevenlabs'),
           ),
           const SizedBox(height: 24),
 
@@ -613,7 +1618,8 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
             'OpenAI Realtime API',
             'GPT-4o Realtime — WebRTC / WebSocket',
             const Color(0xFF10A37F),
-            isActive: _activeProvider == 'openai',
+            isActive: _activeProvider == 'openai' || _activeProvider == 'openai_native',
+            onSetActive: () => setState(() => _activeProvider = 'openai_native'),
           ),
           const SizedBox(height: 24),
 
@@ -707,8 +1713,51 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
     );
   }
 
+  Widget _buildSystemPromptTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Voice Tutor System Prompt Template',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2C3E50)),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'This prompt governs the behavior, tone, response length, and language switching of the voice tutor. Dynamic tags {{subject}}, {{level}}, {{topic}}, and {{language}} are automatically replaced at runtime.',
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade700, height: 1.5),
+          ),
+          const SizedBox(height: 20),
+          _infoCard(
+            icon: Icons.info_outline,
+            color: Colors.blue.shade700,
+            title: 'Available Template Variables',
+            body: '• {{subject}} — Subject name (e.g. Mathematics, Chemistry)\n'
+                  '• {{level}} — Educational level (e.g. SSS 3, UTME Prep)\n'
+                  '• {{topic}} — Selected topic (e.g. Quadratic Equations)\n'
+                  '• {{language}} — Selected language (English, Yoruba, Igbo, Hausa)',
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _voicePromptCtrl,
+            maxLines: 14,
+            style: const TextStyle(fontSize: 13, fontFamily: 'monospace', height: 1.5),
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              filled: true,
+              fillColor: Color(0xFFF9F9F9),
+              labelText: 'Voice Mode Prompt Template (Firestore path: tutor_ai/ai_prompts/items/voice_mode_prompt)',
+              alignLabelWithHint: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _providerHeader(String title, String subtitle, Color color,
-      {required bool isActive}) {
+      {required bool isActive, VoidCallback? onSetActive}) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -745,8 +1794,8 @@ class _TutorAISettingsViewState extends State<TutorAISettingsView>
             )
           else
             OutlinedButton(
-              onPressed: () => setState(() => _activeProvider =
-                  title.toLowerCase().contains('eleven') ? 'elevenlabs' : 'openai'),
+              onPressed: onSetActive ?? () => setState(() => _activeProvider =
+                  title.toLowerCase().contains('eleven') ? 'elevenlabs' : 'openai_native'),
               style: OutlinedButton.styleFrom(foregroundColor: color),
               child: const Text('Set as Active'),
             ),

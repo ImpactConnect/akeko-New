@@ -52,3 +52,4 @@ class ResumeModel {
       profilePicture: map['profilePicture'],
     );
   }
+}

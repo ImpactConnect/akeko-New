@@ -46,13 +46,12 @@ class QuickActionsGrid extends StatelessWidget {
         gradient: const [Color(0xFF7C3AED), Color(0xFFEC4899)],
         onTap: () => Navigator.pushNamed(context, '/assessment/intro'),
       ),
-      // 6th item filler or maybe 'Forums'?
       _ActionItem(
-        icon: Icons.groups_rounded,
-        label: 'Communities\n ',
-        subtitle: 'Join',
-        gradient: const [Color(0xFFD97706), Color(0xFFF59E0B)],
-        onTap: () => Navigator.pushNamed(context, AppRoutes.community),
+        icon: Icons.account_tree_rounded,
+        label: 'AI Syllabus\nJourney',
+        subtitle: 'Exam prep',
+        gradient: const [Color(0xFF0A66C2), Color(0xFF004182)],
+        onTap: () => Navigator.pushNamed(context, AppRoutes.syllabusHome),
       ),
     ];
 

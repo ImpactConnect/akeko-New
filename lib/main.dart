@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'theme/app_theme.dart';
 import 'widgets/appbar_global.dart';
 import 'screens/home/home_page.dart';
@@ -92,6 +93,11 @@ import 'screens/study_goals/goals_home_screen.dart';
 import 'screens/study_goals/goal_detail_screen.dart';
 import 'screens/legal/privacy_policy_page.dart';
 import 'screens/legal/terms_of_service_page.dart';
+import 'models/syllabus/syllabus.dart';
+import 'screens/syllabus/syllabus_landing_page.dart';
+import 'screens/syllabus/syllabus_wizard_screen.dart';
+import 'screens/syllabus/syllabus_preview_screen.dart';
+import 'screens/syllabus/syllabus_journey_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'services/logging_service.dart';
 import 'utils/logging_navigator_observer.dart';
@@ -125,6 +131,18 @@ Future<void> main() async {
       } catch (e) {
         if (kDebugMode) {
           debugPrint('App Check activation error: $e');
+        }
+      }
+
+      // Enable Firestore offline persistence & cache
+      try {
+        FirebaseFirestore.instance.settings = const Settings(
+          persistenceEnabled: true,
+          cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+        );
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('Firestore settings initialization error: $e');
         }
       }
 
@@ -234,6 +252,12 @@ class MyApp extends StatelessWidget {
             AppRoutes.smartLearningHome: (_) => const SmartLearningHome(),
             // Study Goals (new)
             '/study-goals': (_) => const GoalsHomeScreen(),
+            // AI Syllabus Journey
+            AppRoutes.syllabusHome: (_) => const SyllabusLandingPage(),
+            AppRoutes.syllabusWizard: (_) => const SyllabusWizardScreen(),
+            AppRoutes.syllabusJourney: (context) => SyllabusJourneyScreen(
+                  syllabusId: ModalRoute.of(context)?.settings.arguments as String?,
+                ),
             // Legal
             AppRoutes.privacyPolicy: (_) => const PrivacyPolicyPage(),
             AppRoutes.termsOfService: (_) => const TermsOfServicePage(),
@@ -244,12 +268,26 @@ class MyApp extends StatelessWidget {
               final args = settings.arguments as Map<String, dynamic>?;
               if (args != null) {
                 final goalId = args['goalId'] as String;
-                final taskId = args['taskId'] as String;
                 // Navigate to goal detail which will show the task
                 return MaterialPageRoute(
                   builder: (_) => GoalDetailScreen(goalId: goalId),
                 );
               }
+            }
+
+            // Handle syllabus preview route with Syllabus object argument
+            if (settings.name == AppRoutes.syllabusPreview) {
+              final syllabus = settings.arguments as Syllabus;
+              return MaterialPageRoute(
+                builder: (_) => SyllabusPreviewScreen(initialSyllabus: syllabus),
+              );
+            }
+
+            if (settings.name == AppRoutes.syllabusJourney) {
+              final syllabusId = settings.arguments as String?;
+              return MaterialPageRoute(
+                builder: (_) => SyllabusJourneyScreen(syllabusId: syllabusId),
+              );
             }
 
             // Handle routes with non-Map arguments first
@@ -317,6 +355,12 @@ class MyApp extends StatelessWidget {
                 final imageUrl = args?['imageUrl'] as String?;
                 final extractedText = args?['extractedText'] as String?;
                 final mode = args?['mode'] as String?;
+                final examType = args?['examType'] as String?;
+                final moduleTitle = args?['moduleTitle'] as String?;
+                final syllabusObjectivesRaw = args?['syllabusObjectives'] as List?;
+                final syllabusObjectives = syllabusObjectivesRaw?.map((e) => e.toString()).toList();
+                final source = args?['source'] as String?;
+                final initialStudyContext = args?['initialStudyContext'] as String?;
                 return MaterialPageRoute(
                   builder: (_) => AITutorChatPage(
                     sessionId: sessionId ?? '',
@@ -327,6 +371,11 @@ class MyApp extends StatelessWidget {
                     imageUrl: imageUrl,
                     extractedText: extractedText,
                     mode: mode,
+                    examType: examType,
+                    moduleTitle: moduleTitle,
+                    syllabusObjectives: syllabusObjectives,
+                    source: source,
+                    initialStudyContext: initialStudyContext,
                   ),
                 );
               case AppRoutes.aiTutorSummary:
@@ -435,6 +484,14 @@ class MyApp extends StatelessWidget {
                     ?.map((e) => Map<String, dynamic>.from(e as Map))
                     .toList();
 
+                // Syllabus parameters
+                final syllabusId = args?['syllabusId'] as String?;
+                final topicId = args?['topicId'] as String?;
+                final topic = args?['topic'] as String?;
+                final topicObjectivesRaw = args?['topicObjectives'] as List?;
+                final topicObjectives = topicObjectivesRaw?.map((e) => e.toString()).toList();
+                final passMarkPercentage = args?['passMarkPercentage'] as int?;
+
                 return MaterialPageRoute(
                   builder: (_) => ExamPrepQuestionPage(
                     exam: exam,
@@ -454,6 +511,12 @@ class MyApp extends StatelessWidget {
                     answeredIndices: answeredIndices,
                     correctCount: correctCount,
                     savedAnswers: savedAnswers,
+                    // Syllabus parameters
+                    syllabusId: syllabusId,
+                    topicId: topicId,
+                    topic: topic,
+                    topicObjectives: topicObjectives,
+                    passMarkPercentage: passMarkPercentage,
                   ),
                 );
               case AppRoutes.examPrepFocusPractice:
@@ -592,8 +655,6 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
-  int _selectedIndex = 0;
-
   @override
   void initState() {
     super.initState();
@@ -629,39 +690,6 @@ class _MyHomePageState extends State<MyHomePage> {
       appBar: const AppbarGlobal(),
       body: const HomePageBody(),
       bottomNavigationBar: const BottomNavGlobal(currentIndex: 0),
-    );
-  }
-}
-
-class _ToolkitChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _ToolkitChip({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [Icon(icon), const SizedBox(width: 8), Text(label)],
-        ),
-      ),
     );
   }
 }

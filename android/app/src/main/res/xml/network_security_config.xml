@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network Security Config for Akeko App.
+  Allows cleartext (HTTP) traffic to localhost only — required by just_audio's
+  internal byte-serving HTTP server (127.0.0.1) used for in-memory audio playback.
+  All other traffic (ElevenLabs, Firebase, etc.) remains HTTPS only.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
