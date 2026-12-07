@@ -43,10 +43,10 @@ exports.generateTutorResponse = functions.https.onRequest({
       return res.status(404).json({ error: 'Session not found' });
     }
 
-    // AI Token System: Deduct 1 Credit for Chat
-    const { checkAndDeductCredits } = require('./utils/creditHandler');
+    // AI Token System: Centralized credit deduction for Chat
+    const { deductActionCredits } = require('./utils/creditHandler');
     try {
-      await checkAndDeductCredits(uid, 1);
+      await deductActionCredits(uid, 'tutor_chat');
     } catch (creditErr) {
       // Return 402 Payment Required for resource-exhausted
       if (creditErr.code === 'resource-exhausted') {
@@ -62,24 +62,14 @@ exports.generateTutorResponse = functions.https.onRequest({
     // Tutor content model settings and provider selection
     const tutorSettings = await getTutorSettings();
     const modelCfg = await loadTutorProviderConfig();
-    // Log the resolved provider/model for observability
+    // Log the resolved provider/model for observability (Task 5.7: single consolidated log)
     try {
       await admin
         .firestore()
         .collection('ai_logs')
         .add({
           function: 'generateTutorResponse',
-          step: 'LLM_call_init',
-          provider: modelCfg?.provider || 'unknown',
-          model: modelCfg?.model || 'unknown',
-          timestamp: new Date().toISOString(),
-        });
-      await admin
-        .firestore()
-        .collection('ai_logs')
-        .add({
-          function: 'generateTutorResponse',
-          step: 'provider_config',
+          step: 'init',
           provider: modelCfg?.provider || 'unknown',
           model: modelCfg?.model || 'unknown',
           has_key: !!modelCfg?.apiKey,
@@ -271,8 +261,8 @@ Remember: Simple doesn't mean incomplete. Make it easy to understand while keepi
       });
     } catch (_) { }
 
-    // OPTIMIZATION: Check cache before expensive LLM call
-    const cacheKey = generateCacheKey(subj, lvl, tpc, (text || '').trim(), currentStage);
+    // OPTIMIZATION: Check cache before expensive LLM call (user-scoped key)
+    const cacheKey = generateCacheKey(uid, subj, lvl, tpc, (text || '').trim(), currentStage);
     const cachedResult = await getCachedResponse(cacheKey);
     if (cachedResult) {
       // Cache hit - return immediately
@@ -571,7 +561,7 @@ ${finalPrompt}`;
       for (const pid of nextProviders) {
         try {
           const altModelCfg = await loadTutorProviderConfig(pid);
-          llmText = await callLLMProvider(altModelCfg, finalPrompt);
+          llmText = await callLLMProvider(altModelCfg, messagesForLLM || finalPrompt);
           success = true;
           try {
             await admin
@@ -666,8 +656,7 @@ ${finalPrompt}`;
     });
 
     // OPTIMIZATION 2 (Strategy 2): Background TTS Pre-generation
-    // Generate TTS in the background so it's ready when user clicks the speaker icon
-    // This makes TTS feel instant (0s wait time)
+    // Generate TTS in the background and update cache with the audio URL when complete
     if (llmText && llmText.length > 10 && llmText.length < 5000) {
       const https = require('https');
       const ttsPayload = JSON.stringify({
@@ -677,8 +666,10 @@ ${finalPrompt}`;
         language: language || 'en-US'
       });
 
+      const projectId = process.env.GCLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || 'akeko-b7b96';
+      const region = process.env.FUNCTION_REGION || 'us-central1';
       const ttsOptions = {
-        hostname: 'us-central1-akeko-b7b96.cloudfunctions.net',
+        hostname: `${region}-${projectId}.cloudfunctions.net`,
         port: 443,
         path: '/generateTTS',
         method: 'POST',
@@ -688,9 +679,27 @@ ${finalPrompt}`;
         }
       };
 
-      // Fire-and-forget TTS generation (don't wait for response)
-      const ttsReq = https.request(ttsOptions, () => { });
-      ttsReq.on('error', () => { }); // Silent fail
+      const ttsReq = https.request(ttsOptions, (resStream) => {
+        let respData = '';
+        resStream.on('data', chunk => { respData += chunk; });
+        resStream.on('end', async () => {
+          try {
+            if (respData) {
+              const parsed = JSON.parse(respData);
+              const generatedVoiceUrl = parsed.voice_url || parsed.audio_url || parsed.voiceUrl;
+              if (generatedVoiceUrl && cacheKey) {
+                console.log(`[TutorResponse] TTS pre-generated: ${generatedVoiceUrl.substring(0, 40)}..., updating cache`);
+                await setCachedResponse(cacheKey, llmText, generatedVoiceUrl, currentStage);
+              }
+            }
+          } catch (e) {
+            console.warn('[TutorResponse] Failed to parse background TTS response:', e.message);
+          }
+        });
+      });
+      ttsReq.on('error', (err) => {
+        console.warn('[TutorResponse] Background TTS error:', err.message);
+      });
       ttsReq.write(ttsPayload);
       ttsReq.end();
       console.log('[TutorResponse] Background TTS generation triggered');

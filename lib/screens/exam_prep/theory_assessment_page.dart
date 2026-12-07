@@ -167,12 +167,17 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
     });
     
     try {
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-      
+      final user = FirebaseAuth.instance.currentUser;
+      final uid = user?.uid ?? '';
+      final idToken = await user?.getIdToken();
+
       final url = Uri.parse(Constants.examEvaluateTheoryUrl);
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (idToken != null) 'Authorization': 'Bearer $idToken',
+        },
         body: jsonEncode({
           'sessionId': _sessionId,
           'uid': uid,
@@ -598,6 +603,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                       final isCorrect = subEval?['is_correct'] == true;
                       final reason = subEval?['reason']?.toString() ?? '';
                       final hint = subEval?['hint']?.toString() ?? '';
+                      final modelAnswer = subEval?['model_answer']?.toString() ?? subEval?['modelAnswer']?.toString() ?? '';
                       
                       // Determine color based on AI grading
                       final Color bgColor;
@@ -623,8 +629,8 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                       }
                       
                       return GestureDetector(
-                        onTap: (reason.isNotEmpty || hint.isNotEmpty) ? () {
-                          _showFeedbackDialog(context, label, reason, hint, isCorrect, isAnswered);
+                        onTap: (reason.isNotEmpty || hint.isNotEmpty || modelAnswer.isNotEmpty) ? () {
+                          _showFeedbackDialog(context, label, reason, hint, modelAnswer, isCorrect, isAnswered);
                         } : null,
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 8),
@@ -731,6 +737,44 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                                   ],
                                 ),
                               ),
+                              if (modelAnswer.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.blue.withOpacity(0.06),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.blue.withOpacity(0.25)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(Icons.school, size: 13, color: Colors.blue[700]),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Model Answer:',
+                                            style: theme.textTheme.labelSmall?.copyWith(
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.blue[800],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        modelAnswer,
+                                        style: theme.textTheme.bodySmall?.copyWith(
+                                          color: Colors.blueGrey[900],
+                                          height: 1.3,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -766,7 +810,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
     }).toList();
   }
   
-  void _showFeedbackDialog(BuildContext context, String label, String reason, String hint, bool isCorrect, bool isAnswered) {
+  void _showFeedbackDialog(BuildContext context, String label, String reason, String hint, String modelAnswer, bool isCorrect, bool isAnswered) {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -826,6 +870,46 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
               ),
               const SizedBox(height: 4),
               Text(hint),
+              const SizedBox(height: 12),
+            ],
+            if (modelAnswer.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue.withOpacity(0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.school, size: 16, color: Colors.blue[700]),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Model Answer:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue[800],
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      modelAnswer,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey[800],
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
             if (!isAnswered) ...[
               const SizedBox(height: 12),

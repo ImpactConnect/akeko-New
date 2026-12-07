@@ -111,24 +111,7 @@ class AdminAuthGate extends StatelessWidget {
 
   static Future<bool> _checkIsAdmin(User user) async {
     try {
-      final userEmail = user.email?.toLowerCase() ?? '';
-      
-      // Auto-grant admin for primary admin email
-      if (userEmail == 'omotayo.kehinde191@gmail.com') {
-        try {
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-            'email': user.email,
-            'role': 'admin',
-            'fullName': 'System Administrator',
-            'verified': true,
-          }, SetOptions(merge: true));
-        } catch (e) {
-          debugPrint('[AdminAuthGate] Failed auto-merging role doc: $e');
-        }
-        return true;
-      }
-
-      // Check users collection
+      // Check users collection role
       final userDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -136,73 +119,31 @@ class AdminAuthGate extends StatelessWidget {
 
       if (userDoc.exists) {
         final role = (userDoc.data()?['role'] as String?)?.toLowerCase();
-        if (role == 'admin' || role == 'super_admin' || role == 'superadmin' || role == 'owner') {
+        if (role == 'admin' ||
+            role == 'super_admin' ||
+            role == 'superadmin' ||
+            role == 'owner') {
           return true;
         }
       }
 
-      // Check admins collection
+      // Check dedicated admins collection
       final adminDoc = await FirebaseFirestore.instance
           .collection('admins')
           .doc(user.uid)
           .get();
 
-      if (adminDoc.exists) {
-        return true;
-      }
-
-      return false;
+      return adminDoc.exists;
     } catch (e) {
       debugPrint('[AdminAuthGate] Error verifying admin role: $e');
-      if (user.email?.toLowerCase() == 'omotayo.kehinde191@gmail.com') {
-        return true;
-      }
       return false;
     }
   }
 }
 
-class AdminAccessDeniedScreen extends StatefulWidget {
+class AdminAccessDeniedScreen extends StatelessWidget {
   final User user;
   const AdminAccessDeniedScreen({super.key, required this.user});
-
-  @override
-  State<AdminAccessDeniedScreen> createState() => _AdminAccessDeniedScreenState();
-}
-
-class _AdminAccessDeniedScreenState extends State<AdminAccessDeniedScreen> {
-  bool _isGranting = false;
-
-  Future<void> _grantAdminRole() async {
-    setState(() => _isGranting = true);
-    try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.user.uid)
-          .set({'role': 'admin'}, SetOptions(merge: true));
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ Admin role granted! Refreshing access...'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        setState(() {});
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Error granting role: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isGranting = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -227,33 +168,17 @@ class _AdminAccessDeniedScreenState extends State<AdminAccessDeniedScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Signed in as:\n${widget.user.email}',
+                    'Signed in as:\n${user.email}',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey.shade700, fontSize: 14),
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'This account does not currently have admin privileges in Firestore.',
+                    'This account does not have admin privileges. Contact a system administrator to provision your role via the Firebase Console or Admin SDK.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.redAccent, fontSize: 13),
                   ),
                   const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: _isGranting ? null : _grantAdminRole,
-                    icon: _isGranting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(Icons.verified_user),
-                    label: const Text('Make This Account Admin'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.deepPurple,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: () => FirebaseAuth.instance.signOut(),
                     icon: const Icon(Icons.logout),

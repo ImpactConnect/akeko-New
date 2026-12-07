@@ -103,6 +103,7 @@ exports.processDocumentForStudy = onRequest({ cors: true, invoker: 'public', tim
             .doc(sessionId)
             .collection('messages')
             .add({
+                content: aiResponse,
                 text: aiResponse,
                 sender: 'ai',
                 role: 'assistant',

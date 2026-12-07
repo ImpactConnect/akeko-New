@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'overview/admin_overview_view.dart';
+import 'institutions/institutions_management_view.dart';
+import 'families/families_management_view.dart';
 import 'exam_prep/exam_prep_dashboard.dart';
 import 'mentorship/mentor_applications_view.dart';
 import 'opportunities/opportunities_management_view.dart';
@@ -26,9 +29,14 @@ class AdminDashboard extends StatefulWidget {
 class _AdminDashboardState extends State<AdminDashboard> {
   int _selectedIndex = 0;
 
-  final List<Widget> _pages = [
+  late final List<Widget> _pages = [
+    AdminOverviewView(
+      onNavigateTab: (index) => setState(() => _selectedIndex = index),
+    ),
     const ExamPrepDashboard(),
     const UsersManagementView(),
+    const InstitutionsManagementView(),
+    const FamiliesManagementView(),
     const MentorApplicationsView(),
     const OpportunitiesManagementView(),
     const ManageCarouselView(),
@@ -144,12 +152,24 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ),
                       destinations: const [
                         NavigationRailDestination(
+                          icon: Icon(Icons.dashboard),
+                          label: Text('Overview'),
+                        ),
+                        NavigationRailDestination(
                           icon: Icon(Icons.library_books),
                           label: Text('Exam Prep'),
                         ),
                         NavigationRailDestination(
                           icon: Icon(Icons.people),
                           label: Text('Users'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.apartment),
+                          label: Text('Schools'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.family_restroom),
+                          label: Text('Families'),
                         ),
                         NavigationRailDestination(
                           icon: Icon(Icons.verified_user),

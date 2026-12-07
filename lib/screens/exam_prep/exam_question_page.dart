@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -302,17 +303,19 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
           _isLoading = false;
         });
         
-        // DEBUG: Log all questions with their question_number
-        debugPrint('[ExamQuestion] ===== FETCHED QUESTIONS DEBUG =====');
-        debugPrint('[ExamQuestion] Total questions fetched: ${_questions.length}');
-        for (int i = 0; i < _questions.length; i++) {
-          final q = _questions[i];
-          final qNum = q['question_number'];
-          final qTextFull = (q['question'] ?? q['question_text'] ?? 'N/A').toString();
-          final qText = qTextFull.length > 60 ? qTextFull.substring(0, 60) + '...' : qTextFull;
-          debugPrint('[ExamQuestion] [$i] question_number: $qNum | type: ${qNum.runtimeType} | text: $qText');
+        // DEBUG: Log all questions with their question_number (development mode only)
+        if (kDebugMode) {
+          debugPrint('[ExamQuestion] ===== FETCHED QUESTIONS DEBUG =====');
+          debugPrint('[ExamQuestion] Total questions fetched: ${_questions.length}');
+          for (int i = 0; i < _questions.length; i++) {
+            final q = _questions[i];
+            final qNum = q['question_number'];
+            final qTextFull = (q['question'] ?? q['question_text'] ?? 'N/A').toString();
+            final qText = qTextFull.length > 60 ? qTextFull.substring(0, 60) + '...' : qTextFull;
+            debugPrint('[ExamQuestion] [$i] question_number: $qNum | type: ${qNum.runtimeType} | text: $qText');
+          }
+          debugPrint('[ExamQuestion] ===== END QUESTIONS DEBUG =====');
         }
-        debugPrint('[ExamQuestion] ===== END QUESTIONS DEBUG =====');
         
         _resumeIfNeeded();
       }
@@ -589,10 +592,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     final opts = providedOptions == null
         ? <String>[]
         : List<String>.from((providedOptions as List).map((e) => e.toString()));
-    // Helper to strip letter prefixes like "A.", "B.", "C.", "D." from option text
+    // Helper to strip letter prefixes like "A.", "B)", "C:", "D-", "E." from option text
     String stripOptionPrefix(String text) {
-      final prefixPattern = RegExp(r'^[A-Da-d]\.\s*');
-      return text.replaceFirst(prefixPattern, '');
+      final prefixPattern = RegExp(r'^[A-Ea-e]\s*[.):\-]\s+');
+      return text.trim().replaceFirst(prefixPattern, '').trim();
     }
 
     final isExamMode = widget.mode.toLowerCase() == 'exam';
@@ -964,12 +967,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                           child: OutlinedButton(
                             onPressed: () async {
                               await _saveProgress(index);
+                              final target = (index - 1).clamp(0, totalCount - 1);
                               setState(() {
-                                index = (index - 1).clamp(0, totalCount - 1);
-                                selectedOption = null;
-                                _theoryController.clear(); // Reset text field
-                                _partController.clear(); // Reset part field
-                                // Restore answer if available (logic omitted for brevity)
+                                index = target;
+                                _restoreAnswerForIndex(target);
                               });
                             },
                             child: const Text('Back'),
@@ -1328,11 +1329,11 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               );
                             } else {
                               // Next Question
+                              final target = (index + 1).clamp(0, totalCount);
                               setState(() {
-                                index = (index + 1).clamp(0, totalCount);
-                                selectedOption = null;
+                                index = target;
+                                _restoreAnswerForIndex(target);
                               });
-                              _theoryController.clear();
                               await _saveProgress(index);
                             }
                           },
@@ -1832,6 +1833,41 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     }
   }
 
+  /// Restores student answer if previously answered when navigating between questions
+  void _restoreAnswerForIndex(int targetIndex) {
+    Map<String, dynamic>? prevAnswer;
+    if (targetIndex < _answers.length) {
+      prevAnswer = _answers[targetIndex];
+    }
+    if (prevAnswer != null) {
+      final sAns = prevAnswer['student_answer']?.toString();
+      if (isTheory) {
+        if (sAns != null && sAns.startsWith('Part ')) {
+          final colonIdx = sAns.indexOf(':');
+          if (colonIdx > 5) {
+            _partController.text = sAns.substring(5, colonIdx).trim();
+            _theoryController.text = sAns.substring(colonIdx + 1).trim();
+          } else {
+            _theoryController.text = sAns;
+          }
+        } else {
+          _theoryController.text = sAns ?? '';
+        }
+        if (prevAnswer['question_part'] != null) {
+          _partController.text = prevAnswer['question_part'].toString();
+        }
+      } else {
+        selectedOption = sAns;
+        _theoryController.clear();
+        _partController.clear();
+      }
+    } else {
+      selectedOption = null;
+      _theoryController.clear();
+      _partController.clear();
+    }
+  }
+
   /// Show question navigation grid as a bottom sheet
   void _showQuestionGrid(BuildContext context) {
     final totalCount = _questions.length;
@@ -1927,9 +1963,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       Navigator.pop(ctx);
                       setState(() {
                         index = i;
-                        selectedOption = null;
-                        _theoryController.clear();
-                        _partController.clear();
+                        _restoreAnswerForIndex(i);
                       });
                     },
                     child: Container(

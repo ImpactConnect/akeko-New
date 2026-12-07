@@ -1,51 +1,83 @@
-const functions = require('firebase-functions');
+const functions = require('firebase-functions/v1');
 const admin = require('firebase-admin');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const {
+  embedText,
+  upsertQuestionVector,
+  buildStudyDocVectorId,
+} = require('./utils/vectorStore');
 
-// Scheduled function: create embeddings for docs queued in Firestore
+// Scheduled function: create native Firestore embeddings for docs queued in exam_prep/docs_to_embed/items
 exports.embedDocument = functions.pubsub.schedule('every 5 minutes').onRun(async () => {
   const db = admin.firestore();
 
-  const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY;
-  if (!GEMINI_API_KEY) {
-    console.warn('embedDocument: Missing GEMINI_API_KEY/GOOGLE_GENAI_API_KEY');
-    return 'No API key configured';
-  }
+  const docsRef = db
+    .collection('exam_prep')
+    .doc('docs_to_embed')
+    .collection('items')
+    .where('embedded', '==', false)
+    .limit(50);
 
-  const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-  const embeddingModel = genAI.getGenerativeModel({ model: 'text-embedding-004' });
-
-  const docsRef = db.collection('exam_prep').doc('docs_to_embed').collection('items').where('embedded', '==', false).limit(50);
   const snapshot = await docsRef.get();
   if (snapshot.empty) return 'No docs to embed';
 
+  const keepLegacyQueue = process.env.LEGACY_VERTEX_QUEUE === 'true';
+
   for (const doc of snapshot.docs) {
-    const { text, examType, subject } = doc.data();
-    if (!text) {
+    const data = doc.data() || {};
+    const { text, examType, subject } = data;
+    if (!text || !String(text).trim()) {
       await doc.ref.update({ embedded: true, error: 'missing_text' });
       continue;
     }
 
     try {
-      const embedding = await embeddingModel.embedContent(text);
-      const vector = embedding?.embedding?.values || [];
-      if (!Array.isArray(vector) || vector.length === 0) {
-        await doc.ref.update({ embedded: true, error: 'empty_vector' });
-        continue;
-      }
+      const vector = await embedText(text);
+      const vectorId = buildStudyDocVectorId(doc.id);
 
-      await db.collection('exam_prep').doc('vector_queue').collection('items').add({
-        vector,
+      // Primary write: directly into unified `question_vectors` with FieldValue.vector()
+      await upsertQuestionVector({
         examType: examType || 'UNKNOWN',
         subject: subject || 'GENERAL',
-        text,
-        createdAt: Date.now(),
+        questionId: doc.id,
+        questionData: {
+          question_text: text,
+          options: data.options || [],
+          correct_answer: data.correct_answer || data.answer || null,
+          explanation: data.explanation || null,
+          year: data.year || 'StudyDoc',
+          type: data.type || 'StudyDoc',
+          topic: data.topic || 'General',
+        },
+        precomputedVector: vector,
+        sourceType: 'study_doc',
+        customVectorId: vectorId,
       });
 
-      await doc.ref.update({ embedded: true });
+      // Optional transitional dual-write if LEGACY_VERTEX_QUEUE === 'true'
+      if (keepLegacyQueue) {
+        await db.collection('exam_prep').doc('vector_queue').collection('items').add({
+          vector,
+          examType: examType || 'UNKNOWN',
+          subject: subject || 'GENERAL',
+          text,
+          migrated_to_native: true,
+          createdAt: Date.now(),
+        });
+      }
+
+      await doc.ref.update({
+        embedded: true,
+        vector_id: vectorId,
+        embedded_at: admin.firestore.FieldValue.serverTimestamp(),
+      });
     } catch (e) {
       await doc.ref.update({ embedded: true, error: e.message });
-      await db.collection('ai_logs').add({ function: 'embedDocument', error: e.message, timestamp: new Date().toISOString() });
+      await db.collection('ai_logs').add({
+        function: 'embedDocument',
+        doc_id: doc.id,
+        error: e.message,
+        timestamp: new Date().toISOString(),
+      });
     }
   }
 

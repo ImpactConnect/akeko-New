@@ -7,6 +7,14 @@ import '../../widgets/common/bottom_nav_global.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../utils/constants.dart';
 import '../../widgets/appbar_global.dart';
+import '../../services/tutor_service.dart';
+import '../../services/syllabus_service.dart';
+import '../../models/syllabus/syllabus.dart';
+import '../../widgets/syllabus/add_syllabus_sheet.dart';
+import '../syllabus/syllabus_topic_tutor_screen.dart';
+import '../syllabus/flashcards_review_screen.dart';
+import '../../widgets/tutoring/tutor_command_hub_section.dart';
+import 'guided_tutor_session_screen.dart';
 
 class AITutorHomePage extends StatefulWidget {
   const AITutorHomePage({super.key});
@@ -17,6 +25,8 @@ class AITutorHomePage extends StatefulWidget {
 
 class _AITutorHomePageState extends State<AITutorHomePage> {
   final _db = FirebaseFirestore.instance;
+  final SyllabusService _syllabusService = SyllabusService();
+  String _searchQuery = '';
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _sessionsStream(String uid) {
     return _db
@@ -79,6 +89,63 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                 ),
               ),
               const SizedBox(height: 20),
+              // Syllabus / Curriculum Study Mode button (NEW)
+              Material(
+                color: const Color(0xFF059669),
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.pushNamed(context, AppRoutes.syllabusJourney);
+                  },
+                  borderRadius: BorderRadius.circular(14),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(
+                      vertical: 14,
+                      horizontal: 16,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.explore_outlined,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Syllabus / Curriculum Mode',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Follow School Term, Parent, WAEC/JAMB or University Course path',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_ios,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               // By Subject/Topic button
               Material(
                 color: theme.colorScheme.primary,
@@ -217,6 +284,208 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
     );
   }
 
+  Widget _buildStudyPathsCarousel(BuildContext context, String uid, bool isDark) {
+    return StreamBuilder<List<Syllabus>>(
+      stream: _syllabusService.streamUserSyllabuses(uid),
+      builder: (context, sylSnap) {
+        final syllabuses = sylSnap.data ?? const [];
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Your Study Paths',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                ),
+                const Spacer(),
+                StreamBuilder<List<Map<String, dynamic>>>(
+                  stream: _syllabusService.streamFlashcards(uid),
+                  builder: (ctx, deckSnap) {
+                    final decks = deckSnap.data ?? const [];
+                    if (decks.isEmpty) return const SizedBox.shrink();
+                    return TextButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const FlashcardsReviewScreen()),
+                        );
+                      },
+                      icon: const Icon(Icons.style_outlined, size: 15),
+                      label: Text('Flashcards (${decks.length})', style: const TextStyle(fontSize: 12)),
+                    );
+                  },
+                ),
+                TextButton.icon(
+                  onPressed: () => AddSyllabusSheet.show(
+                    context,
+                    onCreated: () {
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Add Path', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 138,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: syllabuses.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (ctx, idx) {
+                  if (idx == syllabuses.length) {
+                    return InkWell(
+                      onTap: () => AddSyllabusSheet.show(
+                        context,
+                        onCreated: () {
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        width: 175,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF1A2234) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: isDark ? Colors.white12 : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.auto_awesome, color: Color(0xFF0A66C2), size: 26),
+                            const SizedBox(height: 8),
+                            Text(
+                              syllabuses.isEmpty ? 'Start a Subject Path' : 'Add Another Subject',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Paste scheme or auto-build',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 11, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  final syl = syllabuses[idx];
+                  final activeTopic = syl.currentActiveTopic;
+                  final activeModule = syl.currentActiveModule;
+
+                  return InkWell(
+                    onTap: () {
+                      if (activeTopic != null && activeModule != null) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SyllabusTopicTutorScreen(
+                              syllabus: syl,
+                              module: activeModule,
+                              topic: activeTopic,
+                            ),
+                          ),
+                        );
+                      } else {
+                        Navigator.pushNamed(context, AppRoutes.syllabusJourney, arguments: syl.id);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      width: 215,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0A66C2).withAlpha(24),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  syl.sourceLabel,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0A66C2),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${syl.progressPercentage}%',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF059669),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                syl.courseCode != null && syl.courseCode!.isNotEmpty
+                                    ? '${syl.courseCode} · ${syl.subject}'
+                                    : syl.subject,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                activeTopic != null ? 'Next: ${activeTopic.title}' : 'View Roadmap',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                              ),
+                            ],
+                          ),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: syl.overallProgress.clamp(0.04, 1.0),
+                              minHeight: 5,
+                              backgroundColor: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF059669)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -288,6 +557,12 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          // AI PROGRESS COACH + STREAK/GOALS + 4-MODE STUDY SESSION LAUNCHER
+          if (user != null) const TutorCommandHubSection(),
+          const SizedBox(height: 16),
+          // LIVE YOUR STUDY PATHS CAROUSEL (Matches Web Command Center!)
+          if (user != null) _buildStudyPathsCarousel(context, user.uid, isDark),
           const SizedBox(height: 16),
           // What you can do — compact horizontal cards
           Text(
@@ -331,11 +606,38 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            'Your Tutor Sessions',
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Your Tutor Sessions',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ],
           ),
           const SizedBox(height: 8),
+          TextField(
+            onChanged: (q) => setState(() => _searchQuery = q.toLowerCase().trim()),
+            decoration: InputDecoration(
+              hintText: 'Search sessions by subject or topic...',
+              hintStyle: const TextStyle(fontSize: 13),
+              prefixIcon: const Icon(Icons.search, size: 20),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 18),
+                      onPressed: () => setState(() => _searchQuery = ''),
+                    )
+                  : null,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.withOpacity(0.3)),
+              ),
+              filled: true,
+              fillColor: Theme.of(context).cardColor,
+            ),
+          ),
+          const SizedBox(height: 12),
           if (user == null)
             const Text('Sign in to view and start tutor sessions')
           else
@@ -345,9 +647,23 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                 if (snap.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final docs = snap.data?.docs ?? [];
+                var docs = snap.data?.docs ?? [];
+                if (_searchQuery.isNotEmpty) {
+                  docs = docs.where((d) {
+                    final data = d.data();
+                    final subject = (data['session_name'] ?? data['subject'] ?? '').toString().toLowerCase();
+                    final topic = (data['topic'] ?? '').toString().toLowerCase();
+                    final level = (data['level'] ?? '').toString().toLowerCase();
+                    return subject.contains(_searchQuery) || topic.contains(_searchQuery) || level.contains(_searchQuery);
+                  }).toList();
+                }
                 if (docs.isEmpty) {
-                  return const Text('No sessions yet. Start one below.');
+                  return Text(
+                    _searchQuery.isNotEmpty
+                        ? 'No sessions found matching "$_searchQuery"'
+                        : 'No sessions yet. Start one below.',
+                    style: TextStyle(color: Colors.grey[600]),
+                  );
                 }
                 return ListView.separated(
                   shrinkWrap: true,
@@ -428,8 +744,26 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                           },
                         ),
                         onTap: () {
-                          // Navigate based on study_mode
-                          if (studyMode == 'summary') {
+                          final sessionMode = (data['mode'] ?? '').toString();
+                          final hasOutline = data['outline'] is List && (data['outline'] as List).isNotEmpty;
+                          if (sessionMode == 'free_topic' ||
+                              sessionMode == 'upload_note' ||
+                              sessionMode == 'voice' ||
+                              hasOutline) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => GuidedTutorSessionScreen(
+                                  sessionId: d.id,
+                                  subject: subject,
+                                  topic: (data['topic'] ?? sessionName ?? subject).toString(),
+                                  level: level,
+                                  mode: sessionMode.isNotEmpty ? sessionMode : 'free_topic',
+                                  language: (data['language'] ?? 'en').toString(),
+                                ),
+                              ),
+                            );
+                          } else if (studyMode == 'summary') {
                             // Navigate to summary page
                             Navigator.pushNamed(
                               context,
@@ -481,17 +815,28 @@ class _NewSessionDialog extends StatefulWidget {
 }
 
 class _NewSessionDialogState extends State<_NewSessionDialog> {
-  final _subjects = const [
-    'English',
-    'Math',
+  static const List<String> _fallbackSubjects = [
+    'English Language',
+    'Mathematics',
+    'Further Mathematics',
     'Biology',
     'Chemistry',
     'Physics',
-    'Government',
+    'Agricultural Science',
     'Economics',
-    'Agriculture',
-    'Literature',
+    'Government',
+    'Literature in English',
+    'Civic Education',
+    'Commerce',
+    'Financial Accounting',
+    'Geography',
+    'Computer Studies',
+    'History',
+    'CRS',
+    'IRS',
   ];
+  List<String> _subjects = _fallbackSubjects;
+
   final _levels = const [
     'Primary',
     'Junior Secondary',
@@ -506,6 +851,24 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   final _topicController = TextEditingController();
   final _otherLevelController = TextEditingController();
   bool _starting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSubjects();
+  }
+
+  Future<void> _loadSubjects() async {
+    try {
+      final doc = await FirebaseFirestore.instance.collection('app_config').doc('tutor_subjects').get();
+      if (doc.exists && doc.data()?['subjects'] is List) {
+        final list = List<String>.from(doc.data()!['subjects']);
+        if (list.isNotEmpty && mounted) {
+          setState(() => _subjects = list);
+        }
+      }
+    } catch (_) {}
+  }
 
   Future<void> _createSession() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -874,32 +1237,5 @@ Future<void> _deleteSessionWithMessages({
   required String uid,
   required String sessionId,
 }) async {
-  // Delete messages in batches to avoid orphaned docs
-  final db = FirebaseFirestore.instance;
-  final msgsCol = db
-      .collection('users')
-      .doc(uid)
-      .collection('tutor_sessions')
-      .doc(sessionId)
-      .collection('messages');
-  try {
-    QuerySnapshot<Map<String, dynamic>> snap;
-    do {
-      snap = await msgsCol.limit(500).get();
-      if (snap.docs.isNotEmpty) {
-        final batch = db.batch();
-        for (final d in snap.docs) {
-          batch.delete(d.reference);
-        }
-        await batch.commit();
-      }
-    } while (snap.docs.isNotEmpty);
-  } catch (_) {}
-  // Delete the session document
-  await db
-      .collection('users')
-      .doc(uid)
-      .collection('tutor_sessions')
-      .doc(sessionId)
-      .delete();
+  await TutorService().deleteSession(uid, sessionId);
 }

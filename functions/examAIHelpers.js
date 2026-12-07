@@ -1,11 +1,16 @@
 /**
  * Exam AI Helpers - Callable functions for hints and evaluation
- * Uses OPENAI_API_KEY secret and loads prompts from Firestore
+ * Uses loadExamProviderConfig / callLLMGeneric and loads prompts from Firestore
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const OpenAI = require("openai");
+const {
+    loadExamProviderConfig,
+    callLLMGeneric,
+} = require("./utils/aiHandler");
+const { tryParseJsonFromText, toProviderCfg } = require("./utils/examHelpers");
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
@@ -40,16 +45,17 @@ exports.examHint = onCall(
         region: "us-central1",
         secrets: [openaiApiKey],
         timeoutSeconds: 60,
-        invoker: "public",
     },
     async (request) => {
+        if (!request.auth) {
+            throw new HttpsError("unauthenticated", "User must be logged in to use exam AI features.");
+        }
+
         const { question, options, subject, passage, imageUrl } = request.data;
 
         if (!question) {
             throw new HttpsError("invalid-argument", "question is required");
         }
-
-        const openai = new OpenAI({ apiKey: openaiApiKey.value() });
 
         // Try to load prompt from Firestore
         let firestorePrompt = await getPrompt("question_hint");
@@ -57,11 +63,10 @@ exports.examHint = onCall(
         let userPrompt = "";
 
         if (firestorePrompt) {
-            // Use Firestore template filled with variables as the user prompt
             userPrompt = fillTemplate(firestorePrompt, {
                 subject: subject || "exam",
                 question: question,
-                options: options?.join("\\n") || "(No options provided)",
+                options: options?.join("\n") || "(No options provided)",
                 passage: passage || "",
             });
         } else {
@@ -76,7 +81,6 @@ exports.examHint = onCall(
         // FORCE plain text instruction
         userPrompt += `\n\nIMPORTANT: Provide the response in PLAIN TEXT. Do NOT use JSON format. Use LaTeX with $ delimiters for math.`;
 
-        // If there's an image, add instruction to consider it
         if (imageUrl) {
             userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image and incorporate relevant visual elements into your hint.`;
         }
@@ -86,13 +90,11 @@ exports.examHint = onCall(
         console.log("[examHint] imageUrl:", imageUrl || "none");
 
         try {
-            // Build messages array - use vision if image is present
             const messages = [
                 { role: "system", content: systemPrompt },
             ];
 
             if (imageUrl) {
-                // Use vision-capable message format
                 messages.push({
                     role: "user",
                     content: [
@@ -104,14 +106,24 @@ exports.examHint = onCall(
                 messages.push({ role: "user", content: userPrompt });
             }
 
-            const completion = await openai.chat.completions.create({
-                model: imageUrl ? "gpt-4o" : "gpt-4o-mini", // Use gpt-4o for vision
-                messages: messages,
-                max_tokens: 400,
-                temperature: 0.7,
-            });
+            let hint = "";
+            try {
+                const modelCfg = await loadExamProviderConfig();
+                const providerCfg = toProviderCfg(modelCfg, { temperature: 0.7, maxTokens: 400 });
+                hint = await callLLMGeneric(providerCfg, messages);
+            } catch (providerErr) {
+                console.warn("[examHint] Provider abstraction failed, falling back to OpenAI directly:", providerErr.message);
+                const openai = new OpenAI({ apiKey: openaiApiKey.value() || process.env.OPENAI_API_KEY });
+                const completion = await openai.chat.completions.create({
+                    model: imageUrl ? "gpt-4o" : "gpt-4o-mini",
+                    messages,
+                    max_tokens: 400,
+                    temperature: 0.7,
+                });
+                hint = completion.choices[0]?.message?.content || "";
+            }
 
-            let hint = completion.choices[0]?.message?.content || "Think carefully about the key concepts in the question.";
+            hint = hint || "Think carefully about the key concepts in the question.";
             // Convert markdown headers (####, ###) to bold (**) for Flutter rendering
             hint = hint.replace(/^#{1,4}\s*(.+)$/gm, '**$1**');
             return { text: hint };
@@ -130,9 +142,12 @@ exports.examEvaluate = onCall(
         region: "us-central1",
         secrets: [openaiApiKey],
         timeoutSeconds: 60,
-        invoker: "public",
     },
     async (request) => {
+        if (!request.auth) {
+            throw new HttpsError("unauthenticated", "User must be logged in to use exam AI features.");
+        }
+
         const { question, options, correctAnswer, studentAnswer, subject, passage, explanation, imageUrl } = request.data;
 
         if (!question || !studentAnswer) {
@@ -142,15 +157,10 @@ exports.examEvaluate = onCall(
         // Determine correctness from stored answer if available
         let isCorrect = null;
         if (correctAnswer) {
-            // Normalize for comparison
             const normalizedStudent = studentAnswer.toString().trim().toLowerCase();
             const normalizedCorrect = correctAnswer.toString().trim().toLowerCase();
 
-            // Handle multiple comparison scenarios:
-            // 1. Exact match: "B" === "B"
-            // 2. Student starts with correct + separator: "b. predictive analysis", "b) answer", "b answer"
-            // 3. Extract first letter/word before any separator: "B. Text", "B) Text", "B Text" -> "B"
-            const studentFirstPart = normalizedStudent.split(/[.)\s]/)[0]; // Get first part before ., ), or space
+            const studentFirstPart = normalizedStudent.split(/[.)\s]/)[0];
 
             isCorrect = normalizedStudent === normalizedCorrect ||
                 normalizedStudent.startsWith(normalizedCorrect + ".") ||
@@ -164,13 +174,13 @@ exports.examEvaluate = onCall(
         // If we have stored explanation and known correctness, use it without AI
         if (explanation && isCorrect !== null) {
             return {
-                isCorrect,
+                is_correct: isCorrect,
+                isCorrect: isCorrect,
                 feedback: isCorrect ? "Great job! " + explanation : "Not quite. " + explanation,
                 explanation: explanation,
+                improvement: isCorrect ? "" : "Review the explanation above.",
             };
         }
-
-        const openai = new OpenAI({ apiKey: openaiApiKey.value() });
 
         // Try to load prompt from Firestore
         let firestorePrompt = await getPrompt("answer_evaluation");
@@ -188,7 +198,6 @@ exports.examEvaluate = onCall(
                 correct_answer: correctAnswer || "unknown",
             });
         } else {
-            // Fallback prompt - ask for plain text feedback (not JSON)
             userPrompt = `Evaluate this ${subject || "exam"} answer.\n\n`;
             if (passage) userPrompt += `Passage:\n${passage}\n\n`;
             userPrompt += `Question: ${question}`;
@@ -197,16 +206,15 @@ exports.examEvaluate = onCall(
             if (correctAnswer) userPrompt += `\nCorrect Answer: ${correctAnswer}`;
         }
 
-        // If there's an image, add instruction to consider it
         if (imageUrl) {
             userPrompt += `\n\nNOTE: This question includes a diagram/image. Please analyze the image carefully when evaluating the answer.`;
         }
 
-        // ALWAYS mandate structured JSON output so is_correct is reliably parseable
         userPrompt += `\n\nIMPORTANT: You MUST respond with a valid JSON object in exactly this format (no markdown code blocks, no extra text outside the JSON):
 {
   "is_correct": true or false,
-  "explanation": "your explanation here"
+  "explanation": "your explanation here",
+  "improvement": "actionable advice on how to improve or remember this"
 }
 Deduce the correct answer by reasoning through the question and all provided options — do not assume an answer key. Set "is_correct" to true only if the student's selected answer is the best/correct option. Use LaTeX with $ delimiters for math within JSON string values.`;
 
@@ -215,13 +223,11 @@ Deduce the correct answer by reasoning through the question and all provided opt
         console.log("[examEvaluate] imageUrl:", imageUrl || "none");
 
         try {
-            // Build messages array - use vision if image is present
             const messages = [
                 { role: "system", content: systemPrompt },
             ];
 
             if (imageUrl) {
-                // Use vision-capable message format
                 messages.push({
                     role: "user",
                     content: [
@@ -233,69 +239,68 @@ Deduce the correct answer by reasoning through the question and all provided opt
                 messages.push({ role: "user", content: userPrompt });
             }
 
-            const completion = await openai.chat.completions.create({
-                model: imageUrl ? "gpt-4o" : "gpt-4o-mini", // Use gpt-4o for vision
-                messages: messages,
-                max_tokens: 500,
-                temperature: 0.5,
-            });
+            let responseText = "";
+            try {
+                const modelCfg = await loadExamProviderConfig();
+                const providerCfg = toProviderCfg(modelCfg, { temperature: 0.4, maxTokens: 500 });
+                responseText = await callLLMGeneric(providerCfg, messages);
+            } catch (providerErr) {
+                console.warn("[examEvaluate] Provider abstraction failed, falling back to OpenAI directly:", providerErr.message);
+                const openai = new OpenAI({ apiKey: openaiApiKey.value() || process.env.OPENAI_API_KEY });
+                const completion = await openai.chat.completions.create({
+                    model: imageUrl ? "gpt-4o" : "gpt-4o-mini",
+                    messages,
+                    max_tokens: 500,
+                    temperature: 0.4,
+                });
+                responseText = completion.choices[0]?.message?.content || "";
+            }
 
-            const responseText = completion.choices[0]?.message?.content || "";
             console.log("[examEvaluate] Raw AI Response:", responseText);
 
-            // Fallback correctness signal from text prefix (applies to ALL questions if JSON parse fails)
             let aiDeterminedCorrectness = null;
-            const responseUpper = responseText.toUpperCase().trim();
-            // IMPORTANT: Check INCORRECT first because "INCORRECT" contains "CORRECT"
+            const responseUpper = (responseText || "").toUpperCase().trim();
             if (responseUpper.startsWith("INCORRECT:") || responseUpper.includes("\"IS_CORRECT\": FALSE") || responseUpper.includes("\"IS_CORRECT\":FALSE")) {
                 aiDeterminedCorrectness = false;
             } else if (responseUpper.startsWith("CORRECT:") || responseUpper.includes("\"IS_CORRECT\": TRUE") || responseUpper.includes("\"IS_CORRECT\":TRUE")) {
                 aiDeterminedCorrectness = true;
             }
-            console.log("[examEvaluate] AI text-based correctness signal:", aiDeterminedCorrectness);
 
-            // Try to parse JSON response
-            let parsed = null;
-            try {
-                const jsonStart = responseText.indexOf("{");
-                const jsonEnd = responseText.lastIndexOf("}");
-                if (jsonStart >= 0 && jsonEnd > jsonStart) {
-                    parsed = JSON.parse(responseText.slice(jsonStart, jsonEnd + 1));
-                }
-            } catch (e) {
-                console.warn("[examEvaluate] Failed to parse JSON response:", e.message);
-            }
-
+            const parsed = tryParseJsonFromText(responseText);
             if (parsed) {
-                // Normalize both snake_case and camelCase field names
                 const aiIsCorrect = (parsed.is_correct !== undefined ? parsed.is_correct : null)
                     ?? (parsed.isCorrect !== undefined ? parsed.isCorrect : null)
                     ?? aiDeterminedCorrectness;
-                
-                // Primary authority is aiIsCorrect from LLM. Only fallback to local string comparison if aiIsCorrect is null.
+
                 const finalIsCorrect = (aiIsCorrect !== null && aiIsCorrect !== undefined) ? aiIsCorrect : isCorrect;
-                console.log(`[examEvaluate] Parsed JSON - aiIsCorrect: ${aiIsCorrect}, localIsCorrect: ${isCorrect}, final: ${finalIsCorrect}`);
+                const explanationText = parsed.explanation || parsed.feedback || responseText;
+                const improvementText = parsed.improvement || (finalIsCorrect ? "" : "Review the concept and attempt again.");
+
                 return {
+                    is_correct: finalIsCorrect,
                     isCorrect: finalIsCorrect,
-                    feedback: parsed.explanation || parsed.feedback || responseText,
-                    explanation: parsed.explanation || parsed.feedback || responseText,
+                    feedback: explanationText,
+                    explanation: explanationText,
+                    improvement: improvementText,
                 };
             }
 
-            // Fallback: Use text response and determined correctness (prioritize AI signal)
             const finalIsCorrect = (aiDeterminedCorrectness !== null && aiDeterminedCorrectness !== undefined) ? aiDeterminedCorrectness : isCorrect;
             return {
+                is_correct: finalIsCorrect,
                 isCorrect: finalIsCorrect,
                 feedback: responseText,
                 explanation: responseText,
+                improvement: finalIsCorrect ? "" : "Review the concept and attempt again.",
             };
         } catch (error) {
             console.error("[examEvaluate] Error:", error);
-            // Fallback response
             return {
-                isCorrect,
+                is_correct: isCorrect,
+                isCorrect: isCorrect,
                 feedback: isCorrect === true ? "Correct! Well done." : isCorrect === false ? "Incorrect. Review the concept and try again." : "Unable to evaluate. Please try again.",
-                explanation: null,
+                explanation: isCorrect === true ? "Correct!" : "Review the concept.",
+                improvement: isCorrect ? "" : "Please review the relevant study material.",
             };
         }
     }

@@ -32,10 +32,10 @@ exports.createVoiceSession = onRequest({
       return res.status(404).json({ error: 'Tutor session not found' });
     }
 
-    // ── 2. Deduct 1 AI credit ───────────────────────────────────────────────
+    // ── 2. Deduct AI credit via centralized pricing ────────────────────────
     try {
-      const { checkAndDeductCredits } = require('./utils/creditHandler');
-      await checkAndDeductCredits(uid, 1);
+      const { deductActionCredits } = require('./utils/creditHandler');
+      await deductActionCredits(uid, 'voice_tutor_session');
     } catch (creditErr) {
       if (creditErr.code === 'resource-exhausted') {
         return res.status(402).json({ error: creditErr.message, code: 'resource-exhausted' });

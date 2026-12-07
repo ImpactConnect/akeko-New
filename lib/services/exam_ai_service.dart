@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../utils/constants.dart';
@@ -281,6 +283,7 @@ class ExamAIService {
       
       // Fallback to HTTP endpoint (Cloud Run URL)
       try {
+        final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
         final url = Uri.parse(Constants.examEvaluateTheoryUrl);
         final payload = {
           'sessionId': sessionId,
@@ -292,7 +295,10 @@ class ExamAIService {
         
         final res = await http.post(
           url,
-          headers: {'Content-Type': 'application/json'},
+          headers: {
+            'Content-Type': 'application/json',
+            if (idToken != null) 'Authorization': 'Bearer $idToken',
+          },
           body: jsonEncode(payload),
         );
         
@@ -585,6 +591,82 @@ class ExamAIService {
     'then',
     'than',
   };
+
+  /// Calls the unified 2nd Gen `examPrepAssistant` Cloud Function.
+  /// Supported actions: `hint`, `eli10`, `analyze_results`, `generate_custom_exam`.
+  Future<Map<String, dynamic>> callExamPrepAssistant({
+    required String action,
+    Map<String, dynamic>? payload,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'examPrepAssistant',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await callable.call(<String, dynamic>{
+      'action': action,
+      ...?payload,
+    });
+    if (res.data is Map) {
+      return Map<String, dynamic>.from(res.data as Map);
+    }
+    return <String, dynamic>{};
+  }
+
+  /// Saves missed exam questions to `users/{uid}/flashcards` using the unified
+  /// spaced-repetition deck schema shared between Web and Mobile.
+  Future<String> saveMissedQuestionsToFlashcards({
+    required String uid,
+    required String subject,
+    required String examLabel,
+    required List<Map<String, dynamic>> missedItems,
+  }) async {
+    final cleanCards = missedItems
+        .where((m) => (m['question'] ?? '').toString().trim().isNotEmpty)
+        .take(30)
+        .map((m) {
+          final q = (m['question'] ?? '').toString().trim();
+          final ans = (m['correctAnswer'] ?? '').toString().trim();
+          final exp = (m['explanation'] ?? '').toString().trim();
+          final topic = (m['topic'] ?? subject).toString().trim();
+          return <String, dynamic>{
+            'front': q,
+            'back': [
+              if (ans.isNotEmpty) 'Correct Answer: $ans',
+              if (exp.isNotEmpty) exp,
+            ].join('\n\n'),
+            'conceptTag': topic.isNotEmpty ? topic : subject,
+            'intervalDays': 1,
+          };
+        })
+        .toList();
+
+    if (cleanCards.isEmpty) {
+      throw Exception('No missed questions to save.');
+    }
+
+    final deckId =
+        'exam_missed_${DateTime.now().millisecondsSinceEpoch}_${subject.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
+    final nextReview = DateTime.now().add(const Duration(days: 1));
+
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('flashcards')
+        .doc(deckId)
+        .set({
+          'syllabusId': 'exam_prep',
+          'subject': subject,
+          'topicId': deckId,
+          'topicTitle': 'Missed Questions: $examLabel',
+          'cards': cleanCards,
+          'nextReviewAt': Timestamp.fromDate(nextReview),
+          'source': 'exam_prep_review',
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+    return deckId;
+  }
 
   /// Helper to clean AI response: parses JSON/markdown if present and extracts feedback text.
   String _cleanResponse(dynamic input) {

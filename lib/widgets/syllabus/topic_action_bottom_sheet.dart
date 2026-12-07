@@ -9,8 +9,8 @@ import '../../services/syllabus_service.dart';
 import '../../services/exam_ai_service.dart';
 import '../../services/exam_prep_service.dart';
 import '../../theme/app_colors.dart';
-import '../../screens/tutoring/ai_tutor_chat_page.dart';
 import '../../screens/tutoring/voice_tutor_page.dart';
+import '../../screens/syllabus/syllabus_topic_tutor_screen.dart';
 
 class TopicActionBottomSheet extends StatefulWidget {
   final Syllabus syllabus;
@@ -101,19 +101,45 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
     if (!mounted) return;
     Navigator.pop(context); // Close bottom sheet
 
-    // Navigate directly to AI Tutor Chat Page
+    // Navigate directly to Curriculum-Grounded Syllabus Topic Tutor (Phase A–C)
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => AITutorChatPage(
-          sessionId: _sessionId,
-          subject: widget.syllabus.subject,
-          level: widget.syllabus.level,
-          topic: widget.topic.title,
-          examType: widget.syllabus.examType,
-          moduleTitle: widget.module.title,
-          syllabusObjectives: widget.topic.objectives,
-          source: 'syllabus',
+        builder: (_) => SyllabusTopicTutorScreen(
+          syllabus: widget.syllabus,
+          module: widget.module,
+          topic: widget.topic,
+          initialAction: 'teach',
+        ),
+      ),
+    );
+  }
+
+  void _launchPrerequisiteRescue() {
+    Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SyllabusTopicTutorScreen(
+          syllabus: widget.syllabus,
+          module: widget.module,
+          topic: widget.topic,
+          initialAction: 'prerequisite_rescue',
+        ),
+      ),
+    );
+  }
+
+  void _launchHybridMasteryQuiz() {
+    Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SyllabusTopicTutorScreen(
+          syllabus: widget.syllabus,
+          module: widget.module,
+          topic: widget.topic,
+          initialAction: 'quiz',
         ),
       ),
     );
@@ -554,6 +580,25 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
           ),
           const SizedBox(height: 10),
 
+          // 1b. Prerequisite Rescue Bridge
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: OutlinedButton.icon(
+              onPressed: _isUpdating ? null : _launchPrerequisiteRescue,
+              icon: Icon(Icons.auto_fix_high_rounded, color: Colors.amber.shade800, size: 18),
+              label: Text(
+                'Prerequisite Rescue (Refresh Basics)',
+                style: TextStyle(color: Colors.amber.shade900, fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: Colors.amber.shade600),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
           // 2. Voice Tutor & Quick Notes
           Row(
             children: [
@@ -585,15 +630,15 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
           ),
           const SizedBox(height: 10),
 
-          // 3. Take Topic Mock Exam
+          // 3. Take Hybrid Mastery Quiz (Real Past Questions + AI)
           SizedBox(
             width: double.infinity,
             height: 46,
             child: ElevatedButton.icon(
-              onPressed: _isUpdating ? null : _launchTopicMock,
+              onPressed: _isUpdating ? null : _launchHybridMasteryQuiz,
               icon: const Icon(Icons.assignment_turned_in_rounded, size: 18),
               label: Text(
-                widget.topic.isMastered ? 'Retake Topic Mock Exam' : 'Take Topic Mock Exam',
+                widget.topic.isMastered ? 'Retake Mastery Quiz (5 Qs)' : 'Take Mastery Quiz (5 Qs)',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
@@ -602,6 +647,16 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
                     : const Color(0xFF059669),
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Center(
+            child: TextButton(
+              onPressed: _isUpdating ? null : _launchTopicMock,
+              child: const Text(
+                'Or launch Full Timed CBT Mock',
+                style: TextStyle(fontSize: 12),
               ),
             ),
           ),

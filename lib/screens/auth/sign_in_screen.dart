@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/auth_service.dart';
 import '../../routes/app_routes.dart';
@@ -34,20 +35,39 @@ class _SignInScreenState extends State<SignInScreen> {
 
     setState(() => _isLoading = true);
     try {
+      String loginEmail = _emailController.text.trim();
+      if (!loginEmail.contains('@')) {
+        final resolver = FirebaseFunctions.instance.httpsCallable('resolveLoginIdentifier');
+        final res = await resolver.call({'identifier': loginEmail});
+        final data = Map<String, dynamic>.from(res.data as Map);
+        final resolved = data['email']?.toString().trim() ?? '';
+        if (resolved.isEmpty) {
+          throw FirebaseAuthException(
+            code: 'user-not-found',
+            message: 'No student account found with that username.',
+          );
+        }
+        loginEmail = resolved;
+      }
+
       final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
+        email: loginEmail,
         password: _passwordController.text,
       );
 
       if (!mounted) return;
 
-      // Check email verification
-      if (credential.user?.emailVerified == false) {
+      final bool isManagedEmail =
+          loginEmail.toLowerCase().endsWith('@students.akeko.app') ||
+          loginEmail.toLowerCase().endsWith('@managed.akeko.app');
+
+      // Check email verification (skip for managed school/parent accounts)
+      if (!isManagedEmail && credential.user?.emailVerified == false) {
         Navigator.pushReplacementNamed(context, AppRoutes.emailVerification);
         return;
       }
 
-      // Navigate to home
+      // Navigate to home (HomePageBody enforces CompleteRegistrationDialog if v2 fields are missing)
       Navigator.pushReplacementNamed(context, AppRoutes.home);
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
@@ -174,10 +194,17 @@ class _SignInScreenState extends State<SignInScreen> {
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
                         decoration: const InputDecoration(
-                          labelText: 'Email',
-                          prefixIcon: Icon(Icons.email_outlined),
+                          labelText: 'Email or Student Username',
+                          hintText: 'you@example.com or student.username',
+                          prefixIcon: Icon(Icons.person_outline),
                         ),
-                        validator: Validators.email,
+                        validator: (value) {
+                          final v = (value ?? '').trim();
+                          if (v.isEmpty) return 'Enter your email or username';
+                          if (v.contains('@')) return Validators.email(v);
+                          if (v.length < 3) return 'Username must be at least 3 characters';
+                          return null;
+                        },
                         enabled: !_isLoading,
                       ),
                       const SizedBox(height: 12),

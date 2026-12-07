@@ -366,8 +366,9 @@ exports.voiceTutorQuery = onRequest({
       });
 
       const messages = [{ role: 'system', content: dynamicSystemPrompt }];
+      const MAX_HISTORY_TURNS = 10;
       if (Array.isArray(chatHistory)) {
-        for (const msg of chatHistory.slice(-4)) {
+        for (const msg of chatHistory.slice(-MAX_HISTORY_TURNS)) {
           if (msg.role && msg.text) {
             messages.push({ role: msg.role, content: msg.text });
           }
@@ -395,7 +396,7 @@ exports.voiceTutorQuery = onRequest({
             model: natlasModel,
             messages: messages,
             temperature: 0.65,
-            max_tokens: 250,
+            max_tokens: 600,
             stream: true,
           });
           activeLlmProvider = 'natlas';
@@ -419,7 +420,7 @@ exports.voiceTutorQuery = onRequest({
           model: 'gpt-4o-mini',
           messages: messages,
           temperature: 0.7,
-          max_tokens: 250,
+          max_tokens: 600,
           stream: true,
         });
         activeLlmProvider = 'openai';
@@ -653,8 +654,9 @@ exports.voiceTutorQuery = onRequest({
       });
 
       const messages = [{ role: 'system', content: dynamicSystemPrompt }];
+      const MAX_HISTORY_TURNS = 10;
       if (Array.isArray(chatHistory)) {
-        for (const msg of chatHistory.slice(-4)) {
+        for (const msg of chatHistory.slice(-MAX_HISTORY_TURNS)) {
           if (msg.role && msg.text) messages.push({ role: msg.role, content: msg.text });
         }
       }
@@ -677,7 +679,7 @@ exports.voiceTutorQuery = onRequest({
             model: natlasModel,
             messages: messages,
             temperature: 0.65,
-            max_tokens: 250,
+            max_tokens: 600,
           });
           assistantText = completion.choices?.[0]?.message?.content || '';
           activeLlmProvider = 'natlas';
@@ -700,7 +702,7 @@ exports.voiceTutorQuery = onRequest({
           model: 'gpt-4o-mini',
           messages: messages,
           temperature: 0.7,
-          max_tokens: 250,
+          max_tokens: 600,
         });
         assistantText = completion.choices?.[0]?.message?.content || '';
         activeLlmProvider = 'openai';

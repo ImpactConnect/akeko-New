@@ -41,6 +41,7 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
   List<String> _insights = [];
   List<String> _focusAreas = [];
   String? _error;
+  String _currentDisplayLang = 'en-US';
   
   // Audio player for TTS
   final AudioPlayer _audioPlayer = AudioPlayer();
@@ -313,6 +314,7 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
         final data = jsonDecode(response.body);
         setState(() {
           _summary = data['translated_text'] ?? _summary;
+          _currentDisplayLang = targetLang;
           _isLoading = false;
         });
         if (mounted) {
@@ -347,6 +349,22 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: const Text('English (Original)'),
+              onTap: () {
+                Navigator.pop(context);
+                _translate('en-US');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: const Text('Nigerian Pidgin'),
+              onTap: () {
+                Navigator.pop(context);
+                _translate('pcm');
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.translate),
               title: const Text('Yoruba'),
@@ -395,7 +413,7 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
           'uid': user.uid,
           'sessionId': widget.sessionId,
           'text': _summary,
-          'lang': 'en-US', // Default to English
+          'lang': _currentDisplayLang,
         }),
       ).timeout(const Duration(seconds: 30));
       

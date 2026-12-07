@@ -182,7 +182,11 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     try {
-      final result = await FilePicker.platform.pickFiles(allowMultiple: true);
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'docx', 'doc', 'txt', 'png', 'jpg', 'jpeg'],
+      );
       if (result == null || result.files.isEmpty) return;
 
       final sid = await _ensureSession();
@@ -353,11 +357,13 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'PPT support is coming soon; uploaded for reference',
+                'PowerPoint (.ppt/.pptx) is not supported. Please convert your file to PDF or Word.',
               ),
+              backgroundColor: Colors.orange,
             ),
           );
         }
+        return;
       }
     } catch (e) {
       // Update attachment with error status
@@ -631,12 +637,16 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
     try {
       debugPrint('[TutorNoteIntro][OCR] Calling processImageForOCR (HTTP)...');
 
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
       final endpointUrl = Uri.parse(
         '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}',
       );
       final response = await http.post(
         endpointUrl,
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (idToken != null) 'Authorization': 'Bearer $idToken',
+        },
         body: jsonEncode({
           'uid': uid,
           'sessionId': _sessionId,
@@ -661,12 +671,16 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
         '[TutorNoteIntro][OCR] Processing image and extracting text (HTTP)...',
       );
 
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
       final endpointUrl = Uri.parse(
         '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}',
       );
       final response = await http.post(
         endpointUrl,
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (idToken != null) 'Authorization': 'Bearer $idToken',
+        },
         body: jsonEncode({
           'uid': uid,
           'sessionId': _sessionId,

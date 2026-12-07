@@ -5,6 +5,7 @@ import '../../widgets/appbar_global.dart';
 import '../../widgets/common/bottom_nav_global.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../services/exam_prep_service.dart';
+import '../../utils/exam_constants.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class ExamPrepIntroPage extends StatefulWidget {
@@ -18,6 +19,10 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
   final _service = ExamPrepService();
   List<Map<String, String>> recentSessions = [];
   bool _loadingSessions = true;
+  static const int _pageSize = 15;
+  int _currentLimit = _pageSize;
+  bool _hasMoreSessions = false;
+  bool _loadingMore = false;
 
   String _progressPercent(String ratio) {
     final parts = ratio.split('/');
@@ -34,7 +39,7 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
     _loadRecent();
   }
 
-  Future<void> _loadRecent() async {
+  Future<void> _loadRecent({bool isMore = false}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       // Fallback sample when not signed in
@@ -60,14 +65,37 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
           },
         ];
         _loadingSessions = false;
+        _hasMoreSessions = false;
       });
       return;
     }
-    final items = await _service.fetchRecentSessions(uid: uid, limit: 100);
+
+    if (isMore) {
+      setState(() => _loadingMore = true);
+    } else {
+      _currentLimit = _pageSize;
+      setState(() => _loadingSessions = true);
+    }
+
+    final items = await _service.fetchRecentSessions(uid: uid, limit: _currentLimit + 1);
+    if (!mounted) return;
     setState(() {
-      recentSessions = items;
+      if (items.length > _currentLimit) {
+        recentSessions = items.take(_currentLimit).toList();
+        _hasMoreSessions = true;
+      } else {
+        recentSessions = items;
+        _hasMoreSessions = false;
+      }
       _loadingSessions = false;
+      _loadingMore = false;
     });
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMoreSessions) return;
+    _currentLimit += _pageSize;
+    await _loadRecent(isMore: true);
   }
 
   @override
@@ -203,7 +231,8 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                           )
                         : Column(
                             mainAxisSize: MainAxisSize.min,
-                            children: List.generate(recentSessions.length, (i) {
+                            children: [
+                              ...List.generate(recentSessions.length, (i) {
                               final s = recentSessions[i];
                               final isCompleted = s['status'] == 'completed';
 
@@ -330,9 +359,7 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                                 .toString()
                                                 .toLowerCase();
                                         final isStandardExam =
-                                            exam.contains('WAEC') ||
-                                            exam.contains('NECO') ||
-                                            exam.contains('JAMB');
+                                            ExamConstants.isStandardExam(exam);
                                         final isTheory =
                                             questionType == 'theory';
                                         final isStandardTheory =
@@ -520,7 +547,27 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                 ],
                               );
                             }),
-                          )),
+                            if (_hasMoreSessions) ...[
+                              const Divider(height: 0),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Center(
+                                  child: _loadingMore
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : TextButton.icon(
+                                          onPressed: _loadMore,
+                                          icon: const Icon(Icons.expand_more, size: 18),
+                                          label: const Text('Load More Sessions'),
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        )),
             ),
 
             const SizedBox(height: 12),

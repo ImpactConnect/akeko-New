@@ -15,12 +15,29 @@ class _UsersManagementViewState extends State<UsersManagementView> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
   String? _roleFilter;
+  String? _educationFilter;
   String? _selectedUserId;
   Map<String, dynamic>? _selectedUserData;
   Map<String, dynamic>? _selectedMentorData; // Mentor profile from mentors collection
   bool _loadingMentorData = false;
 
-  final List<String> _roles = ['All', 'student', 'mentor', 'admin'];
+  final List<String> _roles = [
+    'All',
+    'student',
+    'parent',
+    'institution_admin',
+    'teacher',
+    'mentor',
+    'admin',
+  ];
+
+  final List<String> _educationFilters = [
+    'All',
+    'Secondary',
+    'Undergraduate',
+    'Graduate',
+    'Incomplete',
+  ];
 
   @override
   void dispose() {
@@ -77,7 +94,7 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                               onChanged: (val) => setState(() => _searchQuery = val.toLowerCase()),
                             ),
                           ),
-                          const SizedBox(width: 16),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               value: _roleFilter,
@@ -93,10 +110,32 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                               items: _roles.map((role) {
                                 return DropdownMenuItem(
                                   value: role == 'All' ? null : role,
-                                  child: Text(role.capitalize()),
+                                  child: Text(role.replaceAll('_', ' ').capitalize()),
                                 );
                               }).toList(),
                               onChanged: (val) => setState(() => _roleFilter = val),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: _educationFilter,
+                              decoration: InputDecoration(
+                                labelText: 'Track / Stage',
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              items: _educationFilters.map((ed) {
+                                return DropdownMenuItem(
+                                  value: ed == 'All' ? null : ed,
+                                  child: Text(ed),
+                                );
+                              }).toList(),
+                              onChanged: (val) => setState(() => _educationFilter = val),
                             ),
                           ),
                         ],
@@ -145,6 +184,23 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                         // Role filter
                         if (_roleFilter != null && role != _roleFilter) {
                           return false;
+                        }
+
+                        // Education / Track filter
+                        if (_educationFilter != null) {
+                          final edRaw = (data['educationLevel'] ?? '').toString().toLowerCase();
+                          final stateVal = (data['state'] ?? '').toString().trim();
+                          final cityVal = (data['city'] ?? '').toString().trim();
+                          if (_educationFilter == 'Incomplete') {
+                            if (role != 'student') return false;
+                            final isLegacyIncomplete =
+                                edRaw.isEmpty || stateVal.isEmpty || cityVal.isEmpty;
+                            if (!isLegacyIncomplete) return false;
+                          } else {
+                            if (!edRaw.contains(_educationFilter!.toLowerCase())) {
+                              return false;
+                            }
+                          }
                         }
 
                         return true;
@@ -503,7 +559,7 @@ class _UsersManagementViewState extends State<UsersManagementView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionTitle('Personal Information'),
+          _sectionTitle('Personal & Location Details'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -512,26 +568,115 @@ class _UsersManagementViewState extends State<UsersManagementView> {
                   _infoRow('Gender', mergedData['gender']),
                   _infoRow('Country', mergedData['country']),
                   _infoRow('State', mergedData['state']),
+                  _infoRow('City', mergedData['city']),
+                  _infoRow('Preferred AI Language', mergedData['preferredLanguage']),
+                  _infoRow(
+                    'Daily Study Goal',
+                    mergedData['dailyStudyGoalMins'] != null
+                        ? '${mergedData['dailyStudyGoalMins']} mins/day'
+                        : null,
+                  ),
+                  _infoRow(
+                    'Registration Schema',
+                    mergedData['registrationSchemaVersion'] != null
+                        ? 'v${mergedData['registrationSchemaVersion']} (Complete)'
+                        : 'Legacy (Enforced on next login)',
+                  ),
                   _infoRow('Date of Birth', mergedData['dateOfBirth']),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 20),
-          _sectionTitle('Education'),
+          _sectionTitle('Education & Life-Stage Track'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _infoRow('Education Level', mergedData['educationLevel'] ?? mergedData['careerLevel']),
+                  _infoRow('Current Class (Secondary)', mergedData['currentClass']),
+                  _infoRow('Academic Stream', mergedData['academicStream']),
+                  _infoRow('Career Path Choice', mergedData['careerPathChoice']),
                   _infoRow('Institution', mergedData['institution']),
-                  _infoRow('Course', mergedData['course']),
-                  _infoRow('Qualification', mergedData['qualification']),
+                  _infoRow('Institution Type', mergedData['institutionType']),
+                  _infoRow('Discipline / Course', mergedData['discipline'] ?? mergedData['course']),
+                  _infoRow('Current Level (Tertiary)', mergedData['currentLevel']),
+                  _infoRow('Area of Specialization', mergedData['specialization']),
+                  _infoRow('Highest Qualification', mergedData['highestQualification'] ?? mergedData['qualification']),
+                  _infoRow('Primary Goal (Graduate)', mergedData['primaryGoal']),
+                  _infoRow('Employment Status', mergedData['employmentStatus']),
+                  _infoRow('Current Role / Company', [
+                    if (mergedData['currentJobTitle'] != null && mergedData['currentJobTitle'].toString().isNotEmpty)
+                      mergedData['currentJobTitle'].toString(),
+                    if (mergedData['currentCompany'] != null && mergedData['currentCompany'].toString().isNotEmpty)
+                      mergedData['currentCompany'].toString(),
+                  ].join(' @ ')),
+                  _infoRow('Target Next Role', mergedData['targetRole']),
+                  _infoRow('Linked School ID', mergedData['institutionId']),
+                  _infoRow('Managed By Parent ID', mergedData['managedByParentId']),
                 ],
               ),
             ),
           ),
+          if ((mergedData['currentSubjects'] as List?)?.isNotEmpty == true) ...[
+            const SizedBox(height: 16),
+            _sectionTitle('Registered Subjects (Secondary)'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: (mergedData['currentSubjects'] as List)
+                  .map((s) => Chip(label: Text(s.toString())))
+                  .toList(),
+            ),
+          ],
+          if ((mergedData['currentCourses'] as List?)?.isNotEmpty == true) ...[
+            const SizedBox(height: 16),
+            _sectionTitle('Current Semester Courses (Tertiary)'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: (mergedData['currentCourses'] as List)
+                  .map((s) => Chip(label: Text(s.toString())))
+                  .toList(),
+            ),
+          ],
+          if ((mergedData['skills'] as List?)?.isNotEmpty == true) ...[
+            const SizedBox(height: 16),
+            _sectionTitle('Skills'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: (mergedData['skills'] as List)
+                  .map((s) => Chip(label: Text(s.toString())))
+                  .toList(),
+            ),
+          ],
+          if (_selectedUserId != null && role == 'student') ...[
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await _db.collection('users').doc(_selectedUserId!).update({
+                  'state': '',
+                  'city': '',
+                  'onboardingCompleted': false,
+                  'registrationSchemaVersion': FieldValue.delete(),
+                });
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'User flagged to re-verify registration details on next login.',
+                      ),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Prompt User to Re-Complete Registration'),
+            ),
+          ],
           const SizedBox(height: 20),
           
           // Mentor-specific sections

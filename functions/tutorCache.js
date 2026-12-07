@@ -6,6 +6,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
  * Generate cache key from query parameters
+ * @param {string} [uid] - User ID (for user-scoped caching)
  * @param {string} subject - Subject name
  * @param {string} level - Education level
  * @param {string} topic - Topic name
@@ -13,8 +14,25 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
  * @param {string} stage - Current stage (init, area_content, qa, el10)
  * @returns {string} - SHA256 hash cache key
  */
-function generateCacheKey(subject, level, topic, question, stage) {
-    const content = `${subject}|${level}|${topic}|${question}|${stage}`.toLowerCase().trim();
+function generateCacheKey(arg1, arg2, arg3, arg4, arg5, arg6) {
+    let uid, subject, level, topic, question, stage;
+    if (arg6 !== undefined) {
+        uid = arg1;
+        subject = arg2;
+        level = arg3;
+        topic = arg4;
+        question = arg5;
+        stage = arg6;
+    } else {
+        // Fallback for 5-parameter callers
+        uid = 'shared';
+        subject = arg1;
+        level = arg2;
+        topic = arg3;
+        question = arg4;
+        stage = arg5;
+    }
+    const content = `${uid || 'anonymous'}|${subject}|${level}|${topic}|${question}|${stage}`.toLowerCase().trim();
     return crypto.createHash('sha256').update(content).digest('hex');
 }
 

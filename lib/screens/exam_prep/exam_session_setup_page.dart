@@ -6,6 +6,7 @@ import '../../services/exam_prep_service.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/exam_constants.dart';
 
 class ExamPrepSessionSetupPage extends StatefulWidget {
   final String exam;
@@ -281,6 +282,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   }
 
   Widget _buildQuestionCountCard(ColorScheme colorScheme, bool isDark) {
+    final recCount = ExamConstants.getRecommendedCount(widget.exam);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -314,6 +316,29 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
               const Text('questions', style: TextStyle(fontSize: 16)),
             ],
           ),
+          if (ExamConstants.isStandardExam(widget.exam)) ...[
+            const SizedBox(height: 10),
+            ActionChip(
+              avatar: const Icon(Icons.star, size: 16, color: Colors.amber),
+              label: Text(
+                'Standard ${widget.exam}: $recCount questions',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: questionCount == recCount ? colorScheme.primary : null,
+                ),
+              ),
+              backgroundColor: questionCount == recCount
+                  ? colorScheme.primary.withOpacity(0.15)
+                  : (isDark ? Colors.grey[800] : Colors.grey[100]),
+              side: BorderSide(
+                color: questionCount == recCount ? colorScheme.primary : Colors.transparent,
+              ),
+              onPressed: () {
+                setState(() => questionCount = recCount);
+              },
+            ),
+          ],
           const SizedBox(height: 12),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -326,8 +351,8 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
             child: Slider(
               value: questionCount.toDouble(),
               min: 5,
-              max: 50,
-              divisions: 9,
+              max: 60,
+              divisions: 11,
               onChanged: (v) => setState(() => questionCount = v.round()),
             ),
           ),
@@ -335,7 +360,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('5', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
-              Text('50', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+              Text('60', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
             ],
           ),
         ],
@@ -385,6 +410,15 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
           subtitle: 'Get instant feedback after each question',
           icon: Icons.psychology,
           value: 'Practice',
+          colorScheme: colorScheme,
+          isDark: isDark,
+        ),
+        const SizedBox(height: 12),
+        _buildModeOption(
+          title: 'Exam Simulation',
+          subtitle: 'Timed test with score report at the end',
+          icon: Icons.timer,
+          value: 'Exam',
           colorScheme: colorScheme,
           isDark: isDark,
         ),

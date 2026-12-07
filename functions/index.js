@@ -1,10 +1,10 @@
 const admin = require('firebase-admin');
 admin.initializeApp();
 
-const EXAM_ONLY = false; // process.env.DEPLOY_EXAM_ONLY === '1';
-const TUTOR_TRANSLATE_ONLY = false; // process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
-const SMART_LEARNING_ONLY = false; // process.env.DEPLOY_SMART_LEARNING_ONLY === '1';
-const VOICE_ONLY = true;
+const EXAM_ONLY = process.env.DEPLOY_EXAM_ONLY === '1';
+const TUTOR_TRANSLATE_ONLY = process.env.DEPLOY_TUTOR_TRANSLATE_ONLY === '1';
+const SMART_LEARNING_ONLY = process.env.DEPLOY_SMART_LEARNING_ONLY === '1';
+const VOICE_ONLY = process.env.DEPLOY_VOICE_ONLY === '1';
 
 if (VOICE_ONLY) {
     exports.createVoiceSession = require('./createVoiceSession').createVoiceSession;
@@ -94,18 +94,18 @@ if (VOICE_ONLY) {
     exports.examSummarizeNotes = require('./examSummarizeNotes').examSummarizeNotes;
     exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
     exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
-    // RAG pipeline functions - TEMPORARILY DISABLED DUE TO DEPENDENCY ISSUE
-    // exports.embedDocument = require('./embedDocument').embedDocument;
-    // exports.indexVectors = require('./indexVectors').indexVectors;
-    // exports.retrieveQuestions = require('./retrieveQuestions').retrieveQuestions;
-    // exports.evaluateAnswerRag = require('./evaluateAnswerRag').evaluateAnswerRag;
+    // RAG pipeline functions (Firestore Native Vector Search)
+    exports.embedDocument = require('./embedDocument').embedDocument;
+    exports.retrieveQuestions = require('./retrieveQuestions').retrieveQuestions;
+    exports.evaluateAnswerRag = require('./evaluateAnswerRag').evaluateAnswerRag;
 }
 
 
 
-// Agora Token Generation
+// Agora & 100ms Token Generation (Web + Mobile)
 const { generateAgoraToken } = require('./generateAgoraToken');
 exports.generateAgoraToken = generateAgoraToken;
+exports.generate100msToken = require('./generate100msToken').generate100msToken;
 
 // Simpler exam AI helpers (callable, use OPENAI_API_KEY)
 exports.examHint = require('./examAIHelpers').examHint;
@@ -115,6 +115,7 @@ exports.examEvaluate = require('./examAIHelpers').examEvaluate;
 exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
 exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
 exports.getAvailableYears = require('./getAvailableYears').getAvailableYears;
+exports.syncQuestionVector = require('./syncQuestionVectors').syncQuestionVector;
 exports.examGenerateFocusAreas = require('./generateExamFocusAreas').examGenerateFocusAreas;
 exports.examGenerateQuestions = require('./generateExamFocusQuestions').examGenerateQuestions;
 exports.detectQuestionTopic = require('./detectQuestionTopic').detectQuestionTopic;
@@ -149,6 +150,8 @@ exports.onUserCreated = userTriggers.onUserCreated;
 // Admin Tools
 const adminTools = require('./adminTools');
 exports.migrateUsersToCredits = adminTools.migrateUsersToCredits;
+exports.backfillQuestionVectors = require('./backfillQuestionVectors').backfillQuestionVectors;
+exports.verifyVectorBackfill = require('./verifyVectorBackfill').verifyVectorBackfill;
 
 // Theory Evaluation
 exports.evaluateTheoryExam = require('./evaluateTheoryExam').evaluateTheoryExam;
@@ -173,6 +176,9 @@ exports.generateWeeklyGoalReport = studyGoalsAI.generateWeeklyGoalReport;
 exports.goalTaskReminder = studyGoalsAI.goalTaskReminder;
 exports.getStudyGoalsCoachInsight = studyGoalsAI.getStudyGoalsCoachInsight;
 exports.getGoalDetailCoachInsight = studyGoalsAI.getGoalDetailCoachInsight;
+exports.generateAdaptiveStudySchedule = studyGoalsAI.generateAdaptiveStudySchedule;
+exports.rebalanceOverdueStudyTasks = studyGoalsAI.rebalanceOverdueStudyTasks;
+exports.activateExamCrunchMode = studyGoalsAI.activateExamCrunchMode;
 
 // ==================== ADMIN NOTIFICATIONS ====================
 // Admin broadcast notification system
@@ -183,4 +189,67 @@ exports.sendAdminNotification = adminNotifications.sendAdminNotification;
 // Notify users when new opportunities match their preferences
 const opportunityNotifications = require('./notificationsOpportunity');
 exports.onOpportunityCreated = opportunityNotifications.onOpportunityCreated;
+
+// ==================== PARENT / GUARDIAN PORTAL ====================
+const parentPortal = require('./parentPortal');
+exports.resolveLoginIdentifier = parentPortal.resolveLoginIdentifier;
+exports.createManagedChildAccount = parentPortal.createManagedChildAccount;
+exports.resetManagedChildPassword = parentPortal.resetManagedChildPassword;
+exports.createFamilyInviteCode = parentPortal.createFamilyInviteCode;
+exports.redeemFamilyInviteCode = parentPortal.redeemFamilyInviteCode;
+exports.transferFamilyCredits = parentPortal.transferFamilyCredits;
+
+// ==================== SCHOOL / INSTITUTION PORTAL ====================
+const institutionPortal = require('./institutionPortal');
+exports.registerInstitution = institutionPortal.registerInstitution;
+exports.createInstitutionClass = institutionPortal.createInstitutionClass;
+exports.enrollInstitutionStudents = institutionPortal.enrollInstitutionStudents;
+exports.joinInstitutionByCode = institutionPortal.joinInstitutionByCode;
+exports.assignInstitutionTask = institutionPortal.assignInstitutionTask;
+exports.transferInstitutionCredits = institutionPortal.transferInstitutionCredits;
+
+// ==================== HOLISTIC POWER-UPS ====================
+const powerUps = require('./powerUps');
+exports.runMockInterviewTurn = powerUps.runMockInterviewTurn;
+exports.generateParentWeeklyDigest = powerUps.generateParentWeeklyDigest;
+exports.sendScheduledWeeklyParentDigest = powerUps.sendScheduledWeeklyParentDigest;
+
+// ==================== SYLLABUS & CURRICULUM AI TUTOR ====================
+const syllabusTutor = require('./syllabusTutor');
+exports.parseSchemeOfWork = syllabusTutor.parseSchemeOfWork;
+exports.assignCurriculumToStudents = syllabusTutor.assignCurriculumToStudents;
+exports.syllabusTopicTutor = syllabusTutor.syllabusTopicTutor;
+exports.generateTopicMasteryQuiz = syllabusTutor.generateTopicMasteryQuiz;
+
+// ==================== GUIDED TUTOR SESSIONS & PROGRESS COACH ====================
+const tutorSessionEngine = require('./tutorSessionEngine');
+exports.generateTutorProgressCoach = tutorSessionEngine.generateTutorProgressCoach;
+exports.startGuidedTutorSession = tutorSessionEngine.startGuidedTutorSession;
+exports.runTutorSessionTurn = tutorSessionEngine.runTutorSessionTurn;
+exports.generateTutorVisualIllustration = tutorSessionEngine.generateTutorVisualIllustration;
+exports.generateResponseExamQuestions = tutorSessionEngine.generateResponseExamQuestions;
+exports.extractStudyDocumentText = tutorSessionEngine.extractStudyDocumentText;
+
+// ==================== UNIFIED EXAM PREP AI ENGINE ====================
+const examPrepEngine = require('./examPrepEngine');
+exports.examPrepAssistant = examPrepEngine.examPrepAssistant;
+exports.saveScopedExamBank = examPrepEngine.saveScopedExamBank;
+exports.publishScheduledExam = examPrepEngine.publishScheduledExam;
+exports.recordScheduledExamSubmission = examPrepEngine.recordScheduledExamSubmission;
+exports.createPeerChallenge = examPrepEngine.createPeerChallenge;
+exports.startPeerChallengeAttempt = examPrepEngine.startPeerChallengeAttempt;
+exports.submitPeerChallengeScore = examPrepEngine.submitPeerChallengeScore;
+exports.managePeerChallenge = examPrepEngine.managePeerChallenge;
+exports.fetchAdminChallengeTargets = examPrepEngine.fetchAdminChallengeTargets;
+exports.submitSponsorQuestionPack = examPrepEngine.submitSponsorQuestionPack;
+
+// ==================== CAREER INTELLIGENCE ENGINE V2 ====================
+const careerAdvisorEngine = require('./careerAdvisorEngine');
+exports.runCareerAssessmentV2 = careerAdvisorEngine.runCareerAssessmentV2;
+exports.generateCareerDossierV2 = careerAdvisorEngine.generateCareerDossierV2;
+exports.chatCareerCoachV2 = careerAdvisorEngine.chatCareerCoachV2;
+exports.createCareerShareSnapshot = careerAdvisorEngine.createCareerShareSnapshot;
+exports.getSharedCareerReport = careerAdvisorEngine.getSharedCareerReport;
+
+
 

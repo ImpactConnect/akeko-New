@@ -371,13 +371,13 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                             }
                             // Include the last few AI messages for context (max 4)
                             final recentAI = _cachedMessages
-                                .where((m) => m['role'] == 'assistant' && (m['content'] as String? ?? '').isNotEmpty)
+                                .where((m) => m['role'] == 'assistant' && ((m['content'] ?? m['text']) as String? ?? '').isNotEmpty)
                                 .take(4)
                                 .toList();
                             if (recentAI.isNotEmpty) {
                               summaryLines.add('Recent AI tutor study notes:');
                               for (final m in recentAI) {
-                                final text = (m['content'] as String? ?? '').trim();
+                                final text = ((m['content'] ?? m['text']) as String? ?? '').trim();
                                 if (text.isNotEmpty) {
                                   summaryLines.add('- ${text.length > 200 ? text.substring(0, 200) + '...' : text}');
                                 }
@@ -1019,7 +1019,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
       for (var doc in historySnap.docs) {
         final data = doc.data();
         final role = data['role'] ?? data['sender'] ?? 'user';
-        final content = data['content'] ?? '';
+        final content = data['content'] ?? data['text'] ?? '';
         // Only include user and assistant messages for conversation context
         if (content.isNotEmpty &&
             (role == 'user' ||
@@ -2748,7 +2748,7 @@ Just let me know how I can help!""";
       for (var doc in historySnap.docs) {
         final data = doc.data();
         final role = data['role'] ?? data['sender'] ?? 'user';
-        final content = data['content'] ?? '';
+        final content = data['content'] ?? data['text'] ?? '';
         if (content.isNotEmpty &&
             (role == 'user' ||
                 role == 'assistant' ||

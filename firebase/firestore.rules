@@ -18,6 +18,40 @@ service cloud.firestore {
       return isSignedIn() && post != null && post.authorId == request.auth.uid;
     }
 
+    // Active Parent/Guardian verification helper for child progress monitoring
+    function isActiveParentOf(studentUid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/parent_child_links/$(request.auth.uid + '_' + studentUid)) &&
+        get(/databases/$(database)/documents/parent_child_links/$(request.auth.uid + '_' + studentUid)).data.status == 'active';
+    }
+
+    // Active Institution Staff (Admin, Teacher, Counselor) verification helpers
+    function isInstitutionStaff(instId) {
+      return isSignedIn() && instId != null && instId != '' && (
+        (exists(/databases/$(database)/documents/institutions/$(instId)) &&
+         get(/databases/$(database)/documents/institutions/$(instId)).data.adminUid == request.auth.uid) ||
+        (exists(/databases/$(database)/documents/institutions/$(instId)/members/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/institutions/$(instId)/members/$(request.auth.uid)).data.status == 'active' &&
+         get(/databases/$(database)/documents/institutions/$(instId)/members/$(request.auth.uid)).data.role in ['institution_admin', 'teacher', 'counselor'])
+      );
+    }
+
+    function isInstitutionMember(instId) {
+      return isSignedIn() && instId != null && instId != '' &&
+        exists(/databases/$(database)/documents/institutions/$(instId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/institutions/$(instId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isInstitutionStaffOfStudent(studentUid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        exists(/databases/$(database)/documents/users/$(studentUid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('institutionId', '') != '' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('institutionId', '') ==
+          get(/databases/$(database)/documents/users/$(studentUid)).data.get('institutionId', '') &&
+        isInstitutionStaff(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('institutionId', ''));
+    }
+
     // Posts collection
     match /posts/{postId} {
       // Anyone can read posts
@@ -26,8 +60,8 @@ service cloud.firestore {
       // Authors can create their own posts
       allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid;
 
-      // Authors can fully update/delete their own posts
-      allow update, delete: if isPostOwner(resource.data);
+      // Authors OR ADMINS can fully update/delete posts
+      allow update, delete: if isPostOwner(resource.data) || isAdmin();
 
       // Non-owners can update engagement-only fields (likes, comments count, reposts, poll votes)
       allow update: if isSignedIn() &&
@@ -72,10 +106,30 @@ service cloud.firestore {
       allow update: if false; // no arbitrary updates
     }
 
-    // Users top-level document (public read, owner write)
+    // Users top-level document (public read, hardened owner write)
+    function isPrivilegedRole(roleVal) {
+      return roleVal in ['admin', 'Admin', 'super_admin', 'superadmin', 'owner'];
+    }
+
     match /users/{uid} {
       allow read: if true;
-      allow write: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn() && (
+        isAdmin() || (
+          request.auth.uid == uid &&
+          !isPrivilegedRole(request.resource.data.get('role', 'student')) &&
+          !request.resource.data.keys().hasAny(['ai_credits', 'is_unlimited', 'ai_unlimited', 'verified', 'isAdmin'])
+        )
+      );
+      allow update: if isSignedIn() && (
+        isAdmin() || (
+          request.auth.uid == uid &&
+          !isPrivilegedRole(request.resource.data.get('role', resource.data.get('role', 'student'))) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'ai_credits', 'is_unlimited', 'ai_unlimited', 'verified', 'isAdmin'
+          ])
+        )
+      );
+      allow delete: if isAdmin();
 
       // Profile drafts subcollection - owner can read/write
       match /profile_draft/{draftId} {
@@ -180,10 +234,32 @@ service cloud.firestore {
         allow read, write: if isSignedIn() && request.auth.uid == uid;
       }
 
-      // Weakness progress tracking for weakness tracker feature
+      // Weakness & strength progress tracking (visible to owner, linked parents & school staff)
       match /weakness_progress/{docId} {
-        // Owner can read and write their weakness progress
-        allow read, write: if isSignedIn() && request.auth.uid == uid;
+        allow read: if isSignedIn() && (
+          request.auth.uid == uid ||
+          isActiveParentOf(uid) ||
+          isInstitutionStaffOfStudent(uid) ||
+          isAdmin()
+        );
+        allow write: if isSignedIn() && request.auth.uid == uid;
+      }
+
+      // Wrong Answer / Mistake Vault (tracks unresolved vs conquered missed questions)
+      match /mistake_vault/{docId} {
+        allow read: if isSignedIn() && (
+          request.auth.uid == uid ||
+          isActiveParentOf(uid) ||
+          isInstitutionStaffOfStudent(uid) ||
+          isAdmin()
+        );
+        allow write: if isSignedIn() && request.auth.uid == uid;
+      }
+
+      // Per-user notification inbox (written by Cloud Functions, read/marked-read by owner)
+      match /notifications/{notifId} {
+        allow read, update: if isSignedIn() && request.auth.uid == uid;
+        allow create, delete: if isAdmin();
       }
     }
 
@@ -276,10 +352,14 @@ service cloud.firestore {
     }
 
     // Exam Prep — sessions stored under exam_prep/sessions/items/{sessionId}
-    // Allow only the owner to read/write their session docs
+    // Allow owner (and active linked parent or school staff read-only) to access session docs
     match /exam_prep/sessions/items/{sessionId} {
-      // Read allowed for the session owner
-      allow read: if isSignedIn() && request.auth.uid == resource.data.user_id;
+      // Read allowed for the session owner, active linked parent, or institution staff
+      allow read: if isSignedIn() && (
+        request.auth.uid == resource.data.user_id ||
+        isActiveParentOf(resource.data.user_id) ||
+        isInstitutionStaffOfStudent(resource.data.user_id)
+      );
 
       // Create allowed when creating for self
       allow create: if isSignedIn() && request.auth.uid == request.resource.data.user_id;
@@ -362,14 +442,32 @@ service cloud.firestore {
       allow write: if isSignedIn();
     }
 
-    // Study Goals - Users can manage their own goals
+    // Study Goals - Users can manage their own goals; active parents & school staff can monitor/assign
     match /studyGoals/{goalId} {
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && (
+        request.resource.data.userId == request.auth.uid ||
+        (request.resource.data.assignedByParentId == request.auth.uid && isActiveParentOf(request.resource.data.userId)) ||
+        (request.resource.data.assignedByInstitutionId != null && isInstitutionStaff(request.resource.data.assignedByInstitutionId) && isInstitutionStaffOfStudent(request.resource.data.userId))
+      );
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isActiveParentOf(resource.data.userId) ||
+        isInstitutionStaffOfStudent(resource.data.userId)
+      );
+      allow update, delete: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (resource.data.assignedByParentId == request.auth.uid && isActiveParentOf(resource.data.userId)) ||
+        (resource.data.assignedByInstitutionId != null && isInstitutionStaff(resource.data.assignedByInstitutionId))
+      );
 
       // Subcollections of studyGoals
       match /tasks/{taskId} {
-        allow read, write: if isSignedIn() && 
+        allow read: if isSignedIn() && (
+          get(/databases/$(database)/documents/studyGoals/$(goalId)).data.userId == request.auth.uid ||
+          isActiveParentOf(get(/databases/$(database)/documents/studyGoals/$(goalId)).data.userId) ||
+          isInstitutionStaffOfStudent(get(/databases/$(database)/documents/studyGoals/$(goalId)).data.userId)
+        );
+        allow write: if isSignedIn() &&
           get(/databases/$(database)/documents/studyGoals/$(goalId)).data.userId == request.auth.uid;
       }
 
@@ -614,8 +712,14 @@ service cloud.firestore {
 
     // Study Tasks
     match /study_tasks/{taskId} {
-      // Owner can read/write their tasks
-      allow read, write: if isSignedIn() && (
+      // Owner can read/write; active parent or school staff can read for activity heatmap
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.userId == request.auth.uid ||
+        isActiveParentOf(resource.data.userId) ||
+        isInstitutionStaffOfStudent(resource.data.userId)
+      );
+      allow write: if isSignedIn() && (
         resource == null || resource.data.userId == request.auth.uid
       );
     }
@@ -640,8 +744,12 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
     
-    // Past Questions Passages - Admin-created bulk passages
+    // Past Questions Passages & Unified Stimulus Exhibits (Passages, Diagrams, Case Studies)
     match /past_questions/{examType}/{subject}/passages/all_passages/{passageId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /past_questions/{examType}/{subject}/stimuli/items/{stimulusId} {
       allow read: if isSignedIn();
       allow create, update, delete: if isAdmin();
     }
@@ -876,9 +984,224 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ==================== CURRICULUM TEMPLATES (ADMIN OFFICIAL & INSTITUTION SCHEMES) ====================
+    match /curriculum_templates/{templateId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.get('institutionId', '') != '' &&
+        isInstitutionStaff(request.resource.data.get('institutionId', ''))
+      );
+    }
+
     // ==================== USER SYLLABUSES & ROADMAPS ====================
     match /users/{userId}/syllabuses/{syllabusId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId ||
+        isActiveParentOf(userId) ||
+        isInstitutionStaffOfStudent(userId) ||
+        isAdmin()
+      );
+      allow create, update: if isSignedIn() && (
+        request.auth.uid == userId ||
+        isActiveParentOf(userId) ||
+        isInstitutionStaffOfStudent(userId) ||
+        isAdmin()
+      );
+      allow delete: if isSignedIn() && (
+        request.auth.uid == userId ||
+        isAdmin()
+      );
+
+      // Persistent cross-device lesson threads per syllabus topic
+      match /topic_chats/{topicId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+    }
+
+    match /users/{userId}/flashcards/{deckId} {
       allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/tutor_coach/{docId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/visual_usage/{dayKey} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if false; // Managed exclusively by Cloud Functions Admin SDK
+    }
+
+    // ==================== TIER 2 SHARED VISUAL LIBRARY CACHE & APP CONFIG ====================
+    match /visual_library/{conceptKey} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /app_config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ==================== HOLISTIC POWER-UPS (CGPA, KANBAN, INTERVIEWS, DIGESTS) ====================
+    match /users/{userId}/academic_records/{docId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId ||
+        isActiveParentOf(userId) ||
+        isInstitutionStaffOfStudent(userId)
+      );
+      allow write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/applications/{appId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/mock_interviews/{sessionId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/weekly_digests/{digestId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if false; // Written by scheduled/callable Parent Digest Cloud Functions
+    }
+
+    // ==================== PARENT / GUARDIAN FAMILY LINKS ====================
+    match /parent_child_links/{linkId} {
+      allow read: if isSignedIn() && (
+        resource.data.parentUid == request.auth.uid ||
+        resource.data.childUid == request.auth.uid ||
+        isAdmin()
+      );
+      // Links are created by verified Cloud Functions (createManagedChildAccount / redeemFamilyInviteCode)
+      allow create: if isAdmin();
+      // Parent can update guardrails/allowance/revoke; child can revoke
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.parentUid == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['permissions', 'weeklyCreditAllowance', 'status', 'updatedAt'])) ||
+        (resource.data.childUid == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+         request.resource.data.status == 'revoked')
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /family_invite_codes/{code} {
+      allow read: if isSignedIn() && (resource.data.parentUid == request.auth.uid || isAdmin());
+      allow write: if false; // Managed by Cloud Functions
+    }
+
+    // ==================== SCHOOL / INSTITUTION PORTAL ====================
+    match /institutions/{instId} {
+      allow read: if isSignedIn() && (
+        isInstitutionStaff(instId) ||
+        isInstitutionMember(instId) ||
+        isAdmin()
+      );
+      // Creation & billing/seat fields managed via Cloud Functions or Super-Admin
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isInstitutionStaff(instId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'seatLimit', 'verificationStatus', 'creditPool', 'adminUid'
+        ])
+      );
+
+      match /classes/{classId} {
+        allow read: if isSignedIn() && (
+          isInstitutionStaff(instId) ||
+          isInstitutionMember(instId) ||
+          isAdmin()
+        );
+        allow create, update, delete: if isInstitutionStaff(instId) || isAdmin();
+      }
+
+      match /members/{memberUid} {
+        allow read: if isSignedIn() && (
+          request.auth.uid == memberUid ||
+          isInstitutionStaff(instId) ||
+          isAdmin()
+        );
+        // Enrollment managed via Cloud Functions; staff can update class/status/cap
+        allow create: if isAdmin();
+        allow update: if isAdmin() || (
+          isInstitutionStaff(instId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'classId', 'className', 'stream', 'currentSubjects', 'status', 'monthlyCreditCap', 'updatedAt'
+          ])
+        );
+        allow delete: if isAdmin();
+      }
+
+      match /assignments/{assignmentId} {
+        allow read: if isSignedIn() && (
+          isInstitutionStaff(instId) ||
+          isInstitutionMember(instId) ||
+          isAdmin()
+        );
+        allow create, update, delete: if isInstitutionStaff(instId) || isAdmin();
+      }
+
+      match /exam_banks/{bankId} {
+        allow read: if isSignedIn() && (
+          isInstitutionStaff(instId) ||
+          isInstitutionMember(instId) ||
+          isAdmin()
+        );
+        allow create, update, delete: if isInstitutionStaff(instId) || isAdmin();
+      }
+    }
+
+    // ==================== PARENT EXAM BANKS & SCHEDULED EXAMS ====================
+    match /parent_exams/{examId} {
+      allow read: if isSignedIn() && (
+        resource.data.parentUid == request.auth.uid ||
+        (request.auth.uid in resource.data.get('childUids', [])) ||
+        isAdmin()
+      );
+      allow create, update, delete: if isAdmin() || (
+        isSignedIn() && resource != null && resource.data.parentUid == request.auth.uid
+      );
+    }
+
+    match /scheduled_exams/{examAssignId} {
+      allow read: if isSignedIn() && (
+        resource.data.creatorUid == request.auth.uid ||
+        (request.auth.uid in resource.data.get('targetUids', [])) ||
+        (resource.data.sourceType == 'institution' && isInstitutionStaff(resource.data.sourceId)) ||
+        isAdmin()
+      );
+      allow write: if isAdmin(); // Managed by verified Cloud Functions
+    }
+
+    // ==================== PEER MOCK CHALLENGES & SPONSOR QUESTION SUBMISSIONS ====================
+    match /exam_challenges/{code} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin(); // Managed by createPeerChallenge & submitPeerChallengeScore
+    }
+
+    match /question_submissions/{subId} {
+      allow read: if isSignedIn() && (
+        resource.data.submitterUid == request.auth.uid || isAdmin()
+      );
+      allow write: if isAdmin(); // Managed by submitSponsorQuestionPack
+    }
+
+    match /institution_join_codes/{code} {
+      allow read: if isAdmin();
+      allow write: if false; // Managed exclusively by Cloud Functions
+    }
+
+    match /username_directory/{uname} {
+      allow read: if isAdmin();
+      allow write: if false; // Resolved via resolveLoginIdentifier Cloud Function
+    }
+
+    // ==================== NATIVE VECTOR STORE (ADMIN READ / SERVER WRITE ONLY) ====================
+    match /question_vectors/{vectorId} {
+      allow read: if isAdmin();
+      allow write: if false; // Exclusively managed by Cloud Functions Admin SDK
     }
 
   }

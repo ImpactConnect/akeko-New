@@ -103,14 +103,19 @@ async function sendToUser(userId, notification, data = {}) {
  * Create in-app notification
  */
 async function createInAppNotification(userId, title, body, type, referenceId = null) {
-    await db.collection('users').doc(userId).collection('notifications').add({
+    const payload = {
         title,
         body,
         type,
         referenceId,
+        route: '/learning',
         read: false,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
+    };
+    await Promise.all([
+        db.collection('users').doc(userId).collection('notifications').add(payload),
+        db.collection('notifications').add({ userId, ...payload }),
+    ]);
 }
 
 // ==================== STUDY TASK REMINDER ====================

@@ -13,10 +13,31 @@ exports.processImageForOCR = onRequest({ cors: true, invoker: 'public', timeoutS
   }
 
   try {
+    // Verify Firebase ID token
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (!idToken) {
+      res.status(401).send({ error: 'Unauthorized: missing authorization bearer token' });
+      return;
+    }
+
+    let decodedUid = null;
+    try {
+      const decoded = await admin.auth().verifyIdToken(idToken);
+      decodedUid = decoded.uid;
+    } catch (authErr) {
+      res.status(401).send({ error: 'Unauthorized: invalid or expired token' });
+      return;
+    }
+
     const { uid, sessionId, image_url } = req.body;
 
     if (!uid) {
       res.status(400).send({ error: 'Missing uid' });
+      return;
+    }
+    if (decodedUid !== uid) {
+      res.status(403).send({ error: 'Forbidden: uid mismatch' });
       return;
     }
     if (!image_url) {

@@ -337,19 +337,28 @@ class StudyGoalsService {
   Future<void> completeTask(String goalId, String taskId) async {
     final now = DateTime.now();
 
-    await _db
+    final taskRef = _db
         .collection('studyGoals')
         .doc(goalId)
         .collection('tasks')
-        .doc(taskId)
-        .update({
-          'status': 'completed',
-          'completedAt': Timestamp.fromDate(now),
-        });
+        .doc(taskId);
+    final taskSnap = await taskRef.get();
+    final taskData = taskSnap.data();
+    final alreadyCompleted = taskData?['status'] == 'completed';
+
+    await taskRef.update({
+      'status': 'completed',
+      'completedAt': Timestamp.fromDate(now),
+    });
+
+    if (alreadyCompleted) {
+      invalidateCache();
+      return;
+    }
 
     // Update goal progress and streak
     final goalDoc = await _db.collection('studyGoals').doc(goalId).get();
-    final goalData = goalDoc.data() as Map<String, dynamic>;
+    final goalData = goalDoc.data() ?? <String, dynamic>{};
 
     final lastStudyDate = goalData['lastStudyDate'] != null
         ? (goalData['lastStudyDate'] as Timestamp).toDate()
@@ -392,6 +401,43 @@ class StudyGoalsService {
       'lastStudyDate': Timestamp.fromDate(now),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+
+    // Mirror verified completion to root `study_tasks` so Web Dashboard 14-week Heatmap,
+    // Streak, Parent Digest & School Radar stay 100% unified across Mobile & Web.
+    try {
+      final uid = (taskData?['userId'] ?? goalData['userId'] ?? '').toString();
+      if (uid.isNotEmpty) {
+        final subject = (taskData?['subject'] ?? goalData['subject'] ?? 'General')
+            .toString();
+        final topics = (taskData?['topics'] is List)
+            ? (taskData!['topics'] as List).map((e) => e.toString()).toList()
+            : <String>[];
+        final title = (taskData?['title'] ??
+                (topics.isNotEmpty ? topics.join(', ') : subject))
+            .toString();
+        final durationMinutes =
+            (taskData?['durationMinutes'] as num?)?.toInt() ?? 30;
+        final activityType =
+            (taskData?['activityType'] ?? 'topicStudy').toString();
+
+        await _db.collection('study_tasks').add({
+          'userId': uid,
+          'goalId': goalId,
+          'goalTaskId': taskId,
+          'title': title,
+          'subject': subject,
+          'taskType': activityType,
+          'duration': durationMinutes,
+          'durationMinutes': durationMinutes,
+          'status': 'completed',
+          'source': 'mobile_study_goals',
+          'completedAt': Timestamp.fromDate(now),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (e) {
+      debugPrint('Non-fatal: failed to mirror task to study_tasks: $e');
+    }
 
     invalidateCache(); // Refresh homepage widget
   }

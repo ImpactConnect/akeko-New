@@ -20,9 +20,8 @@ const GOOGLE_TTS_API_KEY = defineSecret('GOOGLE_TTS_API_KEY');
 const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
 const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const YARNGPT_API_KEY = defineSecret('YARNGPT_API_KEY');
-const JALINGO_API_KEY = defineSecret('JALINGO_API_KEY');
 
-exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, YARNGPT_API_KEY, JALINGO_API_KEY] }, async (req, res) => {
+exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, YARNGPT_API_KEY] }, async (req, res) => {
   try {
     const data = req.body || {};
     const { uid, sessionId, text, language, voiceName } = data;
@@ -48,10 +47,12 @@ exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, 
       'yo': 'Yoruba', 'yoruba': 'Yoruba', 'yor': 'Yoruba', 'yo-ng': 'Yoruba',
       'ig': 'Igbo', 'ibo': 'Igbo', 'igbo': 'Igbo', 'ig-ng': 'Igbo',
       'ha': 'Hausa', 'hau': 'Hausa', 'hausa': 'Hausa', 'ha-ng': 'Hausa',
+      'pcm': 'Nigerian Pidgin', 'pcm-ng': 'Nigerian Pidgin', 'pidgin': 'Nigerian Pidgin',
       'en': 'English', 'en-us': 'English', 'english': 'English', '': 'English'
     };
     const targetLangName = targetMap[langKey] || 'English';
-    const needsTranslate = !targetLangName.toLowerCase().includes('english');
+    const isPidgin = langKey.includes('pcm') || langKey.includes('pidgin');
+    const needsTranslate = isPidgin || !targetLangName.toLowerCase().includes('english');
 
     // OPTIMIZATION 3: Translate using faster gpt-4o-mini model
     let translated = text;
@@ -77,13 +78,14 @@ exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, 
     // If YarnGPT is configured as the TTS provider, synthesize via YarnGPT
     if (provider === 'yarngpt') {
       // Choose YarnGPT voice based on language (with settings override)
-      const defaultVoiceMap = settings?.tts?.default_voice_map || { english: 'Idera', yoruba: 'Wura', igbo: 'Chinenye', hausa: 'Umar' };
+      const defaultVoiceMap = settings?.tts?.default_voice_map || { english: 'Idera', yoruba: 'Wura', igbo: 'Chinenye', hausa: 'Umar', pidgin: 'Idera' };
       const resolvedVoice = (function () {
         if (voiceName) return voiceName;
         const key = (targetLangName || 'English').toLowerCase();
         if (key.includes('yoruba')) return defaultVoiceMap.yoruba || 'Wura';
         if (key.includes('igbo')) return defaultVoiceMap.igbo || 'Chinenye';
         if (key.includes('hausa')) return defaultVoiceMap.hausa || 'Umar';
+        if (key.includes('pidgin')) return defaultVoiceMap.pidgin || defaultVoiceMap.english || 'Idera';
         return defaultVoiceMap.english || 'Idera';
       })();
       const responseFormat = (settings?.response_format || ttsProviderCfg?.responseFormat || 'mp3').toLowerCase();
@@ -117,13 +119,14 @@ exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, 
 
     // 9jaLingo Nigerian TTS
     if (provider === '9jalingo' || provider === 'jalingo') {
-      const defaultVoiceMap = settings?.tts?.default_voice_map || { english: 'Blessing', yoruba: 'Funke', igbo: 'Chidinma', hausa: 'Amina' };
+      const defaultVoiceMap = settings?.tts?.default_voice_map || { english: 'Blessing', yoruba: 'Funke', igbo: 'Chidinma', hausa: 'Amina', pidgin: 'Blessing' };
       const resolvedVoice = (function () {
         if (voiceName) return voiceName;
         const key = (targetLangName || 'English').toLowerCase();
         if (key.includes('yoruba')) return defaultVoiceMap.yoruba || 'Funke';
         if (key.includes('igbo')) return defaultVoiceMap.igbo || 'Chidinma';
         if (key.includes('hausa')) return defaultVoiceMap.hausa || 'Amina';
+        if (key.includes('pidgin')) return defaultVoiceMap.pidgin || defaultVoiceMap.english || 'Blessing';
         return defaultVoiceMap.english || 'Blessing';
       })();
       const responseFormat = (settings?.response_format || ttsProviderCfg?.responseFormat || 'mp3').toLowerCase();
@@ -163,6 +166,9 @@ exports.generateTTS = functions.https.onRequest({ secrets: [GOOGLE_TTS_API_KEY, 
       'ha-ng': 'ha-NG',
       'ig': 'ig-NG',
       'ig-ng': 'ig-NG',
+      'pcm': 'en-NG',
+      'pcm-ng': 'en-NG',
+      'pidgin': 'en-NG',
     };
     const langCode = langMap[langKey] || language || settings?.default_voice_language || 'en-US';
     try {

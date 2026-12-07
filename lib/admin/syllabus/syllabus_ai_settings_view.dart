@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'curriculum_templates_tab.dart';
 
 /// Admin Settings View for AI Syllabus / Curriculum Generator & Learning Journey.
 /// Persists configuration to Firestore under `syllabus_ai/config`.
@@ -47,6 +48,12 @@ class _SyllabusAISettingsViewState extends State<SyllabusAISettingsView>
   double _passMarkPercentage = 70;
   bool _enableDocumentOcr = true;
   bool _enableVoiceTutorShortcut = true;
+
+  // Tier 2 Visual Illustrations & Credit Cost Settings
+  bool _tier2VisualsEnabled = true;
+  double _visualCreditCost = 3;
+  double _visualProDailyLimit = 8;
+  String _visualProvider = 'auto'; // 'auto' | 'openai' | 'google'
 
   static const String _defaultGenerateSyllabusPrompt =
       '''You are an elite academic curriculum designer and exam preparation specialist for {{exam_type}} at the {{level}} level.
@@ -147,7 +154,7 @@ Respond EXCLUSIVELY with valid JSON:
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _loadSettings();
   }
 
@@ -198,6 +205,13 @@ Respond EXCLUSIVELY with valid JSON:
           _enableDocumentOcr = general['enable_document_ocr'] as bool? ?? true;
           _enableVoiceTutorShortcut =
               general['enable_voice_tutor_shortcut'] as bool? ?? true;
+          _tier2VisualsEnabled = general['tier2_visuals_enabled'] as bool? ?? true;
+          _visualCreditCost =
+              ((general['visual_illustration_credit_cost'] as num?)?.toDouble() ?? 3).clamp(1, 10);
+          _visualProDailyLimit =
+              ((general['visual_pro_daily_limit'] as num?)?.toDouble() ?? 8).clamp(2, 30);
+          final vp = (general['visual_provider'] as String? ?? 'auto').toLowerCase();
+          _visualProvider = ['auto', 'openai', 'google'].contains(vp) ? vp : 'auto';
         });
       } else {
         // Pre-fill defaults
@@ -228,6 +242,10 @@ Respond EXCLUSIVELY with valid JSON:
         'pass_mark_percentage': _passMarkPercentage.round(),
         'enable_document_ocr': _enableDocumentOcr,
         'enable_voice_tutor_shortcut': _enableVoiceTutorShortcut,
+        'tier2_visuals_enabled': _tier2VisualsEnabled,
+        'visual_illustration_credit_cost': _visualCreditCost.round(),
+        'visual_pro_daily_limit': _visualProDailyLimit.round(),
+        'visual_provider': _visualProvider,
         'updated_at': FieldValue.serverTimestamp(),
       };
 
@@ -248,7 +266,13 @@ Respond EXCLUSIVELY with valid JSON:
       await _db.doc('syllabus_ai/general').set(generalData, SetOptions(merge: true));
       await _db.doc('syllabus_ai/prompt_templates').set(promptsData, SetOptions(merge: true));
 
-      _showSnackbar('Syllabus AI settings saved successfully!');
+      // Sync Tier 2 illustration credit cost to centralized app_config/credit_costs
+      await _db.doc('app_config/credit_costs').set({
+        'tutor_visual_illustration': _visualCreditCost.round(),
+        'updated_at': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      _showSnackbar('Syllabus & Visual AI settings saved successfully!');
     } catch (e) {
       _showSnackbar('Failed to save settings: $e', isError: true);
     } finally {
@@ -364,6 +388,8 @@ Respond EXCLUSIVELY with valid JSON:
                   Tab(icon: Icon(Icons.psychology_rounded), text: 'Model & Provider'),
                   Tab(icon: Icon(Icons.edit_note_rounded), text: 'System Prompts'),
                   Tab(icon: Icon(Icons.tune_rounded), text: 'Exams & Rules'),
+                  Tab(icon: Icon(Icons.library_books_rounded), text: 'Official Templates'),
+                  Tab(icon: Icon(Icons.collections_outlined), text: 'Visual Library'),
                 ],
               ),
             ],
@@ -382,6 +408,8 @@ Respond EXCLUSIVELY with valid JSON:
                 _buildModelProviderTab(),
                 _buildPromptsTab(),
                 _buildExamsRulesTab(),
+                const CurriculumTemplatesTab(),
+                _buildVisualLibraryTab(),
               ],
             ),
           ),
@@ -951,6 +979,345 @@ Respond EXCLUSIVELY with valid JSON:
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 18),
+
+          // Tier 2 On-Demand AI Visual Illustrations & Credit Cost Controls
+          _buildCard(
+            title: 'Tier 2 HD Visual Illustrations & Credit Pricing',
+            subtitle:
+                'Control contextual textbook image generation, upfront credit cost, and daily Pro fair-use quotas. Cached concepts in Visual Library are always served free!',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Enable Contextual Tier 2 HD Illustrations',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
+                  subtitle: const Text(
+                    'Shows an optional "Generate Illustration" card beneath complex anatomy, lab, or geography explanations (Tier 1 SVG diagrams & charts remain free).',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                  ),
+                  value: _tier2VisualsEnabled,
+                  activeThumbColor: const Color(0xFF0A66C2),
+                  onChanged: (val) => setState(() => _tier2VisualsEnabled = val),
+                ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Credit Cost per New Illustration: ${_visualCreditCost.round()} AI Credits',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Charged transparently on pay-as-you-go accounts only for brand-new (uncached) illustrations.',
+                            style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 4,
+                      child: Slider(
+                        value: _visualCreditCost,
+                        min: 1,
+                        max: 10,
+                        divisions: 9,
+                        activeColor: const Color(0xFF0A66C2),
+                        label: '${_visualCreditCost.round()} Credits',
+                        onChanged: _tier2VisualsEnabled
+                            ? (val) => setState(() => _visualCreditCost = val)
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Pro / Unlimited Daily Fair-Use Cap: ${_visualProDailyLimit.round()} / day',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Protects API margins by capping new HD image generations per Pro user per day (cached library hits remain unlimited & free).',
+                            style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 4,
+                      child: Slider(
+                        value: _visualProDailyLimit,
+                        min: 2,
+                        max: 30,
+                        divisions: 28,
+                        activeColor: Colors.teal,
+                        label: '${_visualProDailyLimit.round()} / day',
+                        onChanged: _tier2VisualsEnabled
+                            ? (val) => setState(() => _visualProDailyLimit = val)
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Image Generation Provider',
+                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Auto tries OpenAI (gpt-image-1 / DALL-E 3) and seamlessly falls back to Google Imagen 3 / Gemini Image.',
+                            style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 4,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _visualProvider,
+                        decoration: InputDecoration(
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'auto',
+                            child: Text('Auto (OpenAI → Google Fallback)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'openai',
+                            child: Text('OpenAI (gpt-image-1 / DALL-E 3)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'google',
+                            child: Text('Google (Imagen 3 / Gemini Image)'),
+                          ),
+                        ],
+                        onChanged: _tier2VisualsEnabled
+                            ? (val) {
+                                if (val != null) setState(() => _visualProvider = val);
+                              }
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ========================== TAB 5: SHARED VISUAL LIBRARY CACHE ==========================
+
+  Widget _buildVisualLibraryTab() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _db
+          .collection('visual_library')
+          .orderBy('hitCount', descending: true)
+          .limit(60)
+          .snapshots(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final docs = snap.data?.docs ?? const [];
+        int totalHits = 0;
+        for (final d in docs) {
+          totalHits += (d.data()['hitCount'] as num?)?.toInt() ?? 1;
+        }
+        final freeCacheReuses = (totalHits - docs.length).clamp(0, 1000000);
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _buildMetricPill('Cached Illustrations', '${docs.length}', const Color(0xFF0A66C2)),
+                  const SizedBox(width: 12),
+                  _buildMetricPill('Total Views', '$totalHits', Colors.indigo),
+                  const SizedBox(width: 12),
+                  _buildMetricPill('Free Cache Hits Saved', '$freeCacheReuses', Colors.green.shade700),
+                ],
+              ),
+              const SizedBox(height: 18),
+              if (docs.isEmpty)
+                _buildCard(
+                  title: 'Shared Visual Library Cache',
+                  subtitle:
+                      'Generated textbook diagrams are automatically cached here so future students view them instantly at \$0 API cost.',
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 28),
+                    child: Center(
+                      child: Text(
+                        'No cached illustrations yet. When students generate their first Tier 2 diagram, it will appear here for review.',
+                        style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 16,
+                  children: docs.map((d) {
+                    final item = d.data();
+                    final title = (item['title'] ?? d.id).toString();
+                    final subject = (item['subject'] ?? 'General').toString();
+                    final level = (item['level'] ?? '').toString();
+                    final imageUrl = (item['imageUrl'] ?? '').toString();
+                    final provider = (item['providerUsed'] ?? '').toString();
+                    final hits = (item['hitCount'] as num?)?.toInt() ?? 1;
+
+                    return Container(
+                      width: 280,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 160,
+                            width: double.infinity,
+                            color: const Color(0xFFF8FAFC),
+                            child: imageUrl.isNotEmpty
+                                ? Image.network(imageUrl, fit: BoxFit.contain)
+                                : const Icon(Icons.image_not_supported, color: Colors.grey),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: Color(0xFF1E293B),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '$subject${level.isNotEmpty ? ' · $level' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.green.withAlpha(25),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '$hits hit${hits == 1 ? '' : 's'}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.green.shade800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        provider,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        size: 18,
+                                        color: Colors.red,
+                                      ),
+                                      tooltip: 'Delete cached diagram so it regenerates fresh',
+                                      onPressed: () async {
+                                        await _db.collection('visual_library').doc(d.id).delete();
+                                        _showSnackbar('Removed "$title" from Visual Library cache.');
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMetricPill(String label, String value, Color accent) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: accent),
           ),
         ],
       ),

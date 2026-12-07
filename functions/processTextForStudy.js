@@ -1,9 +1,14 @@
-const functions = require('firebase-functions');
+const { onRequest } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin');
 const { loadTutorProviderConfig, getTutorAIPrompt, callLLMGeneric, fillTemplateLoose } = require('./utils/aiHandler');
+const { verifyAppCheck } = require('./utils/appCheckMiddleware');
 
-exports.processTextForStudy = functions.https.onRequest(async (req, res) => {
+exports.processTextForStudy = onRequest({ cors: true, invoker: 'public', timeoutSeconds: 120 }, async (req, res) => {
     try {
+        // App Check security verification (Task 5.8)
+        const appCheckOk = await verifyAppCheck(req, res);
+        if (!appCheckOk) return;
+
         // 1. Parse data from body (standard HTTP POST)
         const data = req.body || {};
         const { uid, sessionId, text } = data;
@@ -73,6 +78,7 @@ exports.processTextForStudy = functions.https.onRequest(async (req, res) => {
             .doc(sessionId)
             .collection('messages')
             .add({
+                content: aiResponse,
                 text: aiResponse,
                 sender: 'ai',
                 role: 'assistant',

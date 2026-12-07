@@ -18,6 +18,7 @@ import 'dart:io';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../models/syllabus/syllabus_topic.dart';
 import '../../services/syllabus_service.dart';
+import '../../utils/exam_constants.dart';
 import '../tutoring/ai_tutor_chat_page.dart';
 
 class ExamPrepSummaryPage extends StatefulWidget {
@@ -61,15 +62,17 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
 
   // Batch Evaluation
   bool _evaluating = false;
+  double _evalProgress = 0.0;
   bool _evaluationComplete = false;
   Map<String, dynamic>?
   _theoryEvaluation; // Holds detailed per-question results
+  bool _savingMissedFlashcards = false;
+  bool _savedMissedFlashcards = false;
 
   /// Check if this is a Standard Exam Theory session
   bool get _isStandardTheory {
-    final standardExams = ['WAEC', 'JAMB', 'NECO', 'GCE', 'NABTEB'];
     return _examType != null &&
-        standardExams.any((e) => _examType!.toUpperCase().contains(e)) &&
+        ExamConstants.isStandardExam(_examType) &&
         _questionType?.toUpperCase() == 'THEORY';
   }
 
@@ -80,7 +83,10 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
 
   Future<void> _evaluateBatchAnswers() async {
     if (_evaluating || _answers.isEmpty) return;
-    setState(() => _evaluating = true);
+    setState(() {
+      _evaluating = true;
+      _evalProgress = 0.0;
+    });
 
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -150,61 +156,80 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
         }
       }
 
-      // Evaluate MCQ exam-mode answers and any unevaluated answers
-      // Exam-mode MCQ answers arrive with isCorrect == null (pending batch evaluation)
-      int gradedCount = 0;
+      // Evaluate MCQ exam-mode answers in parallel chunks
+      final pendingIndices = <int>[];
       for (int i = 0; i < _answers.length; i++) {
         final ans = _answers[i];
-
-        // Skip if already evaluated with AI feedback
         if (ans['isCorrect'] != null && ans['ai_feedback'] != null) continue;
-        // Skip if already marked correct without AI (shouldn't happen, but safety check)
         if (ans['isCorrect'] == true && ans['ai_feedback'] != null) continue;
-
         final qText = ans['question']?.toString() ?? '';
         final sAnswer = ans['student_answer']?.toString() ?? '';
         if (qText.isEmpty || sAnswer.isEmpty) continue;
+        pendingIndices.add(i);
+      }
 
-        final passage = ans['passage']?.toString();
-        final imageUrl = ans['image_url']?.toString();
-        final instructionText = ans['instruction']?.toString() ?? '';
-        // Combine instruction + question for better AI context
-        String contextQ = instructionText.isNotEmpty
-            ? '$instructionText\n\n$qText'
-            : qText;
+      int gradedCount = 0;
+      const batchSize = 5;
+      for (int b = 0; b < pendingIndices.length; b += batchSize) {
+        final currentBatch = pendingIndices.skip(b).take(batchSize).toList();
+        await Future.wait(
+          currentBatch.map((index) async {
+            final ans = _answers[index];
+            final qText = ans['question']?.toString() ?? '';
+            final sAnswer = ans['student_answer']?.toString() ?? '';
+            final passage = ans['passage']?.toString();
+            final imageUrl = ans['image_url']?.toString();
+            final instructionText = ans['instruction']?.toString() ?? '';
+            String contextQ = instructionText.isNotEmpty
+                ? '$instructionText\n\n$qText'
+                : qText;
 
-        // For theory questions, include sub-question context
-        if (ans['sub_questions'] != null) {
-          final subs = (ans['sub_questions'] as List);
-          final subContext = subs
-              .map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}")
-              .join('\n');
-          contextQ = "$contextQ\n\nReference Sub-Questions:\n$subContext";
-          if (ans['question_part'] != null) {
-            contextQ = "Focus on Part ${ans['question_part']}\n$contextQ";
-          }
-        }
+            if (ans['sub_questions'] != null) {
+              final subs = (ans['sub_questions'] as List);
+              final subContext = subs
+                  .map((s) => "${s['label'] ?? ''}: ${s['text'] ?? ''}")
+                  .join('\n');
+              contextQ = "$contextQ\n\nReference Sub-Questions:\n$subContext";
+              if (ans['question_part'] != null) {
+                contextQ = "Focus on Part ${ans['question_part']}\n$contextQ";
+              }
+            }
 
-        // Pass the real options list for MCQ so the AI can reason through choices
-        final optionsList = (ans['options'] as List<dynamic>?)?.cast<String>() ?? const <String>[];
+            final optionsList =
+                (ans['options'] as List<dynamic>?)?.cast<String>() ??
+                const <String>[];
 
-        final feedback = await _ai.evaluateAnswer(
-          uid: uid,
-          sessionId: sessionId,
-          question: contextQ,
-          options: optionsList,
-          correctOption: ans['correct_option']?.toString(),
-          studentAnswer: sAnswer,
-          subject: _subject,
-          examType: _examType ?? _mode,
-          passage: passage,
-          imageUrl: imageUrl,
+            try {
+              final feedback = await _ai.evaluateAnswer(
+                uid: uid,
+                sessionId: sessionId,
+                question: contextQ,
+                options: optionsList,
+                correctOption: ans['correct_option']?.toString(),
+                studentAnswer: sAnswer,
+                subject: _subject,
+                examType: _examType ?? _mode,
+                passage: passage,
+                imageUrl: imageUrl,
+              );
+
+              if (feedback.isNotEmpty) {
+                ans['ai_feedback'] = feedback;
+                ans['isCorrect'] =
+                    (feedback['is_correct'] == true ||
+                        feedback['isCorrect'] == true);
+                gradedCount++;
+              }
+            } catch (err) {
+              debugPrint('[Summary] Question $index evaluation error: $err');
+            }
+          }),
         );
 
-        if (feedback.isNotEmpty) {
-          _answers[i]['ai_feedback'] = feedback;
-          _answers[i]['isCorrect'] = (feedback['is_correct'] == true);
-          gradedCount++;
+        if (mounted && pendingIndices.isNotEmpty) {
+          setState(() {
+            _evalProgress = (b + currentBatch.length) / pendingIndices.length;
+          });
         }
       }
 
@@ -723,97 +748,45 @@ Return JSON:
                     _buildSyllabusMasteryCard(context),
                     const SizedBox(height: 16),
                   ],
-                  if (false)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final json = _answers.toString();
-                              await Clipboard.setData(
-                                ClipboardData(text: json),
-                              );
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Copied responses JSON'),
-                                  ),
-                                );
-                              }
-                            },
-                            icon: const Icon(Icons.copy_all),
-                            label: const Text('Copy Q&A JSON'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final summary = {
-                                'score': _analysis!['score'],
-                                'total': _analysis!['total'],
-                                'strengths': _analysis!['strengths'],
-                                'weaknesses': _analysis!['weaknesses'],
-                                'focusAreas': _analysis!['focusAreas'],
-                              }.toString();
-                              await Clipboard.setData(
-                                ClipboardData(text: summary),
-                              );
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Copied analysis summary'),
-                                  ),
-                                );
-                              }
-                            },
-                            icon: const Icon(Icons.summarize),
-                            label: const Text('Copy Summary'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 16),
 
                   // BATCH EVALUATION UI
-                  // For Standard Theory: Show loading state automatically (no button)
-                  if (_isStandardTheory && _evaluating)
-                    const Card(
+                  if (_evaluating)
+                    Card(
                       child: Padding(
-                        padding: EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           children: [
-                            CircularProgressIndicator(),
-                            SizedBox(height: 16),
+                            const CircularProgressIndicator(),
+                            const SizedBox(height: 16),
                             Text(
-                              'Grading your answers with AI...',
-                              style: TextStyle(
+                              _isStandardTheory
+                                  ? 'Grading your answers with AI...'
+                                  : 'Evaluating your answers with AI...',
+                              style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
-                            SizedBox(height: 8),
+                            const SizedBox(height: 8),
                             Text(
-                              'This may take a moment. We\'re analyzing each answer in detail.',
+                              _isStandardTheory
+                                  ? 'This may take a moment. We\'re analyzing each answer in detail.'
+                                  : 'Evaluating multiple-choice responses in parallel.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.grey),
+                              style: const TextStyle(color: Colors.grey),
                             ),
-                          ],
-                        ),
-                      ),
-                    )
-                  // For non-Standard Theory: Show the old evaluate button
-                  else if (!_isStandardTheory && _evaluating)
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Column(
-                          children: [
-                            CircularProgressIndicator(),
-                            SizedBox(height: 12),
-                            Text(
-                              'Evaluating your answers with AI... This may take a moment.',
-                            ),
+                            if (_evalProgress > 0) ...[
+                              const SizedBox(height: 16),
+                              LinearProgressIndicator(value: _evalProgress),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${(_evalProgress * 100).toInt()}% completed',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -1356,6 +1329,82 @@ Return JSON:
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Save Missed Questions to Flashcards button
+              if (_answers.any((a) => a['isCorrect'] == false)) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _savingMissedFlashcards || _savedMissedFlashcards
+                        ? null
+                        : () async {
+                            final uid =
+                                FirebaseAuth.instance.currentUser?.uid ?? '';
+                            if (uid.isEmpty) return;
+                            final missed = _answers
+                                .where((a) => a['isCorrect'] == false)
+                                .map(
+                                  (a) => <String, dynamic>{
+                                    'question':
+                                        a['question'] ??
+                                        a['question_text'] ??
+                                        '',
+                                    'correctAnswer':
+                                        a['correct_answer'] ??
+                                        a['correct_option'] ??
+                                        '',
+                                    'explanation': a['explanation'] ?? '',
+                                    'topic': a['topic'] ?? _subject,
+                                  },
+                                )
+                                .toList();
+                            setState(() => _savingMissedFlashcards = true);
+                            try {
+                              await _ai.saveMissedQuestionsToFlashcards(
+                                uid: uid,
+                                subject: _subject,
+                                examLabel: '${_examType ?? 'Exam'} $_subject',
+                                missedItems: missed,
+                              );
+                              if (mounted) {
+                                setState(() => _savedMissedFlashcards = true);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Saved ${missed.length} missed question(s) to Flashcards!',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Could not save flashcards: $e',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() => _savingMissedFlashcards = false);
+                              }
+                            }
+                          },
+                    icon: Icon(
+                      _savedMissedFlashcards
+                          ? Icons.check_circle
+                          : Icons.bookmark_add_outlined,
+                    ),
+                    label: Text(
+                      _savedMissedFlashcards
+                          ? 'Saved Missed to Flashcards'
+                          : 'Save Missed to Flashcards',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               // Practice Again button (only show if questions available)
               if (_sessionId != null)
                 SizedBox(

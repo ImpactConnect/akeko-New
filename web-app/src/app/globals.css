@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Unified Akeko+ Light Mode — Academic Authority + AI Accents */
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --border: #e2e8f0;
+  --brand-primary: #0077b5;
+  --brand-primary-dark: #004c75;
+  --brand-primary-light: #eaf4fb;
+  --ai-cyan: #00c4d4;
+  --ai-violet: #7c3aed;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+}
+
+.dark {
+  /* Unified Akeko+ Dark Mode — Deep Focus Study Surfaces */
+  --background: #060a14;
+  --foreground: #eef0f5;
+  --card: #0e1424;
+  --card-foreground: #eef0f5;
+  --muted: #131927;
+  --muted-foreground: #8c96b0;
+  --border: rgba(255, 255, 255, 0.08);
+  --brand-primary: #1da1f2;
+  --brand-primary-dark: #0077b5;
+  --brand-primary-light: rgba(29, 161, 242, 0.14);
+  --ai-cyan: #00c4d4;
+  --ai-violet: #9c27b0;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-brand: var(--brand-primary);
+  --color-brand-dark: var(--brand-primary-dark);
+  --color-brand-light: var(--brand-primary-light);
+  --color-ai-cyan: var(--ai-cyan);
+  --color-ai-violet: var(--ai-violet);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: var(--font-heading);
+}
+
+.ai-gradient-text {
+  background: linear-gradient(135deg, var(--ai-cyan), var(--ai-violet));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.ai-gradient-bg {
+  background: linear-gradient(135deg, var(--ai-cyan), var(--ai-violet));
+}
+
+.brand-gradient-bg {
+  background: linear-gradient(135deg, #0077b5, #00c4d4);
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #akeko-resume-print-sheet,
+  #akeko-resume-print-sheet * {
+    visibility: visible;
+  }
+  #akeko-resume-print-sheet {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 24px;
+    box-shadow: none;
+    border-radius: 0;
+    background: #ffffff;
+    color: #0f172a;
+  }
+  #akeko-career-print-sheet,
+  #akeko-career-print-sheet * {
+    visibility: visible !important;
+  }
+  #akeko-career-print-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 8px 4px 32px;
+    box-shadow: none;
+    border: none;
+    border-radius: 0;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    z-index: 99999;
+  }
+}

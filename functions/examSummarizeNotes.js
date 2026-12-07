@@ -142,12 +142,32 @@ exports.examSummarizeNotes = functions.https.onRequest(async (req, res) => {
       return res.status(200).json({ summary: '', insights: [], focus_areas: [] });
     }
 
-    // Limit size for LLM cost: chunk if needed and summarize first chunk for speed
-    const chunks = chunkByLength(text, 8000);
-    const targetText = chunks[0];
-
     const modelCfg = await loadExamProviderConfig();
     const providerCfg = toProviderCfg(modelCfg);
+
+    // Multi-chunk processing (Task 4.6): summarize all chunks then synthesize so large notes are not truncated
+    const chunks = chunkByLength(text, 8000);
+    let targetText = chunks[0];
+
+    if (chunks.length > 1) {
+      console.log(`[examSummarizeNotes] Processing ${chunks.length} chunks across large document`);
+      const activeChunks = chunks.slice(0, 5); // Process up to 40,000 characters
+      const chunkSummaries = await Promise.all(
+        activeChunks.map(async (c, idx) => {
+          try {
+            const cMessages = [
+              { role: 'system', content: 'You are Akeko+, an exam preparation assistant.' },
+              { role: 'user', content: `Summarize section ${idx + 1} of these study notes concisely with key exam facts:\n\n${c}` },
+            ];
+            return await callLLMGeneric(providerCfg, cMessages);
+          } catch (_) {
+            return heuristicSummarize(c).summary;
+          }
+        })
+      );
+      targetText = chunkSummaries.join('\n\n---\n\n');
+    }
+
     const messages = buildSummarizePrompt(targetText);
 
     let reply = '';

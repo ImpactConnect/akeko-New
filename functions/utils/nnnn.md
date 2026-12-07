@@ -17,12 +17,11 @@ Where Keys And Env Vars Are Used
 - GOOGLE_SPEECH_API_KEY
   - Used in functions/processAudioForSTT.js ( SPEECH_KEY ).
   - Purpose: Speech-to-Text if using API keys (ADC recommended otherwise).
-- RAG index configuration (not keys, but required env vars):
-  - VECTOR_INDEX_ID (required for upsert)
-  - VECTOR_INDEX_LOCATION (defaults to us-central1 )
-  - VECTOR_INDEX_ENDPOINT_ID and VECTOR_DEPLOYED_INDEX_ID (optional for query; used if you search via endpoint)
-  - ALLOW_PUBLIC_RAG ( true to allow unauthenticated retrieval calls; otherwise auth is required)
-  - Used in functions/indexVectors.js and functions/retrieveQuestions.js .
+- Firestore Native Vector Search configuration (`app_config/vector_settings`):
+  - Vectors (768 dimensions via `text-embedding-004`) are stored natively in `question_vectors` using `FieldValue.vector()` and queried via `findNearest()`.
+  - `ALLOW_PUBLIC_RAG` (`true` to allow unauthenticated retrieval calls in dev; otherwise auth is required).
+  - Runtime cutover mode in Firestore `app_config/vector_settings`: `mode: "legacy" | "shadow" | "firestore_native"` (instant 60s rollback without redeploy).
+  - Used in `functions/utils/vectorStore.js`, `functions/syncQuestionVectors.js`, `functions/retrieveQuestions.js`, and `functions/evaluateAnswerRag.js`.
 How To Get Each Key
 
 - GEMINI_API_KEY / GOOGLE_GENAI_API_KEY

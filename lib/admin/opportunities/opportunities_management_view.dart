@@ -563,7 +563,23 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
   late final TextEditingController _fieldCtrl;
 
   String? _selectedCategory;
+  String _opportunityType = 'Scholarship';
+  final Set<String> _targetLevels = {'Undergraduate', 'Graduate'};
   DateTime? _deadline;
+
+  static const List<String> _oppTypes = [
+    'Scholarship',
+    'Internship / SIWES',
+    'Job',
+    'Fellowship',
+    'Competition',
+  ];
+
+  static const List<String> _edLevels = [
+    'Secondary',
+    'Undergraduate',
+    'Graduate',
+  ];
 
   bool get isEditing => widget.id != null;
 
@@ -608,6 +624,16 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
     );
     _fieldCtrl = TextEditingController(text: _formatListOrString(d['field']));
     _selectedCategory = d['category']?.toString();
+    final rawType = d['type']?.toString();
+    if (rawType != null && _oppTypes.contains(rawType)) {
+      _opportunityType = rawType;
+    }
+    final rawTargets = d['targetEducationLevels'];
+    if (rawTargets is List && rawTargets.isNotEmpty) {
+      _targetLevels
+        ..clear()
+        ..addAll(rawTargets.map((e) => e.toString()));
+    }
     // Parse deadline - can be Timestamp, string, or null
     final deadlineRaw = d['deadline'];
     if (deadlineRaw != null) {
@@ -672,6 +698,8 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
         'howToApply': _howToApplyCtrl.text.trim(),
         'country': _countryCtrl.text.trim(),
         'level': _levelCtrl.text.trim(),
+        'type': _opportunityType,
+        'targetEducationLevels': _targetLevels.toList(),
         'fundType': _fundTypeCtrl.text.trim(),
         'location': _locationCtrl.text.trim(),
         'field': _parseListFromText(_fieldCtrl.text),
@@ -823,6 +851,58 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                         controller: _fundTypeCtrl,
                         label: 'Fund Type',
                         hint: 'e.g., Full, Partial',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: _opportunityType,
+                        decoration: const InputDecoration(
+                          labelText: 'Opportunity Type',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _oppTypes
+                            .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                            .toList(),
+                        onChanged: (v) =>
+                            setState(() => _opportunityType = v ?? 'Scholarship'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Target Student Tracks',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            children: _edLevels.map((lvl) {
+                              final selected = _targetLevels.contains(lvl);
+                              return FilterChip(
+                                label: Text(lvl, style: const TextStyle(fontSize: 12)),
+                                selected: selected,
+                                onSelected: (v) {
+                                  setState(() {
+                                    if (v) {
+                                      _targetLevels.add(lvl);
+                                    } else {
+                                      _targetLevels.remove(lvl);
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ],
                       ),
                     ),
                   ],

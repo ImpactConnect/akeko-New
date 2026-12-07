@@ -1,11 +1,50 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
-const { v1beta1 } = require('@google-cloud/aiplatform');
+const {
+  getVectorSettings,
+  findSimilarQuestions,
+} = require('./utils/vectorStore');
 
-// Callable function: given a question, examType, subject, return nearest neighbors from vector index
+/**
+ * Safe non-vector fallback against `past_questions/{examType}/{subject}` so
+ * live requests never fail during index creation or instant rollback (`mode: 'legacy'`).
+ */
+async function fetchLegacyQuestionsFallback(db, examType, subject, limit = 5) {
+  if (!examType || !subject || examType === 'ALL' || subject === 'ALL') return [];
+  const snap = await db
+    .collection('past_questions')
+    .doc(examType)
+    .collection(subject)
+    .limit(limit + 2)
+    .get();
+
+  const results = [];
+  for (const doc of snap.docs) {
+    if (doc.id === 'passages' || doc.id.startsWith('_')) continue;
+    const d = doc.data() || {};
+    const qText = (d.question_text || d.question || '').toString().trim();
+    if (!qText) continue;
+    results.push({
+      id: doc.id,
+      score: null,
+      exam_type: examType,
+      subject,
+      year: d.year || null,
+      type: d.type || 'MCQ',
+      topic: d.topic || 'General',
+      question_text: qText,
+      options: Array.isArray(d.options) ? d.options : [],
+      correct_answer: d.correct_answer ?? d.answer ?? d.correct_option ?? null,
+      explanation: d.explanation ?? null,
+    });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+// Callable function: given a question, examType, subject, return nearest neighbors via Firestore Native Vector Search
 exports.retrieveQuestions = functions.https.onCall(async (data, context) => {
-  const { question, examType, subject } = data || {};
+  const { question, examType, subject, limit } = data || {};
   if (!question || !examType || !subject) {
     throw new functions.https.HttpsError('invalid-argument', 'question, examType, subject are required');
   }
@@ -16,57 +55,80 @@ exports.retrieveQuestions = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
   }
 
-  const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY;
-  if (!GEMINI_API_KEY) throw new functions.https.HttpsError('failed-precondition', 'Missing GEMINI_API_KEY');
+  const db = admin.firestore();
+  const settings = await getVectorSettings();
+  const effectiveLimit = Math.min(Math.max(Number(limit) || settings.default_limit || 5, 1), 25);
 
-  const projectId = process.env.GCP_PROJECT || process.env.GCLOUD_PROJECT || process.env.FIREBASE_CONFIG?.projectId;
-  const location = process.env.VECTOR_INDEX_LOCATION || 'us-central1';
-  const indexId = process.env.VECTOR_INDEX_ID;
-  const endpointId = process.env.VECTOR_INDEX_ENDPOINT_ID;
-  const deployedIndexId = process.env.VECTOR_DEPLOYED_INDEX_ID;
-  if (!projectId) throw new functions.https.HttpsError('failed-precondition', 'Missing project id');
-  if (!indexId && !(endpointId && deployedIndexId)) {
-    throw new functions.https.HttpsError('failed-precondition', 'Provide VECTOR_INDEX_ID or VECTOR_INDEX_ENDPOINT_ID + VECTOR_DEPLOYED_INDEX_ID');
+  // Instant rollback switch: `app_config/vector_settings.mode === 'legacy'`
+  if (settings.mode === 'legacy') {
+    const neighbors = await fetchLegacyQuestionsFallback(db, examType, subject, effectiveLimit);
+    return { neighbors, mode: 'legacy' };
   }
 
-  try {
-    const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-    const embeddingModel = genAI.getGenerativeModel({ model: 'text-embedding-004' });
-    const embed = await embeddingModel.embedContent(question);
-    const queryVector = embed?.embedding?.values || [];
+  // Shadow mode: return safe legacy results immediately while testing native findNearest() in background
+  if (settings.mode === 'shadow') {
+    const legacyPromise = fetchLegacyQuestionsFallback(db, examType, subject, effectiveLimit);
+    const t0 = Date.now();
+    findSimilarQuestions({ question, examType, subject, limit: effectiveLimit })
+      .then((shadowNeighbors) =>
+        db.collection('ai_logs').add({
+          function: 'retrieveQuestions',
+          step: 'vector_shadow_check',
+          duration_ms: Date.now() - t0,
+          result_count: shadowNeighbors.length,
+          exam_type: examType,
+          subject,
+          timestamp: new Date().toISOString(),
+        })
+      )
+      .catch((shadowErr) =>
+        db.collection('ai_logs').add({
+          function: 'retrieveQuestions',
+          step: 'vector_shadow_error',
+          error: shadowErr.message,
+          exam_type: examType,
+          subject,
+          timestamp: new Date().toISOString(),
+        })
+      )
+      .catch(() => {});
 
-    const client = new v1beta1.VectorServiceClient({
-      apiEndpoint: `${location}-aiplatform.googleapis.com`,
+    const neighbors = await legacyPromise;
+    return { neighbors, mode: 'shadow' };
+  }
+
+  // Primary mode: `firestore_native` (1-hop findNearest with automatic fallback)
+  try {
+    const neighbors = await findSimilarQuestions({
+      question,
+      examType,
+      subject,
+      limit: effectiveLimit,
     });
 
-    const request = {
-      queries: [{
-        featureVector: queryVector,
-        restricts: [
-          { namespace: 'examType', allowTokens: [examType] },
-          { namespace: 'subject', allowTokens: [subject] },
-        ],
-      }],
-      numNeighbors: 5,
-    };
-
-    if (endpointId && deployedIndexId) {
-      request.indexEndpoint = `projects/${projectId}/locations/${location}/indexEndpoints/${endpointId}`;
-      request.deployedIndexId = deployedIndexId;
-    } else {
-      request.index = `projects/${projectId}/locations/${location}/indexes/${indexId}`;
+    if (neighbors.length === 0 && settings.fallback_on_error !== false) {
+      const fallbackNeighbors = await fetchLegacyQuestionsFallback(db, examType, subject, effectiveLimit);
+      return { neighbors: fallbackNeighbors, mode: 'firestore_native_empty_fallback' };
     }
 
-    const [response] = await client.findNeighbors(request);
-
-    const neighbors = (response?.nearestNeighbors?.[0]?.neighbors || []).map((n) => ({
-      score: n.distance,
-      id: n.datapoint?.datapointId,
-      // optional: return text if stored; for now only id & score
-    }));
-    return { neighbors };
+    return { neighbors, mode: 'firestore_native' };
   } catch (e) {
-    await admin.firestore().collection('ai_logs').add({ function: 'retrieveQuestions', error: e.message, timestamp: new Date().toISOString() });
+    await db
+      .collection('ai_logs')
+      .add({
+        function: 'retrieveQuestions',
+        error: e.message,
+        exam_type: examType,
+        subject,
+        timestamp: new Date().toISOString(),
+      })
+      .catch(() => {});
+
+    if (settings.fallback_on_error !== false) {
+      const fallbackNeighbors = await fetchLegacyQuestionsFallback(db, examType, subject, effectiveLimit);
+      return { neighbors: fallbackNeighbors, mode: 'fallback_after_error' };
+    }
+
     throw new functions.https.HttpsError('internal', e.message || 'Vector search failed');
   }
 });

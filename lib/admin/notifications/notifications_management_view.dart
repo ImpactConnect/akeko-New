@@ -23,25 +23,53 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
   final _imageUrlController = TextEditingController();
 
   String _selectedAudience = 'all';
+  String _selectedEducationLevel = 'All';
+  String _selectedStream = 'All';
+  final _stateFilterController = TextEditingController();
+  bool _missingCareerOnly = false;
   bool _isSending = false;
   bool _isUploading = false;
 
   final List<Map<String, String>> _audienceOptions = [
     {'value': 'all', 'label': 'All Users'},
-    {'value': 'students', 'label': 'Students Only'},
-    {'value': 'mentors', 'label': 'Mentors Only'},
+    {'value': 'students', 'label': 'Students'},
+    {'value': 'parents', 'label': 'Parents'},
+    {'value': 'institutions', 'label': 'Schools'},
+    {'value': 'mentors', 'label': 'Mentors'},
+  ];
+
+  final List<String> _educationLevelOptions = [
+    'All',
+    'Secondary',
+    'Undergraduate',
+    'Graduate',
+  ];
+
+  final List<String> _streamOptions = [
+    'All',
+    'Science',
+    'Art',
+    'Humanities',
+    'Commercial',
   ];
 
   final List<Map<String, String>> _routeOptions = [
     {'value': '', 'label': 'None (Default)'},
-    {'value': '/study-goals', 'label': 'Study Goals'},
-    {'value': '/scholarship/list', 'label': 'Opportunities'},
-    {'value': '/mentor/list', 'label': 'Find Mentors'},
-    {'value': '/my-mentors', 'label': 'My Mentors'},
-    {'value': '/exam_prep/intro', 'label': 'Exam Prep'},
-    {'value': '/tutor/home', 'label': 'AI Tutor'},
+    {'value': '/dashboard', 'label': 'Dashboard'},
+    {'value': '/onboarding', 'label': 'Complete Registration'},
+    {'value': '/exam-prep', 'label': 'Exam Prep & JAMB /400'},
+    {'value': '/tutor', 'label': 'AI Tutor Studio'},
+    {'value': '/learning', 'label': 'Study Goals & Syllabus'},
+    {'value': '/career', 'label': 'AI Career Advisor'},
+    {'value': '/cgpa', 'label': 'CGPA Forecaster'},
+    {'value': '/opportunities', 'label': 'Opportunities'},
+    {'value': '/applications', 'label': 'Application Tracker'},
+    {'value': '/resume', 'label': 'Resume Studio'},
+    {'value': '/interview', 'label': 'AI Mock Interview'},
+    {'value': '/mentorship', 'label': 'Mentorship'},
     {'value': '/community', 'label': 'Community'},
-    {'value': '/resume/builder', 'label': 'Resume Builder'},
+    {'value': '/parent', 'label': 'Parent Portal'},
+    {'value': '/institution', 'label': 'School Portal'},
   ];
 
   @override
@@ -51,6 +79,7 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
     _actionLabelController.dispose();
     _routeController.dispose();
     _imageUrlController.dispose();
+    _stateFilterController.dispose();
     super.dispose();
   }
 
@@ -126,6 +155,18 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
       'title': _titleController.text.trim(),
       'body': _bodyController.text.trim(),
       'audience': _selectedAudience,
+      'educationLevel': _selectedAudience == 'students' && _selectedEducationLevel != 'All'
+          ? _selectedEducationLevel
+          : null,
+      'academicStream': _selectedAudience == 'students' &&
+              _selectedEducationLevel == 'Secondary' &&
+              _selectedStream != 'All'
+          ? _selectedStream
+          : null,
+      'stateFilter': _stateFilterController.text.trim().isNotEmpty
+          ? _stateFilterController.text.trim()
+          : null,
+      'missingCareerOnly': _selectedAudience == 'students' && _missingCareerOnly,
       'actionLabel': _actionLabelController.text.trim(),
       'actionRoute': _routeController.text.trim(),
       'imageUrl': _imageUrlController.text.trim(),
@@ -188,7 +229,13 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
     _actionLabelController.clear();
     _routeController.clear();
     _imageUrlController.clear();
-    setState(() => _selectedAudience = 'all');
+    _stateFilterController.clear();
+    setState(() {
+      _selectedAudience = 'all';
+      _selectedEducationLevel = 'All';
+      _selectedStream = 'All';
+      _missingCareerOnly = false;
+    });
   }
 
   @override
@@ -265,18 +312,125 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
               // Audience Selector
               const Text('Target Audience', style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: _audienceOptions.map((opt) => ButtonSegment(
-                  value: opt['value']!,
-                  label: Text(opt['label']!),
-                  icon: Icon(_getAudienceIcon(opt['value']!)),
-                )).toList(),
-                selected: {_selectedAudience},
-                onSelectionChanged: (Set<String> selection) {
-                  setState(() => _selectedAudience = selection.first);
-                },
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _audienceOptions.map((opt) {
+                  final val = opt['value']!;
+                  final selected = _selectedAudience == val;
+                  return ChoiceChip(
+                    avatar: Icon(
+                      _getAudienceIcon(val),
+                      size: 16,
+                      color: selected ? Colors.white : Colors.deepPurple,
+                    ),
+                    label: Text(opt['label']!),
+                    selected: selected,
+                    selectedColor: Colors.deepPurple,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : Colors.black87,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSelected: (_) => setState(() => _selectedAudience = val),
+                  );
+                }).toList(),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+
+              // Granular Student / Location Targeting Filters
+              if (_selectedAudience == 'students' || _selectedAudience == 'all') ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.deepPurple.shade50.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.deepPurple.shade100),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Precision Segment Filters (Optional)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          if (_selectedAudience == 'students')
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                value: _selectedEducationLevel,
+                                decoration: const InputDecoration(
+                                  labelText: 'Education Level',
+                                  border: OutlineInputBorder(),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10),
+                                ),
+                                items: _educationLevelOptions
+                                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                                    .toList(),
+                                onChanged: (v) => setState(() {
+                                  _selectedEducationLevel = v ?? 'All';
+                                  if (_selectedEducationLevel != 'Secondary') {
+                                    _selectedStream = 'All';
+                                  }
+                                }),
+                              ),
+                            ),
+                          if (_selectedAudience == 'students' &&
+                              _selectedEducationLevel == 'Secondary') ...[
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                value: _selectedStream,
+                                decoration: const InputDecoration(
+                                  labelText: 'SS Stream',
+                                  border: OutlineInputBorder(),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10),
+                                ),
+                                items: _streamOptions
+                                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                    .toList(),
+                                onChanged: (v) =>
+                                    setState(() => _selectedStream = v ?? 'All'),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _stateFilterController,
+                              decoration: const InputDecoration(
+                                labelText: 'State Filter (e.g. Lagos)',
+                                border: OutlineInputBorder(),
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_selectedAudience == 'students')
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text(
+                            'Only students missing Career Path / Specialization (Career Advisor nudge)',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          value: _missingCareerOnly,
+                          onChanged: (v) =>
+                              setState(() => _missingCareerOnly = v ?? false),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
 
               // Title
               const Text('Notification Title *', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -585,6 +739,10 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
     switch (audience) {
       case 'students':
         return Icons.school;
+      case 'parents':
+        return Icons.family_restroom;
+      case 'institutions':
+        return Icons.apartment;
       case 'mentors':
         return Icons.psychology;
       default:
@@ -596,6 +754,10 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
     switch (audience) {
       case 'students':
         return Colors.blue;
+      case 'parents':
+        return Colors.teal;
+      case 'institutions':
+        return Colors.indigo;
       case 'mentors':
         return Colors.orange;
       default:

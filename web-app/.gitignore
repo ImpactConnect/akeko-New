@@ -1,0 +1,8 @@
+# Next.js web-app ignores
+node_modules/
+.next/
+out/
+.env.local
+.env*.local
+*.tsbuildinfo
+next-env.d.ts

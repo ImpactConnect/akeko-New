@@ -2,11 +2,10 @@
   "name": "akeko-cloud-functions",
   "private": true,
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "dependencies": {
-    "@google-cloud/aiplatform": "^2.7.0",
     "@google/generative-ai": "^0.15.0",
     "agora-token": "^2.0.5",
     "axios": "^1.13.2",

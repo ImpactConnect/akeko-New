@@ -25,6 +25,7 @@ enum TopicStatus {
   static TopicStatus fromString(String? str) {
     switch (str?.toLowerCase()) {
       case 'ready':
+      case 'not_started':
         return TopicStatus.ready;
       case 'in_progress':
       case 'inprogress':
@@ -32,6 +33,7 @@ enum TopicStatus {
       case 'mastered':
         return TopicStatus.mastered;
       case 'needs_revision':
+      case 'needs_review':
       case 'needsrevision':
         return TopicStatus.needsRevision;
       case 'locked':
@@ -45,6 +47,7 @@ class SyllabusTopic {
   final String id;
   final String title;
   final int order;
+  final int? weekNumber;
   final bool isHighYield;
   final String? highYieldNote;
   final int estimatedHours;
@@ -57,6 +60,7 @@ class SyllabusTopic {
     required this.id,
     required this.title,
     required this.order,
+    this.weekNumber,
     this.isHighYield = false,
     this.highYieldNote,
     this.estimatedHours = 2,
@@ -76,6 +80,7 @@ class SyllabusTopic {
     String? id,
     String? title,
     int? order,
+    int? weekNumber,
     bool? isHighYield,
     String? highYieldNote,
     int? estimatedHours,
@@ -88,6 +93,7 @@ class SyllabusTopic {
       id: id ?? this.id,
       title: title ?? this.title,
       order: order ?? this.order,
+      weekNumber: weekNumber ?? this.weekNumber,
       isHighYield: isHighYield ?? this.isHighYield,
       highYieldNote: highYieldNote ?? this.highYieldNote,
       estimatedHours: estimatedHours ?? this.estimatedHours,
@@ -103,12 +109,15 @@ class SyllabusTopic {
       'id': id,
       'title': title,
       'order': order,
+      if (weekNumber != null) 'weekNumber': weekNumber,
       'isHighYield': isHighYield,
       if (highYieldNote != null) 'highYieldNote': highYieldNote,
       'estimatedHours': estimatedHours,
       'objectives': objectives,
-      'status': status.value,
+      'status': status == TopicStatus.needsRevision ? 'needs_review' : status.value,
+      'completed': status == TopicStatus.mastered,
       if (mockScore != null) 'mockScore': mockScore,
+      if (mockScore != null) 'masteryScore': mockScore,
       if (lastStudiedAt != null) 'lastStudiedAt': Timestamp.fromDate(lastStudiedAt!),
     };
   }
@@ -128,16 +137,22 @@ class SyllabusTopic {
       parsedObjs = rawObjs.map((e) => e.toString()).toList();
     }
 
+    final bool isCompleted = map['completed'] == true;
+    final parsedStatus = isCompleted
+        ? TopicStatus.mastered
+        : TopicStatus.fromString(map['status']?.toString());
+
     return SyllabusTopic(
       id: map['id']?.toString() ?? '',
       title: map['title']?.toString() ?? '',
       order: (map['order'] as num?)?.toInt() ?? 1,
+      weekNumber: (map['weekNumber'] as num?)?.toInt(),
       isHighYield: map['isHighYield'] as bool? ?? false,
       highYieldNote: map['highYieldNote']?.toString(),
       estimatedHours: (map['estimatedHours'] as num?)?.toInt() ?? 2,
       objectives: parsedObjs,
-      status: TopicStatus.fromString(map['status']?.toString()),
-      mockScore: (map['mockScore'] as num?)?.toInt(),
+      status: parsedStatus,
+      mockScore: ((map['masteryScore'] ?? map['mockScore']) as num?)?.toInt(),
       lastStudiedAt: parsedLastStudied,
     );
   }

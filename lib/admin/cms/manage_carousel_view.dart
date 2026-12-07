@@ -172,6 +172,8 @@ class _EditSlideDialogState extends State<_EditSlideDialog> {
   
   String _linkType = 'internal'; // internal or external
   bool _isActive = true;
+  final Set<String> _targetRoles = {'student'};
+  final Set<String> _targetEducationLevels = {'Secondary', 'Undergraduate', 'Graduate'};
   String? _imageUrl; // The final URL to save
   Uint8List? _newImageBytes; // For upload
   bool _isUploading = false;
@@ -190,6 +192,17 @@ class _EditSlideDialogState extends State<_EditSlideDialog> {
     _linkType = data?['linkType'] ?? 'internal';
     _isActive = data?['isActive'] ?? true;
     _imageUrl = data?['imageUrl'];
+    if (data?['targetRoles'] is List && (data!['targetRoles'] as List).isNotEmpty) {
+      _targetRoles
+        ..clear()
+        ..addAll((data['targetRoles'] as List).map((e) => e.toString()));
+    }
+    if (data?['targetEducationLevels'] is List &&
+        (data!['targetEducationLevels'] as List).isNotEmpty) {
+      _targetEducationLevels
+        ..clear()
+        ..addAll((data['targetEducationLevels'] as List).map((e) => e.toString()));
+    }
     
     // If editing and has URL, default to showing it
     if (_imageUrl != null) {
@@ -252,6 +265,8 @@ class _EditSlideDialogState extends State<_EditSlideDialog> {
         'linkType': _linkType,
         'linkValue': _linkValueController.text.trim(),
         'isActive': _isActive,
+        'targetRoles': _targetRoles.toList(),
+        'targetEducationLevels': _targetEducationLevels.toList(),
         'imageUrl': finalUrl,
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -417,7 +432,45 @@ class _EditSlideDialogState extends State<_EditSlideDialog> {
                                       ),
                       ),
 
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
+                      const Text('Audience Targeting', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: ['student', 'parent', 'institution_admin', 'mentor'].map((r) {
+                          return FilterChip(
+                            label: Text(r.replaceAll('_', ' '), style: const TextStyle(fontSize: 11)),
+                            selected: _targetRoles.contains(r),
+                            onSelected: (v) => setState(() {
+                              if (v) {
+                                _targetRoles.add(r);
+                              } else {
+                                _targetRoles.remove(r);
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: ['Secondary', 'Undergraduate', 'Graduate'].map((lvl) {
+                          return FilterChip(
+                            label: Text(lvl, style: const TextStyle(fontSize: 11)),
+                            selected: _targetEducationLevels.contains(lvl),
+                            onSelected: (v) => setState(() {
+                              if (v) {
+                                _targetEducationLevels.add(lvl);
+                              } else {
+                                _targetEducationLevels.remove(lvl);
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
                       const Divider(),
                       const SizedBox(height: 16),
                       

@@ -42,7 +42,18 @@ exports.sendAdminNotification = onCall(
             throw new HttpsError('permission-denied', 'Admin access required');
         }
 
-        const { title, body, audience, actionLabel, actionRoute, imageUrl } = request.data;
+        const {
+            title,
+            body,
+            audience = 'all',
+            educationLevel,
+            academicStream,
+            stateFilter,
+            missingCareerOnly = false,
+            actionLabel,
+            actionRoute,
+            imageUrl,
+        } = request.data || {};
 
         if (!title || !body) {
             throw new HttpsError('invalid-argument', 'Title and body are required');
@@ -51,56 +62,113 @@ exports.sendAdminNotification = onCall(
         console.log(`Admin ${adminUid} sending notification to audience: ${audience}`);
 
         try {
-            // Build query based on audience
+            // Build base query based on audience role
             let usersQuery = db.collection('users');
 
             if (audience === 'students') {
                 usersQuery = usersQuery.where('role', '==', 'student');
             } else if (audience === 'mentors') {
                 usersQuery = usersQuery.where('role', '==', 'mentor');
+            } else if (audience === 'parents') {
+                usersQuery = usersQuery.where('role', '==', 'parent');
+            } else if (audience === 'institutions') {
+                usersQuery = usersQuery.where('role', 'in', ['institution_admin', 'teacher', 'counselor']);
             }
-            // 'all' doesn't filter
 
             const usersSnapshot = await usersQuery.get();
-            console.log(`Found ${usersSnapshot.size} users for audience: ${audience}`);
 
-            // Collect FCM tokens
+            // Apply granular segment filters in-memory (avoids composite index requirements)
+            const matchedDocs = usersSnapshot.docs.filter((doc) => {
+                const d = doc.data() || {};
+                if (educationLevel && String(educationLevel).toLowerCase() !== 'all') {
+                    const userEd = String(d.educationLevel || '').toLowerCase();
+                    if (!userEd.includes(String(educationLevel).toLowerCase())) return false;
+                }
+                if (academicStream && String(academicStream).toLowerCase() !== 'all') {
+                    const userStream = String(d.academicStream || '').toLowerCase();
+                    if (userStream !== String(academicStream).toLowerCase()) return false;
+                }
+                if (stateFilter && String(stateFilter).trim()) {
+                    const userState = String(d.state || '').toLowerCase();
+                    if (!userState.includes(String(stateFilter).trim().toLowerCase())) return false;
+                }
+                if (missingCareerOnly) {
+                    const ed = String(d.educationLevel || '').toLowerCase();
+                    const hasCareer = Boolean(String(d.careerPathChoice || '').trim());
+                    const hasSpec = Boolean(String(d.specialization || '').trim());
+                    if (ed.includes('second') && hasCareer) return false;
+                    if (ed.includes('undergrad') && hasSpec) return false;
+                    if (!ed.includes('second') && !ed.includes('undergrad')) return false;
+                }
+                return true;
+            });
+
+            console.log(`Matched ${matchedDocs.length}/${usersSnapshot.size} users for audience=${audience}`);
+
+            const matchedUserIds = matchedDocs.map((d) => d.id);
             const tokens = [];
-            const userIds = [];
 
-            for (const userDoc of usersSnapshot.docs) {
+            for (const userDoc of matchedDocs) {
                 const tokensSnapshot = await db.collection('users')
                     .doc(userDoc.id)
                     .collection('fcmTokens')
                     .get();
 
                 tokensSnapshot.docs.forEach(t => {
-                    // Use document ID as token (safer as it always exists)
                     tokens.push(t.id);
-                    if (!userIds.includes(userDoc.id)) {
-                        userIds.push(userDoc.id);
-                    }
                 });
             }
 
-            console.log(`Collected ${tokens.length} FCM tokens from ${userIds.length} users`);
+            console.log(`Collected ${tokens.length} FCM tokens across ${matchedUserIds.length} matched users`);
+
+            // Always create in-app notifications for matched users (Web + Mobile), chunked by 400
+            for (let i = 0; i < matchedUserIds.length; i += 400) {
+                const chunk = matchedUserIds.slice(i, i + 400);
+                const inAppBatch = db.batch();
+                for (const uid of chunk) {
+                    const userNotifRef = db.collection('users').doc(uid).collection('notifications').doc();
+                    inAppBatch.set(userNotifRef, {
+                        type: 'admin_broadcast',
+                        title,
+                        body,
+                        route: actionRoute || null,
+                        imageUrl: imageUrl || null,
+                        read: false,
+                        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+                    const topNotifRef = db.collection('notifications').doc();
+                    inAppBatch.set(topNotifRef, {
+                        userId: uid,
+                        type: 'admin_broadcast',
+                        title,
+                        body,
+                        route: actionRoute || null,
+                        read: false,
+                        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+                }
+                await inAppBatch.commit();
+            }
 
             if (tokens.length === 0) {
-                // Log the notification even if no tokens
                 await db.collection('admin_notifications').add({
                     title,
                     body,
                     audience,
+                    educationLevel: educationLevel || null,
+                    academicStream: academicStream || null,
+                    stateFilter: stateFilter || null,
+                    missingCareerOnly: Boolean(missingCareerOnly),
                     actionLabel: actionLabel || null,
                     actionRoute: actionRoute || null,
                     imageUrl: imageUrl || null,
                     sentBy: adminUid,
                     sentAt: admin.firestore.FieldValue.serverTimestamp(),
-                    recipientCount: 0,
+                    recipientCount: matchedUserIds.length,
                     status: 'sent',
                 });
 
-                return { success: true, recipientCount: 0 };
+                return { success: true, recipientCount: matchedUserIds.length };
             }
 
             // Build notification payload
@@ -167,37 +235,25 @@ exports.sendAdminNotification = onCall(
                 title,
                 body,
                 audience,
+                educationLevel: educationLevel || null,
+                academicStream: academicStream || null,
+                stateFilter: stateFilter || null,
+                missingCareerOnly: Boolean(missingCareerOnly),
                 actionLabel: actionLabel || null,
                 actionRoute: actionRoute || null,
                 imageUrl: imageUrl || null,
                 sentBy: adminUid,
                 sentAt: admin.firestore.FieldValue.serverTimestamp(),
-                recipientCount: userIds.length,
+                recipientCount: matchedUserIds.length,
                 successCount,
                 failureCount,
                 status: failureCount > successCount ? 'partial' : 'sent',
             });
 
-            // Also create in-app notifications for each user
-            const batch = db.batch();
-            for (const userId of userIds) {
-                const notifRef = db.collection('users').doc(userId).collection('notifications').doc();
-                batch.set(notifRef, {
-                    type: 'admin_broadcast',
-                    title,
-                    body,
-                    route: actionRoute || null,
-                    imageUrl: imageUrl || null,
-                    read: false,
-                    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-                });
-            }
-            await batch.commit();
-
-            console.log(`Notification sent successfully to ${userIds.length} users`);
+            console.log(`Notification sent successfully to ${matchedUserIds.length} users`);
             return {
                 success: true,
-                recipientCount: userIds.length,
+                recipientCount: matchedUserIds.length,
                 successCount,
                 failureCount,
             };

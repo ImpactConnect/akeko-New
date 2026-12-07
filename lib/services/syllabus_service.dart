@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/syllabus/syllabus.dart';
@@ -133,32 +134,29 @@ class SyllabusService {
     debugPrint('[SyllabusService] Saved syllabus ${syllabus.id} for user ${syllabus.userId}');
   }
 
-  /// Streams list of all syllabuses for a user
+  /// Streams list of all non-archived syllabuses for a user (including School/Parent/Web syllabuses without a status field)
   Stream<List<Syllabus>> streamUserSyllabuses(String userId) {
-    return _userSyllabusesRef(userId)
-        .where('status', isNotEqualTo: SyllabusStatus.archived.value)
-        .snapshots()
-        .map((snapshot) {
+    return _userSyllabusesRef(userId).snapshots().map((snapshot) {
       return snapshot.docs
-          .map((doc) => Syllabus.fromMap(doc.data(), id: doc.id))
+          .map((doc) {
+            final s = Syllabus.fromMap(doc.data(), id: doc.id);
+            return s.userId.isEmpty ? s.copyWith(userId: userId) : s;
+          })
+          .where((s) => s.status != SyllabusStatus.archived)
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     });
   }
 
-  /// Gets list of all syllabuses for a user with offline cache fallback
+  /// Gets list of all non-archived syllabuses for a user with offline cache fallback
   Future<List<Syllabus>> getUserSyllabuses(String userId) async {
     QuerySnapshot<Map<String, dynamic>> snapshot;
     try {
-      snapshot = await _userSyllabusesRef(userId)
-          .where('status', isNotEqualTo: SyllabusStatus.archived.value)
-          .get();
+      snapshot = await _userSyllabusesRef(userId).get();
     } catch (e) {
       debugPrint('[SyllabusService] Network fetch failed, falling back to offline cache: $e');
       try {
-        snapshot = await _userSyllabusesRef(userId)
-            .where('status', isNotEqualTo: SyllabusStatus.archived.value)
-            .get(const GetOptions(source: Source.cache));
+        snapshot = await _userSyllabusesRef(userId).get(const GetOptions(source: Source.cache));
       } catch (cacheErr) {
         debugPrint('[SyllabusService] Cache fetch error: $cacheErr');
         return [];
@@ -166,7 +164,11 @@ class SyllabusService {
     }
 
     return snapshot.docs
-        .map((doc) => Syllabus.fromMap(doc.data(), id: doc.id))
+        .map((doc) {
+          final s = Syllabus.fromMap(doc.data(), id: doc.id);
+          return s.userId.isEmpty ? s.copyWith(userId: userId) : s;
+        })
+        .where((s) => s.status != SyllabusStatus.archived)
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
@@ -194,28 +196,12 @@ class SyllabusService {
 
   /// Gets the primary active syllabus for a user with offline cache fallback
   Future<Syllabus?> getActiveSyllabus(String userId) async {
-    QuerySnapshot<Map<String, dynamic>> snapshot;
-    try {
-      snapshot = await _userSyllabusesRef(userId)
-          .where('status', isEqualTo: SyllabusStatus.active.value)
-          .limit(1)
-          .get();
-    } catch (e) {
-      debugPrint('[SyllabusService] Network get failed, falling back to offline cache: $e');
-      try {
-        snapshot = await _userSyllabusesRef(userId)
-            .where('status', isEqualTo: SyllabusStatus.active.value)
-            .limit(1)
-            .get(const GetOptions(source: Source.cache));
-      } catch (cacheErr) {
-        return null;
-      }
-    }
-
-    if (snapshot.docs.isNotEmpty) {
-      return Syllabus.fromMap(snapshot.docs.first.data(), id: snapshot.docs.first.id);
-    }
-    return null;
+    final all = await getUserSyllabuses(userId);
+    if (all.isEmpty) return null;
+    return all.firstWhere(
+      (s) => s.status == SyllabusStatus.active,
+      orElse: () => all.first,
+    );
   }
 
   /// Updates topic status, records mock scores, and unlocks the next sequential node
@@ -293,6 +279,26 @@ class SyllabusService {
     );
 
     await saveUserSyllabus(updatedSyllabus);
+
+    if (newStatus == TopicStatus.mastered) {
+      try {
+        final masteredTitle = syllabus.modules
+            .expand((m) => m.topics)
+            .firstWhere((t) => t.id == topicId, orElse: () => const SyllabusTopic(id: '', title: 'Topic', order: 1))
+            .title;
+        await _db.collection('users').doc(userId).collection('study_tasks').add({
+          'title': 'Mastered: $masteredTitle (${syllabus.subject})',
+          'subject': syllabus.subject,
+          'completed': true,
+          'source': 'syllabus_tutor',
+          'syllabusId': syllabus.id,
+          if (mockScore != null) 'scorePercent': mockScore,
+          'completedAt': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+    }
+
     return updatedSyllabus;
   }
 
@@ -307,5 +313,413 @@ class SyllabusService {
   /// Deletes a syllabus
   Future<void> deleteSyllabus(String userId, String syllabusId) async {
     await _userSyllabusesRef(userId).doc(syllabusId).delete();
+  }
+
+  // ====================== PHASE A–C CALLABLE FUNCTIONS & FLASHCARDS ======================
+
+  /// Parses pasted Scheme of Work / University Course Outline (or generates from scratch) via `parseSchemeOfWork`
+  Future<String?> parseAndCreateSyllabus({
+    required String subject,
+    required String examType,
+    required String level,
+    String? term,
+    String educationLevel = 'Secondary',
+    String? schemeText,
+    bool strictSequential = false,
+    String? courseCode,
+    int? creditUnits,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'parseSchemeOfWork',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
+    );
+    final res = await callable.call({
+      'subject': subject,
+      'examType': examType,
+      'level': level,
+      if (term != null && term.isNotEmpty) 'term': term,
+      'educationLevel': educationLevel,
+      if (schemeText != null && schemeText.trim().isNotEmpty) 'schemeText': schemeText.trim(),
+      'strictSequential': strictSequential,
+      'saveToStudent': true,
+      'saveAsTemplate': false,
+      if (courseCode != null && courseCode.trim().isNotEmpty) 'courseCode': courseCode.trim(),
+      if (creditUnits != null) 'creditUnits': creditUnits,
+    });
+    final data = Map<String, dynamic>.from(res.data as Map);
+    return data['syllabusId']?.toString();
+  }
+
+  /// Fetches Official & School curriculum templates from `curriculum_templates`
+  Future<List<Map<String, dynamic>>> fetchCurriculumTemplates({String? institutionId}) async {
+    final results = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    try {
+      final officialSnap = await _db
+          .collection('curriculum_templates')
+          .where('scope', isEqualTo: 'official')
+          .limit(30)
+          .get();
+      for (final d in officialSnap.docs) {
+        seen.add(d.id);
+        results.add({'id': d.id, ...d.data()});
+      }
+    } catch (_) {}
+
+    if (institutionId != null && institutionId.isNotEmpty) {
+      try {
+        final schoolSnap = await _db
+            .collection('curriculum_templates')
+            .where('institutionId', isEqualTo: institutionId)
+            .limit(30)
+            .get();
+        for (final d in schoolSnap.docs) {
+          if (seen.add(d.id)) {
+            results.add({'id': d.id, ...d.data()});
+          }
+        }
+      } catch (_) {}
+    }
+    return results;
+  }
+
+  /// Adopts a Curriculum Template into the current student's syllabuses via `assignCurriculumToStudents`
+  Future<String?> adoptCurriculumTemplate(String templateId, {bool? strictSequential}) async {
+    final callable = FirebaseFunctions.instance.httpsCallable('assignCurriculumToStudents');
+    final res = await callable.call({
+      'templateId': templateId,
+      'targetType': 'self',
+      if (strictSequential != null) 'strictSequential': strictSequential,
+    });
+    final data = Map<String, dynamic>.from(res.data as Map);
+    final ids = (data['syllabusIds'] as List<dynamic>?) ?? const [];
+    return ids.isNotEmpty ? ids.first.toString() : null;
+  }
+
+  /// Calls `syllabusTopicTutor` (`teach` | `reply` | `remediate` | `prerequisite_rescue`)
+  Future<String> callSyllabusTopicTutor({
+    required String subject,
+    required String examType,
+    required String level,
+    required String moduleTitle,
+    required String topicTitle,
+    required List<String> objectives,
+    required String language,
+    required String action,
+    required List<Map<String, String>> history,
+    String? userMessage,
+    List<String>? missedConcepts,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'syllabusTopicTutor',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await callable.call({
+      'subject': subject,
+      'examType': examType,
+      'level': level,
+      'moduleTitle': moduleTitle,
+      'topicTitle': topicTitle,
+      'objectives': objectives,
+      'language': language,
+      'action': action,
+      'history': history,
+      if (userMessage != null && userMessage.isNotEmpty) 'userMessage': userMessage,
+      if (missedConcepts != null && missedConcepts.isNotEmpty) 'missedConcepts': missedConcepts,
+    });
+    final data = Map<String, dynamic>.from(res.data as Map);
+    return data['reply']?.toString() ?? '';
+  }
+
+  /// Calls `generateTopicMasteryQuiz` (hybrid real past exam questions + AI MCQs)
+  Future<Map<String, dynamic>> generateTopicMasteryQuiz({
+    required String examType,
+    required String subject,
+    required String level,
+    required String moduleTitle,
+    required String topicTitle,
+    required List<String> objectives,
+    int count = 5,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'generateTopicMasteryQuiz',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await callable.call({
+      'examType': examType,
+      'subject': subject,
+      'level': level,
+      'moduleTitle': moduleTitle,
+      'topicTitle': topicTitle,
+      'objectives': objectives,
+      'count': count,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Fetches spaced-repetition flashcard decks for the student
+  Stream<List<Map<String, dynamic>>> streamFlashcards(String userId) {
+    return _db
+        .collection('users')
+        .doc(userId)
+        .collection('flashcards')
+        .limit(40)
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+  }
+
+  Future<void> saveFlashcardDeck({
+    required String userId,
+    required String syllabusId,
+    required String subject,
+    required String topicId,
+    required String topicTitle,
+    required List<Map<String, dynamic>> questions,
+  }) async {
+    final deckId = '${syllabusId}_$topicId'.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    await _db.collection('users').doc(userId).collection('flashcards').doc(deckId).set({
+      'syllabusId': syllabusId,
+      'subject': subject,
+      'topicId': topicId,
+      'topicTitle': topicTitle,
+      'cards': questions.map((q) {
+        final opts = (q['options'] as List<dynamic>?) ?? const [];
+        final correctIdx = (q['correctIndex'] as num?)?.toInt() ?? 0;
+        final correctText =
+            (correctIdx >= 0 && correctIdx < opts.length) ? opts[correctIdx].toString() : '';
+        return {
+          'front': q['question']?.toString() ?? '',
+          'back': '$correctText\n\n${q['explanation'] ?? ''}',
+          'conceptTag': q['conceptTag']?.toString() ?? topicTitle,
+          'intervalDays': 1,
+        };
+      }).toList(),
+      'nextReviewAt': DateTime.now().toIso8601String(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'createdAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Loads persisted cross-device lesson chat messages for a syllabus topic
+  Future<List<Map<String, String>>> fetchTopicChatHistory({
+    required String userId,
+    required String syllabusId,
+    required String topicId,
+  }) async {
+    final safeId = topicId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    try {
+      final snap = await _userSyllabusesRef(userId)
+          .doc(syllabusId)
+          .collection('topic_chats')
+          .doc(safeId)
+          .get();
+      if (!snap.exists || snap.data() == null) return [];
+      final raw = (snap.data()!['messages'] as List<dynamic>?) ?? const [];
+      return raw
+          .whereType<Map>()
+          .map((m) => {
+                'sender': m['sender']?.toString() == 'user' ? 'user' : 'assistant',
+                'content': m['content']?.toString() ?? '',
+              })
+          .where((m) => m['content']!.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Persists cross-device lesson chat messages for a syllabus topic
+  Future<void> saveTopicChatHistory({
+    required String userId,
+    required String syllabusId,
+    required String topicId,
+    required List<Map<String, String>> messages,
+  }) async {
+    final safeId = topicId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    try {
+      final trimmed = messages.length > 40 ? messages.sublist(messages.length - 40) : messages;
+      await _userSyllabusesRef(userId)
+          .doc(syllabusId)
+          .collection('topic_chats')
+          .doc(safeId)
+          .set({
+        'topicId': topicId,
+        'messages': trimmed
+            .asMap()
+            .entries
+            .map((e) => {
+                  'id': 'm_${e.key}',
+                  'sender': e.value['sender'] ?? 'assistant',
+                  'content': e.value['content'] ?? '',
+                })
+            .toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  Future<void> updateFlashcardDeckSchedule(
+    String userId,
+    String deckId,
+    String rating, // 'again' | 'good' | 'easy'
+  ) async {
+    final days = rating == 'easy' ? 7 : rating == 'good' ? 3 : 1;
+    final nextReview = DateTime.now().add(Duration(days: days)).toIso8601String();
+    await _db.collection('users').doc(userId).collection('flashcards').doc(deckId).update({
+      'nextReviewAt': nextReview,
+      'lastReviewedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteFlashcardDeck(String userId, String deckId) async {
+    await _db.collection('users').doc(userId).collection('flashcards').doc(deckId).delete();
+  }
+
+  /// Daily-cached AI Progress Coach & real streak/goals stats (`generateTutorProgressCoach`)
+  Future<Map<String, dynamic>> fetchTutorProgressCoach({bool forceRefresh = false}) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'generateTutorProgressCoach',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+    );
+    final res = await callable.call({'forceRefresh': forceRefresh});
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Launches an Outline-First Open Tutor or Note-Summary+Outline session (`startGuidedTutorSession`)
+  Future<Map<String, dynamic>> startGuidedTutorSession({
+    required String mode, // 'free_topic' | 'upload_note'
+    required String subject,
+    required String topic,
+    String? level,
+    String? educationLevel,
+    String? studentName,
+    String language = 'en',
+    String? noteText,
+    String? fileName,
+    String? fileUrl,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'startGuidedTutorSession',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
+    );
+    final res = await callable.call({
+      'mode': mode,
+      'subject': subject,
+      'topic': topic,
+      if (level != null && level.isNotEmpty) 'level': level,
+      if (educationLevel != null && educationLevel.isNotEmpty) 'educationLevel': educationLevel,
+      if (studentName != null && studentName.isNotEmpty) 'studentName': studentName,
+      'language': language,
+      if (noteText != null && noteText.isNotEmpty) 'noteText': noteText,
+      if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
+      if (fileUrl != null && fileUrl.isNotEmpty) 'fileUrl': fileUrl,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Extracts text from uploaded PDF, DOCX, TXT, or Image up to 5 MB (`extractStudyDocumentText`)
+  Future<Map<String, dynamic>> extractStudyDocumentText({
+    required String fileUrl,
+    required String storagePath,
+    required String fileName,
+    String? fileType,
+    int? fileSize,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'extractStudyDocumentText',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
+    );
+    final res = await callable.call({
+      'fileUrl': fileUrl,
+      'storagePath': storagePath,
+      'fileName': fileName,
+      if (fileType != null && fileType.isNotEmpty) 'fileType': fileType,
+      if (fileSize != null) 'fileSize': fileSize,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Runs a stateful chain-of-conversation turn, section jump, sub-topic deep dive, remediation, or wrap-up (`runTutorSessionTurn`)
+  Future<Map<String, dynamic>> runTutorSessionTurn({
+    required String sessionId,
+    required String action, // 'chat' | 'jump_section' | 'study_subtopic' | 'summarize_remaining' | 'remediate_gaps' | 'wrap_up'
+    String? userMessage,
+    String? sectionId,
+    String? subTopicId,
+    List<Map<String, dynamic>>? missedItems,
+    String? studentName,
+    String language = 'en',
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'runTutorSessionTurn',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await callable.call({
+      'sessionId': sessionId,
+      'action': action,
+      if (userMessage != null && userMessage.isNotEmpty) 'userMessage': userMessage,
+      if (sectionId != null && sectionId.isNotEmpty) 'sectionId': sectionId,
+      if (subTopicId != null && subTopicId.isNotEmpty) 'subTopicId': subTopicId,
+      if (missedItems != null && missedItems.isNotEmpty) 'missedItems': missedItems,
+      if (studentName != null && studentName.isNotEmpty) 'studentName': studentName,
+      'language': language,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Contextual Exam-Style Questions (Direct + Applied + Theory Marking Scheme) for a tutor response
+  Future<Map<String, dynamic>> generateResponseExamQuestions({
+    required String sessionId,
+    required String messageId,
+    required String subject,
+    required String topic,
+    required String level,
+    required String conceptTitle,
+    required String responseExcerpt,
+    String language = 'en',
+    bool forceRegenerate = false,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'generateResponseExamQuestions',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await callable.call({
+      'sessionId': sessionId,
+      'messageId': messageId,
+      'subject': subject,
+      'topic': topic,
+      'level': level,
+      'conceptTitle': conceptTitle,
+      'responseExcerpt': responseExcerpt,
+      'language': language,
+      'forceRegenerate': forceRegenerate,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Tier 2 On-Demand HD Educational Illustration with shared `visual_library` cache (`generateTutorVisualIllustration`)
+  Future<Map<String, dynamic>> generateTutorVisualIllustration({
+    required String sessionId,
+    required String messageId,
+    required String conceptKey,
+    required String title,
+    required String prompt,
+    required String subject,
+    required String level,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'generateTutorVisualIllustration',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
+    );
+    final res = await callable.call({
+      'sessionId': sessionId,
+      'messageId': messageId,
+      'conceptKey': conceptKey,
+      'title': title,
+      'prompt': prompt,
+      'subject': subject,
+      'level': level,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
   }
 }

@@ -8,6 +8,8 @@ import '../../routes/app_routes.dart';
 import '../../services/syllabus_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/syllabus/topic_action_bottom_sheet.dart';
+import '../../widgets/syllabus/add_syllabus_sheet.dart';
+import 'flashcards_review_screen.dart';
 
 class SyllabusJourneyScreen extends StatefulWidget {
   final String? syllabusId;
@@ -89,6 +91,26 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 actions: [
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    tooltip: 'Add / Paste Syllabus or Official Template',
+                    onPressed: () => AddSyllabusSheet.show(
+                      context,
+                      onCreated: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.style_outlined),
+                    tooltip: 'Spaced-Repetition Flashcards',
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const FlashcardsReviewScreen()),
+                      );
+                    },
+                  ),
                   IconButton(
                     icon: const Icon(Icons.swap_horiz_rounded),
                     tooltip: 'Switch Syllabus',
@@ -172,8 +194,20 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            syllabus.examType.toUpperCase(),
+                            (syllabus.term ?? syllabus.examType).toUpperCase(),
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withAlpha(45),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            syllabus.sourceLabel,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 10),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -845,8 +879,13 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                     ),
                     child: const Icon(Icons.school_rounded, color: AppColors.primaryBlue, size: 20),
                   ),
-                  title: Text(s.subject, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('${s.examType} • ${s.progressPercentage}% Completed'),
+                  title: Text(
+                    s.courseCode != null && s.courseCode!.isNotEmpty
+                        ? '${s.courseCode} · ${s.subject}'
+                        : s.subject,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text('${s.sourceLabel} • ${s.term ?? s.examType} • ${s.progressPercentage}% Mastered'),
                   trailing: isSelected ? const Icon(Icons.check, color: AppColors.primaryBlue) : null,
                   onTap: () {
                     Navigator.pop(ctx);
@@ -860,10 +899,15 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                 child: OutlinedButton.icon(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    Navigator.pushNamed(context, AppRoutes.syllabusWizard);
+                    AddSyllabusSheet.show(
+                      context,
+                      onCreated: () {
+                        if (mounted) setState(() {});
+                      },
+                    );
                   },
                   icon: const Icon(Icons.add),
-                  label: const Text('Create Another Syllabus'),
+                  label: const Text('Add / Paste Syllabus or Official Template'),
                 ),
               ),
             ],
@@ -917,9 +961,20 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
               const SizedBox(height: 8),
               const Text('Generate an AI syllabus roadmap to start following your journey topic by topic.'),
               const SizedBox(height: 24),
-              ElevatedButton(
+              ElevatedButton.icon(
+                onPressed: () => AddSyllabusSheet.show(
+                  context,
+                  onCreated: () {
+                    if (mounted) setState(() {});
+                  },
+                ),
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: const Text('Build / Paste Scheme or Official Template'),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
                 onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.syllabusWizard),
-                child: const Text('Generate AI Syllabus'),
+                child: const Text('Or open classic Syllabus Wizard'),
               ),
             ],
           ),

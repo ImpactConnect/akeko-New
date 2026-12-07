@@ -6,6 +6,7 @@ const {
     loadExamProviderConfig,
     callLLMGeneric,
 } = require('./utils/aiHandler');
+const { tryParseJsonFromText } = require('./utils/examHelpers');
 
 function toProviderCfg(modelCfg) {
     const provider = (modelCfg.provider || 'openai').toLowerCase();
@@ -151,11 +152,13 @@ Return ONLY a JSON array of strings (no markdown, no formatting), for example:
         try {
             const insightsMessages = [{ role: 'user', content: insightsPrompt }];
             const insightsText = await callLLMGeneric(aiCfg, insightsMessages);
-            const cleaned = insightsText.trim().replace(/^```json\n?/, '').replace(/\n?```$/, '');
-            insights = JSON.parse(cleaned);
+            const parsedInsights = tryParseJsonFromText(insightsText);
+            insights = Array.isArray(parsedInsights) ? parsedInsights : [];
         } catch (e) {
             console.error('[SummarizeNote] Failed to parse insights:', e);
-            // Fallback: extract from summary headers
+        }
+
+        if (!insights || insights.length === 0) {
             const headers = summary.match(/^##\s+(.+)$/gm) || [];
             insights = headers.map(h => h.replace(/^##\s+/, '')).slice(0, 5);
             if (insights.length === 0) {
@@ -163,11 +166,33 @@ Return ONLY a JSON array of strings (no markdown, no formatting), for example:
             }
         }
 
+        // Extract 3-5 specific focus areas for exam prep and study
+        const focusAreasPrompt = `Based on this document summary, identify 3-5 specific key topics or focus areas that a student should concentrate on for study and exam preparation.
+Summary:
+${summary.slice(0, 3000)}
+
+Return ONLY a JSON array of 3 to 5 topic strings (no markdown, no extra commentary), for example:
+["Topic 1", "Topic 2", "Topic 3"]`;
+
+        let focusAreas = [];
+        try {
+            const focusMessages = [{ role: 'user', content: focusAreasPrompt }];
+            const focusRaw = await callLLMGeneric(aiCfg, focusMessages);
+            const parsedFocus = tryParseJsonFromText(focusRaw);
+            focusAreas = Array.isArray(parsedFocus) ? parsedFocus : [];
+        } catch (fErr) {
+            console.error('[SummarizeNote] Failed to parse focus areas:', fErr);
+        }
+
+        if (!focusAreas || focusAreas.length === 0) {
+            focusAreas = insights.slice(0, 4).map(i => i.split(':')[0].trim() || i);
+        }
+
         return res.json({
             success: true,
             summary: summary,
             insights: insights,
-            focus_areas: [], // Not applicable for general notes
+            focus_areas: focusAreas,
             message: 'Note summarized successfully'
         });
 

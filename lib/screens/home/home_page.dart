@@ -12,6 +12,7 @@ import '../../widgets/home/study_heatmap_widget.dart';
 import '../../widgets/home/section_header.dart';
 import '../../widgets/dashboard/my_hubs_widget.dart';
 import '../../services/smart_learning_service.dart';
+import '../../widgets/auth/complete_registration_dialog.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class HomePageBody extends StatefulWidget {
@@ -29,6 +30,9 @@ class _HomePageBodyState extends State<HomePageBody> {
   void initState() {
     super.initState();
     _loadHeatmapData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) CompleteRegistrationDialog.checkAndShow(context);
+    });
   }
 
   Future<void> _loadHeatmapData() async {

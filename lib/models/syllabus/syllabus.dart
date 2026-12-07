@@ -62,6 +62,14 @@ class Syllabus {
   final String examType;
   final String level;
   final String subject;
+  final String? term;
+  final String? sourceType;
+  final String? assignedByName;
+  final String? courseCode;
+  final int? creditUnits;
+  final bool strictSequential;
+  final String? currentModuleId;
+  final String? currentTopicId;
   final String? overview;
   final DateTime? targetExamDate;
   final int? weeklyHours;
@@ -79,6 +87,14 @@ class Syllabus {
     required this.examType,
     required this.level,
     required this.subject,
+    this.term,
+    this.sourceType,
+    this.assignedByName,
+    this.courseCode,
+    this.creditUnits,
+    this.strictSequential = false,
+    this.currentModuleId,
+    this.currentTopicId,
     this.overview,
     this.targetExamDate,
     this.weeklyHours,
@@ -90,6 +106,21 @@ class Syllabus {
     this.updatedAt,
     this.modules = const [],
   });
+
+  String get sourceLabel {
+    switch (sourceType) {
+      case 'school_term':
+        return 'School Term';
+      case 'parent_plan':
+        return 'Parent Plan';
+      case 'official_template':
+        return 'Official';
+      case 'student_course':
+        return 'My Course';
+      default:
+        return 'My Syllabus';
+    }
+  }
 
   /// Overall completion ratio 0.0 to 1.0
   double get overallProgress {
@@ -242,6 +273,14 @@ class Syllabus {
     String? examType,
     String? level,
     String? subject,
+    String? term,
+    String? sourceType,
+    String? assignedByName,
+    String? courseCode,
+    int? creditUnits,
+    bool? strictSequential,
+    String? currentModuleId,
+    String? currentTopicId,
     String? overview,
     DateTime? targetExamDate,
     int? weeklyHours,
@@ -259,6 +298,14 @@ class Syllabus {
       examType: examType ?? this.examType,
       level: level ?? this.level,
       subject: subject ?? this.subject,
+      term: term ?? this.term,
+      sourceType: sourceType ?? this.sourceType,
+      assignedByName: assignedByName ?? this.assignedByName,
+      courseCode: courseCode ?? this.courseCode,
+      creditUnits: creditUnits ?? this.creditUnits,
+      strictSequential: strictSequential ?? this.strictSequential,
+      currentModuleId: currentModuleId ?? this.currentModuleId,
+      currentTopicId: currentTopicId ?? this.currentTopicId,
       overview: overview ?? this.overview,
       targetExamDate: targetExamDate ?? this.targetExamDate,
       weeklyHours: weeklyHours ?? this.weeklyHours,
@@ -279,12 +326,21 @@ class Syllabus {
       'examType': examType,
       'level': level,
       'subject': subject,
+      if (term != null) 'term': term,
+      if (sourceType != null) 'sourceType': sourceType,
+      if (assignedByName != null) 'assignedByName': assignedByName,
+      if (courseCode != null) 'courseCode': courseCode,
+      if (creditUnits != null) 'creditUnits': creditUnits,
+      'strictSequential': strictSequential,
+      if (currentModuleId != null) 'currentModuleId': currentModuleId,
+      if (currentTopicId != null) 'currentTopicId': currentTopicId,
       if (overview != null) 'overview': overview,
       if (targetExamDate != null) 'targetExamDate': Timestamp.fromDate(targetExamDate!),
       if (weeklyHours != null) 'weeklyHours': weeklyHours,
       'estimatedTotalHours': estimatedTotalHours,
       'totalTopics': totalTopics,
       'masteredTopics': masteredTopics,
+      'overallMasteryPercent': progressPercentage,
       'status': status.value,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -341,6 +397,14 @@ class Syllabus {
       examType: map['examType']?.toString() ?? 'JAMB',
       level: map['level']?.toString() ?? 'Senior Secondary',
       subject: map['subject']?.toString() ?? '',
+      term: map['term']?.toString(),
+      sourceType: map['sourceType']?.toString(),
+      assignedByName: map['assignedByName']?.toString(),
+      courseCode: map['courseCode']?.toString(),
+      creditUnits: (map['creditUnits'] as num?)?.toInt(),
+      strictSequential: map['strictSequential'] == true,
+      currentModuleId: map['currentModuleId']?.toString(),
+      currentTopicId: map['currentTopicId']?.toString(),
       overview: map['overview']?.toString(),
       targetExamDate: parsedTarget,
       weeklyHours: (map['weeklyHours'] as num?)?.toInt(),

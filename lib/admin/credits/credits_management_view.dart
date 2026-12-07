@@ -116,6 +116,8 @@ class _CreditsManagementViewState extends State<CreditsManagementView> with Sing
     final creditsController = TextEditingController(text: plan?['credits']?.toString() ?? '2000');
     final validityController = TextEditingController(text: plan?['validity_days']?.toString() ?? '30');
     final descController = TextEditingController(text: plan?['description'] ?? 'Full access to all AI features');
+    final seatsController = TextEditingController(text: plan?['seat_allowance']?.toString() ?? '1');
+    String planType = plan?['plan_type']?.toString() ?? 'individual';
     bool isActive = plan?['active'] ?? true;
     
     // Default features list
@@ -163,6 +165,32 @@ class _CreditsManagementViewState extends State<CreditsManagementView> with Sing
                         child: TextField(
                           controller: creditsController,
                           decoration: const InputDecoration(labelText: 'Credits'),
+                          keyboardType: TextInputType.number,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          value: planType,
+                          decoration: const InputDecoration(labelText: 'Audience / Plan Type'),
+                          items: const [
+                            DropdownMenuItem(value: 'individual', child: Text('Individual Student')),
+                            DropdownMenuItem(value: 'family_pool', child: Text('Parent Family Pool')),
+                            DropdownMenuItem(value: 'institution_termly', child: Text('School / Institution Termly')),
+                          ],
+                          onChanged: (v) => setDialogState(() => planType = v ?? 'individual'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: seatsController,
+                          decoration: const InputDecoration(labelText: 'Seats'),
                           keyboardType: TextInputType.number,
                         ),
                       ),
@@ -243,6 +271,8 @@ class _CreditsManagementViewState extends State<CreditsManagementView> with Sing
                     'price': int.tryParse(priceController.text) ?? 0,
                     'credits': int.tryParse(creditsController.text) ?? 0,
                     'validity_days': int.tryParse(validityController.text) ?? 30,
+                    'plan_type': planType,
+                    'seat_allowance': int.tryParse(seatsController.text) ?? 1,
                     'description': descController.text.trim(),
                     'features': features,
                     'active': isActive,

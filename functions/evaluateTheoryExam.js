@@ -83,6 +83,7 @@ For each sub-question, provide:
 - "is_correct": true if the answer demonstrates understanding and is factually correct, false otherwise
 - "reason": Brief explanation why it's correct or incorrect
 - "hint": Brief suggestion on how to approach this type of question
+- "model_answer": The ideal, complete academic model answer for full marks
 
 For weaknesses, extract the TOPIC NAME (not the full question), e.g.:
 - Instead of "State three differences between electrochemical cell and electrolytic cell" 
@@ -101,7 +102,8 @@ Return JSON:
           "student_answer": "...",
           "is_correct": true,
           "reason": "Correctly identified...",
-          "hint": "Remember to always..."
+          "hint": "Remember to always...",
+          "model_answer": "Comprehensive model answer..."
         }
       ],
       "score": 3,
@@ -243,24 +245,15 @@ Always respond with valid JSON only. Do not include markdown code blocks.`
         throw new Error('Invalid response from AI');
     }
 
-    // Save result to Firestore (try both collections)
+    // Save result to canonical Firestore collection: exam_prep/sessions/items/{sessionId}
     if (sessionId) {
         try {
-            // Try exam_sessions first
-            await db.doc(`exam_sessions/${sessionId}`).update({
+            await db.doc(`exam_prep/sessions/items/${sessionId}`).set({
                 theory_evaluation: result,
                 theory_evaluated_at: admin.firestore.FieldValue.serverTimestamp(),
-            });
-        } catch (e1) {
-            console.warn('[TheoryEval] Failed to save to exam_sessions, trying exam_prep/sessions:', e1.message);
-            try {
-                await db.doc(`exam_prep/sessions/items/${sessionId}`).update({
-                    theory_evaluation: result,
-                    theory_evaluated_at: admin.firestore.FieldValue.serverTimestamp(),
-                });
-            } catch (e2) {
-                console.warn('[TheoryEval] Also failed to save to exam_prep/sessions:', e2.message);
-            }
+            }, { merge: true });
+        } catch (e) {
+            console.warn('[TheoryEval] Failed to save to exam_prep/sessions/items:', e.message);
         }
     }
 
@@ -287,12 +280,12 @@ exports.evaluateTheoryExam = functions.https.onCall(async (data, context) => {
     }
 });
 
-// HTTP function (bypasses App Check for fallback)
+// HTTP function (requires Firebase Auth ID token)
 exports.evaluateTheoryExamHttp = functions.https.onRequest(async (req, res) => {
     // CORS headers
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.set('Access-Control-Allow-Headers', 'Content-Type');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
     if (req.method === 'OPTIONS') {
         return res.status(204).send('');
@@ -302,7 +295,26 @@ exports.evaluateTheoryExamHttp = functions.https.onRequest(async (req, res) => {
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
+    // Verify Firebase ID token
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (!idToken) {
+        return res.status(401).json({ error: 'Unauthorized: missing authorization bearer token' });
+    }
+
+    let decodedUid = null;
+    try {
+        const decoded = await admin.auth().verifyIdToken(idToken);
+        decodedUid = decoded.uid;
+    } catch (authErr) {
+        return res.status(401).json({ error: 'Unauthorized: invalid or expired token' });
+    }
+
     const { sessionId, uid, answers, subject, examType } = req.body;
+
+    if (uid && decodedUid !== uid) {
+        return res.status(403).json({ error: 'Forbidden: uid mismatch' });
+    }
 
     if (!sessionId || !uid || !answers || !Array.isArray(answers)) {
         return res.status(400).json({ error: 'Missing required fields: sessionId, uid, answers' });

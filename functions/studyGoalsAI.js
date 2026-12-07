@@ -214,7 +214,16 @@ exports.generateWeeklyGoalReport = onSchedule(
             const now = new Date();
             const weekStart = new Date(now);
             weekStart.setDate(now.getDate() - 7);
-            const weekId = `${weekStart.getFullYear()}-W${Math.ceil(weekStart.getDate() / 7)}`;
+            
+            // ISO 8601 week calculation to guarantee unique week IDs across year/month boundaries
+            function getISOWeek(date) {
+                const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+                const dayNum = d.getUTCDay() || 7;
+                d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+                const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+                return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+            }
+            const weekId = `${weekStart.getFullYear()}-W${String(getISOWeek(weekStart)).padStart(2, '0')}`;
 
             for (const goalDoc of goalsSnapshot.docs) {
                 const goal = goalDoc.data();
@@ -333,7 +342,7 @@ async function sendWeeklyReportNotification(userId, goalTitle, completionRate, g
  */
 exports.goalTaskReminder = onSchedule(
     {
-        schedule: '*/5 * * * *', // Every 5 minutes for better timing accuracy
+        schedule: '*/15 * * * *', // Every 15 minutes with window tolerances to prevent quota exhaustion
         timeZone: 'Africa/Lagos',
         retryCount: 1,
     },
@@ -343,15 +352,41 @@ exports.goalTaskReminder = onSchedule(
         try {
             const now = new Date();
 
-            // Get all active goals
-            const goalsSnapshot = await db.collection('studyGoals')
+            // Cursor-based pagination: process up to 100 active goals per invocation
+            const cursorDoc = await db.collection('scheduler_state').doc('goalTaskReminder').get().catch(() => null);
+            const lastGoalId = cursorDoc && cursorDoc.exists ? cursorDoc.data()?.lastGoalId : null;
+
+            let goalsQuery = db.collection('studyGoals')
                 .where('status', '==', 'active')
-                .get();
+                .orderBy(admin.firestore.FieldPath.documentId())
+                .limit(100);
+
+            if (lastGoalId) {
+                goalsQuery = goalsQuery.startAfter(lastGoalId);
+            }
+
+            let goalsSnapshot = await goalsQuery.get();
+
+            // If reached the end of collection, wrap around to start
+            if (goalsSnapshot.empty && lastGoalId) {
+                goalsQuery = db.collection('studyGoals')
+                    .where('status', '==', 'active')
+                    .orderBy(admin.firestore.FieldPath.documentId())
+                    .limit(100);
+                goalsSnapshot = await goalsQuery.get();
+            }
 
             if (goalsSnapshot.empty) {
                 console.log('No active goals found');
                 return null;
             }
+
+            // Save new cursor for next scheduled cycle
+            const newestLastId = goalsSnapshot.docs[goalsSnapshot.docs.length - 1].id;
+            await db.collection('scheduler_state').doc('goalTaskReminder').set({
+                lastGoalId: newestLastId,
+                updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            }, { merge: true }).catch(() => {});
 
             for (const goalDoc of goalsSnapshot.docs) {
                 const goal = goalDoc.data();
@@ -500,8 +535,8 @@ async function sendTaskReminder(userId, task, goalTitle, goalId, taskId, reminde
         },
     });
 
-    // Create in-app notification with actions
-    await db.collection('users').doc(userId).collection('notifications').add({
+    // Create in-app notification with actions (Mobile subcollection + Web top-level Bell)
+    const notifPayload = {
         title,
         body,
         type: 'goal_task_reminder',
@@ -511,10 +546,15 @@ async function sendTaskReminder(userId, task, goalTitle, goalId, taskId, reminde
         subject: task.subject,
         activityType: task.activityType,
         scheduledTime: task.scheduledTime,
+        route: '/learning',
         actions: ['start', 'reschedule'],
         read: false,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
+    };
+    await Promise.all([
+        db.collection('users').doc(userId).collection('notifications').add(notifPayload),
+        db.collection('notifications').add({ userId, ...notifPayload }),
+    ]);
 }
 
 // ==================== AI COACH - GOALS OVERVIEW ====================
@@ -537,16 +577,43 @@ exports.getStudyGoalsCoachInsight = onCall(
         console.log(`Getting AI Coach insight for user: ${userId}`);
 
         try {
-            // Fetch all active goals
+            // Fetch all active goals (sort in memory to avoid composite index issues)
             const goalsSnapshot = await db.collection('studyGoals')
                 .where('userId', '==', userId)
                 .where('status', '==', 'active')
-                .orderBy('deadline')
                 .get();
 
+            // Also pull live weaknesses & mistake vault so the AI Coach gives unified advice
+            const [weakSnap, vaultSnap] = await Promise.all([
+                db.collection('users').doc(userId).collection('weakness_progress').limit(15).get().catch(() => null),
+                db.collection('users').doc(userId).collection('mistake_vault').limit(15).get().catch(() => null),
+            ]);
+            const topWeaknesses = weakSnap
+                ? weakSnap.docs
+                    .map((d) => d.data() || {})
+                    .filter((w) => w.classification === 'weakness' || Number(w.scorePercent ?? 100) < 70)
+                    .slice(0, 4)
+                    .map((w) => `${w.subject || 'Subject'}: ${w.topic || 'Topic'} (${w.scorePercent ?? 0}%)`)
+                : [];
+            const unresolvedMistakes = vaultSnap
+                ? vaultSnap.docs.filter((d) => d.data()?.status !== 'conquered').length
+                : 0;
+
             if (goalsSnapshot.empty) {
-                return { insight: 'Create your first study goal to get personalized AI coaching!', cached: false };
+                if (topWeaknesses.length > 0) {
+                    return {
+                        insight: `You have ${topWeaknesses.length} priority weak topic(s) detected (${topWeaknesses[0]}). Create a Smart Study Goal to auto-schedule 20-min drills this week!`,
+                        cached: false,
+                    };
+                }
+                return { insight: 'Create your first Smart Study Goal to unlock your adaptive weekly timetable and daily AI coaching!', cached: false };
             }
+
+            const sortedGoalDocs = [...goalsSnapshot.docs].sort((a, b) => {
+                const da = a.data()?.deadline?.toMillis ? a.data().deadline.toMillis() : Number.MAX_SAFE_INTEGER;
+                const dbMs = b.data()?.deadline?.toMillis ? b.data().deadline.toMillis() : Number.MAX_SAFE_INTEGER;
+                return da - dbMs;
+            });
 
             // Build context data
             const goalsData = [];
@@ -555,9 +622,10 @@ exports.getStudyGoalsCoachInsight = onCall(
             let missedTasks = 0;
             let bestStreak = 0;
 
-            for (const goalDoc of goalsSnapshot.docs) {
+            for (const goalDoc of sortedGoalDocs) {
                 const goal = goalDoc.data();
-                const daysRemaining = Math.ceil((goal.deadline.toDate() - new Date()) / (1000 * 60 * 60 * 24));
+                const deadlineDate = goal.deadline?.toDate ? goal.deadline.toDate() : new Date(Date.now() + 30 * 86400000);
+                const daysRemaining = Math.ceil((deadlineDate - new Date()) / (1000 * 60 * 60 * 24));
 
                 // Get tasks for this goal
                 const tasksSnapshot = await db.collection('studyGoals').doc(goalDoc.id)
@@ -595,7 +663,7 @@ exports.getStudyGoalsCoachInsight = onCall(
             // Generate cache key from data hash
             const crypto = require('crypto');
             const dataHash = crypto.createHash('md5')
-                .update(JSON.stringify({ goalsData, totalTasks, completedTasks, missedTasks }))
+                .update(JSON.stringify({ goalsData, totalTasks, completedTasks, missedTasks, topWeaknesses, unresolvedMistakes }))
                 .digest('hex');
 
             // Check cache
@@ -621,11 +689,13 @@ OVERALL STATS:
 - Total goals: ${goalsData.length}
 - Total tasks: ${totalTasks} (${completedTasks} completed, ${missedTasks} missed)
 - Best streak: ${bestStreak} days
+- Exam Weaknesses detected: ${topWeaknesses.length > 0 ? topWeaknesses.join('; ') : 'None yet'}
+- Unresolved Mistake Vault questions: ${unresolvedMistakes}
 
 Provide 2-3 concise, actionable insights as an accountability partner. Consider:
-- Which goals need urgent attention based on deadline vs progress?
+- Which goals or exam weaknesses need urgent attention based on deadline vs progress?
 - Praise for good streaks or completion rates
-- Specific recommendations to improve
+- Specific concrete next study block recommendation
 
 Format: Return ONLY a JSON array of 2-3 short insight strings (max 100 chars each).
 Example: ["Great progress on Chemistry! Keep the streak going.", "Math goal needs attention - only 20% done with 5 days left."]`;
@@ -829,6 +899,375 @@ If no data/new plan: "Let's build a habit. Start with one task today."`;
             console.error('Error getting goal detail coach insight:', error);
             throw new Error(`Failed to get AI insight: ${error.message}`);
         }
+    }
+);
+
+// ==================== ADAPTIVE STUDY SCHEDULE GENERATOR (WEB + MOBILE UNIFIED) ====================
+exports.generateAdaptiveStudySchedule = onCall(
+    {
+        region: 'us-central1',
+        memory: '512MiB',
+        timeoutSeconds: 60,
+    },
+    async (request) => {
+        if (!request.auth) {
+            throw new Error('Authentication required');
+        }
+        const userId = request.auth.uid;
+        const data = request.data || {};
+        const title = String(data.title || '').trim();
+        const examType = String(data.examType || 'Custom').trim();
+        const rawSubjects = Array.isArray(data.subjects) && data.subjects.length > 0
+            ? data.subjects.map((s) => String(s).trim()).filter(Boolean)
+            : [String(data.subject || 'General Study').trim()].filter(Boolean);
+        const primarySubject = rawSubjects[0] || 'General Study';
+        const level = String(data.level || 'Secondary').trim();
+        const dailyMinutes = Math.max(15, Math.min(180, Number(data.dailyMinutes || 45)));
+        const preferredDays = Array.isArray(data.preferredDays) && data.preferredDays.length > 0
+            ? data.preferredDays.map(Number).filter((d) => d >= 0 && d <= 6)
+            : [1, 2, 3, 4, 5, 6]; // Mon-Sat (0=Sun..6=Sat)
+        const preferredTime = String(data.preferredTime || '17:00').trim();
+        const syllabusId = data.syllabusId ? String(data.syllabusId).trim() : null;
+        const customTopics = Array.isArray(data.topics)
+            ? data.topics.map((t) => String(t).trim()).filter(Boolean)
+            : [];
+
+        if (!title) {
+            throw new Error('Goal title is required.');
+        }
+
+        const now = new Date();
+        const parsedDeadline = data.deadline ? new Date(String(data.deadline)) : null;
+        const deadlineDate = parsedDeadline && !Number.isNaN(parsedDeadline.getTime()) && parsedDeadline > now
+            ? parsedDeadline
+            : new Date(now.getTime() + 30 * 86400000);
+        const daysUntilDeadline = Math.max(1, Math.ceil((deadlineDate.getTime() - now.getTime()) / 86400000));
+        const crunchMode = Boolean(data.crunchMode) || daysUntilDeadline <= 14;
+        const weeklyHours = Math.max(1, Math.round((dailyMinutes * preferredDays.length) / 60));
+
+        // 1. Gather real syllabus topics + live EWMA weaknesses + unresolved mistakes
+        const syllabusTopicPool = [];
+        if (syllabusId) {
+            const sylSnap = await db.collection('users').doc(userId).collection('syllabuses').doc(syllabusId).get();
+            if (sylSnap.exists) {
+                const sylData = sylSnap.data() || {};
+                const mods = Array.isArray(sylData.modules) ? sylData.modules : [];
+                mods.forEach((m) => {
+                    const topics = Array.isArray(m.topics) ? m.topics : [];
+                    topics.forEach((t) => {
+                        if (t.completed || t.status === 'mastered') return;
+                        syllabusTopicPool.push({
+                            subject: String(sylData.subject || primarySubject),
+                            topic: String(t.title || 'Core Topic'),
+                            isHighYield: Boolean(t.isHighYield),
+                        });
+                    });
+                });
+            }
+        }
+
+        const weakSnap = await db.collection('users').doc(userId).collection('weakness_progress').limit(20).get().catch(() => null);
+        const matchedWeaknesses = [];
+        if (weakSnap) {
+            const subjLower = rawSubjects.map((s) => s.toLowerCase());
+            weakSnap.docs.forEach((d) => {
+                const w = d.data() || {};
+                const isWeak = w.classification === 'weakness' || Number(w.scorePercent ?? 100) < 70;
+                if (!isWeak || !w.topic || String(w.topic).toLowerCase() === 'general') return;
+                const wSub = String(w.subject || '').toLowerCase();
+                if (subjLower.some((s) => wSub.includes(s) || s.includes(wSub))) {
+                    matchedWeaknesses.push({
+                        subject: String(w.subject || primarySubject),
+                        topic: String(w.topic),
+                        scorePercent: Number(w.scorePercent || 0),
+                    });
+                }
+            });
+        }
+
+        // 2. Build upcoming scheduled dates (next 21 days or until deadline, max 24 tasks)
+        const scheduleDates = [];
+        const horizonDays = Math.min(28, Math.max(7, daysUntilDeadline));
+        const cursor = new Date(now);
+        cursor.setHours(9, 0, 0, 0);
+        for (let offset = 0; offset < horizonDays && scheduleDates.length < 21; offset++) {
+            const d = new Date(cursor.getTime() + offset * 86400000);
+            if (preferredDays.includes(d.getDay())) {
+                scheduleDates.push(d);
+            }
+        }
+        if (scheduleDates.length === 0) {
+            scheduleDates.push(new Date(cursor.getTime() + 86400000));
+        }
+
+        // Sort high-yield syllabus topics first during crunch mode
+        if (crunchMode && syllabusTopicPool.length > 1) {
+            syllabusTopicPool.sort((a, b) => Number(b.isHighYield) - Number(a.isHighYield));
+        }
+
+        const plannedTasks = [];
+        let sylIdx = 0;
+        let weakIdx = 0;
+        let customIdx = 0;
+
+        scheduleDates.forEach((dateObj, idx) => {
+            const isLastSlot = idx === scheduleDates.length - 1;
+            const subjectForDay = rawSubjects[idx % rawSubjects.length] || primarySubject;
+            let activityType = 'topicStudy';
+            let taskTitle = `${subjectForDay}: Core Concept Study`;
+            let topicList = [];
+            let isHighYield = false;
+
+            if (isLastSlot && scheduleDates.length >= 4) {
+                activityType = 'pastQuestions';
+                taskTitle = `Full Timed Mock Checkpoint · ${subjectForDay}`;
+                topicList = ['Timed Mock Review'];
+                isHighYield = true;
+            } else if (weakIdx < matchedWeaknesses.length && (crunchMode ? idx % 2 === 0 : idx % 3 === 1)) {
+                const w = matchedWeaknesses[weakIdx++];
+                activityType = 'weaknessFocus';
+                taskTitle = `Weakness Fix: ${w.topic}`;
+                topicList = [w.topic];
+                isHighYield = true;
+            } else if (crunchMode && idx % 2 === 1) {
+                const sylPick = syllabusTopicPool[sylIdx % Math.max(1, syllabusTopicPool.length)];
+                activityType = 'pastQuestions';
+                taskTitle = sylPick
+                    ? `Past Questions Drill: ${sylPick.topic}`
+                    : `${examType} Past Questions Sprint · ${subjectForDay}`;
+                topicList = sylPick ? [sylPick.topic] : [subjectForDay];
+                isHighYield = true;
+            } else if (sylIdx < syllabusTopicPool.length) {
+                const item = syllabusTopicPool[sylIdx++];
+                activityType = idx % 3 === 2 ? 'pastQuestions' : 'topicStudy';
+                taskTitle = activityType === 'pastQuestions'
+                    ? `Practice CBT: ${item.topic}`
+                    : `Study Topic: ${item.topic}`;
+                topicList = [item.topic];
+                isHighYield = item.isHighYield;
+            } else if (customIdx < customTopics.length) {
+                const ct = customTopics[customIdx++];
+                activityType = idx % 2 === 1 ? 'pastQuestions' : 'topicStudy';
+                taskTitle = activityType === 'pastQuestions' ? `Practice: ${ct}` : `Study: ${ct}`;
+                topicList = [ct];
+            } else {
+                activityType = idx % 2 === 0 ? 'topicStudy' : 'pastQuestions';
+                taskTitle = activityType === 'pastQuestions'
+                    ? `${examType} Past Questions · ${subjectForDay}`
+                    : `Guided Revision Session · ${subjectForDay}`;
+                topicList = [subjectForDay];
+            }
+
+            plannedTasks.push({
+                date: dateObj,
+                scheduledTime: preferredTime,
+                activityType,
+                subject: subjectForDay,
+                title: taskTitle,
+                topics: topicList,
+                durationMinutes: dailyMinutes,
+                isHighYield,
+            });
+        });
+
+        // 3. Create Goal + Batch-Write Tasks
+        const goalRef = db.collection('studyGoals').doc();
+        const initialInsights = [
+            crunchMode
+                ? `Crunch Mode active (${daysUntilDeadline}d left): prioritized high-yield drills and past questions.`
+                : `Scheduled ${plannedTasks.length} focused ${dailyMinutes}m sessions across your preferred study days.`,
+            matchedWeaknesses.length > 0
+                ? `Auto-injected ${Math.min(matchedWeaknesses.length, 6)} weakness drill(s) from your CBT history.`
+                : `Complete a quick Exam Prep practice to auto-feed weak topics into your timetable.`,
+        ];
+
+        const batch = db.batch();
+        batch.set(goalRef, {
+            userId,
+            title,
+            examType,
+            subject: primarySubject,
+            subjects: rawSubjects,
+            level,
+            objectives: customTopics.length > 0 ? customTopics : rawSubjects,
+            weeklyHours,
+            dailyMinutes,
+            preferredDays,
+            preferredTime,
+            syllabusId,
+            crunchMode,
+            deadline: admin.firestore.Timestamp.fromDate(deadlineDate),
+            progress: 0,
+            completedTasksCount: 0,
+            totalTasksCount: plannedTasks.length,
+            currentStreak: 0,
+            longestStreak: 0,
+            aiInsights: initialInsights,
+            status: 'active',
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+        plannedTasks.forEach((pt, i) => {
+            const tRef = goalRef.collection('tasks').doc();
+            batch.set(tRef, {
+                goalId: goalRef.id,
+                userId,
+                order: i + 1,
+                date: admin.firestore.Timestamp.fromDate(pt.date),
+                scheduledTime: pt.scheduledTime,
+                activityType: pt.activityType,
+                subject: pt.subject,
+                title: pt.title,
+                topics: pt.topics,
+                durationMinutes: pt.durationMinutes,
+                isHighYield: pt.isHighYield,
+                status: 'pending',
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+        });
+
+        await batch.commit();
+
+        return {
+            ok: true,
+            goalId: goalRef.id,
+            tasksCreated: plannedTasks.length,
+            crunchMode,
+            aiInsights: initialInsights,
+        };
+    }
+);
+
+// ==================== 1-CLICK SMART BACKLOG REBALANCER ====================
+exports.rebalanceOverdueStudyTasks = onCall(
+    {
+        region: 'us-central1',
+        memory: '256MiB',
+        timeoutSeconds: 60,
+    },
+    async (request) => {
+        if (!request.auth) {
+            throw new Error('Authentication required');
+        }
+        const userId = request.auth.uid;
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+
+        const goalsSnap = await db.collection('studyGoals')
+            .where('userId', '==', userId)
+            .where('status', '==', 'active')
+            .get();
+
+        let rescheduledCount = 0;
+        const batch = db.batch();
+
+        for (const gDoc of goalsSnap.docs) {
+            const gData = gDoc.data() || {};
+            const preferredDays = Array.isArray(gData.preferredDays) && gData.preferredDays.length > 0
+                ? gData.preferredDays.map(Number)
+                : [1, 2, 3, 4, 5, 6];
+            const tasksSnap = await gDoc.ref.collection('tasks').get();
+            const overdue = tasksSnap.docs.filter((d) => {
+                const t = d.data() || {};
+                if (t.status !== 'pending' && t.status !== 'missed') return false;
+                const dt = t.date?.toDate ? t.date.toDate() : null;
+                return Boolean(dt && dt < todayStart);
+            });
+
+            if (overdue.length === 0) continue;
+
+            // Build next 14 open preferred dates starting today
+            const slots = [];
+            for (let offset = 0; offset < 21 && slots.length < Math.max(overdue.length, 7); offset++) {
+                const candidate = new Date(todayStart.getTime() + offset * 86400000);
+                candidate.setHours(9, 0, 0, 0);
+                if (preferredDays.includes(candidate.getDay()) || offset === 0) {
+                    slots.push(candidate);
+                }
+            }
+
+            overdue.forEach((docSnap, idx) => {
+                const targetDate = slots[idx % slots.length] || todayStart;
+                batch.update(docSnap.ref, {
+                    date: admin.firestore.Timestamp.fromDate(targetDate),
+                    status: 'pending',
+                    'metadata.rebalancedAt': new Date().toISOString(),
+                    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                });
+                rescheduledCount++;
+            });
+        }
+
+        if (rescheduledCount > 0) {
+            await batch.commit();
+        }
+
+        return {
+            ok: true,
+            rescheduledCount,
+            summary:
+                rescheduledCount > 0
+                    ? `Smoothly redistributed ${rescheduledCount} overdue task(s) across your upcoming study days.`
+                    : 'No overdue tasks found — your study schedule is already up to date!',
+        };
+    }
+);
+
+// ==================== EXAM COUNTDOWN CRUNCH MODE ====================
+exports.activateExamCrunchMode = onCall(
+    {
+        region: 'us-central1',
+        memory: '256MiB',
+        timeoutSeconds: 60,
+    },
+    async (request) => {
+        if (!request.auth) {
+            throw new Error('Authentication required');
+        }
+        const userId = request.auth.uid;
+        const goalId = String(request.data?.goalId || '').trim();
+        const enabled = Boolean(request.data?.enabled);
+        if (!goalId) throw new Error('goalId is required.');
+
+        const goalRef = db.collection('studyGoals').doc(goalId);
+        const goalSnap = await goalRef.get();
+        if (!goalSnap.exists || goalSnap.data()?.userId !== userId) {
+            throw new Error('Study goal not found.');
+        }
+
+        const batch = db.batch();
+        let upgradedTasks = 0;
+
+        if (enabled) {
+            const tasksSnap = await goalRef.collection('tasks').where('status', '==', 'pending').get();
+            tasksSnap.docs.forEach((d, idx) => {
+                const t = d.data() || {};
+                if (t.activityType === 'topicStudy') {
+                    const nextType = idx % 2 === 0 ? 'pastQuestions' : 'weaknessFocus';
+                    const rawTitle = String(t.title || t.subject || 'Topic');
+                    const cleanTopic = rawTitle.replace(/^(Study Topic:|Study:|Guided Revision Session ·)\s*/i, '');
+                    batch.update(d.ref, {
+                        activityType: nextType,
+                        title:
+                            nextType === 'pastQuestions'
+                                ? `Crunch Past Qs: ${cleanTopic}`
+                                : `Crunch Gap Drill: ${cleanTopic}`,
+                        isHighYield: true,
+                        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                    });
+                    upgradedTasks++;
+                }
+            });
+        }
+
+        batch.update(goalRef, {
+            crunchMode: enabled,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+        await batch.commit();
+        return { ok: true, crunchMode: enabled, upgradedTasks };
     }
 );
 
