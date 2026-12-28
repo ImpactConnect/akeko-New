@@ -990,7 +990,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 48),
+        icon: const Icon(Icons.warning_amber_rounded, color: Color(0xFF005A9C), size: 48),
         title: const Text('5 Minutes Remaining!'),
         content: const Text('You have 5 minutes left. Please review your answers.'),
         actions: [
@@ -1063,7 +1063,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        icon: Icon(Icons.pause_circle_outline, color: Colors.orange.shade700, size: 48),
+        icon: Icon(Icons.pause_circle_outline, color: Color(0xFF005A9C), size: 48),
         title: const Text('Pause Exam?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1117,7 +1117,7 @@ class _ExamPrepNoteQuestionPageState extends State<ExamPrepNoteQuestionPage> {
             child: const Text('Continue Exam'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade700),
+            style: ElevatedButton.styleFrom(backgroundColor: Color(0xFF005A9C)),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Pause & Exit'),
           ),

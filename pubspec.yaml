@@ -141,22 +141,33 @@ flutter:
   # For details regarding adding assets from package dependencies, see
   # https://flutter.dev/to/asset-from-package
 
-  # To add custom fonts to your application, add a fonts section here,
-  # in this "flutter" section. Each entry in this list should have a
-  # "family" key with the font family name, and a "fonts" key with a
-  # list giving the asset and other descriptors for the font. For
-  # example:
-  # fonts:
-  #   - family: Schyler
-  #     fonts:
-  #       - asset: fonts/Schyler-Regular.ttf
-  #       - asset: fonts/Schyler-Italic.ttf
-  #         style: italic
-  #   - family: Trajan Pro
-  #     fonts:
-  #       - asset: fonts/TrajanPro.ttf
-  #       - asset: fonts/TrajanPro_Bold.ttf
-  #         weight: 700
+  fonts:
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/newsreader-500-normal.ttf
+          weight: 500
+        - asset: assets/fonts/newsreader-600-normal.ttf
+          weight: 600
+        - asset: assets/fonts/newsreader-700-normal.ttf
+          weight: 700
+        - asset: assets/fonts/newsreader-400-italic.ttf
+          style: italic
+    - family: IBMPlexSans
+      fonts:
+        - asset: assets/fonts/ibm-plex-sans-400-normal.ttf
+          weight: 400
+        - asset: assets/fonts/ibm-plex-sans-500-normal.ttf
+          weight: 500
+        - asset: assets/fonts/ibm-plex-sans-600-normal.ttf
+          weight: 600
+        - asset: assets/fonts/ibm-plex-sans-700-normal.ttf
+          weight: 700
+    - family: IBMPlexMono
+      fonts:
+        - asset: assets/fonts/ibm-plex-mono-400-normal.ttf
+          weight: 400
+        - asset: assets/fonts/ibm-plex-mono-600-normal.ttf
+          weight: 600
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package

@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
@@ -18,7 +19,7 @@ import {
   Mic,
   Play,
   RefreshCw,
-  Sparkles,
+  Layers,
   Target,
   Trash2,
   UploadCloud,
@@ -26,9 +27,24 @@ import {
   Zap,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/app-providers";
-import { VoiceTutorModal } from "@/components/tutor/voice-tutor-modal";
-import { SyllabusStudyWorkspace } from "@/components/tutor/syllabus-study-workspace";
-import { GuidedTutorSession } from "@/components/tutor/guided-tutor-session";
+import { AiFeatureHero } from "@/components/ui/ai-feature-hero";
+import { DiagramModeSelector } from "@/components/tutor/diagram-mode-picker";
+
+const VoiceTutorModal = dynamic(
+  () => import("@/components/tutor/voice-tutor-modal").then((m) => m.VoiceTutorModal),
+  { ssr: false }
+);
+const SyllabusStudyWorkspace = dynamic(
+  () =>
+    import("@/components/tutor/syllabus-study-workspace").then(
+      (m) => m.SyllabusStudyWorkspace
+    ),
+  { ssr: false }
+);
+const GuidedTutorSession = dynamic(
+  () => import("@/components/tutor/guided-tutor-session").then((m) => m.GuidedTutorSession),
+  { ssr: false }
+);
 import {
   completeStudyPlannerTask,
   fetchUserStudyGoals,
@@ -40,18 +56,21 @@ import {
   type StudentSyllabusInstance,
 } from "@/services/syllabus-tutor-web-service";
 import {
-  appendTutorMessage,
   createTutorSession,
   deleteTutorSession,
   fetchOrRefreshTutorCoach,
   fetchRecentTutorSessions,
   fetchTutorSessionById,
+  fetchVisualPricingConfig,
+  loadSavedDiagramModeDefault,
   MAX_STUDY_DOC_BYTES,
   resolveStudentFirstName,
+  saveDiagramModeDefault,
   startGuidedTutorSessionCall,
   uploadAndExtractStudyDocument,
   type TutorCoachReport,
   type TutorCoachStats,
+  type TutorDiagramMode,
   type TutorSessionMeta,
   type TutorSessionMode,
 } from "@/services/tutor-web-service";
@@ -119,12 +138,13 @@ function AiTutorCommandCenterInner() {
   const firstName = resolveStudentFirstName(profile, firebaseUser?.displayName);
   const isHigherEd =
     profile?.educationLevel === "Undergraduate" || profile?.educationLevel === "Graduate";
-  const zeroCredits = Boolean(profile && !profile.is_unlimited && (profile.ai_credits ?? 0) <= 0);
+  const totalSpendableCredits = Number(profile?.ai_credits ?? 0) + Number(profile?.org_credits ?? 0);
+  const zeroCredits = Boolean(profile && !profile.is_unlimited && totalSpendableCredits <= 0);
 
   const studentLevelLabel = useMemo(() => {
-    if (!profile) return "Secondary / University";
+    if (!profile) return "High School / University";
     if (profile.educationLevel === "Secondary") {
-      return `${profile.currentClass || "Secondary"}${
+      return `${profile.currentClass || "High School"}${
         profile.academicStream ? ` (${profile.academicStream})` : ""
       }`;
     }
@@ -134,7 +154,7 @@ function AiTutorCommandCenterInner() {
     if (profile.educationLevel === "Graduate") {
       return `Graduate · ${profile.specialization || profile.discipline || "Professional"}`;
     }
-    return "Secondary / University";
+    return "High School / University";
   }, [profile]);
 
   const studentSpecifiedSubjects = useMemo(() => {
@@ -189,26 +209,37 @@ function AiTutorCommandCenterInner() {
   const [extractingFile, setExtractingFile] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
+  const [modalDiagramMode, setModalDiagramMode] = useState<TutorDiagramMode>("auto_expand");
+  const [visualPricing, setVisualPricing] = useState({
+    enabled: true,
+    creditCost: 3,
+    proDailyLimit: 8,
+  });
   const noteFileRef = useRef<HTMLInputElement | null>(null);
   const linkedStudyTaskRef = useRef<{ goalId: string; taskId: string } | null>(null);
 
   // Voice Mode live session
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [voiceSessionId, setVoiceSessionId] = useState<string | null>(null);
-  const [voiceSubject, setVoiceSubject] = useState("Physics");
+  const [voiceSubject, setVoiceSubject] = useState("");
   const [voiceTopic, setVoiceTopic] = useState("");
 
   useEffect(() => {
     if (profile?.preferredLanguage) setLanguage(profile.preferredLanguage);
-    if (!modalSubject && subjectSuggestions.length > 0) {
-      setModalSubject(subjectSuggestions[0]);
-    }
-  }, [profile?.preferredLanguage, subjectSuggestions, modalSubject]);
+  }, [profile?.preferredLanguage]);
 
   useEffect(() => {
-    const modeParam = searchParams.get("mode");
-    const openSubject = searchParams.get("openSubject");
-    const openTopic = searchParams.get("openTopic");
+    const saved = loadSavedDiagramModeDefault();
+    if (saved) setModalDiagramMode(saved === "off" ? "off" : "auto_expand");
+    void fetchVisualPricingConfig().then(setVisualPricing);
+  }, []);
+
+  useEffect(() => {
+    const modeParam = searchParams.get("mode") || searchParams.get("tab");
+    const syllabusIdParam = searchParams.get("syllabusId");
+    const sessionIdParam = searchParams.get("sessionId");
+    const openSubject = searchParams.get("openSubject") || searchParams.get("subject");
+    const openTopic = searchParams.get("openTopic") || searchParams.get("topic");
     const qParam = searchParams.get("question");
     const studyTaskId = searchParams.get("studyTaskId");
     const goalId = searchParams.get("goalId");
@@ -217,7 +248,17 @@ function AiTutorCommandCenterInner() {
       linkedStudyTaskRef.current = { goalId, taskId: studyTaskId };
     }
 
-    if (modeParam === "syllabus") {
+    if (sessionIdParam && firebaseUser) {
+      fetchTutorSessionById(firebaseUser.uid, sessionIdParam)
+        .then((hydrated) => {
+          if (hydrated) {
+            setActiveSession(hydrated);
+            setView("session");
+          }
+        })
+        .catch(() => {});
+    } else if (modeParam === "syllabus" || syllabusIdParam) {
+      if (syllabusIdParam) setSelectedSyllabusId(syllabusIdParam);
       setView("syllabus");
     } else if (openSubject || openTopic) {
       const targetSubj = openSubject || subjectSuggestions[0] || "Physics";
@@ -234,7 +275,7 @@ function AiTutorCommandCenterInner() {
       setModalNoteText(`Exam Question:\n${qParam}`);
       setLaunchModal("note");
     }
-  }, [searchParams, subjectSuggestions]);
+  }, [searchParams, subjectSuggestions, firebaseUser]);
 
   const refreshHomeData = useCallback(async () => {
     if (!firebaseUser) {
@@ -289,6 +330,8 @@ function AiTutorCommandCenterInner() {
     const firstSubj = studentSpecifiedSubjects[0] || subjectSuggestions[0] || "Physics";
     setModalSubject(firstSubj);
     setModalCustomSubject(false);
+    const savedMode = loadSavedDiagramModeDefault();
+    setModalDiagramMode(savedMode === "off" ? "off" : "auto_expand");
     setLaunchModal(kind);
   };
 
@@ -359,6 +402,8 @@ function AiTutorCommandCenterInner() {
     setLaunching(true);
     setLaunchError(null);
     try {
+      void saveDiagramModeDefault(firebaseUser.uid, modalDiagramMode);
+
       const res = await startGuidedTutorSessionCall({
         mode: launchModal === "note" ? "upload_note" : "free_topic",
         subject: cleanSubject,
@@ -367,6 +412,7 @@ function AiTutorCommandCenterInner() {
         educationLevel: profile?.educationLevel || "Secondary",
         studentName: firebaseUser.displayName || profile?.displayName || undefined,
         language,
+        diagramMode: modalDiagramMode,
         noteText: launchModal === "note" ? modalNoteText.trim() : undefined,
         fileName: modalFileName || undefined,
         fileUrl: modalFileUrl || undefined,
@@ -512,7 +558,7 @@ function AiTutorCommandCenterInner() {
               {zeroCredits && (
                 <Link
                   href="/credits"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-brand/40 bg-brand-light px-3 py-1.5 text-xs font-bold text-brand"
                 >
                   <Zap className="h-3.5 w-3.5" /> 0 Credits · Top Up
                 </Link>
@@ -522,7 +568,7 @@ function AiTutorCommandCenterInner() {
                 <select
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="bg-transparent text-xs font-bold outline-none"
+                  className="bg-transparent text-xs font-bold focus:outline-none"
                   aria-label="Tutor Language"
                 >
                   {LANGUAGES.map((l) => (
@@ -537,7 +583,7 @@ function AiTutorCommandCenterInner() {
 
           {!firebaseUser ? (
             <div className="rounded-2xl border bg-card p-8 text-center">
-              <Sparkles className="mx-auto h-8 w-8 text-brand" />
+              <Layers className="mx-auto h-8 w-8 text-brand" />
               <h2 className="mt-2 font-heading text-lg font-extrabold">
                 Sign in to launch your personalized AI Tutor
               </h2>
@@ -554,32 +600,105 @@ function AiTutorCommandCenterInner() {
             </div>
           ) : (
             <>
-              {/* 1. SINGLE-ROW TOP DASHBOARD METRICS BAR (STUDY GOALS & STREAK) */}
+              {/* 1. UNIFIED AI TUTOR HERO WITH INTEGRATED ACADEMIC COACH REMARK */}
+              <AiFeatureHero
+                avatarSrc="/images/landing/tool-01-ai-tutor.webp"
+                avatarAlt="Akeko+ AI Tutor"
+                badge={`${studentLevelLabel} · Interactive Learning Studio`}
+                titlePrefix="Master Every Topic Step-by-Step,"
+                titleHighlight={firstName}
+                extraBadge={
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-brand/25 bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand">
+                    {studentLevelLabel} · Interactive Learning Studio
+                  </span>
+                }
+                description={
+                  <>
+                    Follow your <strong>Curriculum Syllabus</strong>, break down tough concepts in{" "}
+                    <strong>Open Tutor</strong>, analyze PDF or photo notes, or practice explaining
+                    concepts aloud in <strong>Voice Mode</strong>.
+                  </>
+                }
+                primaryAction={{
+                  label: "Start New Session",
+                  onClick: () => setModePickerOpen(true),
+                  icon: Play,
+                }}
+                highlights={[
+                  "EN, Yoruba, Igbo, Hausa & Pidgin",
+                  "Upload Notes & Diagrams",
+                  "Mastery Checkpoints & Flashcards",
+                ]}
+                footerSlot={
+                  <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-cyan-500/[0.07] via-background/80 to-brand/[0.05] p-5 sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+                      <span className="inline-flex items-center gap-2 rounded-full bg-cyan-500/15 px-3 py-1 text-xs font-extrabold tracking-wide text-cyan-700 dark:text-cyan-300">
+                        <Award className="h-3.5 w-3.5" />
+                        Academic Coach Remark
+                      </span>
+                      <button
+                        type="button"
+                        disabled={loadingCoach}
+                        onClick={() => void loadCoachReport(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 px-3 py-1.5 text-xs font-bold text-muted-foreground transition hover:border-cyan-500/40 hover:text-foreground"
+                        title="Refresh Academic Coach Report"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${loadingCoach ? "animate-spin" : ""}`}
+                        />
+                        <span className="hidden sm:inline">Refresh Remark</span>
+                      </button>
+                    </div>
+
+                    {loadingCoach && !coach ? (
+                      <div className="space-y-2.5 pt-4">
+                        <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
+                        <div className="h-12 animate-pulse rounded bg-muted" />
+                      </div>
+                    ) : (
+                      <div className="mt-4 grid gap-4 lg:grid-cols-12 lg:items-center">
+                        <div className="space-y-2 lg:col-span-7">
+                          <h2 className="font-heading text-base font-extrabold tracking-tight text-foreground sm:text-lg">
+                            {coach?.headline || `You're on the right track, ${firstName}!`}
+                          </h2>
+                          <p className="text-sm font-semibold leading-relaxed text-foreground/90">
+                            {coach?.report ||
+                              "Welcome to your Akeko+ study studio! Completing just one focused session today starts your learning streak and unlocks personalized progress coaching."}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3.5 text-sm font-bold italic leading-relaxed text-cyan-950 dark:text-cyan-100 lg:col-span-5">
+                          “
+                          {coach?.motivation ||
+                            "Every topic you master today puts you one step closer to top exam results."}
+                          ”
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+
+              {/* 2. TELEMETRY BAR (STUDY STREAK, SESSIONS, TOPICS MASTERED, GOALS) */}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {/* Metric 1: Study Streak */}
-                <div className="flex items-center gap-3.5 rounded-2xl border bg-card px-4 py-3.5">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                <div className="flex items-center gap-3.5 rounded-xl border bg-card px-4 py-3.5">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-light text-brand">
                     <Flame className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Study Streak
-                    </p>
+                    <p className="text-xs font-bold text-muted-foreground">Study Streak</p>
                     <p className="font-heading text-lg font-extrabold">
-                      {coachStats?.streakDays ?? 0} Day{(coachStats?.streakDays ?? 0) === 1 ? "" : "s"}
+                      {coachStats?.streakDays ?? 0} Day
+                      {(coachStats?.streakDays ?? 0) === 1 ? "" : "s"}
                     </p>
                   </div>
                 </div>
 
-                {/* Metric 2: Study Sessions */}
-                <div className="flex items-center gap-3.5 rounded-2xl border bg-card px-4 py-3.5">
+                <div className="flex items-center gap-3.5 rounded-xl border bg-card px-4 py-3.5">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand">
                     <History className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Study Sessions
-                    </p>
+                    <p className="text-xs font-bold text-muted-foreground">Study Sessions</p>
                     <p className="font-heading text-lg font-extrabold">
                       {coachStats?.totalSessions ?? sessions.length}{" "}
                       <span className="text-xs font-semibold text-muted-foreground">taken</span>
@@ -587,15 +706,12 @@ function AiTutorCommandCenterInner() {
                   </div>
                 </div>
 
-                {/* Metric 3: Topics Mastered */}
-                <div className="flex items-center gap-3.5 rounded-2xl border bg-card px-4 py-3.5">
+                <div className="flex items-center gap-3.5 rounded-xl border bg-card px-4 py-3.5">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
                     <Award className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Topics Mastered
-                    </p>
+                    <p className="text-xs font-bold text-muted-foreground">Topics Mastered</p>
                     <p className="font-heading text-lg font-extrabold">
                       {coachStats?.masteredTopics ?? 0}
                       {(coachStats?.totalTopics ?? 0) > 0 && (
@@ -608,17 +724,16 @@ function AiTutorCommandCenterInner() {
                   </div>
                 </div>
 
-                {/* Metric 4: Study Goals Progress */}
-                <div className="flex flex-col justify-center rounded-2xl border bg-card px-4 py-3">
+                <div className="flex flex-col justify-center rounded-xl border bg-card px-4 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
                       <Target className="h-3.5 w-3.5 text-cyan-500" /> Study Goals
                     </span>
                     <Link
                       href="/learning"
-                      className="text-[11px] font-bold text-brand hover:underline"
+                      className="text-xs font-bold text-brand hover:underline"
                     >
-                      {goals.length > 0 ? `${avgGoalPct}%` : "Set Goal →"}
+                      {goals.length > 0 ? `${avgGoalPct}%` : "Set Goal"}
                     </Link>
                   </div>
                   {primaryGoal ? (
@@ -626,7 +741,7 @@ function AiTutorCommandCenterInner() {
                       <p className="mt-1 truncate text-xs font-bold">{primaryGoal.title}</p>
                       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500"
+                          className="h-full rounded-full bg-brand"
                           style={{ width: `${Math.min(100, avgGoalPct)}%` }}
                         />
                       </div>
@@ -642,112 +757,112 @@ function AiTutorCommandCenterInner() {
                 </div>
               </div>
 
-              {/* 2. PRIMARY FOCUS HERO: START NEW SESSION CARD ON ITS OWN SINGLE ROW */}
-              <div className="mx-auto w-full max-w-4xl">
-                <div className="relative overflow-hidden rounded-2xl border border-brand/40 bg-gradient-to-br from-brand/15 via-card to-purple-500/10 p-6 shadow-md">
-                  <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:text-left">
-                    <img
-                      src="/images/ai-tutor-avatar.jpg"
-                      alt="Akeko+ AI Tutor"
-                      className="h-24 w-24 shrink-0 rounded-2xl border-2 border-brand/50 object-cover shadow-lg sm:h-28 sm:w-28"
-                    />
+              {/* 3. FOUR DIRECT STUDY MODES GRID */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-heading text-sm font-extrabold sm:text-base">
+                      Study Workbench
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      Launch a guided learning mode tailored to {studentLevelLabel}.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Teaching in {LANGUAGES.find((l) => l.code === language)?.label || "English"}
+                  </span>
+                </div>
 
-                    <div className="flex-1 space-y-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-brand/15 px-3 py-0.5 text-[11px] font-extrabold text-brand">
-                        Akeko+ AI Tutor · Ready 24/7
-                      </span>
-                      <h2 className="font-heading text-xl font-extrabold sm:text-2xl">
-                        Ready to Master Your Next Topic?
-                      </h2>
-                      <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                        Your AI Tutor is ready to help you study step-by-step and achieve your{" "}
-                        <strong>{studentLevelLabel}</strong> academic goals — learn from a
-                        structured <strong>Syllabus</strong>, explore any topic in{" "}
-                        <strong>Open Tutor</strong>, master an <strong>Uploaded Note</strong>, or
-                        speak live in <strong>Voice Mode</strong>.
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSyllabusId(null);
+                      setView("syllabus");
+                    }}
+                    className="group flex flex-col justify-between rounded-xl border bg-card p-4 text-left transition hover:border-emerald-500/60 hover:bg-card/80"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                        <Compass className="h-5 w-5" />
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-500" />
+                    </div>
+                    <div className="mt-3">
+                      <h3 className="font-heading text-sm font-extrabold">Curriculum Syllabus</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        Follow official or school roadmaps with topic mastery checkpoints.
                       </p>
                     </div>
-                  </div>
+                  </button>
 
-                  {/* Centered Primary Start Button inside Hero Card */}
-                  <div className="mt-5 flex justify-center">
-                    <button
-                      type="button"
-                      onClick={() => setModePickerOpen(true)}
-                      className="ai-gradient-bg inline-flex items-center justify-center gap-2.5 rounded-xl px-8 py-3 text-sm font-extrabold text-white shadow-lg transition hover:opacity-95"
-                    >
-                      <Play className="h-4 w-4 fill-current" /> Start New Session
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenLauncher("free")}
+                    className="group flex flex-col justify-between rounded-xl border bg-card p-4 text-left transition hover:border-brand/60 hover:bg-card/80"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand/15 text-brand">
+                        <MessageSquare className="h-5 w-5" />
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand" />
+                    </div>
+                    <div className="mt-3">
+                      <h3 className="font-heading text-sm font-extrabold">Open Tutor</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        Pick any subject and topic for a structured outline and step-by-step chat.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenLauncher("note")}
+                    className="group flex flex-col justify-between rounded-xl border bg-card p-4 text-left transition hover:border-cyan-500/60 hover:bg-card/80"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-500">
+                        <FileUp className="h-5 w-5" />
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-cyan-500" />
+                    </div>
+                    <div className="mt-3">
+                      <h3 className="font-heading text-sm font-extrabold">Note &amp; PDF Lab</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        Upload PDF, DOCX, or photos of class notes for summaries and quizzes.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenLauncher("voice")}
+                    className="group flex flex-col justify-between rounded-xl border bg-card p-4 text-left transition hover:border-violet-500/60 hover:bg-card/80"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-500/15 text-violet-500">
+                        <Mic className="h-5 w-5" />
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-violet-500" />
+                    </div>
+                    <div className="mt-3">
+                      <h3 className="font-heading text-sm font-extrabold">Voice Tutor</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        Speak live with your AI Tutor with automatic session transcripts saved.
+                      </p>
+                    </div>
+                  </button>
                 </div>
               </div>
 
-              {/* 3. LOWER 2-COLUMN SECTION: EQUAL HEIGHT LEFT (COACH + SYLLABUS) | RIGHT (SCROLLABLE RECENT SESSIONS) */}
+              {/* 4. BALANCED WORKSPACE GRID: LEFT (SYLLABUS + SUBJECTS + TARGETS) | RIGHT (RECENT SESSIONS) */}
               <div className="grid gap-5 lg:grid-cols-12 lg:items-stretch">
-                {/* LEFT COLUMN (7 cols): Academic Coach Remark + Active Syllabus Progress */}
-                <div className="space-y-5 lg:col-span-7">
-                  {/* PROMINENT ACADEMIC COACH REMARK CARD WITH COACH AVATAR */}
-                  <div className="relative overflow-hidden rounded-2xl border border-cyan-500/35 bg-gradient-to-br from-cyan-500/15 via-card to-indigo-500/10 p-5 shadow-sm">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-                      <div className="relative shrink-0">
-                        <img
-                          src="/images/academic-coach-avatar.jpg"
-                          alt="Akeko Academic Coach"
-                          className="h-20 w-20 rounded-2xl border-2 border-cyan-400/50 object-cover shadow-md"
-                        />
-                        <span className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
-                          <Sparkles className="h-3.5 w-3.5" />
-                        </span>
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-cyan-700 dark:text-cyan-300">
-                            Academic Coach Remark
-                          </span>
-                          <button
-                            type="button"
-                            disabled={loadingCoach}
-                            onClick={() => void loadCoachReport(true)}
-                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-background/60 hover:text-foreground"
-                            title="Refresh Academic Coach Report"
-                          >
-                            <RefreshCw
-                              className={`h-3.5 w-3.5 ${loadingCoach ? "animate-spin" : ""}`}
-                            />
-                          </button>
-                        </div>
-
-                        {loadingCoach && !coach ? (
-                          <div className="space-y-2 pt-1">
-                            <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
-                            <div className="h-10 animate-pulse rounded bg-muted" />
-                          </div>
-                        ) : (
-                          <>
-                            <h2 className="font-heading text-base font-extrabold sm:text-lg">
-                              {coach?.headline || `You're on the right track, ${firstName}!`}
-                            </h2>
-                            <p className="text-xs leading-relaxed text-foreground/85">
-                              {coach?.report ||
-                                `Welcome to your Akeko+ study studio! Completing just one focused session today starts your learning streak and unlocks personalized progress coaching.`}
-                            </p>
-                            <div className="rounded-xl border border-cyan-500/25 bg-background/75 px-3.5 py-2.5 text-xs font-semibold italic text-cyan-900 dark:text-cyan-200">
-                              “
-                              {coach?.motivation ||
-                                "Every topic you master today puts you one step closer to top exam results."}
-                              ”
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* STARTED CURRICULUM / SYLLABUS PROGRESS (Shown when ≥1 syllabus is active) */}
-                  {syllabuses.length > 0 && (
-                    <div className="rounded-2xl border bg-card p-5">
-                      <div className="mb-3 flex items-center justify-between">
+                {/* LEFT COLUMN (7 cols) */}
+                <div className="flex flex-col gap-5 lg:col-span-7">
+                  {/* ACTIVE SYLLABUS PROGRESS OR KICKSTART */}
+                  {syllabuses.length > 0 ? (
+                    <div className="rounded-xl border bg-card p-5">
+                      <div className="mb-3 flex items-center justify-between gap-2">
                         <div>
                           <h3 className="flex items-center gap-2 font-heading text-sm font-extrabold">
                             <BookOpen className="h-4 w-4 text-emerald-500" />
@@ -763,9 +878,9 @@ function AiTutorCommandCenterInner() {
                             setSelectedSyllabusId(null);
                             setView("syllabus");
                           }}
-                          className="text-xs font-bold text-brand hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline"
                         >
-                          Open Syllabus Page →
+                          Open Syllabus <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       </div>
 
@@ -785,12 +900,12 @@ function AiTutorCommandCenterInner() {
                                   {syl.overallMasteryPercent}%
                                 </span>
                               </div>
-                              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                              <p className="mt-0.5 truncate text-xs text-muted-foreground">
                                 Next: {getActiveTopicTitle(syl)}
                               </p>
                               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                                 <div
-                                  className="h-full rounded-full bg-gradient-to-r from-brand to-emerald-500"
+                                  className="h-full rounded-full bg-emerald-500"
                                   style={{ width: `${Math.max(4, syl.overallMasteryPercent)}%` }}
                                 />
                               </div>
@@ -810,26 +925,121 @@ function AiTutorCommandCenterInner() {
                         ))}
                       </div>
                     </div>
+                  ) : (
+                    <div className="rounded-xl border bg-card p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h3 className="flex items-center gap-2 font-heading text-sm font-extrabold">
+                            <BookOpen className="h-4 w-4 text-emerald-500" />
+                            Structured Curriculum Roadmaps
+                          </h3>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Load a WAEC, JAMB, BECE, school, or course syllabus and track topic-by-topic mastery.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSyllabusId(null);
+                            setView("syllabus");
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-600 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+                        >
+                          Browse Syllabuses <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   )}
+
+                  {/* QUICK SUBJECT LAUNCHER & ACTIVE STUDY TARGETS */}
+                  <div className="flex-1 rounded-xl border bg-card p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-heading text-sm font-extrabold">
+                          Quick Subject Launch
+                        </h3>
+                        <p className="text-xs text-muted-foreground">
+                          Click any subject to open a structured tutor session right away.
+                        </p>
+                      </div>
+                      <Link
+                        href="/learning"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline"
+                      >
+                        Study Planner <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {subjectSuggestions.slice(0, 10).map((subj) => (
+                        <button
+                          key={subj}
+                          type="button"
+                          onClick={() => {
+                            setLaunchError(null);
+                            setModalTopic("");
+                            setModalNoteText("");
+                            setModalFileName(null);
+                            setModalFileSizeLabel(null);
+                            setModalFileUrl(null);
+                            setModalSubject(subj);
+                            setModalCustomSubject(false);
+                            setLaunchModal("free");
+                          }}
+                          className="rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-brand hover:bg-brand-light hover:text-brand"
+                        >
+                          {subj}
+                        </button>
+                      ))}
+                    </div>
+
+                    {goals.length > 0 && (
+                      <div className="mt-5 space-y-2.5 border-t border-border/70 pt-4">
+                        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Active Exam &amp; Study Targets
+                        </p>
+                        {goals.slice(0, 3).map((goal) => (
+                          <Link
+                            key={goal.id}
+                            href="/learning"
+                            className="block rounded-lg border bg-background p-3 transition hover:border-brand/50"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-bold">{goal.title}</span>
+                              <span className="text-xs font-extrabold text-brand">
+                                {Math.round(goal.progress)}%
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                              <div
+                                className="h-full rounded-full bg-brand"
+                                style={{ width: `${Math.min(100, Math.round(goal.progress))}%` }}
+                              />
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* RIGHT COLUMN (5 cols — EXACT SAME HEIGHT AS LEFT COLUMN, INTERNAL SCROLL ONLY) */}
-                <div className="min-h-[320px] lg:relative lg:col-span-5">
-                  <div className="flex h-full flex-col rounded-2xl border bg-card p-5 lg:absolute lg:inset-0">
+                <div className="min-h-[340px] lg:relative lg:col-span-5">
+                  <div className="flex h-full flex-col rounded-xl border bg-card p-5 lg:absolute lg:inset-0">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <h2 className="flex items-center gap-2 font-heading text-sm font-extrabold">
                           <History className="h-4 w-4 text-brand" />
                           Recent Study Sessions ({sessions.length})
                         </h2>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           Click any session to continue right where you stopped.
                         </p>
                       </div>
                     </div>
 
                     {/* Compact Filter Pills */}
-                    <div className="mt-3 flex flex-wrap gap-1 rounded-xl border bg-background p-1 text-[11px] font-bold">
+                    <div className="mt-3 flex flex-wrap gap-1 rounded-xl border bg-background p-1 text-xs font-bold">
                       {(
                         [
                           { id: "all", label: "All" },
@@ -865,7 +1075,7 @@ function AiTutorCommandCenterInner() {
                         <div className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed bg-background p-6 text-center">
                           <History className="h-7 w-7 text-muted-foreground" />
                           <p className="mt-2 text-xs font-bold">No sessions yet</p>
-                          <p className="mt-1 max-w-xs text-[11px] text-muted-foreground">
+                          <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                             Click <strong>Start New Session</strong> above — every session
                             automatically saves here so you can pick up anytime.
                           </p>
@@ -888,16 +1098,16 @@ function AiTutorCommandCenterInner() {
                                     {sess.topic || sess.subject}
                                   </span>
                                   <span
-                                    className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold ${badge.cls}`}
+                                    className={`rounded-md px-1.5 py-0.5 text-xs font-bold ${badge.cls}`}
                                   >
                                     {badge.label}
                                   </span>
                                 </div>
-                                <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">
+                                <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
                                   {sess.subject} · {formatRelativeTime(sess.updatedAtMs)}
                                 </p>
                                 {sess.lastMessagePreview && (
-                                  <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground/80">
+                                  <p className="mt-1 line-clamp-1 text-xs text-muted-foreground/80">
                                     {sess.lastMessagePreview}
                                   </p>
                                 )}
@@ -907,7 +1117,7 @@ function AiTutorCommandCenterInner() {
                                 <button
                                   type="button"
                                   onClick={() => void handleResumeSession(sess)}
-                                  className="rounded-lg bg-brand/10 px-2.5 py-1 text-[11px] font-bold text-brand hover:bg-brand hover:text-white"
+                                  className="rounded-lg bg-brand/10 px-2.5 py-1 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                                 >
                                   Resume
                                 </button>
@@ -935,14 +1145,14 @@ function AiTutorCommandCenterInner() {
 
       {/* ==================== DIALOG 1: STUDY MODE SELECTION DIALOG ==================== */}
       {modePickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl overflow-hidden rounded-2xl border bg-card shadow-2xl">
-            <div className="flex items-center justify-between border-b px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4">
+          <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="flex items-center gap-3">
                 <img
-                  src="/images/ai-tutor-avatar.jpg"
+                  src="/images/landing/tool-01-ai-tutor.webp"
                   alt="Akeko AI Tutor"
-                  className="h-10 w-10 rounded-xl border border-brand/40 object-cover"
+                  className="h-10 w-10 rounded-xl border border-brand/30 bg-brand-light/50 object-contain p-0.5"
                 />
                 <div>
                   <h3 className="font-heading text-base font-extrabold">
@@ -956,13 +1166,14 @@ function AiTutorCommandCenterInner() {
               <button
                 type="button"
                 onClick={() => setModePickerOpen(false)}
-                className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                aria-label="Close study mode selector"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="grid gap-3 p-5 sm:grid-cols-2">
+            <div className="grid gap-3 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5">
               <button
                 type="button"
                 onClick={() => {
@@ -1053,9 +1264,9 @@ function AiTutorCommandCenterInner() {
 
       {/* ==================== DIALOG 2: MODE LAUNCHER (FREE / NOTE / VOICE) ==================== */}
       {launchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border bg-card shadow-2xl">
-            <div className="flex items-center justify-between border-b px-5 py-3.5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4">
+          <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b px-4 py-3 sm:px-5 sm:py-3.5">
               <div>
                 <h3 className="font-heading text-sm font-extrabold">
                   {launchModal === "free"
@@ -1064,7 +1275,7 @@ function AiTutorCommandCenterInner() {
                       ? "Start Upload Note Session"
                       : "Start Voice Tutor Session"}
                 </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {launchModal === "free"
                     ? `AI will first create a tailored Study Outline for ${studentLevelLabel}.`
                     : launchModal === "note"
@@ -1075,7 +1286,8 @@ function AiTutorCommandCenterInner() {
               <button
                 type="button"
                 onClick={() => setLaunchModal(null)}
-                className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                aria-label="Close session launcher"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1085,7 +1297,7 @@ function AiTutorCommandCenterInner() {
               onSubmit={
                 launchModal === "voice" ? handleLaunchVoiceSession : handleLaunchFreeOrNote
               }
-              className="space-y-4 p-5"
+              className="space-y-4 overflow-y-auto p-4 sm:p-5"
             >
               {launchError && (
                 <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
@@ -1109,7 +1321,7 @@ function AiTutorCommandCenterInner() {
                         setModalSubject("");
                       }
                     }}
-                    className="text-[11px] font-bold text-brand hover:underline"
+                    className="text-xs font-bold text-brand hover:underline"
                   >
                     {modalCustomSubject ? "Choose from my subjects" : "+ Type a new subject"}
                   </button>
@@ -1126,7 +1338,7 @@ function AiTutorCommandCenterInner() {
                         setModalSubject(e.target.value);
                       }
                     }}
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {studentSpecifiedSubjects.length > 0 && (
                       <optgroup label={`Your ${studentLevelLabel} Subjects`}>
@@ -1161,7 +1373,7 @@ function AiTutorCommandCenterInner() {
                         ? "Type your course/subject (e.g. CSC 201 Data Structures)"
                         : "Type your new subject (e.g. Data Processing, Further Maths)"
                     }
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
 
@@ -1175,7 +1387,7 @@ function AiTutorCommandCenterInner() {
                           setModalCustomSubject(false);
                           setModalSubject(s);
                         }}
-                        className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                        className={`rounded-lg border px-2 py-0.5 text-xs font-bold transition ${
                           !modalCustomSubject && modalSubject === s
                             ? "border-brand bg-brand/15 text-brand"
                             : "bg-background text-muted-foreground hover:border-brand/50 hover:text-foreground"
@@ -1200,7 +1412,7 @@ function AiTutorCommandCenterInner() {
                       ? "e.g. Week 4 Electrolysis Lecture Notes"
                       : "e.g. Projectile Motion, Electrolysis, Quadratic Equations"
                   }
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -1209,7 +1421,7 @@ function AiTutorCommandCenterInner() {
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
                       <label className="text-xs font-bold">Upload Study Document *</label>
-                      <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-600 dark:text-amber-300">
+                      <span className="rounded-md bg-brand-light px-2 py-0.5 text-xs font-extrabold text-brand">
                         Max size: 5 MB
                       </span>
                     </div>
@@ -1255,7 +1467,7 @@ function AiTutorCommandCenterInner() {
                           <p className="mt-2 text-xs font-extrabold">
                             Extracting text from {modalFileName}...
                           </p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          <p className="mt-0.5 text-xs text-muted-foreground">
                             Reading document contents so Akeko AI can summarize it cleanly
                           </p>
                         </>
@@ -1265,7 +1477,7 @@ function AiTutorCommandCenterInner() {
                           <p className="mt-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                             {modalFileName} {modalFileSizeLabel ? `(${modalFileSizeLabel})` : ""}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          <p className="mt-0.5 text-xs text-muted-foreground">
                             Extracted {modalNoteText.length.toLocaleString()} characters · Click to
                             upload a different file
                           </p>
@@ -1278,7 +1490,7 @@ function AiTutorCommandCenterInner() {
                           <span className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-1.5 text-xs font-extrabold text-white shadow-sm">
                             <FileUp className="h-3.5 w-3.5" /> Choose File to Upload
                           </span>
-                          <p className="mt-1.5 text-[11px] text-muted-foreground">
+                          <p className="mt-1.5 text-xs text-muted-foreground">
                             Supports <strong>PDF, DOCX, TXT, MD</strong> or clear note{" "}
                             <strong>Photos</strong> (Maximum <strong>5 MB</strong>)
                           </p>
@@ -1296,10 +1508,21 @@ function AiTutorCommandCenterInner() {
                       value={modalNoteText}
                       onChange={(e) => setModalNoteText(e.target.value)}
                       placeholder="Upload a file above or paste your lecture notes directly here..."
-                      className="mt-1 w-full rounded-xl border bg-background p-3 text-xs outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background p-3 text-xs focus:outline-none focus:border-brand"
                     />
                   </div>
                 </div>
+              )}
+
+              {launchModal !== "voice" && visualPricing.enabled && (
+                <DiagramModeSelector
+                  value={modalDiagramMode}
+                  onChange={setModalDiagramMode}
+                  creditCost={visualPricing.creditCost}
+                  proDailyLimit={visualPricing.proDailyLimit}
+                  userCredits={Number(profile?.ai_credits ?? 0)}
+                  isUnlimitedUser={Boolean(profile?.is_unlimited)}
+                />
               )}
 
               <div className="flex justify-end gap-2 pt-1">
@@ -1313,7 +1536,7 @@ function AiTutorCommandCenterInner() {
                 <button
                   type="submit"
                   disabled={launching || extractingFile}
-                  className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
                 >
                   {launching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {launching
@@ -1341,21 +1564,10 @@ function AiTutorCommandCenterInner() {
         }}
         uid={firebaseUser?.uid}
         sessionId={voiceSessionId}
-        subject={`${voiceSubject}${voiceTopic && voiceTopic !== voiceSubject ? ` — ${voiceTopic}` : ""}`}
+        subject={voiceSubject}
+        topic={voiceTopic || voiceSubject}
+        level={profile?.educationLevel || "SS2"}
         language={language}
-        onTranscriptExchange={(userText, aiText) => {
-          if (firebaseUser && voiceSessionId) {
-            void appendTutorMessage(firebaseUser.uid, voiceSessionId, {
-              sender: "user",
-              content: userText,
-            }).then(() =>
-              appendTutorMessage(firebaseUser.uid, voiceSessionId, {
-                sender: "assistant",
-                content: aiText,
-              })
-            );
-          }
-        }}
       />
     </div>
   );

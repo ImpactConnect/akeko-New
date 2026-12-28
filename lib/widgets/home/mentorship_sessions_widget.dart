@@ -211,7 +211,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
     Color statusColor = isHappeningNow ? Colors.green : Theme.of(context).colorScheme.primary;
     String statusText = isHappeningNow ? 'IN PROGRESS' : 'SCHEDULED';
     if (status == 'pending_approval') {
-      statusColor = Colors.orange;
+      statusColor = Color(0xFF005A9C);
       statusText = 'PENDING APPROVAL';
     }
     
@@ -252,7 +252,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
                         statusText,
                         style: TextStyle(
                           color: statusColor,
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -294,7 +294,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
                     CircleAvatar(
                       radius: 12,
                       backgroundColor: Colors.grey[300],
-                      child: Text(otherUserName.substring(0, 1).toUpperCase(), style: const TextStyle(fontSize: 10, color: Colors.black)),
+                      child: Text(otherUserName.substring(0, 1).toUpperCase(), style: const TextStyle(fontSize: 12, color: Colors.black)),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -312,7 +312,7 @@ class MentorshipSessionsWidget extends StatelessWidget {
                     
                     // Action Button (Join/Review)
                     if (status == 'pending_approval' && isMentor)
-                       _buildActionButton(context, 'Review', Colors.orange, () => _navigateToSession(context, doc, data, isMentor, otherUserName))
+                       _buildActionButton(context, 'Review', Color(0xFF005A9C), () => _navigateToSession(context, doc, data, isMentor, otherUserName))
                     else if (isHappeningNow || status == 'scheduled') // Allow joining if scheduled (approved)
                        _buildActionButton(context, 'Join Session', Colors.green, () => _navigateToSession(context, doc, data, isMentor, otherUserName))
                     else

@@ -1,12 +1,17 @@
 const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 const {
-    loadExamProviderConfig,
+    loadTutorProviderConfig,
     callLLMGeneric,
 } = require('./utils/aiHandler');
+const { verifyVoiceRequestAuth } = require('./utils/voiceEngineUtils');
 const { tryParseJsonFromText } = require('./utils/examHelpers');
+
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 function toProviderCfg(modelCfg) {
     const provider = (modelCfg.provider || 'openai').toLowerCase();
@@ -33,7 +38,22 @@ function sanitizeText(text) {
         .trim();
 }
 
-async function extractTextFromFile(fileName, base64, fileUrl) {
+const MAX_NOTE_BYTES = 5 * 1024 * 1024;
+
+function extractOwnedStoragePath(fileUrl, authUid) {
+    if (!fileUrl || typeof fileUrl !== 'string' || !fileUrl.includes('/o/')) {
+        throw new Error('Only user-uploaded Firebase Storage files are allowed.');
+    }
+    const rawPath = decodeURIComponent(fileUrl.split('/o/')[1].split('?')[0]);
+    if (!rawPath || rawPath.includes('..') || !rawPath.startsWith(`users/${authUid}/`)) {
+        const err = new Error('Permission denied: you may only summarize your own uploaded files.');
+        err.status = 403;
+        throw err;
+    }
+    return rawPath;
+}
+
+async function extractTextFromFile(fileName, base64, fileUrl, authUid) {
     let effectiveFileName = fileName || '';
 
     // If fileName doesn't have extension but fileUrl does, extract from URL
@@ -56,10 +76,17 @@ async function extractTextFromFile(fileName, base64, fileUrl) {
 
     if (base64) {
         buf = Buffer.from(base64, 'base64');
+        if (buf.length > MAX_NOTE_BYTES) {
+            throw new Error('Document exceeds the 5 MB size limit.');
+        }
     } else if (fileUrl) {
+        const filePath = extractOwnedStoragePath(fileUrl, authUid);
         const bucket = admin.storage().bucket();
-        const filePath = decodeURIComponent(fileUrl.split('/o/')[1].split('?')[0]);
         const file = bucket.file(filePath);
+        const [meta] = await file.getMetadata();
+        if (Number(meta.size || 0) > MAX_NOTE_BYTES) {
+            throw new Error('Document exceeds the 5 MB size limit.');
+        }
         const [fileBuffer] = await file.download();
         buf = fileBuffer;
     } else {
@@ -79,8 +106,14 @@ async function extractTextFromFile(fileName, base64, fileUrl) {
     }
 }
 
-exports.summarizeNote = onRequest({ cors: true, invoker: 'public', timeoutSeconds: 300 }, async (req, res) => {
+exports.summarizeNote = onRequest({
+    cors: true,
+    invoker: 'public',
+    timeoutSeconds: 300,
+    secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
+}, async (req, res) => {
     try {
+        const authInfo = await verifyVoiceRequestAuth(req, req.body?.uid);
         const { file_url, file_name, file_data } = req.body;
 
         if (!file_url && !file_data) {
@@ -92,12 +125,12 @@ exports.summarizeNote = onRequest({ cors: true, invoker: 'public', timeoutSecond
 
         console.log(`[SummarizeNote] Processing: ${file_name}`);
 
-        // Extract text from file
-        const noteText = await extractTextFromFile(file_name, file_data, file_url);
+        // Extract text from file (owner-scoped Storage download only)
+        const noteText = await extractTextFromFile(file_name, file_data, file_url, authInfo.uid);
         console.log(`[SummarizeNote] Extracted ${noteText.length} characters`);
 
-        // Load AI config (same as exam functions)
-        const modelCfg = await loadExamProviderConfig();
+        // Load Tutor AI config (aligned with Tutor Studio)
+        const modelCfg = await loadTutorProviderConfig();
         const aiCfg = toProviderCfg(modelCfg);
 
         // Try to load prompt template from Firestore

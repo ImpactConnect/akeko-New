@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/user_feedback.dart';
 import '../../services/feedback_service.dart';
 
@@ -19,53 +18,44 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
 
   final List<String> _features = [
     '',
+    'general',
     'exam_prep',
+    'tutor',
     'mentorship',
     'resume',
+    'career',
     'community',
     'smart_learning',
+    'syllabus',
+    'opportunities',
   ];
 
   String _getFeatureLabel(String feature) {
     switch (feature) {
       case '':
         return 'All Features';
+      case 'general':
+        return 'General / App';
       case 'exam_prep':
         return 'Exam Prep';
+      case 'tutor':
+        return 'AI Tutor';
       case 'mentorship':
         return 'Mentorship';
       case 'resume':
         return 'Resume Builder';
+      case 'career':
+        return 'Career Advisor';
       case 'community':
         return 'Community';
       case 'smart_learning':
         return 'Smart Learning';
+      case 'syllabus':
+        return 'Syllabus';
+      case 'opportunities':
+        return 'Opportunities';
       default:
         return feature;
-    }
-  }
-
-  Future<void> _fixPermissions() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return;
-
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'role': 'admin',
-      }, SetOptions(merge: true));
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ Permissions updated! Refreshing...')),
-        );
-        setState(() {}); // Trigger rebuild/retry
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to fix permissions: $e')),
-        );
-      }
     }
   }
 
@@ -116,7 +106,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                     const Icon(
                       Icons.lock_person,
                       size: 64,
-                      color: Colors.orange,
+                      color: Color(0xFF005A9C),
                     ),
                     const SizedBox(height: 16),
                     const Text(
@@ -127,16 +117,9 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text('You do not have permission to view feedback.'),
-                    const SizedBox(height: 24),
-                    ElevatedButton.icon(
-                      onPressed: _fixPermissions,
-                      icon: const Icon(Icons.admin_panel_settings),
-                      label: const Text('Fix Permissions (Grant Admin)'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.deepPurple,
-                        foregroundColor: Colors.white,
-                      ),
+                    const Text(
+                      'You do not have permission to view feedback. Ask a system administrator to verify your admin role.',
+                      textAlign: TextAlign.center,
                     ),
                   ],
                 ),
@@ -193,13 +176,49 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
             );
           }
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: feedbackList.length,
-            itemBuilder: (context, index) {
-              final feedback = feedbackList[index];
-              return _FeedbackCard(feedback: feedback);
-            },
+          final rated = feedbackList.where((f) => f.rating > 0).toList();
+          final avgRating = rated.isEmpty
+              ? 0.0
+              : rated.fold<int>(0, (s, f) => s + f.rating) / rated.length;
+          final bugCount = feedbackList.where((f) => f.rating == 0).length;
+
+          return Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  children: [
+                    Chip(
+                      avatar: const Icon(Icons.inbox_outlined, size: 16),
+                      label: Text('${feedbackList.length} entries'),
+                    ),
+                    Chip(
+                      avatar: const Icon(Icons.star_outline, size: 16, color: Color(0xFF005A9C)),
+                      label: Text('Avg rating: ${avgRating.toStringAsFixed(1)} / 5 (${rated.length})'),
+                    ),
+                    Chip(
+                      avatar: const Icon(Icons.bug_report_outlined, size: 16, color: Colors.orange),
+                      label: Text('$bugCount bug report(s)'),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: feedbackList.length,
+                  itemBuilder: (context, index) {
+                    final feedback = feedbackList[index];
+                    return _FeedbackCard(feedback: feedback);
+                  },
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -268,16 +287,84 @@ class _FeedbackCard extends StatelessWidget {
                   ),
                 ),
 
-                // Rating stars
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: List.generate(5, (i) {
-                    return Icon(
-                      i < feedback.rating ? Icons.star : Icons.star_border,
-                      color: Colors.amber,
-                      size: 20,
-                    );
-                  }),
+                // Rating stars or Bug Report badge
+                if (feedback.rating <= 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade100,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bug_report, size: 14, color: Colors.orange.shade900),
+                        const SizedBox(width: 4),
+                        Text(
+                          'BUG REPORT',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.orange.shade900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(5, (i) {
+                      return Icon(
+                        i < feedback.rating ? Icons.star : Icons.star_border,
+                        color: const Color(0xFF005A9C),
+                        size: 20,
+                      );
+                    }),
+                  ),
+                const SizedBox(width: 8),
+                PopupMenuButton<String>(
+                  tooltip: 'Triage feedback',
+                  onSelected: (action) async {
+                    final ref = FirebaseFirestore.instance
+                        .collection('feedback')
+                        .doc(feedback.id);
+                    try {
+                      if (action == 'delete') {
+                        await ref.delete();
+                      } else {
+                        await ref.update({
+                          'triageStatus': action,
+                          'triagedAt': FieldValue.serverTimestamp(),
+                        });
+                      }
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              action == 'delete'
+                                  ? 'Feedback deleted'
+                                  : 'Marked as ${action.toUpperCase()}',
+                            ),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+                        );
+                      }
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'triaged', child: Text('Mark Triaged')),
+                    PopupMenuItem(value: 'resolved', child: Text('Mark Resolved')),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Delete Spam', style: TextStyle(color: Colors.red)),
+                    ),
+                  ],
                 ),
               ],
             ),

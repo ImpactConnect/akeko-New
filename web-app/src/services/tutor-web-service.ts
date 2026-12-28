@@ -1,5 +1,6 @@
 "use client";
 
+import { awardMasteryXp } from "@/services/gamification-web-service";
 import {
   addDoc,
   collection,
@@ -25,6 +26,11 @@ import {
 import type { AkekoUser } from "@/types/models";
 
 export type TutorSessionMode = "free_topic" | "upload_note" | "voice" | "syllabus" | "other";
+export type TutorDiagramMode = "expand_on_view" | "auto_expand" | "off";
+
+export interface VisualPlacementMeta {
+  afterBlockIndex: number;
+}
 
 export interface StudySubTopic {
   id: string;
@@ -48,6 +54,7 @@ export interface TutorSessionMeta {
   topic: string;
   mode: TutorSessionMode;
   language?: string;
+  diagramMode?: TutorDiagramMode;
   fileName?: string;
   fileUrl?: string;
   outline?: StudyOutlineSection[];
@@ -67,8 +74,27 @@ export interface SuggestedVisualMeta {
   prompt: string;
   cached: boolean;
   cachedImageUrl?: string | null;
+  attribution?: string | null;
   creditCost: number;
   proDailyLimit?: number;
+  visualPlacement?: VisualPlacementMeta | null;
+}
+
+export interface SavedVisualImage {
+  imageUrl: string;
+  title: string;
+  conceptKey: string;
+  fromCache?: boolean;
+  creditsCharged?: number;
+  attribution?: string | null;
+}
+
+export interface InlineMasteryCheck {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  conceptTag?: string;
 }
 
 export interface TutorMessageItem {
@@ -82,6 +108,11 @@ export interface TutorMessageItem {
   sectionId?: string;
   subTopicId?: string;
   suggestedVisual?: SuggestedVisualMeta;
+  suggestedVisuals?: SuggestedVisualMeta[];
+  visualImages?: Record<string, SavedVisualImage>;
+  visualPlacement?: VisualPlacementMeta;
+  visualAttribution?: string;
+  masteryCheck?: InlineMasteryCheck;
   visualTitle?: string;
   visualFromCache?: boolean;
   visualCreditsCharged?: number;
@@ -236,10 +267,14 @@ function parseSessionDoc(id: string, data: Record<string, unknown>): TutorSessio
   return {
     id,
     subject: String(data.subject || "General Study"),
-    level: String(data.level || "Secondary / University"),
+    level: String(data.level || "High School / University"),
     topic: String(data.topic || data.subject || "Study Session"),
     mode: normalizeMode(data.mode, data.source),
     language: String(data.language || "en"),
+    diagramMode:
+      data.diagramMode === "auto_expand" || data.diagramMode === "off" || data.diagramMode === "expand_on_view"
+        ? (data.diagramMode as TutorDiagramMode)
+        : undefined,
     fileName: data.fileName ? String(data.fileName) : undefined,
     fileUrl: data.fileUrl ? String(data.fileUrl) : undefined,
     outline: normalizeOutline(data.outline),
@@ -321,18 +356,86 @@ export function subscribeSessionMessages(
       if (senderRaw === "system" && data.type === "note_content") return;
       const content = String(data.content || data.text || "").trim();
       if (!content) return;
-      const rawVis = data.suggestedVisual as Record<string, unknown> | undefined;
-      const suggestedVisual: SuggestedVisualMeta | undefined =
-        rawVis && rawVis.title && rawVis.prompt
+      const parseSuggestedVisual = (
+        raw: Record<string, unknown> | undefined
+      ): SuggestedVisualMeta | undefined => {
+        if (!raw || !raw.title || !raw.prompt) return undefined;
+        const rawVp = raw.visualPlacement as Record<string, unknown> | undefined;
+        return {
+          conceptKey: String(raw.conceptKey || ""),
+          title: String(raw.title),
+          prompt: String(raw.prompt),
+          cached: Boolean(raw.cached),
+          cachedImageUrl: raw.cachedImageUrl ? String(raw.cachedImageUrl) : null,
+          attribution: raw.attribution ? String(raw.attribution) : null,
+          creditCost: Number(raw.creditCost ?? 3),
+          proDailyLimit: raw.proDailyLimit ? Number(raw.proDailyLimit) : undefined,
+          visualPlacement:
+            rawVp && typeof rawVp.afterBlockIndex === "number"
+              ? { afterBlockIndex: Number(rawVp.afterBlockIndex) }
+              : null,
+        };
+      };
+
+      const suggestedVisual = parseSuggestedVisual(
+        data.suggestedVisual as Record<string, unknown> | undefined
+      );
+      const rawVisualList = Array.isArray(data.suggestedVisuals)
+        ? data.suggestedVisuals
+            .map((item) => parseSuggestedVisual(item as Record<string, unknown>))
+            .filter((item): item is SuggestedVisualMeta => Boolean(item))
+        : [];
+      const suggestedVisuals =
+        rawVisualList.length > 0 ? rawVisualList : suggestedVisual ? [suggestedVisual] : undefined;
+
+      const rawVisualImages =
+        data.visualImages && typeof data.visualImages === "object"
+          ? (data.visualImages as Record<string, Record<string, unknown>>)
+          : null;
+      const visualImages: Record<string, SavedVisualImage> | undefined = rawVisualImages
+        ? Object.fromEntries(
+            Object.entries(rawVisualImages)
+              .filter(([, v]) => v && typeof v === "object" && v.imageUrl)
+              .map(([k, v]) => [
+                k,
+                {
+                  imageUrl: String(v.imageUrl),
+                  title: String(v.title || ""),
+                  conceptKey: String(v.conceptKey || k),
+                  fromCache: Boolean(v.fromCache),
+                  creditsCharged:
+                    typeof v.creditsCharged === "number" ? v.creditsCharged : undefined,
+                  attribution: v.attribution ? String(v.attribution) : null,
+                },
+              ])
+          )
+        : undefined;
+
+      const rawCheck = data.masteryCheck as Record<string, unknown> | undefined;
+      const checkOptions = Array.isArray(rawCheck?.options)
+        ? rawCheck.options.map((o) => String(o || "").trim()).filter(Boolean)
+        : [];
+      const checkCorrect = Number(rawCheck?.correctIndex);
+      const masteryCheck: InlineMasteryCheck | undefined =
+        rawCheck &&
+        rawCheck.question &&
+        checkOptions.length >= 2 &&
+        Number.isInteger(checkCorrect) &&
+        checkCorrect >= 0 &&
+        checkCorrect < checkOptions.length
           ? {
-              conceptKey: String(rawVis.conceptKey || ""),
-              title: String(rawVis.title),
-              prompt: String(rawVis.prompt),
-              cached: Boolean(rawVis.cached),
-              cachedImageUrl: rawVis.cachedImageUrl ? String(rawVis.cachedImageUrl) : null,
-              creditCost: Number(rawVis.creditCost ?? 3),
-              proDailyLimit: rawVis.proDailyLimit ? Number(rawVis.proDailyLimit) : undefined,
+              question: String(rawCheck.question),
+              options: checkOptions,
+              correctIndex: checkCorrect,
+              explanation: String(rawCheck.explanation || ""),
+              conceptTag: rawCheck.conceptTag ? String(rawCheck.conceptTag) : undefined,
             }
+          : undefined;
+
+      const rawPlacement = data.visualPlacement as Record<string, unknown> | undefined;
+      const visualPlacement: VisualPlacementMeta | undefined =
+        rawPlacement && typeof rawPlacement.afterBlockIndex === "number"
+          ? { afterBlockIndex: Number(rawPlacement.afterBlockIndex) }
           : undefined;
 
       list.push({
@@ -346,6 +449,11 @@ export function subscribeSessionMessages(
         sectionId: data.sectionId ? String(data.sectionId) : undefined,
         subTopicId: data.subTopicId ? String(data.subTopicId) : undefined,
         suggestedVisual,
+        suggestedVisuals,
+        visualImages,
+        visualPlacement,
+        visualAttribution: data.visualAttribution ? String(data.visualAttribution) : undefined,
+        masteryCheck,
         visualTitle: data.visualTitle ? String(data.visualTitle) : undefined,
         visualFromCache:
           typeof data.visualFromCache === "boolean" ? data.visualFromCache : undefined,
@@ -355,6 +463,81 @@ export function subscribeSessionMessages(
     });
     onUpdate(list);
   });
+}
+
+export async function recordInlineMasteryCheckResult(
+  uid: string,
+  payload: { subject: string; topic: string; conceptTag?: string; correct: boolean }
+): Promise<void> {
+  if (!uid) return;
+  const concept = (payload.conceptTag || payload.topic || "General").trim();
+  const docId = `${payload.subject}_${concept}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 80);
+  if (!docId) return;
+  try {
+    const db = getFirebaseDb();
+    const ref = doc(db, "users", uid, "weakness_progress", docId);
+    const snap = await getDoc(ref).catch(() => null);
+    const prev = snap && snap.exists() ? snap.data() || {} : {};
+    const prevScore =
+      typeof prev.scorePercent === "number"
+        ? prev.scorePercent
+        : typeof prev.masteryPercent === "number"
+          ? prev.masteryPercent
+          : null;
+    const sessionScore = payload.correct ? 90 : 35;
+    const nextScore =
+      prevScore !== null ? Math.round(0.6 * sessionScore + 0.4 * prevScore) : sessionScore;
+    const prevSeen = Number(prev.totalQuestionsSeen || prev.attempts || 0);
+    const prevCorrect = Number(prev.totalCorrect || 0);
+    const newSeen = prevSeen + 1;
+    const newCorrect = prevCorrect + (payload.correct ? 1 : 0);
+    const isStrength = nextScore >= 75 && newSeen >= 1;
+
+    const prevHistory = Array.isArray(prev.history) ? prev.history : [];
+    const nextHistory = [
+      ...prevHistory,
+      { scorePercent: sessionScore, dateIso: new Date().toISOString(), source: "ai_tutor_inline_check" },
+    ].slice(-8);
+
+    await setDoc(
+      ref,
+      {
+        subject: payload.subject,
+        topic: concept,
+        focusLabel: concept,
+        scorePercent: nextScore,
+        ewmaAccuracy: nextScore,
+        lastSessionPercent: sessionScore,
+        lastScorePercent: sessionScore,
+        masteryPercent: nextScore,
+        totalQuestionsSeen: newSeen,
+        totalCorrect: newCorrect,
+        attempts: newSeen,
+        history: nextHistory,
+        classification: isStrength ? "strength" : "weakness",
+        status: isStrength ? "mastered" : "needs_boost",
+        gapType: isStrength ? "mastered" : "conceptual",
+        source: "ai_tutor_inline_check",
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (payload.correct) {
+      awardMasteryXp({
+        uid,
+        amount: 10,
+        source: "inline_check",
+        idempotencyKey: `inline_check_${docId}_${Math.floor(Date.now() / 15000)}`,
+      }).catch(() => undefined);
+    }
+  } catch {
+    // Non-fatal background sync
+  }
 }
 
 export async function appendTutorMessage(
@@ -418,6 +601,7 @@ export async function startGuidedTutorSessionCall(payload: {
   educationLevel?: string;
   studentName?: string;
   language?: string;
+  diagramMode?: TutorDiagramMode;
   noteText?: string;
   fileName?: string;
   fileUrl?: string;
@@ -426,10 +610,17 @@ export async function startGuidedTutorSessionCall(payload: {
   sessionId: string;
   session: TutorSessionMeta;
   openingMessage: string;
+  visualConfig?: { enabled: boolean; creditCost: number; proDailyLimit: number };
 }> {
   const fn = callCloudFunction<
     typeof payload,
-    { ok: boolean; sessionId: string; session: Record<string, unknown>; openingMessage: string }
+    {
+      ok: boolean;
+      sessionId: string;
+      session: Record<string, unknown>;
+      openingMessage: string;
+      visualConfig?: { enabled: boolean; creditCost: number; proDailyLimit: number };
+    }
   >("startGuidedTutorSession");
   const res = await fn(payload);
   return {
@@ -437,6 +628,7 @@ export async function startGuidedTutorSessionCall(payload: {
     sessionId: res.data.sessionId,
     session: parseSessionDoc(res.data.sessionId, res.data.session || {}),
     openingMessage: res.data.openingMessage,
+    visualConfig: res.data.visualConfig,
   };
 }
 
@@ -455,12 +647,24 @@ export async function runTutorSessionTurnCall(payload: {
   missedItems?: MissedExamItem[];
   studentName?: string;
   language?: string;
+  diagramMode?: TutorDiagramMode;
+  learningProfile?: {
+    learningStyle?: string;
+    studyPace?: string;
+    dailyStudyMinutes?: number;
+    preferredLanguage?: string;
+  } | null;
+  gapType?: string;
 }): Promise<{
   ok: boolean;
   reply?: string;
   outline?: StudyOutlineSection[];
   activeSectionId?: string | null;
   activeSubTopicId?: string | null;
+  diagramMode?: TutorDiagramMode;
+  suggestedVisual?: SuggestedVisualMeta;
+  suggestedVisuals?: SuggestedVisualMeta[];
+  visualPlacement?: VisualPlacementMeta;
   recap?: string;
   keyTakeaways?: string[];
   exitQuiz?: ExitQuizQuestion[];
@@ -473,6 +677,9 @@ export async function runTutorSessionTurnCall(payload: {
       outline?: StudyOutlineSection[];
       activeSectionId?: string | null;
       activeSubTopicId?: string | null;
+      diagramMode?: TutorDiagramMode;
+      suggestedVisual?: SuggestedVisualMeta;
+      visualPlacement?: VisualPlacementMeta;
       recap?: string;
       keyTakeaways?: string[];
       exitQuiz?: ExitQuizQuestion[];
@@ -483,6 +690,7 @@ export async function runTutorSessionTurnCall(payload: {
 }
 
 export async function generateTutorVisualIllustrationCall(payload: {
+  source?: "tutor" | "syllabus";
   sessionId: string;
   messageId: string;
   conceptKey: string;
@@ -497,6 +705,8 @@ export async function generateTutorVisualIllustrationCall(payload: {
   conceptKey: string;
   fromCache: boolean;
   creditsCharged: number;
+  providerUsed?: string | null;
+  attribution?: string | null;
   remainingCredits?: number | null;
   dailyRemaining?: number | null;
 }> {
@@ -509,12 +719,96 @@ export async function generateTutorVisualIllustrationCall(payload: {
       conceptKey: string;
       fromCache: boolean;
       creditsCharged: number;
+      providerUsed?: string | null;
+      attribution?: string | null;
       remainingCredits?: number | null;
       dailyRemaining?: number | null;
     }
   >("generateTutorVisualIllustration");
   const res = await fn(payload);
   return res.data;
+}
+
+const DIAGRAM_MODE_STORAGE_KEY = "akeko_tutor_diagram_mode_default";
+
+export function loadSavedDiagramModeDefault(): TutorDiagramMode | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DIAGRAM_MODE_STORAGE_KEY);
+    if (raw === "expand_on_view" || raw === "auto_expand" || raw === "off") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export async function saveDiagramModeDefault(
+  uid: string | undefined,
+  mode: TutorDiagramMode
+): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(DIAGRAM_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  }
+  if (!uid) return;
+  try {
+    const db = getFirebaseDb();
+    await setDoc(
+      doc(db, "users", uid),
+      { tutorPreferences: { diagramMode: mode, updatedAt: serverTimestamp() } },
+      { merge: true }
+    );
+  } catch {
+    // non-fatal preference persistence
+  }
+}
+
+export async function updateSessionDiagramMode(
+  uid: string,
+  sessionId: string,
+  diagramMode: TutorDiagramMode
+): Promise<void> {
+  if (!uid || !sessionId) return;
+  try {
+    const db = getFirebaseDb();
+    await updateDoc(doc(db, "users", uid, "tutor_sessions", sessionId), {
+      diagramMode,
+      last_updated: serverTimestamp(),
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function fetchVisualPricingConfig(): Promise<{
+  enabled: boolean;
+  creditCost: number;
+  proDailyLimit: number;
+}> {
+  const fallback = { enabled: true, creditCost: 3, proDailyLimit: 8 };
+  try {
+    const db = getFirebaseDb();
+    const [costsSnap, visSnap] = await Promise.all([
+      getDoc(doc(db, "app_config", "credit_costs")).catch(() => null),
+      getDoc(doc(db, "tutor_ai", "model_config", "items", "visual_engine")).catch(() => null),
+    ]);
+    const costs = costsSnap?.exists() ? (costsSnap.data() as Record<string, unknown>) : {};
+    const vis = visSnap?.exists() ? (visSnap.data() as Record<string, unknown>) : {};
+    const rawCost = Number(
+      vis.creditCost ?? vis.credit_cost ?? costs.tutor_visual_illustration ?? 3
+    );
+    const rawLimit = Number(vis.proDailyLimit ?? vis.pro_daily_limit ?? 8);
+    return {
+      enabled: vis.enabled !== false,
+      creditCost: Number.isFinite(rawCost) && rawCost >= 0 ? Math.round(rawCost) : 3,
+      proDailyLimit: Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.round(rawLimit) : 8,
+    };
+  } catch {
+    return fallback;
+  }
 }
 
 export async function fetchTodayVisualUsage(uid: string): Promise<number> {
@@ -723,7 +1017,7 @@ export async function extractStudyDocumentTextCall(payload: {
   const fn = callCloudFunction<
     typeof payload,
     { ok: boolean; extractedText: string; charCount: number; truncated?: boolean }
-  >("extractStudyDocumentText");
+  >("extractStudyDocumentText", { timeout: 120000 });
   const res = await fn(payload);
   return res.data;
 }
@@ -752,7 +1046,7 @@ export async function uploadAndExtractStudyDocument(params: {
     return {
       fileUrl: "",
       storagePath: "",
-      extractedText: txt.slice(0, 14000),
+      extractedText: txt.slice(0, 80000),
       charCount: txt.length,
     };
   }

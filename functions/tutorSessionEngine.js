@@ -17,15 +17,48 @@
  */
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const fetch = require('node-fetch');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 const {
-  loadTutorProviderConfig,
   callLLMGeneric,
 } = require('./utils/aiHandler');
+const {
+  loadDomainAiConfig,
+  getDomainPrompt,
+  resolveLlmApiKey,
+} = require('./utils/unifiedAiRouter');
 const { sendLowCreditWarning, LOW_CREDIT_WARNING } = require('./utils/creditNotifications');
+const {
+  buildLevelSystemPrompt,
+  extractMasteryCheckMarker,
+} = require('./utils/tutorLevelPrompts');
+const {
+  clearVisualConfigCache,
+  normalizeDiagramMode,
+  slugifyConceptKey,
+  extractSuggestedVisual,
+  stripHistoricalRawDiagrams,
+  enforceVisualModelOutput,
+  loadVisualAiConfig,
+  buildVisualPromptDirective,
+  generateEducationalImageBuffer,
+  enrichSuggestedVisualWithCache,
+  enrichSuggestedVisualsWithCache,
+} = require('./utils/visualModelRouter');
+const {
+  OPTION_LETTERS,
+  matchAnswerToOptionLetter,
+  assembleVerifiedMcq,
+  verifyMcqBatchBlindly,
+} = require('./utils/mcqIntegrity');
+
+clearVisualConfigCache();
+
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -62,15 +95,20 @@ function cleanAndParseJson(rawText) {
 }
 
 async function resolveProvider() {
-  const tutorCfg = await loadTutorProviderConfig();
+  const tutorCfg = await loadDomainAiConfig('tutor');
+  const addonPrompt = await getDomainPrompt('tutor', 'guided_turn_system_addon');
   return {
-    providerId: (tutorCfg.providerId || tutorCfg.provider || 'openai').toLowerCase(),
+    providerId: tutorCfg.providerId,
     apiKey: tutorCfg.apiKey,
     apiBase: tutorCfg.apiBase,
-    model: tutorCfg.model || 'gpt-4o-mini',
-    temperature: 0.5,
-    maxTokens: 2800,
+    model: tutorCfg.model || 'gemini-2.5-flash',
+    temperature: tutorCfg.temperature ?? 0.5,
+    maxTokens: tutorCfg.maxTokens ?? 2800,
     extraHeaders: tutorCfg.extraHeaders,
+    enableGuidedOutline: tutorCfg.enableGuidedOutline,
+    enableNoteUpload: tutorCfg.enableNoteUpload,
+    enableProgressCoach: tutorCfg.enableProgressCoach,
+    addonPrompt,
   };
 }
 
@@ -197,7 +235,7 @@ function mergeSubTopicsIntoSection(section, extracted) {
 // ---------------------------------------------------------------------------
 // 1. generateTutorProgressCoach
 // ---------------------------------------------------------------------------
-exports.generateTutorProgressCoach = onCall({ timeoutSeconds: 60, memory: '256MiB' }, async (request) => {
+exports.generateTutorProgressCoach = onCall({ timeoutSeconds: 60, memory: '256MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] }, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Please sign in to view your AI Progress Coach.');
   }
@@ -342,6 +380,22 @@ exports.generateTutorProgressCoach = onCall({ timeoutSeconds: 60, memory: '256Mi
 
   try {
     const providerCfg = await resolveProvider();
+    if (providerCfg.enableProgressCoach === false) {
+      return {
+        ok: true,
+        coach,
+        stats: {
+          streakDays,
+          totalSessions,
+          masteredTopics,
+          totalTopics,
+          activeGoalsCount,
+          avgGoalProgress,
+          avgExamPercent,
+          examCount,
+        },
+      };
+    }
     const prompt = `You are Akeko+ AI Study Coach giving a warm, specific, motivating progress report to a student.
 Student First Name: ${firstName}
 Academic Level: ${levelDetail}
@@ -408,7 +462,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
 // ---------------------------------------------------------------------------
 // 2. startGuidedTutorSession (Open Tutor Outline-First & Upload Note Summary+Outline)
 // ---------------------------------------------------------------------------
-exports.startGuidedTutorSession = onCall({ timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
+exports.startGuidedTutorSession = onCall({ timeoutSeconds: 120, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] }, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Please sign in to start a tutor session.');
   }
@@ -481,6 +535,18 @@ exports.startGuidedTutorSession = onCall({ timeoutSeconds: 120, memory: '512MiB'
   const studentGoalContext = goalParts.join(' | ');
 
   const providerCfg = await resolveProvider();
+  if (mode === 'upload_note' && providerCfg.enableNoteUpload === false) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Study Note Upload tutoring is currently paused by the administrator.'
+    );
+  }
+  if (mode !== 'upload_note' && providerCfg.enableGuidedOutline === false) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Guided Outline tutoring sessions are currently paused by the administrator.'
+    );
+  }
 
   const prompt =
     mode === 'upload_note'
@@ -584,6 +650,12 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
   ).trim();
 
   const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc();
+  const diagramMode = normalizeDiagramMode(data.diagramMode || 'auto_expand');
+  const visCfg = await loadVisualAiConfig().catch(() => ({
+    enabled: true,
+    creditCost: 3,
+    proDailyLimit: 8,
+  }));
   const sessionPayload = {
     sessionId: sessionRef.id,
     mode,
@@ -593,6 +665,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
     educationLevel,
     studentFirstName: firstName,
     language: langCode,
+    diagramMode,
     outline,
     activeSectionId: null,
     ...(noteSummary ? { noteSummary } : {}),
@@ -628,12 +701,18 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
       topic: resolvedTopic,
       level: computedLevel,
       language: langCode,
+      diagramMode,
       outline,
       activeSectionId: null,
       noteSummary,
       fileName,
       fileUrl,
       wrappedUp: false,
+    },
+    visualConfig: {
+      enabled: visCfg.enabled !== false,
+      creditCost: Number(visCfg.creditCost ?? 3),
+      proDailyLimit: Number(visCfg.proDailyLimit ?? 8),
     },
     openingMessage,
   };
@@ -642,7 +721,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
 // ---------------------------------------------------------------------------
 // 3. runTutorSessionTurn (Chain of Conversation + Section Jump + Wrap-Up Exit Ticket)
 // ---------------------------------------------------------------------------
-exports.runTutorSessionTurn = onCall({ timeoutSeconds: 90, memory: '512MiB' }, async (request) => {
+exports.runTutorSessionTurn = onCall({ timeoutSeconds: 90, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] }, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Please sign in to continue your study session.');
   }
@@ -680,22 +759,30 @@ exports.runTutorSessionTurn = onCall({ timeoutSeconds: 90, memory: '512MiB' }, a
   let studentFirstName = resolveFriendlyFirstName({
     studentName: data.studentName || sess.studentFirstName || request.auth.token?.name,
   });
-  if (studentFirstName === 'Scholar') {
+  let learningProfile =
+    data.learningProfile && typeof data.learningProfile === 'object' ? data.learningProfile : null;
+  if (studentFirstName === 'Scholar' || !learningProfile) {
     try {
       const userSnap = await db.collection('users').doc(uid).get();
       if (userSnap.exists) {
         const u = userSnap.data() || {};
-        studentFirstName = resolveFriendlyFirstName({
-          studentName: data.studentName || request.auth.token?.name,
-          displayName: u.displayName,
-          fullName: u.fullName,
-          full_name: u.full_name,
-          name: u.name,
-          firstName: u.firstName,
-        });
+        if (!learningProfile && u.learningProfile && typeof u.learningProfile === 'object') {
+          learningProfile = u.learningProfile;
+        }
+        if (studentFirstName === 'Scholar') {
+          studentFirstName = resolveFriendlyFirstName({
+            studentName: data.studentName || request.auth.token?.name,
+            displayName: u.displayName,
+            fullName: u.fullName,
+            full_name: u.full_name,
+            name: u.name,
+            firstName: u.firstName,
+          });
+        }
       }
     } catch (_) {}
   }
+  const gapType = String(data.gapType || sess.gapType || '').trim();
 
   // Fetch latest 12 exact turns from Firestore for rock-solid chain of conversation
   const msgSnap = await sessionRef
@@ -733,50 +820,32 @@ exports.runTutorSessionTurn = onCall({ timeoutSeconds: 90, memory: '512MiB' }, a
           .join('\n')
       : 'No fixed outline.';
 
-  const systemPrompt = `You are Akeko AI, a warm, expert tutor continuing an ongoing, stateful study session with ${studentFirstName}.
-Student First Name: ${studentFirstName} (Address them warmly as "${studentFirstName}" — NEVER call them "Scholar" when their real name is known.)
-Subject / Course: ${subject}
-Topic: ${topic}
-Student Academic Level: ${level}
-Session Mode: ${mode === 'free_topic' ? 'Open Tutor' : mode}
-Preferred Language: ${languageInstruction}
+  const [providerCfg, visCfg] = await Promise.all([
+    resolveProvider(),
+    loadVisualAiConfig(),
+  ]);
 
-STUDY OUTLINE (WITH TRACKED SUB-TOPICS):
-${outlineBlock}
+  const diagramMode = normalizeDiagramMode(data.diagramMode || sess.diagramMode || 'auto_expand');
 
-${noteSummary ? `UPLOADED NOTE SUMMARY:\n${noteSummary}\n` : ''}
-${noteText ? `UPLOADED NOTE REFERENCE EXCERPT:\n${noteText.slice(0, 5000)}\n` : ''}
-${rollingSummary ? `EARLIER CONVERSATION MEMORY:\n${rollingSummary}\n` : ''}
+  const sanitizedRecentTurns = recentTurns.map((t) => ({
+    ...t,
+    content: t.role === 'assistant' ? stripHistoricalRawDiagrams(t.content, visCfg) : t.content,
+  }));
 
-CHAIN-OF-CONVERSATION & TEACHING RULES:
-1. Always remember, reference, and build upon what ${studentFirstName} said in previous turns. Never restart from scratch or ignore prior context.
-2. Match explanations strictly to ${level}.
-3. Use clean Markdown and KaTeX LaTeX ($...$ / $$...$$) for formulas and calculations.
-4. VISUAL DIAGRAMS & CHARTS (USE WHEN HELPFUL):
-   - When a visual illustration genuinely makes the concept clearer (e.g., Bohr atom shells, force/vector diagram, geometry triangle/circle, electrical circuit, biology cell/structure, supply/demand curve, process flowchart), include ONE crisp, self-contained inline SVG inside a fenced \`\`\`diagram code block:
-     * Must start with <svg viewBox="0 0 420 240" xmlns="http://www.w3.org/2000/svg"> and end with </svg>.
-     * Use transparent background (no opaque white rect covering the canvas) and high-contrast, dark/light-friendly vibrant colors (#38bdf8, #a855f7, #34d399, #fbbf24, #f472b6, #94a3b8) with clean readable <text> labels (font-size="11" or "12", fill="currentColor").
-     * Keep SVG clean, accurate, well-spaced with zero overlapping labels.
-   - When comparing numbers, trends, or data points (e.g., ionization energy across a period, velocity vs time, economic demand quantities), include a fenced \`\`\`chart JSON block:
-     {"type":"bar","title":"Chart Title","xLabel":"X Axis","yLabel":"Y Axis","data":[{"label":"Item 1","value":12},{"label":"Item 2","value":24}]}
-     ("type" can be "bar" or "line").
-   - Only include a diagram or chart when it truly helps understanding — do NOT force visuals into purely conversational or simple replies.
-5. TIER 2 RICH TEXTBOOK ILLUSTRATION SUGGESTION (USE SELECTIVELY):
-   - ONLY when the current explanation involves a complex visual subject that simple inline SVG cannot depict accurately (e.g., detailed human anatomy like the heart/nephron/brain, lab apparatus like titration/fractional distillation, biological cell/organelle specimens, geological/volcanic cross-sections, or historical/geographical maps), append ONE hidden marker on the VERY LAST LINE of your reply:
-     <!--AKEKO_VISUAL:{"conceptKey":"short_snake_case_concept","title":"Short Labeled Diagram Title","prompt":"Clean educational textbook illustration of ... with crisp clear labels on a bright clean background"}-->
-   - NEVER include this marker for pure algebra, arithmetic, grammar, essays, or simple diagrams you already drew with \`\`\`diagram or \`\`\`chart.
-6. TRACKED SUB-TOPICS & DEEP-DIVE RUBRIC:
-   - Whenever you introduce a parent Outline Section that contains 2–5 distinct sub-concepts (e.g., Discrete, Continuous, Nominal, Ordinal Data), give a crisp Big-Picture Overview (never an unreadable wall of text) AND append ONE hidden marker at the end so the student can track and deep-dive every single sub-concept without missing anything:
-     <!--AKEKO_SUBTOPICS:[{"title":"Sub-Concept 1","summary":"Short 5-10 word summary"},{"title":"Sub-Concept 2","summary":"Short 5-10 word summary"}]-->
-   - Whenever teaching a specific sub-concept in depth, ALWAYS apply the 4-Part Mastery Rubric:
-     (1) Clear ${level} Definition,
-     (2) Key Characteristics, Rules & a distinct **Common Exam Traps:** subsection clearly titled \`**Common Exam Traps:**\`,
-     (3) 2 Concrete Examples + 1 Contrast Example showing how it differs from related sub-concepts,
-     (4) 1 Quick Comprehension Check question.
-7. END-OF-RESPONSE CLOSING NOTE (REQUIRED ON EVERY STUDY REPLY):
-   - End every teaching explanation with a distinct closing note headed \`**Closing Note:**\` inviting ${studentFirstName} to ask questions, request clarifications, more worked examples, or a real-life analogy, OR select the next uncovered concept / outline section to move on.`;
-
-  const providerCfg = await resolveProvider();
+  const systemPrompt = buildLevelSystemPrompt({
+    studentFirstName,
+    level,
+    subject,
+    topic,
+    languageInstruction,
+    outlineBlock,
+    noteSummary,
+    noteText,
+    rollingSummary,
+    learningProfile,
+    gapType,
+    visualDirective: buildVisualPromptDirective(visCfg, { diagramMode }),
+  });
 
   // ---- ACTION A: WRAP-UP RECAP + 3-QUESTION EXIT TICKET ----
   if (action === 'wrap_up') {
@@ -789,6 +858,7 @@ CHAIN-OF-CONVERSATION & TEACHING RULES:
       {
         role: 'user',
         content: `Based on our study session on "${topic}" (${subject}, ${level}), generate a concise session recap and a 3-question exit ticket quiz to cement what we covered.
+For every quiz question, SOLVE IT FIRST in "solutionSteps", then provide "correctOptionText" (the single exact right answer) and "distractors" (3 distinct wrong options). Never wrap plain currency amounts like $200 in $...$ LaTeX delimiters (prefer ₦ for Nigerian money problems).
 Return EXCLUSIVELY valid JSON (no markdown fences):
 {
   "recap": "Warm 2-3 sentence summary of what the student accomplished in this session.",
@@ -796,9 +866,10 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
   "exitQuiz": [
     {
       "id": "eq_1",
-      "question": "Clear question grounded in this session (LaTeX $...$ ok)",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctIndex": 0,
+      "question": "Clear question grounded in this session (LaTeX $...$ for formulas only)",
+      "solutionSteps": "Worked derivation proving the exact answer",
+      "correctOptionText": "Exact right answer text",
+      "distractors": ["Wrong option 1", "Wrong option 2", "Wrong option 3"],
       "explanation": "Brief explanation"
     }
   ]
@@ -807,7 +878,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
     ];
 
     const raw = await callLLMGeneric(
-      { ...providerCfg, temperature: 0.4, maxTokens: 1800 },
+      { ...providerCfg, temperature: 0.35, maxTokens: 2000 },
       wrapMessages
     );
     const parsed = cleanAndParseJson(raw);
@@ -815,16 +886,29 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
     const keyTakeaways = Array.isArray(parsed.keyTakeaways)
       ? parsed.keyTakeaways.map((t) => String(t).trim()).filter(Boolean)
       : [];
-    const exitQuiz = (Array.isArray(parsed.exitQuiz) ? parsed.exitQuiz : [])
-      .filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 4)
+    const assembledExit = (Array.isArray(parsed.exitQuiz) ? parsed.exitQuiz : [])
       .slice(0, 3)
-      .map((q, i) => ({
-        id: String(q.id || `eq_${i + 1}`),
-        question: String(q.question).trim(),
-        options: q.options.slice(0, 4).map((o) => String(o).trim()),
-        correctIndex: typeof q.correctIndex === 'number' ? q.correctIndex : 0,
-        explanation: String(q.explanation || '').trim(),
-      }));
+      .map((q, i) => {
+        const mcq = assembleVerifiedMcq(q, { maxOptions: 4, shuffle: true });
+        if (!mcq) return null;
+        return {
+          id: String(q.id || `eq_${i + 1}`),
+          question: mcq.question,
+          options: mcq.options,
+          correctIndex: mcq.correctIndex,
+          explanation: mcq.explanation,
+        };
+      })
+      .filter(Boolean);
+
+    const { questions: verifiedExit } = await verifyMcqBatchBlindly({
+      questions: assembledExit,
+      providerCfg,
+      subject,
+      examLabel: 'Exit Ticket',
+      callLLMGeneric,
+    });
+    const exitQuiz = verifiedExit.filter((q) => typeof q.correctIndex === 'number' && q.correctIndex >= 0);
 
     const recapMarkdown = `### Session Recap: ${topic}\n\n${recap}${
       keyTakeaways.length > 0
@@ -885,7 +969,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
         return hasPendingSubs ? s : { ...s, completed: true };
       });
       visibleUserMessage = `Let's move to Section ${idx + 1}: "${outline[idx].title}".`;
-      llmDirectiveNote = `ACTION DIRECTIVE: Present a crisp, engaging Big-Picture Overview of Section ${idx + 1} ("${outline[idx].title}"). Explain how its key sub-concepts fit together without creating a long wall of text, AND append the hidden <!--AKEKO_SUBTOPICS:[...]--> marker listing the 2–5 core sub-concepts of this section so ${studentFirstName} can explore each one in depth without missing anything.`;
+      llmDirectiveNote = `ACTION DIRECTIVE: Present an authoritative, structured Big-Picture Overview of Section ${idx + 1} ("${outline[idx].title}") calibrated to ${level}. Use clean Markdown headings (###), include a concise roadmap Markdown table showing how the sub-concepts connect, give a 1-sentence **Closing Note:** asking if ${studentFirstName} has any question before diving in, AND append the hidden <!--AKEKO_SUBTOPICS:[...]--> marker listing the 2–5 core sub-concepts of this section.`;
     }
   } else if (action === 'study_subtopic' && sectionId && subTopicId) {
     const secIdx = outline.findIndex((s) => s.id === sectionId);
@@ -915,7 +999,14 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
         );
 
         visibleUserMessage = `Deep dive into ${secIdx + 1}${letter}. ${targetSub.title}`;
-        llmDirectiveNote = `ACTION DIRECTIVE: Give ${studentFirstName} a thorough, memorable deep-dive lesson on sub-concept "${targetSub.title}" (part of Section ${secIdx + 1}: "${sec.title}"). Follow the 4-Part Mastery Rubric strictly: (1) Clear ${level} Definition, (2) Key Characteristics, Rules & Exam Traps, (3) 2 Concrete Examples + 1 Contrast Example comparing it to sibling concepts (${siblingNames || 'related concepts'}), and (4) 1 Quick Comprehension Check question. Do NOT emit <!--AKEKO_SUBTOPICS--> on this sub-topic deep dive.`;
+        llmDirectiveNote = `ACTION DIRECTIVE: Deliver a FULL, comprehensive, deeply educational ${level}-calibrated lesson on "${targetSub.title}" (part of Section ${secIdx + 1}: "${sec.title}"). Do NOT write a short superficial summary! Structure with clean Markdown headings (### / ####):
+1. Clear, rigorous ${level} Definition & Formal Formulation (with KaTeX $...$ / $$...$$ equations wherever mathematical/scientific notation applies).
+2. Deep Mechanism / How It Works + Contrast against sibling concepts (${siblingNames || 'related concepts'}).
+3. Concrete Structured Artifacts (include AT LEAST ONE Markdown table, worked step-by-step calculation or code/pseudocode block, and a \`\`\`chart JSON block for numeric data or ONE <!--AKEKO_VISUAL:{...}--> diagram marker whenever a spatial/scientific diagram clarifies the concept).
+4. Real-World / Industry Applications & Edge Cases / Failure Modes (calibrated to ${level}).
+5. A distinct **Common Exam Traps:** subsection.
+6. End with a natural 1-sentence **Closing Note:** asking ${studentFirstName} if they have any question about "${targetSub.title}" or anything outside it before moving on.
+7. Emit ONE hidden <!--AKEKO_CHECK:{...}--> interactive mastery check marker at the very end (do NOT write a plain-text comprehension check paragraph). Do NOT emit <!--AKEKO_SUBTOPICS--> on this sub-topic deep dive.`;
       }
     }
   } else if (action === 'summarize_remaining' && sectionId) {
@@ -1018,14 +1109,19 @@ RULES FOR THIS REMEDIATION REPLY:
     ? `${visibleUserMessage}\n\n[${llmDirectiveNote}]`
     : visibleUserMessage;
 
+  const effectiveSystemPrompt =
+    providerCfg.addonPrompt && String(providerCfg.addonPrompt).trim()
+      ? `${systemPrompt}\n\nADMIN TUTOR DIRECTIVE:\n${String(providerCfg.addonPrompt).trim()}`
+      : systemPrompt;
+
   const llmMessages = [
-    { role: 'system', content: systemPrompt },
-    ...recentTurns,
+    { role: 'system', content: effectiveSystemPrompt },
+    ...sanitizedRecentTurns,
     { role: 'user', content: llmUserContent },
   ];
 
   const rawReply = String(
-    (await callLLMGeneric({ ...providerCfg, temperature: 0.55, maxTokens: 2400 }, llmMessages)) || ''
+    (await callLLMGeneric({ ...providerCfg, temperature: 0.5, maxTokens: 3600 }, llmMessages)) || ''
   ).trim();
 
   // 1) Extract optional Tracked Sub-Topics marker and merge into active section
@@ -1039,34 +1135,64 @@ RULES FOR THIS REMEDIATION REPLY:
     }
   }
 
-  // 2) Extract optional Tier 2 textbook illustration suggestion & check shared visual_library cache
-  const { cleanReply: reply, suggestedVisual: parsedVisual } = extractSuggestedVisual(
-    afterSubsText,
-    subject
-  );
-  let suggestedVisual = null;
-  if (parsedVisual) {
+  // 2) Extract optional Interactive Mastery Check marker
+  const { cleanText: afterCheckText, masteryCheck } = extractMasteryCheckMarker(afterSubsText);
+
+  // 3) Enforce Visual Model rules: strip any disobedient stick-figure SVGs or
+  //    hallucinated Markdown images, extract/synthesize suggestedVisual, & check cache
+  let activeSubTopicTitle = '';
+  if (activeSectionId && activeSubTopicId) {
+    const activeSec = outline.find((s) => s.id === activeSectionId);
+    const activeSub = Array.isArray(activeSec?.subTopics)
+      ? activeSec.subTopics.find((st) => st.id === activeSubTopicId)
+      : null;
+    activeSubTopicTitle = String(activeSub?.title || activeSec?.title || '');
+  } else if (activeSectionId) {
+    const activeSec = outline.find((s) => s.id === activeSectionId);
+    activeSubTopicTitle = String(activeSec?.title || '');
+  }
+
+  const {
+    cleanReply: reply,
+    suggestedVisuals: parsedVisuals,
+  } = enforceVisualModelOutput(afterCheckText, {
+    visCfg,
+    subject,
+    topic,
+    subTopicTitle: activeSubTopicTitle,
+    userMessage: visibleUserMessage,
+    diagramMode,
+    action,
+  });
+  let suggestedVisuals = [];
+  if (parsedVisuals.length > 0) {
     try {
-      const visCfg = await loadVisualIllustrationConfig();
-      if (visCfg.enabled) {
-        const cacheSnap = await db.collection('visual_library').doc(parsedVisual.conceptKey).get();
-        const cachedData = cacheSnap.exists ? cacheSnap.data() || {} : null;
-        const cachedImageUrl = cachedData && cachedData.imageUrl ? String(cachedData.imageUrl) : null;
-        suggestedVisual = {
-          conceptKey: parsedVisual.conceptKey,
-          title: parsedVisual.title,
-          prompt: parsedVisual.prompt,
-          cached: Boolean(cachedImageUrl),
-          cachedImageUrl,
-          creditCost: cachedImageUrl ? 0 : visCfg.creditCost,
-          proDailyLimit: visCfg.proDailyLimit,
-        };
-      }
+      suggestedVisuals = await enrichSuggestedVisualsWithCache(parsedVisuals, visCfg);
     } catch (visErr) {
       console.warn('[TutorSession] Visual cache lookup skipped:', visErr.message);
     }
   }
+  const suggestedVisual = suggestedVisuals[0] || null;
+  const visualPlacement = suggestedVisual?.visualPlacement || null;
 
+  // Pre-populate visualImages map for any already-cached library diagrams (0 credits, instant!)
+  const preCachedVisualImages = {};
+  if (diagramMode === 'auto_expand') {
+    for (const v of suggestedVisuals) {
+      if (v.cachedImageUrl) {
+        preCachedVisualImages[v.conceptKey] = {
+          imageUrl: v.cachedImageUrl,
+          title: v.title,
+          conceptKey: v.conceptKey,
+          fromCache: true,
+          creditsCharged: 0,
+          ...(v.attribution ? { attribution: v.attribution } : {}),
+        };
+      }
+    }
+  }
+  const autoCachedUrl =
+    diagramMode === 'auto_expand' ? suggestedVisual?.cachedImageUrl || null : null;
   await sessionRef.collection('messages').add({
     sender: 'assistant',
     role: 'assistant',
@@ -1076,6 +1202,19 @@ RULES FOR THIS REMEDIATION REPLY:
     ...(activeSectionId ? { sectionId: activeSectionId } : {}),
     ...(activeSubTopicId ? { subTopicId: activeSubTopicId } : {}),
     ...(suggestedVisual ? { suggestedVisual } : {}),
+    ...(suggestedVisuals.length > 0 ? { suggestedVisuals } : {}),
+    ...(visualPlacement ? { visualPlacement } : {}),
+    ...(Object.keys(preCachedVisualImages).length > 0 ? { visualImages: preCachedVisualImages } : {}),
+    ...(autoCachedUrl
+      ? {
+          image_url: autoCachedUrl,
+          visualTitle: suggestedVisual.title,
+          visualFromCache: true,
+          visualCreditsCharged: 0,
+          visualConceptKey: suggestedVisual.conceptKey,
+        }
+      : {}),
+    ...(masteryCheck ? { masteryCheck } : {}),
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
 
@@ -1106,6 +1245,7 @@ RULES FOR THIS REMEDIATION REPLY:
     activeSubTopicId,
     studentFirstName,
     language: langCode,
+    diagramMode,
     turnCount: nextTurnCount,
     rollingSummary: updatedRollingSummary,
     lastMessagePreview: reply.replace(/[#*`$]/g, '').slice(0, 120),
@@ -1120,251 +1260,27 @@ RULES FOR THIS REMEDIATION REPLY:
     activeSectionId,
     activeSubTopicId,
     studentFirstName,
+    diagramMode,
     ...(suggestedVisual ? { suggestedVisual } : {}),
+    ...(suggestedVisuals.length > 0 ? { suggestedVisuals } : {}),
+    ...(visualPlacement ? { visualPlacement } : {}),
+    ...(masteryCheck ? { masteryCheck } : {}),
   };
 });
 
 // ---------------------------------------------------------------------------
-// Tier 2 Visual Illustration Helpers & Shared `visual_library` Cache Engine
-// ---------------------------------------------------------------------------
-function slugifyConceptKey(subject, rawKey) {
-  const cleanSubj = String(subject || 'general')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 24);
-  const cleanKey = String(rawKey || 'illustration')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 52);
-  if (!cleanKey) return `${cleanSubj || 'general'}_diagram`;
-  if (cleanSubj && !cleanKey.startsWith(`${cleanSubj}_`)) {
-    return `${cleanSubj}_${cleanKey}`.slice(0, 80);
-  }
-  return cleanKey.slice(0, 80);
-}
-
-function extractSuggestedVisual(rawReply, subject) {
-  if (!rawReply) return { cleanReply: '', suggestedVisual: null };
-  const markerRegex = /<!--\s*AKEKO_VISUAL\s*:\s*(\{[\s\S]*?\})\s*-->/i;
-  const match = rawReply.match(markerRegex);
-  if (!match) {
-    return { cleanReply: rawReply, suggestedVisual: null };
-  }
-
-  const cleanReply = rawReply.replace(markerRegex, '').trim();
-  try {
-    const obj = JSON.parse(match[1]);
-    const title = String(obj.title || '').trim();
-    const prompt = String(obj.prompt || '').trim();
-    const rawKey = String(obj.conceptKey || title).trim();
-    if (!title || !prompt) {
-      return { cleanReply, suggestedVisual: null };
-    }
-    return {
-      cleanReply,
-      suggestedVisual: {
-        conceptKey: slugifyConceptKey(subject, rawKey),
-        title: title.slice(0, 90),
-        prompt: prompt.slice(0, 900),
-      },
-    };
-  } catch (_) {
-    return { cleanReply, suggestedVisual: null };
-  }
-}
-
-async function loadVisualIllustrationConfig() {
-  const [sylCfgSnap, costsSnap] = await Promise.all([
-    db.doc('syllabus_ai/config').get().catch(() => null),
-    db.doc('app_config/credit_costs').get().catch(() => null),
-  ]);
-  const sylData = sylCfgSnap && sylCfgSnap.exists ? sylCfgSnap.data() || {} : {};
-  const general = sylData.general && typeof sylData.general === 'object' ? sylData.general : sylData;
-  const costs = costsSnap && costsSnap.exists ? costsSnap.data() || {} : {};
-
-  const enabled = general.tier2_visuals_enabled !== false;
-  const rawCost = Number(
-    general.visual_illustration_credit_cost ?? costs.tutor_visual_illustration ?? 3
-  );
-  const creditCost = Number.isFinite(rawCost) && rawCost >= 1 ? Math.round(rawCost) : 3;
-  const rawProLimit = Number(general.visual_pro_daily_limit ?? 8);
-  const proDailyLimit =
-    Number.isFinite(rawProLimit) && rawProLimit >= 1 ? Math.round(rawProLimit) : 8;
-  const provider = String(general.visual_provider || 'auto').toLowerCase();
-
-  return { enabled, creditCost, proDailyLimit, provider };
-}
-
-async function resolveVisualProviderKeys() {
-  let openaiKey = process.env.OPENAI_API_KEY || '';
-  let googleKey =
-    process.env.GOOGLE_GENAI_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    '';
-
-  const [oSnap, gSnap, sSnap] = await Promise.all([
-    db.doc('tutor_ai/ai_providers/items/openai').get().catch(() => null),
-    db.doc('tutor_ai/ai_providers/items/google').get().catch(() => null),
-    db.doc('syllabus_ai/config').get().catch(() => null),
-  ]);
-
-  const cleanKey = (val) => {
-    const s = String(val || '').trim();
-    if (!s || s === 'ENV' || s === 'ENV_VAR_REFERENCE') return '';
-    return s;
-  };
-
-  if (!openaiKey && oSnap && oSnap.exists) {
-    const d = oSnap.data() || {};
-    openaiKey = cleanKey(d.apiKey || d.api_key);
-  }
-  if (!googleKey && gSnap && gSnap.exists) {
-    const d = gSnap.data() || {};
-    googleKey = cleanKey(d.apiKey || d.api_key);
-  }
-  if (sSnap && sSnap.exists) {
-    const gen = (sSnap.data() || {}).general || {};
-    const ovKey = cleanKey(gen.api_key);
-    const activeProv = String(gen.active_provider || '').toLowerCase();
-    if (ovKey && activeProv === 'openai' && !openaiKey) openaiKey = ovKey;
-    if (ovKey && (activeProv === 'google' || activeProv === 'gemini') && !googleKey) googleKey = ovKey;
-  }
-
-  return { openaiKey, googleKey };
-}
-
-async function generateImageViaOpenAI(prompt, apiKey) {
-  const modelsToTry = ['gpt-image-1', 'dall-e-3'];
-  let lastErr = null;
-  for (const model of modelsToTry) {
-    const body =
-      model === 'gpt-image-1'
-        ? { model, prompt, size: '1024x1024', quality: 'medium' }
-        : { model, prompt, size: '1024x1024', response_format: 'b64_json', quality: 'standard' };
-    const resp = await fetch('https://api.openai.com/v1/images/generations', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(body),
-    });
-    if (!resp.ok) {
-      const txt = await resp.text();
-      lastErr = new Error(`OpenAI ${model} HTTP ${resp.status}: ${txt.slice(0, 240)}`);
-      continue;
-    }
-    const json = await resp.json();
-    const item = json.data && json.data[0];
-    if (item && item.b64_json) {
-      return { buffer: Buffer.from(item.b64_json, 'base64'), providerUsed: `openai:${model}` };
-    }
-    if (item && item.url) {
-      const imgResp = await fetch(item.url);
-      if (imgResp.ok) {
-        return { buffer: await imgResp.buffer(), providerUsed: `openai:${model}` };
-      }
-    }
-  }
-  throw lastErr || new Error('OpenAI image generation returned no image data.');
-}
-
-async function generateImageViaGoogle(prompt, apiKey) {
-  // 1) Try Imagen 3 predict endpoint
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: { sampleCount: 1, aspectRatio: '4:3' },
-        }),
-      }
-    );
-    if (resp.ok) {
-      const json = await resp.json();
-      const b64 = json.predictions?.[0]?.bytesBase64Encoded;
-      if (b64) {
-        return { buffer: Buffer.from(b64, 'base64'), providerUsed: 'google:imagen-3.0' };
-      }
-    }
-  } catch (_) {}
-
-  // 2) Fallback: Gemini native image generation
-  const gemModels = ['gemini-2.5-flash-image-preview', 'gemini-2.0-flash-exp-image-generation'];
-  let lastErr = null;
-  for (const model of gemModels) {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
-        }),
-      }
-    );
-    if (!resp.ok) {
-      const txt = await resp.text();
-      lastErr = new Error(`Google ${model} HTTP ${resp.status}: ${txt.slice(0, 240)}`);
-      continue;
-    }
-    const json = await resp.json();
-    const parts = json.candidates?.[0]?.content?.parts || [];
-    const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
-    if (imgPart) {
-      return {
-        buffer: Buffer.from(imgPart.inlineData.data, 'base64'),
-        providerUsed: `google:${model}`,
-      };
-    }
-  }
-  throw lastErr || new Error('Google image generation returned no image data.');
-}
-
-async function generateEducationalImageBuffer(prompt, preferredProvider) {
-  const { openaiKey, googleKey } = await resolveVisualProviderKeys();
-  const safePrompt = `Clean high-resolution educational textbook illustration. ${prompt}. Crisp scientific accuracy, clearly legible English labels, neat light studio background, zero watermarks, suitable for secondary and university students.`;
-
-  const tryOrder =
-    preferredProvider === 'google' || preferredProvider === 'gemini'
-      ? ['google', 'openai']
-      : ['openai', 'google'];
-
-  let lastErr = null;
-  for (const prov of tryOrder) {
-    try {
-      if (prov === 'openai' && openaiKey) {
-        return await generateImageViaOpenAI(safePrompt, openaiKey);
-      }
-      if (prov === 'google' && googleKey) {
-        return await generateImageViaGoogle(safePrompt, googleKey);
-      }
-    } catch (err) {
-      lastErr = err;
-      console.warn(`[VisualEngine] Provider ${prov} failed:`, err.message);
-    }
-  }
-  throw lastErr || new Error('No image generation API key (OpenAI or Google Gemini) is configured.');
-}
-
-// ---------------------------------------------------------------------------
-// 4. generateTutorVisualIllustration (Tier 2 Contextual Illustration + Cache)
+// 4. generateTutorVisualIllustration (Dedicated Visual/Diagram Model + Cache)
+//    Supports both Guided Tutor (`source: 'tutor'`) and Syllabus Study (`source: 'syllabus'`).
 // ---------------------------------------------------------------------------
 exports.generateTutorVisualIllustration = onCall(
-  { timeoutSeconds: 120, memory: '512MiB' },
+  { timeoutSeconds: 120, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to generate illustrations.');
     }
     const uid = request.auth.uid;
     const data = request.data || {};
+    const source = String(data.source || 'tutor').toLowerCase();
     const sessionId = String(data.sessionId || '').trim();
     const messageId = String(data.messageId || '').trim();
     const subject = String(data.subject || 'General Study').trim();
@@ -1373,11 +1289,11 @@ exports.generateTutorVisualIllustration = onCall(
     const prompt = String(data.prompt || title).trim().slice(0, 950);
     const conceptKey = slugifyConceptKey(subject, data.conceptKey || title);
 
-    if (!sessionId || !messageId) {
+    if (source !== 'syllabus' && (!sessionId || !messageId)) {
       throw new HttpsError('invalid-argument', 'sessionId and messageId are required.');
     }
 
-    const visCfg = await loadVisualIllustrationConfig();
+    const visCfg = await loadVisualAiConfig();
     if (!visCfg.enabled) {
       throw new HttpsError(
         'failed-precondition',
@@ -1385,13 +1301,16 @@ exports.generateTutorVisualIllustration = onCall(
       );
     }
 
-    const msgRef = db
-      .collection('users')
-      .doc(uid)
-      .collection('tutor_sessions')
-      .doc(sessionId)
-      .collection('messages')
-      .doc(messageId);
+    const msgRef =
+      source !== 'syllabus' && sessionId && messageId
+        ? db
+            .collection('users')
+            .doc(uid)
+            .collection('tutor_sessions')
+            .doc(sessionId)
+            .collection('messages')
+            .doc(messageId)
+        : null;
 
     // STEP 1: SHARED `visual_library` CACHE CHECK (FREE & INSTANT!)
     const cacheRef = db.collection('visual_library').doc(conceptKey);
@@ -1400,22 +1319,38 @@ exports.generateTutorVisualIllustration = onCall(
       const cached = cacheSnap.data() || {};
       if (cached.imageUrl) {
         const cachedUrl = String(cached.imageUrl);
-        await Promise.all([
+        const writes = [
           cacheRef.update({
             hitCount: admin.firestore.FieldValue.increment(1),
             lastHitAt: admin.firestore.FieldValue.serverTimestamp(),
           }),
-          msgRef.set(
-            {
-              image_url: cachedUrl,
-              visualTitle: cached.title || title,
-              visualFromCache: true,
-              visualCreditsCharged: 0,
-              visualConceptKey: conceptKey,
-            },
-            { merge: true }
-          ),
-        ]);
+        ];
+        if (msgRef) {
+          writes.push(
+            msgRef.set(
+              {
+                image_url: cachedUrl,
+                visualTitle: cached.title || title,
+                visualFromCache: true,
+                visualCreditsCharged: 0,
+                visualConceptKey: conceptKey,
+                ...(cached.attribution ? { visualAttribution: cached.attribution } : {}),
+                visualImages: {
+                  [conceptKey]: {
+                    imageUrl: cachedUrl,
+                    title: cached.title || title,
+                    conceptKey,
+                    fromCache: true,
+                    creditsCharged: 0,
+                    ...(cached.attribution ? { attribution: cached.attribution } : {}),
+                  },
+                },
+              },
+              { merge: true }
+            )
+          );
+        }
+        await Promise.all(writes);
         return {
           ok: true,
           imageUrl: cachedUrl,
@@ -1423,118 +1358,94 @@ exports.generateTutorVisualIllustration = onCall(
           conceptKey,
           fromCache: true,
           creditsCharged: 0,
+          providerUsed: cached.providerUsed || null,
+          attribution: cached.attribution || null,
         };
       }
     }
 
-    // STEP 2: PRE-CHECK QUOTA / CREDITS BEFORE CALLING PAID IMAGE API
-    const todayKey = toDayKey(new Date());
-    const userRef = db.collection('users').doc(uid);
-    const usageRef = userRef.collection('visual_usage').doc(todayKey);
+    // STEP 2: ATOMIC PLAN-AWARE QUOTA & CREDIT PRE-RESERVATION BEFORE CALLING PAID IMAGE API
+    const {
+      consumeMeteredFeature,
+      rollbackMeteredUsage,
+    } = require('./utils/entitlementEngine');
 
-    const [userSnap, usageSnap] = await Promise.all([userRef.get(), usageRef.get()]);
-    if (!userSnap.exists) {
-      throw new HttpsError('not-found', 'User profile not found.');
-    }
-    const userData = userSnap.data() || {};
-    const isUnlimited = userData.ai_unlimited === true || userData.is_unlimited === true;
-    const currentCredits = Number(userData.ai_credits || 0);
-    const todayUsed = Number((usageSnap.exists ? usageSnap.data()?.count : 0) || 0);
-
-    if (isUnlimited) {
-      if (todayUsed >= visCfg.proDailyLimit) {
-        throw new HttpsError(
-          'resource-exhausted',
-          `You've used all ${visCfg.proDailyLimit} daily HD illustrations included in your Pro plan. Your allowance resets tomorrow!`
-        );
-      }
-    } else if (currentCredits < visCfg.creditCost) {
-      throw new HttpsError(
-        'failed-precondition',
-        `INSUFFICIENT_CREDITS: Generating a new AI illustration costs ${visCfg.creditCost} AI Credits (you have ${currentCredits}). Top up credits or upgrade to continue.`
-      );
-    }
-
-    // STEP 3: GENERATE IMAGE VIA CONFIGURED IMAGE MODEL
-    let generated;
+    let visualReservation = null;
     try {
-      generated = await generateEducationalImageBuffer(prompt, visCfg.provider);
+      visualReservation = await consumeMeteredFeature(uid, {
+        db,
+        meterType: 'hd_image',
+        featureKey: 'hd_visual_illustrations',
+        creditFallbackCost: visCfg.creditCost,
+        description: `AI Illustration: ${title}`,
+        extraMeta: { conceptKey },
+      });
+    } catch (quotaErr) {
+      if (quotaErr instanceof HttpsError) throw quotaErr;
+      throw new HttpsError('failed-precondition', quotaErr.message || 'Could not reserve illustration quota.');
+    }
+
+    const isCoveredByQuota =
+      visualReservation.chargeMode === 'plan_quota' ||
+      visualReservation.chargeMode === 'addon';
+    const creditsCharged = Number(visualReservation.creditsCharged || 0);
+    const remainingCredits = Number(visualReservation.remainingCredits || 0);
+    const dailyRemaining =
+      visualReservation.dailyLimit > 0
+        ? Math.max(0, visualReservation.dailyLimit - visualReservation.usedToday)
+        : null;
+
+    const rollbackVisualReservation = async () => {
+      await rollbackMeteredUsage(uid, visualReservation, `failed AI illustration (${title})`, db);
+    };
+
+    // STEP 3 & 4: GENERATE IMAGE VIA ADMIN-CONFIGURED VISUAL MODEL + UPLOAD TO STORAGE
+    let generated;
+    let imageUrl = '';
+    let storagePath = '';
+    try {
+      generated = await generateEducationalImageBuffer(prompt, visCfg);
+      const bucket = admin.storage().bucket();
+      const isJpeg = String(generated.mimeType || '').toLowerCase().includes('jpeg');
+      storagePath = `visual_library/${conceptKey}_${Date.now()}.${isJpeg ? 'jpg' : 'png'}`;
+      const file = bucket.file(storagePath);
+      const downloadToken = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      await file.save(generated.buffer, {
+        contentType: generated.mimeType || 'image/png',
+        metadata: {
+          cacheControl: 'public, max-age=31536000',
+          metadata: { firebaseStorageDownloadTokens: downloadToken },
+        },
+        resumable: false,
+      });
+      imageUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(storagePath)}?alt=media&token=${downloadToken}`;
     } catch (genErr) {
-      console.error('[VisualEngine] Generation error:', genErr);
+      await rollbackVisualReservation();
+      console.error('[VisualEngine] Generation/upload error (credits refunded):', genErr);
+      db.collection('ai_logs')
+        .add({
+          domain: 'tutor',
+          function: 'generateTutorVisualIllustration',
+          step: 'visual_error',
+          provider: visCfg.provider,
+          model: visCfg.model || 'default',
+          conceptKey,
+          error: String(genErr?.message || genErr).slice(0, 500),
+          timestamp: new Date().toISOString(),
+        })
+        .catch(() => {});
       throw new HttpsError(
-        'internal',
-        `Could not generate illustration right now (no credits were charged): ${genErr.message}`
+        'unavailable',
+        'Could not generate illustration right now. No credits were deducted — please try again shortly.'
       );
     }
 
-    // STEP 4: UPLOAD TO FIREBASE STORAGE (`visual_library/{conceptKey}.png`)
-    const bucket = admin.storage().bucket();
-    const storagePath = `visual_library/${conceptKey}_${Date.now()}.png`;
-    const file = bucket.file(storagePath);
-    const downloadToken = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    await file.save(generated.buffer, {
-      contentType: 'image/png',
-      metadata: {
-        cacheControl: 'public, max-age=31536000',
-        metadata: { firebaseStorageDownloadTokens: downloadToken },
-      },
-      resumable: false,
-    });
-    const imageUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(storagePath)}?alt=media&token=${downloadToken}`;
-
-    // STEP 5: ATOMIC CREDIT DEDUCTION / PRO DAILY QUOTA INCREMENT (ONLY AFTER SUCCESS!)
-    let creditsCharged = 0;
-    let remainingCredits = currentCredits;
-    let dailyRemaining = isUnlimited ? Math.max(0, visCfg.proDailyLimit - todayUsed - 1) : null;
-
-    await db.runTransaction(async (tx) => {
-      const freshUserSnap = await tx.get(userRef);
-      const freshUsageSnap = await tx.get(usageRef);
-      const fu = freshUserSnap.data() || {};
-      const unlimitedNow = fu.ai_unlimited === true || fu.is_unlimited === true;
-
-      if (unlimitedNow) {
-        const usedNow = Number((freshUsageSnap.exists ? freshUsageSnap.data()?.count : 0) || 0);
-        tx.set(
-          usageRef,
-          {
-            count: usedNow + 1,
-            limit: visCfg.proDailyLimit,
-            date: todayKey,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-        creditsCharged = 0;
-        dailyRemaining = Math.max(0, visCfg.proDailyLimit - (usedNow + 1));
-      } else {
-        const balNow = Number(fu.ai_credits || 0);
-        const newBal = Math.max(0, balNow - visCfg.creditCost);
-        creditsCharged = visCfg.creditCost;
-        remainingCredits = newBal;
-        tx.update(userRef, {
-          ai_credits: newBal,
-          last_ai_usage: admin.firestore.FieldValue.serverTimestamp(),
-        });
-        const txnRef = userRef.collection('transaction_history').doc();
-        tx.set(txnRef, {
-          type: 'deduction',
-          feature: 'tutor_visual_illustration',
-          amount: -visCfg.creditCost,
-          balanceAfter: newBal,
-          description: `AI Illustration: ${title}`,
-          conceptKey,
-          timestamp: admin.firestore.FieldValue.serverTimestamp(),
-        });
-      }
-    });
-
-    if (!isUnlimited && remainingCredits <= LOW_CREDIT_WARNING && remainingCredits > 0) {
+    if (!isCoveredByQuota && remainingCredits <= LOW_CREDIT_WARNING && remainingCredits > 0) {
       sendLowCreditWarning(uid, remainingCredits).catch(() => {});
     }
 
     // STEP 6: SAVE TO GLOBAL `visual_library` CACHE & ATTACH TO MESSAGE
-    await Promise.all([
+    const finalWrites = [
       cacheRef.set({
         conceptKey,
         title,
@@ -1544,23 +1455,40 @@ exports.generateTutorVisualIllustration = onCall(
         imageUrl,
         storagePath,
         providerUsed: generated.providerUsed,
+        ...(generated.attribution ? { attribution: generated.attribution } : {}),
         hitCount: 1,
         createdBy: uid,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         lastHitAt: admin.firestore.FieldValue.serverTimestamp(),
       }),
-      msgRef.set(
-        {
-          image_url: imageUrl,
-          visualTitle: title,
-          visualFromCache: false,
-          visualCreditsCharged: creditsCharged,
-          visualConceptKey: conceptKey,
-        },
-        { merge: true }
-      ),
-    ]);
+    ];
+    if (msgRef) {
+      finalWrites.push(
+        msgRef.set(
+          {
+            image_url: imageUrl,
+            visualTitle: title,
+            visualFromCache: false,
+            visualCreditsCharged: creditsCharged,
+            visualConceptKey: conceptKey,
+            ...(generated.attribution ? { visualAttribution: generated.attribution } : {}),
+            visualImages: {
+              [conceptKey]: {
+                imageUrl,
+                title,
+                conceptKey,
+                fromCache: false,
+                creditsCharged,
+                ...(generated.attribution ? { attribution: generated.attribution } : {}),
+              },
+            },
+          },
+          { merge: true }
+        )
+      );
+    }
+    await Promise.all(finalWrites);
 
     return {
       ok: true,
@@ -1569,7 +1497,9 @@ exports.generateTutorVisualIllustration = onCall(
       conceptKey,
       fromCache: false,
       creditsCharged,
-      remainingCredits: isUnlimited ? null : remainingCredits,
+      providerUsed: generated.providerUsed,
+      attribution: generated.attribution || null,
+      remainingCredits: isCoveredByQuota ? null : remainingCredits,
       dailyRemaining,
     };
   }
@@ -1638,13 +1568,18 @@ async function fetchMatchingPastQuestions(subject, keywords, queryBanks) {
         }
         if (options.length < 4 || !q.question) continue;
 
-        let correctIndex = 0;
-        const ans = String(q.correctAnswer || q.answer || q.correct_option || 'A').trim().toUpperCase();
-        if (['A', 'B', 'C', 'D'].includes(ans)) {
-          correctIndex = ans.charCodeAt(0) - 65;
-        } else if (typeof q.correctIndex === 'number') {
-          correctIndex = Math.max(0, Math.min(3, q.correctIndex));
-        }
+        const cleanSlice = options.slice(0, 4);
+        const resolvedLetter =
+          matchAnswerToOptionLetter(
+            q.correctAnswer ?? q.correct_answer ?? q.answer ?? q.correct_option ?? q.ai_resolved_answer,
+            cleanSlice
+          ) ||
+          (typeof q.correctIndex === 'number'
+            ? matchAnswerToOptionLetter(q.correctIndex, cleanSlice)
+            : null);
+        // Never silently default an unkeyed past question to option A (index 0)
+        if (!resolvedLetter) continue;
+        const correctIndex = OPTION_LETTERS.indexOf(resolvedLetter);
 
         const yearStr = q.year ? ` ${q.year}` : '';
         matches.push({
@@ -1654,10 +1589,10 @@ async function fetchMatchingPastQuestions(subject, keywords, queryBanks) {
           questionType: matches.length === 0 ? 'direct' : 'applied',
           conceptTag: String(q.topic || keywords[0] || subject).slice(0, 60),
           question: String(q.question).trim(),
-          options: options.slice(0, 4),
+          options: cleanSlice,
           correctIndex,
           explanation: String(
-            q.explanation || `The correct option is ${String.fromCharCode(65 + correctIndex)}.`
+            q.explanation || q.ai_explanation || `The correct option is ${OPTION_LETTERS[correctIndex]}.`
           ).trim(),
           examinerTrap: String(
             q.examinerTrap ||
@@ -1674,7 +1609,7 @@ async function fetchMatchingPastQuestions(subject, keywords, queryBanks) {
 }
 
 exports.generateResponseExamQuestions = onCall(
-  { timeoutSeconds: 90, memory: '512MiB' },
+  { timeoutSeconds: 90, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to practice exam questions.');
@@ -1761,7 +1696,8 @@ REQUIREMENTS:
    - "conceptTag": short 2-5 word micro-concept being tested (e.g. "Coded Nominal Data", "Ordinal Ranking")
    - "examinerTrap": 1 sharp sentence explaining the exact mistake or distractor students commonly fall for!
 3. Also generate ONE short "theoryPreview" structured/essay question showing how ${boardLabel} grades this concept in Theory/Written exams, with 3 concise marking-scheme bullet points showing mark allocation (e.g. "[2 marks]").
-4. Use KaTeX LaTeX ($...$) for math/chemistry formulas where needed. Ensure every MCQ has exactly 4 distinct options and a verified "correctIndex" (0, 1, 2, or 3).
+4. Use KaTeX LaTeX ($...$) ONLY for math/chemistry formulas (prefer ₦ for Nigerian money problems; never wrap plain dollar prices like $200 in $...$).
+5. SOLVE-FIRST VALUE-ANCHORED CONSTRUCTION: For each MCQ, FIRST solve the problem in "solutionSteps", THEN write "correctOptionText" (the single exact right answer without "A."/"B." prefix), THEN write "distractors" (exactly 3 distinct wrong options without "A."/"B." prefix).
 
 Return EXCLUSIVELY valid JSON (no markdown fences):
 {
@@ -1775,8 +1711,9 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
       "questionType": "direct",
       "conceptTag": "Short micro-concept",
       "question": "Authentic exam question text",
-      "options": ["Option A text", "Option B text", "Option C text", "Option D text"],
-      "correctIndex": 0,
+      "solutionSteps": "Worked steps proving the exact right answer",
+      "correctOptionText": "Exact right answer text",
+      "distractors": ["Wrong option 1", "Wrong option 2", "Wrong option 3"],
       "explanation": "Clear step-by-step reason why the correct answer is right.",
       "examinerTrap": "Why students often pick the top distractor instead."
     }
@@ -1794,11 +1731,11 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
 }`;
 
     const raw = await callLLMGeneric(
-      { ...providerCfg, temperature: 0.45, maxTokens: 2800 },
+      { ...providerCfg, temperature: 0.35, maxTokens: 3200 },
       [
         {
           role: 'system',
-          content: 'You are an expert Nigerian & international examination board item writer. Output strictly valid JSON only.',
+          content: 'You are an expert Nigerian & international examination board item writer. Solve every MCQ before producing options. Output strictly valid JSON only.',
         },
         { role: 'user', content: prompt },
       ]
@@ -1811,26 +1748,36 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
       throw new HttpsError('internal', `Could not generate exam questions: ${err.message}`);
     }
 
-    const aiQuestions = (Array.isArray(parsed.questions) ? parsed.questions : [])
-      .filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 4)
+    const assembledAi = (Array.isArray(parsed.questions) ? parsed.questions : [])
       .slice(0, neededCount)
-      .map((q, idx) => ({
-        id: String(q.id || `ex_${Date.now()}_${idx + 1}`),
-        examBoard: String(q.examBoard || boards[0]).trim(),
-        sourceTag: String(q.sourceTag || `${boards[0]}-Style`).trim(),
-        questionType:
-          String(q.questionType || '').toLowerCase() === 'direct' ? 'direct' : 'applied',
-        conceptTag: String(q.conceptTag || conceptTitle).trim().slice(0, 60),
-        question: String(q.question).trim(),
-        options: q.options.slice(0, 4).map((o) => String(o).trim()),
-        correctIndex:
-          typeof q.correctIndex === 'number'
-            ? Math.max(0, Math.min(3, Math.round(q.correctIndex)))
-            : 0,
-        explanation: String(q.explanation || '').trim(),
-        examinerTrap: String(q.examinerTrap || '').trim(),
-        fromPastBank: false,
-      }));
+      .map((q, idx) => {
+        const mcq = assembleVerifiedMcq(q, { maxOptions: 4, shuffle: true });
+        if (!mcq) return null;
+        return {
+          id: String(q.id || `ex_${Date.now()}_${idx + 1}`),
+          examBoard: String(q.examBoard || boards[0]).trim(),
+          sourceTag: String(q.sourceTag || `${boards[0]}-Style`).trim(),
+          questionType:
+            String(q.questionType || '').toLowerCase() === 'direct' ? 'direct' : 'applied',
+          conceptTag: String(q.conceptTag || conceptTitle).trim().slice(0, 60),
+          question: mcq.question,
+          options: mcq.options,
+          correctIndex: mcq.correctIndex,
+          explanation: mcq.explanation,
+          examinerTrap: String(q.examinerTrap || '').trim(),
+          fromPastBank: false,
+        };
+      })
+      .filter(Boolean);
+
+    const { questions: verifiedAi } = await verifyMcqBatchBlindly({
+      questions: assembledAi,
+      providerCfg,
+      subject,
+      examLabel: boardLabel,
+      callLLMGeneric,
+    });
+    const aiQuestions = verifiedAi.filter((q) => typeof q.correctIndex === 'number' && q.correctIndex >= 0);
 
     const combinedQuestions = [...pastMatches, ...aiQuestions].slice(0, 4);
     if (combinedQuestions.length === 0) {
@@ -1888,7 +1835,10 @@ function extractStoragePathFromUrl(fileUrl) {
 }
 
 async function extractTextFromImageBuffer(buffer, mimeType) {
-  const { openaiKey, googleKey } = await resolveVisualProviderKeys();
+  const [openaiKey, googleKey] = await Promise.all([
+    resolveLlmApiKey('openai'),
+    resolveLlmApiKey('google'),
+  ]);
   const base64 = buffer.toString('base64');
   const safeMime = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
 
@@ -1900,18 +1850,19 @@ async function extractTextFromImageBuffer(buffer, mimeType) {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(45000),
           body: JSON.stringify({
             contents: [
               {
                 parts: [
                   {
-                    text: 'Extract and transcribe all readable text, headings, equations (in plain readable form or $...$), and diagram labels from this study note/document image accurately. Return only the extracted text.',
+                    text: 'Extract and transcribe EVERY word, heading, numbering (1., (a), (i)), table cell, bullet list, comma-separated sub-topic, learning objective, and equation from this study/syllabus image accurately in clean reading order. Do NOT summarize or omit any line. Return only the extracted text.',
                   },
                   { inlineData: { mimeType: safeMime, data: base64 } },
                 ],
               },
             ],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 2500 },
+            generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
           }),
         }
       );
@@ -1931,18 +1882,19 @@ async function extractTextFromImageBuffer(buffer, mimeType) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${openaiKey}`,
         },
+        signal: AbortSignal.timeout(45000),
         body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          temperature: 0.1,
-          max_tokens: 2500,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                {
-                  type: 'text',
-                  text: 'Extract and transcribe all readable text, headings, equations, and key bullet points from this study note photo accurately. Return only the extracted text.',
-                },
+            model: 'gpt-4o-mini',
+            temperature: 0.1,
+            max_tokens: 4096,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'Extract and transcribe EVERY word, heading, numbering (1., (a), (i)), bullet list, comma-separated sub-topic, learning objective, and equation from this study/syllabus image accurately. Do NOT summarize or omit any line. Return only the extracted text.',
+                  },
                 {
                   type: 'image_url',
                   image_url: { url: `data:${safeMime};base64,${base64}` },
@@ -1963,8 +1915,66 @@ async function extractTextFromImageBuffer(buffer, mimeType) {
   throw new Error('Could not read text from image. Please make sure the photo is clear or paste notes directly.');
 }
 
+async function extractTextFromPdfWithGemini(buffer) {
+  const geminiKey = await resolveLlmApiKey('google');
+  if (!geminiKey) {
+    return '';
+  }
+  const base64 = buffer.toString('base64');
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: 'Extract and transcribe EVERY page, heading, numbering (1., 2., (a), (b), (i), (ii)), table, week number, sub-topic, comma-separated list, learning objective, and equation from this PDF document verbatim in clean reading order. Do NOT summarize, compress, or skip any section. Return only the extracted text.',
+                },
+                { inline_data: { mime_type: 'application/pdf', data: base64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 16384 },
+        }),
+      }
+    );
+    if (resp.ok) {
+      const json = await resp.json();
+      const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text && text.trim()) return text.trim();
+    }
+  } catch (err) {
+    console.warn('[ExtractDoc] Gemini scanned-PDF OCR fallback failed:', err.message);
+  }
+  return '';
+}
+
+function formatDelimitedTableText(rawText, delimiter = ',') {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return '';
+  const headers = lines[0].split(delimiter).map((h) => h.replace(/^"|"$/g, '').trim());
+  if (lines.length === 1) return headers.join(' | ');
+  const formatted = [headers.join(' | ')];
+  for (let i = 1; i < Math.min(lines.length, 300); i++) {
+    const cols = lines[i].split(delimiter).map((c) => c.replace(/^"|"$/g, '').trim());
+    const pairs = cols
+      .map((val, idx) => (val ? `${headers[idx] || `Col ${idx + 1}`}: ${val}` : ''))
+      .filter(Boolean);
+    if (pairs.length > 0) formatted.push(pairs.join(' — '));
+  }
+  return formatted.join('\n');
+}
+
 exports.extractStudyDocumentText = onCall(
-  { timeoutSeconds: 120, memory: '512MiB' },
+  { timeoutSeconds: 120, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to upload and extract documents.');
@@ -1973,6 +1983,7 @@ exports.extractStudyDocumentText = onCall(
     const data = request.data || {};
     const fileUrl = data.fileUrl ? String(data.fileUrl).trim() : '';
     const storagePathInput = data.storagePath ? String(data.storagePath).trim() : '';
+    const fileBase64Input = data.fileBase64 ? String(data.fileBase64).trim() : '';
     const fileName = String(data.fileName || 'document').trim();
     const mimeType = String(data.mimeType || '').trim().toLowerCase();
     const declaredSize = Number(data.fileSize || 0);
@@ -1985,17 +1996,37 @@ exports.extractStudyDocumentText = onCall(
     }
 
     const storagePath = storagePathInput || extractStoragePathFromUrl(fileUrl);
-    if (!storagePath && !fileUrl) {
+    if (!storagePath && !fileUrl && !fileBase64Input) {
       throw new HttpsError('invalid-argument', 'A valid uploaded document is required.');
     }
 
-    // Security check: ensure storagePath belongs to the signed-in user if supplied
-    if (storagePath && !storagePath.startsWith(`users/${uid}/`)) {
-      throw new HttpsError('permission-denied', 'You can only extract files you uploaded.');
+    // Security check: require user-owned Storage path (never fetch arbitrary external URLs — prevents SSRF)
+    if (storagePath) {
+      if (storagePath.includes('..') || !storagePath.startsWith(`users/${uid}/`)) {
+        throw new HttpsError('permission-denied', 'You can only extract files you uploaded.');
+      }
+    } else if (!fileBase64Input) {
+      throw new HttpsError(
+        'permission-denied',
+        'Documents must be uploaded directly or stored in your Akeko+ account folder.'
+      );
     }
 
     let buffer;
-    if (storagePath) {
+    if (fileBase64Input) {
+      const cleanedB64 = fileBase64Input.includes(',')
+        ? fileBase64Input.slice(fileBase64Input.indexOf(',') + 1)
+        : fileBase64Input;
+      buffer = Buffer.from(cleanedB64, 'base64');
+      if (buffer.length > MAX_STUDY_DOC_BYTES) {
+        throw new HttpsError(
+          'invalid-argument',
+          'Document exceeds the 5 MB maximum file size limit.'
+        );
+      }
+    }
+
+    if (!buffer && storagePath) {
       const bucket = admin.storage().bucket();
       const file = bucket.file(storagePath);
       try {
@@ -2011,16 +2042,9 @@ exports.extractStudyDocumentText = onCall(
         buffer = downloaded;
       } catch (storageErr) {
         if (storageErr instanceof HttpsError) throw storageErr;
-        console.warn('[ExtractDoc] Direct bucket download fallback:', storageErr.message);
+        console.error('[ExtractDoc] Storage download failed:', storageErr.message);
+        throw new HttpsError('not-found', 'Uploaded document could not be retrieved from storage.');
       }
-    }
-
-    if (!buffer && fileUrl) {
-      const resp = await fetch(fileUrl);
-      if (!resp.ok) {
-        throw new HttpsError('internal', `Could not download uploaded file (${resp.status}).`);
-      }
-      buffer = await resp.buffer();
     }
 
     if (!buffer || buffer.length === 0) {
@@ -2039,16 +2063,33 @@ exports.extractStudyDocumentText = onCall(
     ).replace(/^\./, '');
 
     let extractedText = '';
+    let usedOcrFallback = false;
     try {
       if (ext === 'pdf' || mimeType === 'application/pdf') {
-        const parsed = await pdfParse(buffer);
-        extractedText = String(parsed?.text || '').trim();
+        try {
+          const parsed = await pdfParse(buffer);
+          extractedText = String(parsed?.text || '').trim();
+        } catch (pdfErr) {
+          console.warn('[ExtractDoc] pdf-parse failed, attempting Gemini PDF OCR:', pdfErr.message);
+        }
+        // Automatic multimodal OCR fallback for scanned / image-only PDFs!
+        if (extractedText.replace(/\s+/g, '').length < 40) {
+          const ocrText = await extractTextFromPdfWithGemini(buffer);
+          if (ocrText) {
+            extractedText = ocrText;
+            usedOcrFallback = true;
+          }
+        }
       } else if (
         ext === 'docx' ||
         mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       ) {
         const result = await mammoth.extractRawText({ buffer });
         extractedText = String(result?.value || '').trim();
+      } else if (ext === 'csv' || mimeType === 'text/csv') {
+        extractedText = formatDelimitedTableText(buffer.toString('utf8'), ',');
+      } else if (ext === 'tsv' || mimeType === 'text/tab-separated-values') {
+        extractedText = formatDelimitedTableText(buffer.toString('utf8'), '\t');
       } else if (ext === 'doc') {
         throw new HttpsError(
           'invalid-argument',
@@ -2061,10 +2102,11 @@ exports.extractStudyDocumentText = onCall(
         mimeType.startsWith('image/')
       ) {
         extractedText = await extractTextFromImageBuffer(buffer, mimeType);
+        usedOcrFallback = true;
       } else {
         throw new HttpsError(
           'invalid-argument',
-          'Unsupported file type. Please upload PDF, DOCX, TXT, MD, PNG, or JPG (max 5 MB).'
+          'Unsupported file type. Upload PDF, DOCX, CSV, TXT, MD, PNG, or JPG (max 5 MB).'
         );
       }
     } catch (parseErr) {
@@ -2078,16 +2120,19 @@ exports.extractStudyDocumentText = onCall(
     if (!extractedText) {
       throw new HttpsError(
         'failed-precondition',
-        'No readable text was found inside this file (e.g., scanned image-only PDF). Try uploading a clear photo of the page or pasting your notes directly.'
+        'No readable text was found inside this file. Try uploading a clearer photo/PDF or pasting the topics directly.'
       );
     }
 
-    const truncated = extractedText.slice(0, 14000);
+    const MAX_EXTRACTED_CHARS = 80000;
+    const truncated = extractedText.slice(0, MAX_EXTRACTED_CHARS);
     return {
       ok: true,
       extractedText: truncated,
+      text: truncated,
+      usedOcrFallback,
       charCount: extractedText.length,
-      truncated: extractedText.length > 14000,
+      truncated: extractedText.length > MAX_EXTRACTED_CHARS,
     };
   }
 );

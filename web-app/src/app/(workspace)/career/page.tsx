@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,11 +24,20 @@ import {
   Play,
   Printer,
   Share2,
-  Sparkles,
+  Zap,
   Target,
+  Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/app-providers";
+
+const ShareToStudyGroupModal = dynamic(
+  () =>
+    import("@/components/community/share-to-study-group-modal").then(
+      (m) => m.ShareToStudyGroupModal
+    ),
+  { ssr: false }
+);
 import {
   getCareerTrackProfile,
   type CareerTrackStage,
@@ -55,15 +65,34 @@ import { callGenerateAdaptiveStudySchedule } from "@/services/learning-web-servi
 import type { StudentWeaknessItem } from "@/services/exam-web-service";
 import type { CgpaRecord } from "@/services/powerups-web-service";
 import type { MentorProfile, OpportunityItem } from "@/types/models";
-import { StageAssessmentWizard } from "@/components/career/stage-assessment-wizard";
 import { CareerDnaAndShortlist } from "@/components/career/career-dna-and-shortlist";
-import { CareerDossierView } from "@/components/career/career-dossier-view";
-import { CareerCoachDialog } from "@/components/career/career-coach-dialog";
 import {
   CareerComparatorView,
   CareerHistoryHub,
 } from "@/components/career/career-comparator-and-history";
-import { PrintableCareerReport } from "@/components/career/printable-career-report";
+
+const StageAssessmentWizard = dynamic(
+  () =>
+    import("@/components/career/stage-assessment-wizard").then(
+      (m) => m.StageAssessmentWizard
+    ),
+  { ssr: false }
+);
+const CareerDossierView = dynamic(
+  () => import("@/components/career/career-dossier-view").then((m) => m.CareerDossierView),
+  { ssr: false }
+);
+const CareerCoachDialog = dynamic(
+  () => import("@/components/career/career-coach-dialog").then((m) => m.CareerCoachDialog),
+  { ssr: false }
+);
+const PrintableCareerReport = dynamic(
+  () =>
+    import("@/components/career/printable-career-report").then(
+      (m) => m.PrintableCareerReport
+    ),
+  { ssr: false }
+);
 
 type CareerPageView = "hub" | "report";
 type ReportSubTab = "dossier" | "compare";
@@ -154,6 +183,7 @@ export default function CareerAdvisorPage() {
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [shareGroupOpen, setShareGroupOpen] = useState(false);
 
   const latestAssessment = assessments[0] || null;
 
@@ -658,7 +688,7 @@ export default function CareerAdvisorPage() {
   if (!authLoading && !firebaseUser) {
     return (
       <div className="mx-auto max-w-4xl py-8">
-        <div className="rounded-3xl border bg-card p-10 text-center space-y-4">
+        <div className="rounded-xl border bg-card p-10 text-center space-y-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-light text-brand">
             <Lock className="h-7 w-7" />
           </div>
@@ -750,7 +780,7 @@ export default function CareerAdvisorPage() {
             {/* 4 Executive Career KPI Cards */}
             <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-2xl border bg-card p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-bold text-muted-foreground">
                   {track.stage === "jss" ? "Target Stream / Path" : "Adopted Career Path"}
                 </span>
                 <p className="mt-1 font-heading text-base font-extrabold truncate">
@@ -760,7 +790,7 @@ export default function CareerAdvisorPage() {
                     latestAssessment?.topRecommendationTitle ||
                     "Not Set Yet"}
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {latestAssessment?.recommendedStream
                     ? `Recommended Stream: ${latestAssessment.recommendedStream}`
                     : latestAssessment
@@ -770,11 +800,11 @@ export default function CareerAdvisorPage() {
               </div>
 
               <div className="rounded-2xl border bg-card p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-bold text-muted-foreground">
                   Saved Career Reports
                 </span>
                 <p className="mt-1 font-heading text-xl font-extrabold">{assessments.length}</p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {latestAssessment
                     ? `${latestAssessment.result?.matches?.length || 6} matched paths ready`
                     : "6 matched paths per assessment"}
@@ -782,38 +812,38 @@ export default function CareerAdvisorPage() {
               </div>
 
               <div className="rounded-2xl border bg-card p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-bold text-muted-foreground">
                   Roadmap Milestones Done
                 </span>
                 <p className="mt-1 font-heading text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
                   {totalMilestonesCompleted}
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Track step-by-step career execution
                 </p>
               </div>
 
               <div className="rounded-2xl border bg-card p-4">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-bold text-muted-foreground">
                   AI Career Coach Sessions
                 </span>
                 <p className="mt-1 font-heading text-xl font-extrabold text-brand">
                   {chats.length}
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   General Q&amp;A &amp; report coaching logged
                 </p>
               </div>
             </div>
 
             {/* Hero Showcase Card (Matches Exam Prep Studio Executive Aesthetic) */}
-            <div className="rounded-3xl border bg-card p-6 sm:p-8 shadow-sm">
+            <div className="rounded-xl border bg-card p-6 sm:p-8 shadow-sm">
               <div className="flex flex-col items-start gap-6 md:flex-row md:items-center">
-                <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-3xl border-2 border-brand/30 bg-brand-light shadow-lg">
+                <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-brand/30 bg-[linear-gradient(145deg,#EAF3FF_0%,#F3EEFF_100%)] p-1.5 shadow-md dark:bg-[linear-gradient(145deg,#0f2038_0%,#181c36_100%)]">
                   <img
-                    src="/images/academic-coach-avatar.jpg"
+                    src="/images/landing/tool-05-career-pathways.webp"
                     alt="Akeko+ AI Career Strategist"
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-contain"
                   />
                   <span className="absolute bottom-1.5 right-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-emerald-500 text-white">
                     <CheckCircle2 className="h-3 w-3" />
@@ -821,8 +851,8 @@ export default function CareerAdvisorPage() {
                 </div>
 
                 <div className="flex-1 space-y-2.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-[11px] font-extrabold text-brand">
-                    <Sparkles className="h-3.5 w-3.5" /> Akeko+ AI Career Strategist · On Duty 24/7
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-xs font-extrabold text-brand">
+                    <Zap className="h-3.5 w-3.5" /> Akeko+ AI Career Strategist · On Duty 24/7
                   </span>
                   <h2 className="font-heading text-xl font-extrabold sm:text-2xl">
                     {track.heroTitle}
@@ -835,7 +865,7 @@ export default function CareerAdvisorPage() {
                     <button
                       type="button"
                       onClick={() => setAssessmentModalOpen(true)}
-                      className="ai-gradient-bg inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:opacity-95"
+                      className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:opacity-95"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       {assessments.length > 0 ? "Start New Assessment" : "Start Assessment"}
@@ -902,13 +932,13 @@ export default function CareerAdvisorPage() {
 
               <div className="grid gap-4 md:grid-cols-3">
                 {/* Report Card 1: Career DNA & Stream / Alignment Report */}
-                <div className="flex flex-col rounded-3xl border bg-card p-5 space-y-3">
+                <div className="flex flex-col rounded-xl border bg-card p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-light text-brand">
                       <Compass className="h-5 w-5" />
                     </span>
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold">
-                      {latestAssessment ? "Ready" : "Unlocked via Assessment"}
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold">
+                      {latestAssessment ? "Ready" : "Ready After Assessment"}
                     </span>
                   </div>
                   <div className="flex-1 space-y-1.5">
@@ -926,7 +956,7 @@ export default function CareerAdvisorPage() {
                           {latestAssessment.result.careerDna.summary}
                         </p>
                         {latestAssessment.recommendedStream && (
-                          <span className="inline-block rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                          <span className="inline-block rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                             Recommended Stream: {latestAssessment.recommendedStream}
                           </span>
                         )}
@@ -948,17 +978,17 @@ export default function CareerAdvisorPage() {
                     }
                     className="w-full rounded-xl border bg-background py-2 text-xs font-extrabold hover:border-brand hover:text-brand transition"
                   >
-                    {latestAssessment ? "View DNA & Full Report →" : "Start Assessment to Unlock →"}
+                    {latestAssessment ? "View DNA & Full Report →" : "Start Assessment →"}
                   </button>
                 </div>
 
                 {/* Report Card 2: 6-Path Comparison & 5-Year Outlook Matrix */}
-                <div className="flex flex-col rounded-3xl border bg-card p-5 space-y-3">
+                <div className="flex flex-col rounded-xl border bg-card p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                       <BarChart3 className="h-5 w-5" />
                     </span>
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold">
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold">
                       {latestAssessment
                         ? `${latestAssessment.result?.matches?.length || 6} Matches`
                         : "6 Matched Paths"}
@@ -977,7 +1007,7 @@ export default function CareerAdvisorPage() {
                         {latestAssessment.result.matches.slice(0, 3).map((m) => (
                           <div
                             key={m.slug}
-                            className="flex items-center justify-between gap-2 rounded-xl bg-background px-2.5 py-1.5 text-[11px]"
+                            className="flex items-center justify-between gap-2 rounded-xl bg-background px-2.5 py-1.5 text-xs"
                           >
                             <span className="font-bold truncate">
                               #{m.rank} {m.title}
@@ -1004,17 +1034,17 @@ export default function CareerAdvisorPage() {
                     }
                     className="w-full rounded-xl border bg-background py-2 text-xs font-extrabold hover:border-brand hover:text-brand transition"
                   >
-                    {latestAssessment ? "Compare All Paths →" : "Start Assessment to Unlock →"}
+                    {latestAssessment ? "Compare All Paths →" : "Start Assessment →"}
                   </button>
                 </div>
 
                 {/* Report Card 3: Deep Executive Dossier & Action Roadmap */}
-                <div className="flex flex-col rounded-3xl border bg-card p-5 space-y-3">
+                <div className="flex flex-col rounded-xl border bg-card p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
                       <FileText className="h-5 w-5" />
                     </span>
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold">
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold">
                       Printable &amp; Shareable
                     </span>
                   </div>
@@ -1043,14 +1073,14 @@ export default function CareerAdvisorPage() {
                   >
                     {latestAssessment
                       ? `Open Executive Dossier (${latestAssessment.exploredDossiers.length} saved) →`
-                      : "Start Assessment to Unlock →"}
+                      : "Start Assessment →"}
                   </button>
                 </div>
               </div>
             </div>
 
             {/* SECTION 2: WHAT CAREER ADVISOR FEATURES ARE MEANT FOR */}
-            <div className="rounded-3xl border bg-card p-6 space-y-4">
+            <div className="rounded-xl border bg-card p-6 space-y-4">
               <div>
                 <h2 className="font-heading text-lg font-extrabold">
                   How Akeko+ Career Advisor Works for You
@@ -1099,7 +1129,7 @@ export default function CareerAdvisorPage() {
                         <Icon className="h-4 w-4" />
                       </span>
                       <h3 className="font-heading text-sm font-extrabold">{feat.title}</h3>
-                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
                         {feat.desc}
                       </p>
                     </div>
@@ -1130,7 +1160,7 @@ export default function CareerAdvisorPage() {
           activeAssessment.result && (
             <div className="space-y-6">
               {/* Report View Top Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border bg-card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
@@ -1143,7 +1173,7 @@ export default function CareerAdvisorPage() {
                     <h1 className="font-heading text-lg font-extrabold sm:text-xl">
                       Career Report · {activeAssessment.topRecommendationTitle}
                     </h1>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {activeAssessment.archetype || activeAssessment.stage.toUpperCase()} ·{" "}
                       {activeAssessment.country} ·{" "}
                       {new Date(activeAssessment.submittedAtMs).toLocaleDateString()}
@@ -1155,9 +1185,16 @@ export default function CareerAdvisorPage() {
                   <button
                     type="button"
                     onClick={() => openCoachDialog("report")}
-                    className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm"
+                    className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm"
                   >
                     <Bot className="h-4 w-4" /> Ask AI Career Coach
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShareGroupOpen(true)}
+                    className="hidden md:inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-bold hover:border-brand"
+                  >
+                    <Users className="h-3.5 w-3.5 text-brand" /> Share to Group
                   </button>
                   <button
                     type="button"
@@ -1234,12 +1271,12 @@ export default function CareerAdvisorPage() {
 
         {/* ======================== DEEP DOSSIER POPUP MODAL ======================== */}
         {dossierModalOpen && activeAssessment && selectedMatch && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-5 backdrop-blur-sm">
-            <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border bg-background shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-5">
+            <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border bg-background shadow-2xl">
               {/* Sticky Popup Top Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-card px-5 py-3.5">
                 <div className="min-w-0">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-brand">
+                  <span className="text-xs font-extrabold text-brand">
                     Executive Career Dossier · #{selectedMatch.rank} Match ({selectedMatch.matchScore}% Fit)
                   </span>
                   <h2 className="font-heading text-base font-extrabold sm:text-lg truncate">
@@ -1250,9 +1287,16 @@ export default function CareerAdvisorPage() {
                   <button
                     type="button"
                     onClick={() => openCoachDialog("report")}
-                    className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm"
+                    className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm"
                   >
                     <Bot className="h-3.5 w-3.5" /> Ask AI Coach
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShareGroupOpen(true)}
+                    className="hidden md:inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-bold hover:border-brand"
+                  >
+                    <Users className="h-3.5 w-3.5 text-brand" /> Share to Group
                   </button>
                   <button
                     type="button"
@@ -1304,8 +1348,8 @@ export default function CareerAdvisorPage() {
 
         {/* ======================== ASSESSMENT DIALOGUE MODAL ======================== */}
         {assessmentModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-5 backdrop-blur-sm">
-            <div className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-3xl shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-5">
+            <div className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-xl shadow-2xl">
               <button
                 type="button"
                 disabled={submittingAssessment}
@@ -1368,10 +1412,33 @@ export default function CareerAdvisorPage() {
           }}
         />
 
+        <ShareToStudyGroupModal
+          open={shareGroupOpen}
+          onClose={() => setShareGroupOpen(false)}
+          postKind="report_share"
+          title="Share Career Dossier to Study Group"
+          defaultText={
+            selectedMatch && activeAssessment
+              ? `Sharing my Akeko+ Career Report match: **${selectedMatch.title}** (${selectedMatch.matchScore}% Fit · 5-Yr Relevance ${selectedMatch.relevance5YrScore}/100). Would love feedback from the group!`
+              : ""
+          }
+          attachment={
+            selectedMatch && activeAssessment
+              ? {
+                  reportTitle: `Career Blueprint: ${selectedMatch.title} (${selectedMatch.matchScore}% Fit)`,
+                  highlight: `${activeAssessment.archetype || activeAssessment.stage.toUpperCase()} · ${selectedMatch.salaryRange}`,
+                  shareUrl: activeAssessment.shareId
+                    ? `${typeof window !== "undefined" ? window.location.origin : ""}/career/share/${activeAssessment.shareId}`
+                    : undefined,
+                }
+              : null
+          }
+        />
+
         {/* ======================== SHARE & EXPORT MODAL ======================== */}
         {shareModalOpen && printableAssessment && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-lg rounded-3xl border bg-card p-6 shadow-2xl space-y-5">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4">
+            <div className="w-full max-w-lg rounded-xl border bg-card p-6 shadow-2xl space-y-5">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-2 font-heading text-lg font-extrabold">
                   <Award className="h-5 w-5 text-brand" /> Share or Export Career Report
@@ -1400,7 +1467,7 @@ export default function CareerAdvisorPage() {
                     <input
                       readOnly
                       value={shareUrl}
-                      className="flex-1 bg-transparent px-2 text-xs font-mono outline-none"
+                      className="flex-1 bg-transparent px-2 text-xs font-mono focus:outline-none"
                     />
                     <button
                       type="button"

@@ -108,9 +108,23 @@ exports.generate100msToken = onCall({ region: 'us-central1', timeoutSeconds: 30 
     );
   }
 
-  const accessKey = process.env.HMS_ACCESS_KEY;
-  const appSecret = process.env.HMS_APP_SECRET;
-  const templateId = process.env.HMS_TEMPLATE_ID;
+  let accessKey = process.env.HMS_ACCESS_KEY || '';
+  let appSecret = process.env.HMS_APP_SECRET || '';
+  let templateId = process.env.HMS_TEMPLATE_ID || '';
+
+  if (!accessKey || !appSecret || !templateId) {
+    try {
+      const hmsCfgSnap = await admin.firestore().doc('platform_secrets/hms').get();
+      if (hmsCfgSnap.exists) {
+        const cfg = hmsCfgSnap.data() || {};
+        accessKey = accessKey || String(cfg.accessKey || cfg.HMS_ACCESS_KEY || '').trim();
+        appSecret = appSecret || String(cfg.appSecret || cfg.HMS_APP_SECRET || '').trim();
+        templateId = templateId || String(cfg.templateId || cfg.HMS_TEMPLATE_ID || '').trim();
+      }
+    } catch (cfgErr) {
+      console.warn('[generate100msToken] Could not read platform_secrets/hms:', cfgErr.message);
+    }
+  }
 
   if (!accessKey || !appSecret || !templateId) {
     throw new HttpsError(

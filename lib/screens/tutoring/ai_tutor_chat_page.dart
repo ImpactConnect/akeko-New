@@ -180,11 +180,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                     height: 64,
                     decoration: const BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
+                      color: Color(0xFF4F8EF7),
                     ),
                     child: const Icon(Icons.record_voice_over_rounded,
                         color: Colors.white, size: 30),
@@ -225,11 +221,9 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                               horizontal: 18, vertical: 10),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(30),
-                            gradient: selected
-                                ? const LinearGradient(
-                                    colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)])
-                                : null,
-                            color: selected ? null : Colors.white.withValues(alpha: 0.08),
+                            color: selected
+                                ? const Color(0xFF005A9C)
+                                : Colors.white.withValues(alpha: 0.08),
                             border: Border.all(
                               color: selected
                                   ? Colors.transparent
@@ -415,9 +409,7 @@ class _AITutorChatPageState extends State<AITutorChatPage> {
                         ),
                         child: Ink(
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)],
-                            ),
+                            color: Color(0xFF4F8EF7),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Container(
@@ -1698,23 +1690,8 @@ Just let me know how I can help!""";
                                             16,
                                           ), // UI IMPROVEMENT: Increased padding (Area 1)
                                           decoration: BoxDecoration(
-                                            // UI IMPROVEMENT: Gradient background for user messages (Area 2 & 7)
-                                            gradient: isUser
-                                                ? LinearGradient(
-                                                    colors: [
-                                                      const Color(
-                                                        0xFF2563EB,
-                                                      ), // Modern blue
-                                                      const Color(
-                                                        0xFF1E40AF,
-                                                      ), // Darker blue
-                                                    ],
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                  )
-                                                : null,
                                             color: isUser
-                                                ? null
+                                                ? const Color(0xFF005A9C)
                                                 : (isSystem
                                                       ? bubbleBg
                                                       : theme.cardColor),
@@ -1743,8 +1720,7 @@ Just let me know how I can help!""";
                                                       ?.copyWith(
                                                         color: contentColor
                                                             .withOpacity(0.7),
-                                                        fontSize:
-                                                            11, // UI IMPROVEMENT: Smaller timestamp (Area 3)
+                                                        fontSize: 12, // UI IMPROVEMENT: Smaller timestamp (Area 3)
                                                       ),
                                                 ),
                                                 const SizedBox(height: 4),
@@ -1763,7 +1739,7 @@ Just let me know how I can help!""";
                                                       'Spoken via Voice Tutor',
                                                       style: theme.textTheme.bodySmall?.copyWith(
                                                         color: contentColor.withOpacity(0.75),
-                                                        fontSize: 10,
+                                                        fontSize: 12,
                                                         fontWeight: FontWeight.w600,
                                                       ),
                                                     ),
@@ -2063,7 +2039,7 @@ Just let me know how I can help!""";
                                                                             Text(
                                                                               'Loading',
                                                                               style: TextStyle(
-                                                                                fontSize: 10,
+                                                                                fontSize: 12,
                                                                                 color: actionsColor.withOpacity(
                                                                                   0.7,
                                                                                 ),
@@ -2111,7 +2087,7 @@ Just let me know how I can help!""";
                                                                                     ? 'Play'
                                                                                     : 'Read',
                                                                                 style: TextStyle(
-                                                                                  fontSize: 10,
+                                                                                  fontSize: 12,
                                                                                   color: actionsColor,
                                                                                 ),
                                                                               ),
@@ -2154,7 +2130,7 @@ Just let me know how I can help!""";
                                                                           Text(
                                                                             'Copy',
                                                                             style: TextStyle(
-                                                                              fontSize: 10,
+                                                                              fontSize: 12,
                                                                               color: actionsColor,
                                                                             ),
                                                                           ),
@@ -2205,7 +2181,7 @@ Just let me know how I can help!""";
                                                                                 Text(
                                                                                   'EL10',
                                                                                   style: TextStyle(
-                                                                                    fontSize: 10,
+                                                                                    fontSize: 12,
                                                                                     color: actionsColor,
                                                                                   ),
                                                                                 ),
@@ -2330,7 +2306,7 @@ Just let me know how I can help!""";
                                 child: Text(
                                   'Hands-free Voice Tutor available for this topic',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w500,
                                     color: Theme.of(context).colorScheme.onSurface.withOpacity(0.75),
                                   ),
@@ -2342,9 +2318,7 @@ Just let me know how I can help!""";
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [Color(0xFF4F8EF7), Color(0xFF9B59FF)],
-                                    ),
+                                    color: Color(0xFF4F8EF7),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: const Row(
@@ -2354,7 +2328,7 @@ Just let me know how I can help!""";
                                         'Start Call',
                                         style: TextStyle(
                                           color: Colors.white,
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -3314,7 +3288,7 @@ Just let me know how I can help!""";
                                     _formatTime(position),
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           color: Colors.grey[600],
                                         ),
                                   ),
@@ -3322,7 +3296,7 @@ Just let me know how I can help!""";
                                     _formatTime(duration),
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           color: Colors.grey[600],
                                         ),
                                   ),
@@ -3887,7 +3861,7 @@ Just let me know how I can help!""";
 
               if (time.isNotEmpty) {
                 entries.add(
-                  pw.Text(time, style: const pw.TextStyle(fontSize: 10)),
+                  pw.Text(time, style: const pw.TextStyle(fontSize: 12)),
                 );
               }
 
@@ -4781,7 +4755,7 @@ class _WelcomeCardContentState extends State<_WelcomeCardContent> {
                 Text(
                   'Tap to see more',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: theme.colorScheme.primary.withOpacity(0.7),
                   ),
                 ),
@@ -4802,7 +4776,7 @@ class _WelcomeCardContentState extends State<_WelcomeCardContent> {
                 Text(
                   'Tap to collapse',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: theme.colorScheme.primary.withOpacity(0.7),
                   ),
                 ),

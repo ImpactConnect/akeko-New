@@ -23,6 +23,22 @@
           }
         },
         {
+          "client_id": "989002226977-ar1pkej28vu1j8k38encg9brjskgll6h.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.akeko.app",
+            "certificate_hash": "304e2b0f09c35abe30b4cca4a553ea5113ffbc6f"
+          }
+        },
+        {
+          "client_id": "989002226977-silnmb9ap1f7c3empv0vfrccmc1p5gn1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.akeko.app",
+            "certificate_hash": "6573b359aa69935ac871938c69c7984ba0aa840f"
+          }
+        },
+        {
           "client_id": "989002226977-sm8deeu6q5io1qmnt40creht8vjhgr9a.apps.googleusercontent.com",
           "client_type": 3
         }

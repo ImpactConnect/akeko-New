@@ -12,12 +12,6 @@ class AnnouncementsManagementView extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Manage Announcements'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {}, // Stream updates automatically
-          ),
-        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
@@ -28,8 +22,6 @@ class AnnouncementsManagementView extends StatelessWidget {
         },
         label: const Text('Create Announcement'),
         icon: const Icon(Icons.add),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
       ),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
@@ -55,9 +47,24 @@ class AnnouncementsManagementView extends StatelessWidget {
             itemCount: docs.length,
             itemBuilder: (context, index) {
               final announcement = AnnouncementModel.fromFirestore(docs[index]);
-              final isActive =
-                  DateTime.now().isBefore(announcement.validTo) &&
-                  DateTime.now().isAfter(announcement.validFrom);
+              final now = DateTime.now();
+              final isScheduled = now.isBefore(announcement.validFrom);
+              final isExpired = now.isAfter(announcement.validTo);
+              final statusLabel = isScheduled
+                  ? 'SCHEDULED'
+                  : isExpired
+                      ? 'EXPIRED'
+                      : 'ACTIVE';
+              final statusBg = isScheduled
+                  ? Colors.amber.shade100
+                  : isExpired
+                      ? Colors.grey.shade200
+                      : Colors.green.shade100;
+              final statusFg = isScheduled
+                  ? Colors.amber.shade900
+                  : isExpired
+                      ? Colors.grey.shade700
+                      : Colors.green.shade800;
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -87,25 +94,25 @@ class AnnouncementsManagementView extends StatelessWidget {
                       Text(
                         'Valid: ${DateFormat('MMM d').format(announcement.validFrom)} - ${DateFormat('MMM d').format(announcement.validTo)}',
                       ),
-                      if (!isActive)
-                        Container(
-                          margin: const EdgeInsets.only(top: 4),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.grey[200],
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: const Text(
-                            'EXPIRED',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
+                      Container(
+                        margin: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusBg,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          statusLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: statusFg,
                           ),
                         ),
+                      ),
                     ],
                   ),
                   trailing: Row(
@@ -161,14 +168,22 @@ class AnnouncementsManagementView extends StatelessWidget {
     );
 
     if (confirm == true) {
-      await FirebaseFirestore.instance
-          .collection('announcements')
-          .doc(id)
-          .delete();
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Announcement deleted')));
+      try {
+        await FirebaseFirestore.instance
+            .collection('announcements')
+            .doc(id)
+            .delete();
+        if (context.mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Announcement deleted')));
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to delete: $e'), backgroundColor: Colors.red),
+          );
+        }
       }
     }
   }

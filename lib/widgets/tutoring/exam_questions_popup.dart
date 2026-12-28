@@ -248,7 +248,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                         ),
                         Text(
                           '${_pack?['examStandard'] ?? widget.level} · Direct & Applied Questions',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                          style: const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                       ],
                     ),
@@ -290,7 +290,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                         icon: const Icon(Icons.visibility_outlined, size: 16),
                         label: Text(
                           _studyGuideMode ? 'Hide Guide' : 'Peek Guide',
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ),
                   ],
@@ -334,7 +334,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                                 Text(
                                   (tp['examBoard'] ?? 'Theory Question').toString(),
                                   style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFF0A66C2),
                                   ),
@@ -345,7 +345,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                                 const Text(
                                   'MARKING SCHEME',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFF059669),
                                   ),
@@ -361,7 +361,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                                   Container(
                                     padding: const EdgeInsets.all(10),
                                     decoration: BoxDecoration(
-                                      color: Colors.amber.withAlpha(30),
+                                      color: Color(0xFF005A9C).withAlpha(30),
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
@@ -381,10 +381,10 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                                     margin: const EdgeInsets.only(bottom: 14),
                                     padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
-                                      color: (pct >= 75 ? Colors.green : Colors.amber).withAlpha(25),
+                                      color: (pct >= 75 ? Colors.green : Color(0xFF005A9C)).withAlpha(25),
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                        color: (pct >= 75 ? Colors.green : Colors.amber)
+                                        color: (pct >= 75 ? Colors.green : Color(0xFF005A9C))
                                             .withAlpha(110),
                                       ),
                                     ),
@@ -435,7 +435,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                                                   Navigator.pop(context);
                                                   widget.onRemediateGaps(items);
                                                 },
-                                                icon: const Icon(Icons.auto_awesome, size: 16),
+                                                icon: const Icon(Icons.menu_book_rounded, size: 16),
                                                 label: const Text(
                                                   'Re-Explain Missed Parts',
                                                   style: TextStyle(fontSize: 12),
@@ -507,7 +507,7 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                 Text(
                   'Q${idx + 1} · ${q['sourceTag'] ?? 'Exam'}',
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF0A66C2),
                   ),
@@ -569,9 +569,9 @@ class _ExamQuestionsPopupState extends State<ExamQuestionsPopup> {
                 Text(
                   'Examiner Trap: ${q['examinerTrap']}',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: Colors.amber.shade800,
+                    color: Color(0xFF005A9C),
                   ),
                 ),
               ],

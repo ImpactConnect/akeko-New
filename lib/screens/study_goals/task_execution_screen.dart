@@ -47,11 +47,22 @@ class _TaskExecutionScreenState extends State<TaskExecutionScreen>
     _pulseController = AnimationController(
       duration: const Duration(milliseconds: 1500),
       vsync: this,
-    )..repeat(reverse: true);
+    );
 
     _pulseAnimation = Tween<double>(begin: 1.0, end: 1.1).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pulseController.stop();
+      _pulseController.value = 0.0;
+    } else if (!_pulseController.isAnimating) {
+      _pulseController.repeat(reverse: true);
+    }
   }
 
   @override
@@ -112,7 +123,7 @@ class _TaskExecutionScreenState extends State<TaskExecutionScreen>
       builder: (ctx) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Icons.celebration, color: Colors.amber),
+            Icon(Icons.celebration, color: Color(0xFF005A9C)),
             SizedBox(width: 8),
             Flexible(child: Text('Session Complete!')),
           ],

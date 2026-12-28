@@ -478,6 +478,122 @@
       ]
     },
     {
+      "collectionGroup": "English Language",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Literature in English",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Literature-in-English",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Data Processing",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Financial Accounting",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Accounts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "CRS",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "IRS",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "IRK",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Computer Studies",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Marketing",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Animal Husbandry",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "question_number", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "all_passages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "year", "order": "ASCENDING"},
+        {"fieldPath": "created_at", "order": "DESCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "past_questions",
       "queryScope": "COLLECTION",
       "fields": [
@@ -583,7 +699,233 @@
           }
         }
       ]
+    },
+    {
+      "collectionGroup": "featured_content",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "isActive", "order": "ASCENDING"},
+        {"fieldPath": "priority", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "moderation_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "feature", "order": "ASCENDING"},
+        {"fieldPath": "timestamp", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "user_logs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "timestamp", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "mentor_applications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "appliedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "conversations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "participants", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "lastMessageAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "study_tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "completedAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "study_tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "user_id", "order": "ASCENDING"},
+        {"fieldPath": "last_updated", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "scheduled_exams",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "sourceType", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "scheduled_exams",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "sourceType", "order": "ASCENDING"},
+        {"fieldPath": "creatorUid", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "mentorshipSessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "studentId", "order": "ASCENDING"},
+        {"fieldPath": "scheduledAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "mentorshipSessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "mentorId", "order": "ASCENDING"},
+        {"fieldPath": "scheduledAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "resumes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "updatedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "parent_child_links",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "childUid", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "subscriptions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "expiresAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "mentorshipSessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "scheduledAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "date", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "study_tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "planId", "order": "ASCENDING"},
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "date", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "study_tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "date", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "career_assessments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "submittedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "parent_child_links",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "parentUid", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "exam_challenges",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "sourceType", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "subscription_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "active", "order": "ASCENDING"},
+        {"fieldPath": "tier_level", "order": "ASCENDING"}
+      ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "syllabuses",
+      "fieldPath": "templateId",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    }
+  ]
 }

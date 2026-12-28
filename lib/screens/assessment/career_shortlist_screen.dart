@@ -175,7 +175,7 @@ class _CareerShortlistScreenState extends State<CareerShortlistScreen> {
                     final summary = (it['shortSummary'] ?? '').toString();
                     final badgeColor = score >= 80
                         ? Colors.green
-                        : (score >= 60 ? Colors.orange : Colors.grey);
+                        : (score >= 60 ? Color(0xFF005A9C) : Colors.grey);
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Padding(

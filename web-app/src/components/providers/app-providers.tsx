@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { ThemeProvider } from "next-themes";
 import {
   onAuthStateChanged,
@@ -9,8 +10,16 @@ import {
 } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { getFirebaseAuth, getFirebaseDb } from "@/lib/firebase/client";
-import { CompleteRegistrationDialog } from "@/components/auth/complete-registration-dialog";
+import { NetworkStatusBanner } from "@/components/ui/network-status-banner";
 import type { AkekoUser, UserRole } from "@/types/models";
+
+const CompleteRegistrationDialog = dynamic(
+  () =>
+    import("@/components/auth/complete-registration-dialog").then(
+      (m) => m.CompleteRegistrationDialog
+    ),
+  { ssr: false }
+);
 
 interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
@@ -110,6 +119,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
             targetCountries: toStrArray(data.targetCountries),
             targetPostgradExams: toStrArray(data.targetPostgradExams),
             // Meta
+            phone: data.phone as string | undefined,
             bio: data.bio as string | undefined,
             profileImage:
               (data.profileImage as string) ||
@@ -118,9 +128,30 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
               undefined,
             verified: Boolean(data.verified),
             ai_credits: typeof data.ai_credits === "number" ? data.ai_credits : 0,
+            org_credits: typeof data.org_credits === "number" ? data.org_credits : 0,
             is_unlimited: Boolean(data.is_unlimited || data.ai_unlimited),
             profileCompleted: Boolean(data.profileCompleted),
             onboardingCompleted: Boolean(data.onboardingCompleted),
+            roleSelectedAtSignup:
+              data.roleSelectedAtSignup !== undefined ? Boolean(data.roleSelectedAtSignup) : Boolean(data.role),
+            isSponsor: Boolean(data.isSponsor),
+            organizationName: data.organizationName as string | undefined,
+            // Role-specific fields
+            relationship: data.relationship as string | undefined,
+            wardCount: typeof data.wardCount === "number" ? data.wardCount : undefined,
+            adminTitle: data.adminTitle as string | undefined,
+            sponsorType: data.sponsorType as string | undefined,
+            targetFocus: data.targetFocus as string | undefined,
+            targetCohortSize:
+              typeof data.targetCohortSize === "number" ? data.targetCohortSize : undefined,
+            jobTitle: data.jobTitle as string | undefined,
+            expertiseDomain: data.expertiseDomain as string | undefined,
+            yearsExperience:
+              typeof data.yearsExperience === "number" ? data.yearsExperience : undefined,
+            notificationPreferences:
+              data.notificationPreferences && typeof data.notificationPreferences === "object"
+                ? (data.notificationPreferences as Record<string, boolean>)
+                : undefined,
             institutionId: data.institutionId as string | undefined,
             classId: data.classId as string | undefined,
             managedByParentId: data.managedByParentId as string | undefined,
@@ -135,6 +166,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
             role: "student",
             profileImage: user.photoURL || undefined,
             ai_credits: 0,
+            roleSelectedAtSignup: false,
           });
           setLoading(false);
         }
@@ -154,6 +186,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider value={{ firebaseUser, profile, loading, signOut }}>
       {children}
+      <NetworkStatusBanner />
       {!loading && firebaseUser && profile && (
         <CompleteRegistrationDialog
           uid={firebaseUser.uid}
@@ -167,7 +200,13 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="light"
+      enableSystem
+      storageKey="akeko-theme-v2"
+      disableTransitionOnChange
+    >
       <AuthProviderInner>{children}</AuthProviderInner>
     </ThemeProvider>
   );

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, MapPin, Calendar, ExternalLink, Bookmark, Check, Banknote, Sparkles } from "lucide-react";
+import { Search, MapPin, Calendar, ExternalLink, Bookmark, Check, Banknote } from "lucide-react";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import type { OpportunityItem } from "@/types/models";
 import { formatDeadline } from "@/lib/utils";
@@ -94,7 +94,7 @@ export function OpportunitiesDirectoryClient({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by scholarship name, country, organization, or field..."
-            className="w-full rounded-xl border bg-background py-2.5 pl-10 pr-4 text-sm outline-none focus:border-brand"
+            className="w-full rounded-xl border bg-background py-2.5 pl-10 pr-4 text-sm focus:outline-none focus:border-brand"
           />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -117,33 +117,32 @@ export function OpportunitiesDirectoryClient({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">
-          Showing {filtered.length} live opportunities from Firestore
+          Showing {filtered.length} verified opportunities
           {hasStudentTrack && profile?.educationLevel
-            ? ` · Ranked for your ${normalizeEducationLevel(profile.educationLevel)} track`
+            ? ` — Ranked for your ${normalizeEducationLevel(profile.educationLevel)} track`
             : ""}
         </p>
         {hasStudentTrack && (
           <button
             type="button"
             onClick={() => setForYouOnly((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
               forYouOnly
                 ? "border-brand bg-brand-light text-brand"
                 : "bg-card text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" />
             {forYouOnly ? "Showing Best Matches" : "Filter Best Matches For Me"}
           </button>
         )}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-3xl border border-dashed bg-card p-10 text-center space-y-2">
+        <div className="rounded-xl border border-dashed bg-card p-10 text-center space-y-2">
           <p className="font-heading text-base font-bold">No opportunities found</p>
           <p className="text-xs text-muted-foreground">
             {initialItems.length === 0
-              ? "No active documents were returned from Firestore `opportunities`."
+              ? "No active opportunities are listed right now. Please check back shortly."
               : "Try clearing your search or disabling the track filter."}
           </p>
         </div>
@@ -156,21 +155,21 @@ export function OpportunitiesDirectoryClient({
             return (
               <article
                 key={item.id}
-                className="flex flex-col rounded-2xl border bg-card p-5 transition hover:border-brand/40 hover:shadow-lg"
+                className="flex flex-col rounded-xl border bg-card p-5 transition-colors hover:border-brand/50"
               >
                 <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full bg-brand-light px-3 py-1 text-[11px] font-bold text-brand">
+                    <span className="rounded-md bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand">
                       {fundLabel}
                     </span>
                     {hasStudentTrack && score >= 4 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                        <Sparkles className="h-3 w-3" /> Track Match
+                      <span className="inline-flex items-center gap-1 rounded-md bg-highlight/15 px-2.5 py-1 text-xs font-semibold text-highlight">
+                        Track Match
                       </span>
                     )}
                   </div>
                   {levelLabel && (
-                    <span className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+                    <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                       {levelLabel}
                     </span>
                   )}
@@ -181,7 +180,9 @@ export function OpportunitiesDirectoryClient({
                     <img
                       src={item.thumbnailUrl}
                       alt={item.title}
-                      className="h-12 w-12 shrink-0 rounded-xl border object-cover"
+                      width={48}
+                      height={48}
+                      className="h-12 w-12 shrink-0 rounded-lg border object-cover"
                     />
                   )}
                   <div className="min-w-0 flex-1">
@@ -201,11 +202,11 @@ export function OpportunitiesDirectoryClient({
                 </p>
 
                 {fields.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1">
+                  <div className="mt-3 flex flex-wrap gap-1.5">
                     {fields.slice(0, 3).map((f) => (
                       <span
                         key={f}
-                        className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-foreground"
+                        className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
                       >
                         {f}
                       </span>
@@ -222,12 +223,12 @@ export function OpportunitiesDirectoryClient({
                   )}
                   {item.amount && (
                     <span className="inline-flex items-center gap-1">
-                      <Banknote className="h-3.5 w-3.5 text-emerald-500" />
+                      <Banknote className="h-3.5 w-3.5 text-highlight" />
                       {item.amount}
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5 text-amber-500" />
+                    <Calendar className="h-3.5 w-3.5 text-brand" />
                     {formatDeadline(item.deadline)}
                   </span>
                 </div>
@@ -236,7 +237,7 @@ export function OpportunitiesDirectoryClient({
                   <button
                     type="button"
                     onClick={() => handleSave(item)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-semibold transition hover:border-brand hover:text-brand"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border bg-background px-3 py-2 text-xs font-semibold transition-colors hover:border-brand hover:text-brand"
                   >
                     {savedIds[item.id] ? (
                       <>
@@ -248,11 +249,25 @@ export function OpportunitiesDirectoryClient({
                       </>
                     )}
                   </button>
-                  {item.applicationLink ? (
+                  <Link
+                    href={`/resume?targetRole=${encodeURIComponent(item.title)}&company=${encodeURIComponent(
+                      item.organization || item.institution || ""
+                    )}&description=${encodeURIComponent(
+                      (item.description || "").slice(0, 1200)
+                    )}${
+                      item.applicationLink
+                        ? `&sourceUrl=${encodeURIComponent(item.applicationLink)}`
+                        : ""
+                    }`}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-brand/35 bg-brand/10 px-3 py-2 text-xs font-bold text-brand transition hover:bg-brand hover:text-white"
+                  >
+                    Tailor CV
+                  </Link>
+                  {item.applicationLink && /^https?:\/\//i.test(item.applicationLink.trim()) ? (
                     <a
-                      href={item.applicationLink}
+                      href={item.applicationLink.trim()}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-3 py-2 text-xs font-semibold text-white transition hover:bg-brand-dark"
                     >
                       Apply <ExternalLink className="h-3.5 w-3.5" />

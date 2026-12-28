@@ -1,560 +1,586 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../shared/admin_components.dart';
+import '../shared/admin_theme.dart';
 
-class MentorApplicationsView extends StatelessWidget {
-  const MentorApplicationsView({Key? key}) : super(key: key);
+/// Full 4-Tab Mentorship Operations Workspace (preserving `MentorApplicationsView`
+/// symbol for seamless routing):
+///  1. Applications (pending / approved / rejected + atomic CF approval & notifications)
+///  2. Active Mentors Directory (toggle active / verified / featured)
+///  3. Mentorship Sessions (pending_approval / scheduled / completed / cancelled)
+///  4. Reviews Moderation (inspect & delete abusive reviews)
+class MentorApplicationsView extends StatefulWidget {
+  const MentorApplicationsView({super.key});
+
+  @override
+  State<MentorApplicationsView> createState() => _MentorApplicationsViewState();
+}
+
+class _MentorApplicationsViewState extends State<MentorApplicationsView>
+    with SingleTickerProviderStateMixin {
+  final _db = FirebaseFirestore.instance;
+  final _functions = FirebaseFunctions.instanceFor(region: 'us-central1');
+  late final TabController _tabCtrl;
+
+  String _appStatusFilter = 'pending';
+  String _searchQuery = '';
+  final _searchCtrl = TextEditingController();
+
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _appsStream;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _mentorsStream;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _sessionsStream;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _reviewsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 4, vsync: this);
+    _initStreams();
+  }
+
+  void _initStreams() {
+    _appsStream = _db
+        .collection('mentor_applications')
+        .where('status', isEqualTo: _appStatusFilter)
+        .limit(80)
+        .snapshots();
+    _mentorsStream = _db.collection('mentors').limit(100).snapshots();
+    _sessionsStream = _db.collection('mentorshipSessions').limit(100).snapshots();
+    _reviewsStream = _db.collection('mentor_reviews').limit(100).snapshots();
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  String _fmtDate(dynamic raw) {
+    if (raw is Timestamp) return DateFormat('MMM d, yyyy').format(raw.toDate());
+    return '—';
+  }
+
+  Future<void> _openUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.startsWith('http') ? rawUrl : 'https://$rawUrl');
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _approveApplication(String appId, String name) async {
+    final ok = await showAdminConfirmDialog(
+      context,
+      title: 'Approve Mentor Application?',
+      message:
+          'This atomically creates the verified mentor profile for $name, updates their role to Mentor, notifies them, and logs the approval.',
+      confirmLabel: 'Approve Mentor',
+    );
+    if (!ok) return;
+
+    try {
+      await _functions.httpsCallable('manageAdminOperations').call({
+        'action': 'approve_mentor',
+        'applicationId': appId,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Approved $name as a verified mentor.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Approval failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _rejectApplication(String appId, String name) async {
+    final reasonCtrl = TextEditingController();
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Reject $name'),
+          content: SizedBox(
+            width: 420,
+            child: TextField(
+              controller: reasonCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Rejection Reason (sent to applicant)',
+                hintText: 'Provide clear, constructive feedback...',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AdminTheme.dangerColor(ctx),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Reject Application'),
+            ),
+          ],
+        ),
+      );
+
+      if (ok == true) {
+        await _functions.httpsCallable('manageAdminOperations').call({
+          'action': 'reject_mentor',
+          'applicationId': appId,
+          'reason': reasonCtrl.text.trim().isEmpty
+              ? 'Application did not meet current criteria.'
+              : reasonCtrl.text.trim(),
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Rejected application for $name.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Rejection failed: $e')),
+        );
+      }
+    } finally {
+      reasonCtrl.dispose();
+    }
+  }
+
+  Future<void> _toggleMentorFlag(String mentorId, String field, bool value) async {
+    try {
+      await _functions.httpsCallable('manageAdminOperations').call({
+        'action': 'update_mentor_status',
+        'mentorId': mentorId,
+        field: value,
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Mentor status update failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteReview(String reviewId) async {
+    final ok = await showAdminConfirmDialog(
+      context,
+      title: 'Delete Mentor Review?',
+      message: 'Remove this review permanently from the mentor profile.',
+      confirmLabel: 'Delete Review',
+      destructive: true,
+    );
+    if (!ok) return;
+
+    try {
+      await _db.collection('mentor_reviews').doc(reviewId).delete();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Review deleted.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Delete failed: $e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Mentor Applications'),
-        backgroundColor: Colors.deepPurple,
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('mentor_applications')
-            .where('status', isEqualTo: 'pending')
-            //.orderBy('appliedAt', descending: true) // Create index to enable this
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
+    return Column(
+      children: [
+        AdminPageHeader(
+          title: 'Mentorship Operations',
+          subtitle: 'Review mentor applications, manage verified mentors, monitor sessions, and moderate reviews',
+          actions: [
+            SizedBox(
+              width: 260,
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                decoration: const InputDecoration(
+                  hintText: 'Search mentors, applicants, sessions...',
+                  prefixIcon: Icon(Icons.search, size: 18),
+                ),
+              ),
+            ),
+          ],
+          bottom: TabBar(
+            controller: _tabCtrl,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: const [
+              Tab(text: 'Applications'),
+              Tab(text: 'Active Mentors'),
+              Tab(text: 'Sessions'),
+              Tab(text: 'Reviews Moderation'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabCtrl,
+            children: [
+              _buildApplicationsTab(),
+              _buildActiveMentorsTab(),
+              _buildSessionsTab(),
+              _buildReviewsTab(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
-          if (snapshot.hasError) {
-            return Center(
-              child: Text('Error: ${snapshot.error}'),
-            );
-          }
+  Widget _buildApplicationsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+          child: Row(
+            children: [
+              for (final st in const ['pending', 'approved', 'rejected'])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(st.toUpperCase()),
+                    selected: _appStatusFilter == st,
+                    onSelected: (_) {
+                      setState(() {
+                        _appStatusFilter = st;
+                        _appsStream = _db
+                            .collection('mentor_applications')
+                            .where('status', isEqualTo: _appStatusFilter)
+                            .limit(80)
+                            .snapshots();
+                      });
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _appsStream,
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snap.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: AdminErrorBanner(message: 'Failed to load applications: ${snap.error}'),
+                );
+              }
+              final docs = (snap.data?.docs ?? []).where((doc) {
+                if (_searchQuery.isEmpty) return true;
+                return doc.data().toString().toLowerCase().contains(_searchQuery);
+              }).toList();
 
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+              if (docs.isEmpty) {
+                return AdminEmptyState(
+                  icon: Icons.verified_user_outlined,
+                  title: 'No $_appStatusFilter mentor applications',
+                );
+              }
+
+              return ListView.separated(
+                padding: const EdgeInsets.all(20),
+                itemCount: docs.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemBuilder: (context, i) {
+                  final doc = docs[i];
+                  final d = doc.data();
+                  final name = (d['fullName'] ?? 'Applicant').toString();
+                  final title = (d['currentJobTitle'] ?? d['title'] ?? '').toString();
+                  final company = (d['company'] ?? '').toString();
+                  final linkedin = (d['linkedinUrl'] ?? d['linkedin'] ?? '').toString();
+                  final bio = (d['bio'] ?? '').toString();
+
+                  return Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: AdminTheme.cardDecoration(context),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                                Text(
+                                  [title, company].where((s) => s.isNotEmpty).join(' — '),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                if (linkedin.isNotEmpty)
+                                  OutlinedButton.icon(
+                                    onPressed: () => _openUrl(linkedin),
+                                    icon: const Icon(Icons.open_in_new, size: 15),
+                                    label: const Text('LinkedIn'),
+                                  ),
+                                if (_appStatusFilter == 'pending') ...[
+                                  OutlinedButton(
+                                    onPressed: () => _rejectApplication(doc.id, name),
+                                    child: Text(
+                                      'Reject',
+                                      style: TextStyle(color: AdminTheme.dangerColor(context)),
+                                    ),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => _approveApplication(doc.id, name),
+                                    child: const Text('Approve'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (bio.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(bio, style: Theme.of(context).textTheme.bodyMedium),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActiveMentorsTab() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _mentorsStream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load mentors: ${snap.error}'),
+          );
+        }
+        final docs = (snap.data?.docs ?? []).where((doc) {
+          if (_searchQuery.isEmpty) return true;
+          return doc.data().toString().toLowerCase().contains(_searchQuery);
+        }).toList();
+
+        if (docs.isEmpty) {
+          return const AdminEmptyState(icon: Icons.people_outline, title: 'No active mentors');
+        }
+
+        return ListView.separated(
+          padding: const EdgeInsets.all(20),
+          itemCount: docs.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, i) {
+            final doc = docs[i];
+            final d = doc.data();
+            final active = d['isActive'] != false;
+            final verified = d['verified'] == true;
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: AdminTheme.cardDecoration(context),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 10,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(Icons.inbox, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    'No Pending Applications',
-                    style: TextStyle(fontSize: 18, color: Colors.grey),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (d['fullName'] ?? 'Mentor').toString(),
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                      ),
+                      Text(
+                        '${d['currentJobTitle'] ?? d['title'] ?? ''} · Rating: ${d['rating'] ?? '—'} (${d['totalReviews'] ?? 0} reviews)',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Verified', style: TextStyle(fontSize: 12)),
+                          Switch(
+                            value: verified,
+                            onChanged: (v) => _toggleMentorFlag(doc.id, 'verified', v),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Active', style: TextStyle(fontSize: 12)),
+                          Switch(
+                            value: active,
+                            onChanged: (v) => _toggleMentorFlag(doc.id, 'isActive', v),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ],
               ),
             );
-          }
+          },
+        );
+      },
+    );
+  }
 
-          final applications = snapshot.data!.docs;
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: applications.length,
-            itemBuilder: (context, index) {
-              final doc = applications[index];
-              final data = doc.data() as Map<String, dynamic>;
-              final applicationId = doc.id;
-
-              return Card(
-                elevation: 2,
-                margin: const EdgeInsets.only(bottom: 16),
-                child: InkWell(
-                  onTap: () => _viewApplicationDetail(context, applicationId, data),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
+  Widget _buildSessionsTab() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _sessionsStream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load sessions: ${snap.error}'),
+          );
+        }
+        final docs = snap.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return const AdminEmptyState(icon: Icons.event_outlined, title: 'No mentorship sessions');
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.all(20),
+          itemCount: docs.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (context, i) {
+            final d = docs[i].data();
+            final status = (d['status'] ?? 'pending').toString();
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: AdminTheme.cardDecoration(context),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Profile Picture
-                        CircleAvatar(
-                          radius: 30,
-                          backgroundImage: data['profilePicture'] != null
-                              ? NetworkImage(data['profilePicture'])
-                              : null,
-                          child: data['profilePicture'] == null
-                              ? const Icon(Icons.person, size: 30)
-                              : null,
+                        Text(
+                          (d['topic'] ?? d['title'] ?? 'Mentorship Session').toString(),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(width: 16),
-                        // Details
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                data['fullName'] ?? 'No name',
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${data['careerLevel'] ?? 'N/A'} • ${data['experienceRange'] ?? 'N/A'} years',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey[600],
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              if (data['expertise'] != null)
-                                Wrap(
-                                  spacing: 4,
-                                  children: (data['expertise'] as List)
-                                      .take(3)
-                                      .map((skill) => Chip(
-                                            label: Text(
-                                              skill,
-                                              style: const TextStyle(fontSize: 11),
-                                            ),
-                                            padding: EdgeInsets.zero,
-                                            materialTapTargetSize:
-                                                MaterialTapTargetSize.shrinkWrap,
-                                          ))
-                                      .toList(),
-                                ),
-                            ],
-                          ),
-                        ),
-                        // Quick Actions
-                        Column(
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.check_circle, color: Colors.green),
-                              tooltip: 'Approve',
-                              onPressed: () => _approveApplication(context, applicationId, data),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.cancel, color: Colors.red),
-                              tooltip: 'Reject',
-                              onPressed: () => _rejectApplication(context, applicationId),
-                            ),
-                          ],
+                        Text(
+                          'Mentor: ${d['mentorName'] ?? d['mentorId']} · Student: ${d['studentName'] ?? d['studentId']} · ${_fmtDate(d['scheduledTime'] ?? d['createdAt'])}',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                ),
-              );
-            },
+                  AdminStatusPill(
+                    label: status,
+                    tone: status == 'completed' || status == 'scheduled'
+                        ? AdminBadgeTone.positive
+                        : status == 'cancelled'
+                            ? AdminBadgeTone.danger
+                            : AdminBadgeTone.info,
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildReviewsTab() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _reviewsStream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load mentor reviews: ${snap.error}'),
           );
-        },
-      ),
-    );
-  }
-
-  void _viewApplicationDetail(
-    BuildContext context,
-    String applicationId,
-    Map<String, dynamic> data,
-  ) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.8,
-          constraints: const BoxConstraints(maxHeight: 600),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Row(
-                  children: [
-                    if (data['profilePicture'] != null)
-                      CircleAvatar(
-                        radius: 40,
-                        backgroundImage: NetworkImage(data['profilePicture']),
-                      )
-                    else
-                      const CircleAvatar(
-                        radius: 40,
-                        child: Icon(Icons.person, size: 40),
-                      ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            data['fullName'] ?? 'No name',
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            data['email'] ?? 'No email',
-                            style: TextStyle(color: Colors.grey[600]),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-                const Divider(height: 32),
-                
-                // Personal Info
-                _buildSection('Personal Information', [
-                  _buildDetailRow('Gender', data['gender']),
-                  _buildDetailRow('Date of Birth', data['dateOfBirth']),
-                  _buildDetailRow('Career Level', data['careerLevel']),
-                ]),
-                
-                // Professional Info
-                _buildSection('Professional Background', [
-                  _buildDetailRow('Experience', data['experienceRange']),
-                  _buildDetailRow('Qualification', data['qualification']),
-                  if (data['professionalBackground'] != null)
-                    _buildDetailRow('Background', data['professionalBackground']),
-                ]),
-                
-                // Expertise
-                if (data['expertise'] != null)
-                  _buildSection('Areas of Expertise', [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: (data['expertise'] as List)
-                          .map((skill) => Chip(label: Text(skill)))
-                          .toList(),
-                    ),
-                  ]),
-                
-                // Mentorship Focus
-                if (data['mentorshipFocus'] != null)
-                  _buildSection('Mentorship Focus', [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: (data['mentorshipFocus'] as List)
-                          .map((focus) => Chip(
-                                label: Text(focus),
-                                backgroundColor: Colors.purple[100],
-                              ))
-                          .toList(),
-                    ),
-                  ]),
-                
-                // Bio
-                if (data['bio'] != null)
-                  _buildSection('About', [
-                    Text(data['bio']),
-                  ]),
-                
-                // Achievements
-                if (data['achievements'] != null)
-                  _buildSection('Achievements', [
-                    Text(data['achievements']),
-                  ]),
-                
-                // LinkedIn
-                if (data['linkedIn'] != null)
-                  _buildSection('LinkedIn', [
-                    InkWell(
-                      onTap: () {
-                        // TODO: Launch URL
-                      },
-                      child: Text(
-                        data['linkedIn'],
-                        style: const TextStyle(
-                          color: Colors.blue,
-                          decoration: TextDecoration.underline,
+        }
+        final docs = snap.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return const AdminEmptyState(icon: Icons.rate_review_outlined, title: 'No mentor reviews');
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.all(20),
+          itemCount: docs.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (context, i) {
+            final doc = docs[i];
+            final d = doc.data();
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: AdminTheme.cardDecoration(context),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Rating: ${d['rating'] ?? '—'}/5 · By ${d['studentName'] ?? d['studentId']}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                      ),
+                        if ((d['comment'] ?? d['review'] ?? '').toString().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text((d['comment'] ?? d['review']).toString()),
+                          ),
+                      ],
                     ),
-                  ]),
-                
-                // Availability
-                _buildSection('Availability', [
-                  if (data['availableDays'] != null)
-                    _buildDetailRow('Days', (data['availableDays'] as List).join(', ')),
-                  _buildDetailRow('Preferred Time', data['preferredTime']),
-                ]),
-                
-                // Communication
-                if (data['communicationPreferences'] != null)
-                  _buildSection('Communication Preferences', [
-                    Text((data['communicationPreferences'] as List).join(', ')),
-                  ]),
-                
-                const SizedBox(height: 24),
-                
-                // Action Buttons
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Close'),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _rejectApplication(context, applicationId);
-                      },
-                      icon: const Icon(Icons.cancel, color: Colors.red),
-                      label: const Text('Reject'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _approveApplication(context, applicationId, data);
-                      },
-                      icon: const Icon(Icons.check_circle),
-                      label: const Text('Approve'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSection(String title, List<Widget> children) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.deepPurple,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailRow(String label, String? value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 150,
-            child: Text(
-              '$label:',
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-          ),
-          Expanded(
-            child: Text(value ?? 'Not provided'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _approveApplication(
-    BuildContext context,
-    String applicationId,
-    Map<String, dynamic> data,
-  ) async {
-    // Show confirmation dialog
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Approve Application?'),
-        content: Text(
-          'Are you sure you want to approve ${data['fullName']}\'s mentor application?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-            child: const Text('Approve'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    print('🟢🟢🟢 STARTING APPROVAL PROCESS FOR ${data['fullName']} 🟢🟢🟢');
-
-    try {
-      // Perform sequential updates to identify which step fails
-      
-      // 1. Create mentor document
-      print('STEP 1: Creating mentor document...');
-      await FirebaseFirestore.instance
-          .collection('mentors')
-          .doc(applicationId)
-          .set({
-        ...data,
-        'status': 'approved',
-        'approvedAt': FieldValue.serverTimestamp(),
-        'rating': 5.0,
-        'totalReviews': 0,
-        'totalMentees': 0,
-        'isActive': true,
-      });
-      print('STEP 1 SUCCESS');
-
-      // 2. Update application status
-      print('STEP 2: Updating application status...');
-      await FirebaseFirestore.instance
-          .collection('mentor_applications')
-          .doc(applicationId)
-          .update({
-        'status': 'approved',
-        'reviewedAt': FieldValue.serverTimestamp(),
-      });
-      print('STEP 2 SUCCESS');
-
-      // 3. Update user role
-      print('STEP 3: Updating user role for ${data['userId']}...');
-      if (data['userId'] == null) {
-        throw Exception('User ID is missing in application data');
-      }
-      
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(data['userId'])
-          .update({
-        'role': 'mentor',
-        'mentorId': applicationId,
-      });
-      print('STEP 3 SUCCESS');
-
-      if (context.mounted) {
-        // Show persistent success dialog
-        showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Success'),
-            content: Text('${data['fullName']} has been approved successfully.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('OK'),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete review',
+                    onPressed: () => _deleteReview(doc.id),
+                    icon: Icon(Icons.delete_outline, color: AdminTheme.dangerColor(context)),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
-      }
-    } catch (e) {
-      print('❌❌❌ APPROVAL FAILED: $e ❌❌❌');
-      if (context.mounted) {
-        // Show persistent error dialog with full details
-        showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Approval Failed'),
-            content: SingleChildScrollView(
-              child: Text('Error details:\n$e'),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _rejectApplication(
-    BuildContext context,
-    String applicationId,
-  ) async {
-    // Show confirmation dialog with reason
-    final reasonController = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reject Application?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Are you sure you want to reject this application?'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: reasonController,
-              decoration: const InputDecoration(
-                labelText: 'Reason (optional)',
-                hintText: 'Provide feedback to the applicant',
-                border: OutlineInputBorder(),
-              ),
-              maxLines: 3,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Reject'),
-          ),
-        ],
-      ),
+      },
     );
-
-    if (confirmed != true) return;
-
-    try {
-      await FirebaseFirestore.instance
-          .collection('mentor_applications')
-          .doc(applicationId)
-          .update({
-        'status': 'rejected',
-        'reviewedAt': FieldValue.serverTimestamp(),
-        if (reasonController.text.trim().isNotEmpty)
-          'rejectionReason': reasonController.text.trim(),
-      });
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Application rejected'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to reject application: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
   }
 }

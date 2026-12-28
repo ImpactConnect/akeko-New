@@ -12,7 +12,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   useEffect(() => setMounted(true), []);
 
   if (!mounted) {
-    return <div className={cn("h-9 w-9 rounded-lg border bg-card", className)} />;
+    return <div className={cn("h-11 w-11 rounded-full border bg-card", className)} />;
   }
 
   const isDark = resolvedTheme === "dark";
@@ -23,11 +23,11 @@ export function ThemeToggle({ className }: { className?: string }) {
       onClick={() => setTheme(isDark ? "light" : "dark")}
       aria-label="Toggle theme"
       className={cn(
-        "inline-flex h-9 w-9 items-center justify-center rounded-lg border bg-card text-muted-foreground transition hover:text-foreground",
+        "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground transition hover:text-foreground",
         className
       )}
     >
-      {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-brand" />}
+      {isDark ? <Sun className="h-4 w-4 text-brand" /> : <Moon className="h-4 w-4 text-brand" />}
     </button>
   );
 }

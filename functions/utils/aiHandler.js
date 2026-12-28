@@ -91,6 +91,7 @@ async function callLLM(providerConfig, prompt) {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${providerConfig.apiKey}`
     },
+    signal: AbortSignal.timeout(60000),
     body: JSON.stringify(body)
   });
 
@@ -130,37 +131,50 @@ async function loadExamActiveProvider() {
   return doc.exists ? ((doc.data() || {}).active_provider || 'openai') : 'openai';
 }
 
-// Load provider config from exam_prep/ai_providers/items/{provider}
+// Load provider config from exam_prep/ai_providers/items/{provider} (with safe defaults + vault key fallback)
 async function loadExamProviderConfig(providerId) {
-  const pid = providerId || (await loadExamActiveProvider());
-  const doc = await admin.firestore().doc(`exam_prep/ai_providers/items/${pid}`).get();
-  if (!doc.exists) throw new Error(`Exam Prep provider config missing: ${pid}`);
-  const d = doc.data() || {};
-  // Resolve API key from env if placeholder present
-  const resolvedKey = resolveApiKey(d.provider || pid || 'openai', d.apiKey || d.api_key || '');
-  const defaultModel = (pid === 'google' || pid === 'gemini')
-    ? 'gemini-2.0-pro'
-    : (pid === 'natlas' ? 'n-atlas-8b-instruct' : 'gpt-4o-mini');
-  const defaultBaseUrl = pid === 'openrouter'
-    ? 'https://openrouter.ai/api/v1'
-    : (pid === 'natlas' ? 'https://api.natlas.ai/v1' : undefined);
+  const { loadDomainAiConfig, resolveLlmApiKey, PROVIDER_DEFAULTS, normalizeProviderId } = require('./unifiedAiRouter');
+  if (!providerId) {
+    const cfg = await loadDomainAiConfig('exam_prep');
+    return {
+      provider: cfg.providerId,
+      providerId: cfg.providerId,
+      apiKey: cfg.apiKey,
+      apiBase: cfg.apiBase,
+      model: cfg.model,
+      temperature: cfg.temperature,
+      maxTokens: cfg.maxTokens,
+      extraHeaders: cfg.extraHeaders,
+    };
+  }
+  const pid = normalizeProviderId(providerId, 'openai');
+  const doc = await admin.firestore().doc(`exam_prep/ai_providers/items/${pid}`).get().catch(() => null);
+  const d = doc && doc.exists ? (doc.data() || {}) : {};
+  const resolvedKey = await resolveLlmApiKey(pid, resolveApiKey(pid, d.apiKey || d.api_key || ''));
+  const defMeta = PROVIDER_DEFAULTS[pid] || PROVIDER_DEFAULTS.openai;
   return {
-    provider: d.provider || pid || 'openai',
+    provider: pid,
+    providerId: pid,
     apiKey: resolvedKey,
-    apiBase: d.apiBase || d.base_url || defaultBaseUrl,
-    model: d.model || defaultModel,
+    apiBase: d.apiBase || d.base_url || defMeta.apiBase,
+    model: d.model || defMeta.model,
     temperature: d.temperature ?? 0.4,
-    maxTokens: d.maxTokens ?? d.max_tokens ?? 2048,
+    maxTokens: d.maxTokens ?? d.max_tokens ?? 2400,
     extraHeaders: d.extra_headers || d.extraHeaders || undefined,
   };
 }
 
-// Exam Prep system prompts from exam_prep/system_prompts/items/{promptId}
+// Exam Prep system prompts from exam_prep/system_prompts/items/{promptId} (with safe built-in defaults)
 async function getExamPrompt(promptId) {
-  const doc = await admin.firestore().doc(`exam_prep/system_prompts/items/${promptId}`).get();
-  if (!doc.exists) throw new Error(`Exam Prep prompt not found: ${promptId}`);
-  const d = doc.data() || {};
-  return { id: d.id || promptId, content: d.template || d.content || '' };
+  const { getDomainPrompt } = require('./unifiedAiRouter');
+  const content = await getDomainPrompt('exam_prep', promptId);
+  if (!content) {
+    const doc = await admin.firestore().doc(`exam_prep/system_prompts/items/${promptId}`).get();
+    if (!doc.exists) return { id: promptId, content: '' };
+    const d = doc.data() || {};
+    return { id: d.id || promptId, content: d.template || d.content || '' };
+  }
+  return { id: promptId, content };
 }
 
 // Exam Prep settings from exam_prep/ai_settings
@@ -177,35 +191,46 @@ async function loadTutorActiveProvider() {
   return doc.exists ? (doc.data() || {}) : { provider: 'openai' };
 }
 
-// Load provider config from tutor_ai/ai_providers/items/{provider}
+// Load provider config from tutor_ai/ai_providers/items/{provider} (with safe defaults + vault key fallback)
 async function loadTutorProviderConfig(providerId) {
-  const pid = providerId || (await loadTutorActiveProvider()).provider || 'openai';
-  const doc = await admin.firestore().doc(`tutor_ai/ai_providers/items/${pid}`).get();
-  if (!doc.exists) throw new Error(`Tutor provider config missing: ${pid}`);
-  const d = doc.data() || {};
-  const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
-  const defaultModel = (pid === 'google' || pid === 'gemini')
-    ? 'gemini-1.5-flash'
-    : (pid === 'natlas' ? 'n-atlas-8b-instruct' : 'gpt-4o-mini');
-  const defaultBaseUrl = pid === 'openrouter'
-    ? 'https://openrouter.ai/api/v1'
-    : (pid === 'natlas' ? 'https://api.natlas.ai/v1' : undefined);
+  const { loadDomainAiConfig, resolveLlmApiKey, PROVIDER_DEFAULTS, normalizeProviderId } = require('./unifiedAiRouter');
+  if (!providerId) {
+    const cfg = await loadDomainAiConfig('tutor');
+    return {
+      provider: cfg.providerId,
+      providerId: cfg.providerId,
+      apiKey: cfg.apiKey,
+      apiBase: cfg.apiBase,
+      model: cfg.model,
+      temperature: cfg.temperature,
+      maxTokens: cfg.maxTokens,
+      extraHeaders: cfg.extraHeaders,
+    };
+  }
+  const pid = normalizeProviderId(providerId, 'openai');
+  const doc = await admin.firestore().doc(`tutor_ai/ai_providers/items/${pid}`).get().catch(() => null);
+  const d = doc && doc.exists ? (doc.data() || {}) : {};
+  const resolvedKey = await resolveLlmApiKey(pid, resolveApiKey(pid, d.apiKey || d.api_key || ''));
+  const defMeta = PROVIDER_DEFAULTS[pid] || PROVIDER_DEFAULTS.openai;
   return {
     provider: pid,
+    providerId: pid,
     apiKey: resolvedKey,
-    apiBase: d.apiBase || d.base_url || defaultBaseUrl,
-    model: d.model || defaultModel,
-    temperature: d.temperature ?? 0.7,
-    maxTokens: d.maxTokens ?? d.max_tokens ?? 1200,
+    apiBase: d.apiBase || d.base_url || defMeta.apiBase,
+    model: d.model || defMeta.model,
+    temperature: d.temperature ?? 0.5,
+    maxTokens: d.maxTokens ?? d.max_tokens ?? 2400,
     extraHeaders: d.extra_headers || d.extraHeaders || undefined,
   };
 }
 
-// Tutor prompts from tutor_ai/ai_prompts/items/{promptId}
+// Tutor prompts from tutor_ai/ai_prompts/items/{promptId} (with safe built-in defaults)
 async function getTutorAIPrompt(promptId) {
+  const { getDomainPrompt } = require('./unifiedAiRouter');
+  const content = await getDomainPrompt('tutor', promptId);
+  if (content) return { id: promptId, content };
   const path = `tutor_ai/ai_prompts/items/${promptId}`;
   const doc = await admin.firestore().doc(path).get();
-  console.log(`[TutorPrompts] fetched=${path} exists=${doc.exists}`);
   if (!doc.exists) throw new Error(`Tutor AI prompt not found: ${promptId}`);
   const d = doc.data() || {};
   return { id: d.id || promptId, content: d.content || d.template || '' };
@@ -243,7 +268,38 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
   const model = overrides.model || providerCfg.model;
   const temperature = overrides.temperature ?? providerCfg.temperature ?? 0.7;
   const max_tokens = overrides.maxTokens ?? providerCfg.maxTokens ?? 1200;
-  const provider = (providerCfg.providerId || 'openai').toLowerCase();
+  let provider = (providerCfg.providerId || 'openai').toLowerCase();
+
+  // Auto-upgrade text-only providers (deepseek / natlas) when multimodal image_url blocks are present
+  const hasVisionContent = Array.isArray(messages) && messages.some(
+    (m) => Array.isArray(m?.content) && m.content.some((part) => part?.type === 'image_url')
+  );
+  if (hasVisionContent && (provider === 'deepseek' || provider === 'natlas')) {
+    const geminiKey = resolveApiKey('google', '');
+    const openaiKey = resolveApiKey('openai', '');
+    if (geminiKey) {
+      console.log(`[LLMGeneric] Vision input detected on ${provider}; routing to google/gemini-2.5-flash`);
+      return callLLMGeneric(
+        { ...providerCfg, providerId: 'google', apiKey: geminiKey, model: 'gemini-2.5-flash' },
+        messages,
+        { ...overrides, model: undefined }
+      );
+    }
+    if (openaiKey) {
+      console.log(`[LLMGeneric] Vision input detected on ${provider}; routing to openai/gpt-4o-mini`);
+      return callLLMGeneric(
+        {
+          ...providerCfg,
+          providerId: 'openai',
+          apiBase: 'https://api.openai.com/v1',
+          apiKey: openaiKey,
+          model: 'gpt-4o-mini',
+        },
+        messages,
+        { ...overrides, model: undefined }
+      );
+    }
+  }
 
   // Branch: Google Gemini (Generative Language API)
   if (provider === 'google' || provider === 'gemini') {
@@ -265,23 +321,36 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
           if (item.type === 'text') {
             parts.push({ text: item.text || '' });
           } else if (item.type === 'image_url') {
-            const url = item.image_url?.url || item.image_url;
+            const url = String(item.image_url?.url || item.image_url || '').trim();
             if (url) {
-              try {
-                // Fetch image for inline data (Gemini prefers base64)
-                const imgResp = await fetch(url);
-                if (imgResp.ok) {
-                  const buf = await imgResp.buffer();
-                  const b64 = buf.toString('base64');
-                  const mime = imgResp.headers.get('content-type') || 'image/jpeg';
-                  parts.push({ inlineData: { mimeType: mime, data: b64 } });
-                } else {
-                  console.error(`[LLMGeneric] Failed to fetch image for Gemini: ${imgResp.status}`);
-                  parts.push({ text: `[Image Error: ${url}]` });
+              if (url.startsWith('data:image/')) {
+                const match = url.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
+                if (match) {
+                  parts.push({ inlineData: { mimeType: match[1], data: match[2].trim() } });
                 }
-              } catch (e) {
-                console.error(`[LLMGeneric] Image fetch error: ${e.message}`);
-                parts.push({ text: `[Image Error: ${e.message}]` });
+              } else {
+                const { isSafePublicHttpUrl } = require('./questionIngestNormalizer');
+                if (!isSafePublicHttpUrl(url)) {
+                  console.warn(`[LLMGeneric] Blocked unsafe image_url for Gemini: ${url.slice(0, 80)}`);
+                  parts.push({ text: '[Image URL blocked by security policy]' });
+                } else {
+                  try {
+                    // Fetch public image for inline data (Gemini prefers base64)
+                    const imgResp = await fetch(url, { signal: AbortSignal.timeout(20000) });
+                    if (imgResp.ok) {
+                      const buf = await imgResp.buffer();
+                      const b64 = buf.toString('base64');
+                      const mime = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+                      parts.push({ inlineData: { mimeType: mime, data: b64 } });
+                    } else {
+                      console.error(`[LLMGeneric] Failed to fetch image for Gemini: ${imgResp.status}`);
+                      parts.push({ text: `[Image unavailable (${imgResp.status})]` });
+                    }
+                  } catch (e) {
+                    console.error(`[LLMGeneric] Image fetch error: ${e.message}`);
+                    parts.push({ text: `[Image fetch warning: ${e.message}]` });
+                  }
+                }
               }
             }
           }
@@ -320,17 +389,22 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
     }
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const generationConfig = {
+      temperature,
+      maxOutputTokens: max_tokens,
+    };
+    if (overrides.jsonMode || providerCfg.jsonMode) {
+      generationConfig.responseMimeType = 'application/json';
+    }
     const body = {
       contents,
-      generationConfig: {
-        temperature,
-        maxOutputTokens: max_tokens,
-      },
+      generationConfig,
     };
 
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(60000),
       body: JSON.stringify(body),
     });
 
@@ -351,11 +425,15 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
 
   // Default: OpenAI-compatible providers (OpenAI, OpenRouter, DeepSeek, N-ATLAS)
   const apiBase = providerCfg.apiBase || 'https://api.openai.com/v1';
+  const wantJsonMode = Boolean(overrides.jsonMode || providerCfg.jsonMode);
   const body = {
     model,
     temperature,
     max_tokens,
     messages,
+    ...(wantJsonMode && ['openai', 'deepseek', 'openrouter'].includes(provider)
+      ? { response_format: { type: 'json_object' } }
+      : {}),
   };
   const url = `${apiBase}/chat/completions`;
   const extraHeaders = providerCfg.extraHeaders || providerCfg.extra_headers || {};
@@ -366,6 +444,7 @@ async function callLLMGeneric(providerCfg, messages, overrides = {}) {
       'Authorization': `Bearer ${providerCfg.apiKey}`,
       ...extraHeaders,
     },
+    signal: AbortSignal.timeout(60000),
     body: JSON.stringify(body),
   });
 
@@ -570,7 +649,7 @@ module.exports = {
     if (!doc.exists) throw new Error(`Resume provider config missing: ${pid}`);
     const d = doc.data() || {};
     const resolvedKey = resolveApiKey(pid, d.apiKey || d.api_key || '');
-    const defaultModel = (pid === 'google' || pid === 'gemini') ? 'gemini-1.5-flash' : 'gpt-4o-mini';
+    const defaultModel = (pid === 'google' || pid === 'gemini') ? 'gemini-2.5-flash' : 'gpt-4o-mini';
     return {
       providerId: pid,
       apiKey: resolvedKey,

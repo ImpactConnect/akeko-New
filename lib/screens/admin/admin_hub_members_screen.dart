@@ -148,20 +148,25 @@ class _AdminHubMembersScreenState extends State<AdminHubMembersScreen> {
                     itemCount: filteredMembers.length,
                     itemBuilder: (context, index) {
                       final member = filteredMembers[index];
+                      final fullName = (member['fullName'] ?? 'Member').toString().trim();
+                      final initial = fullName.isNotEmpty ? fullName[0].toUpperCase() : '?';
+                      final email = (member['email'] ?? '').toString();
                       return ListTile(
                         leading: CircleAvatar(
-                          backgroundImage: member['photoUrl'] != null
-                              ? NetworkImage(member['photoUrl'])
+                          backgroundImage: member['photoUrl'] != null &&
+                                  member['photoUrl'].toString().isNotEmpty
+                              ? NetworkImage(member['photoUrl'].toString())
                               : null,
-                          child: member['photoUrl'] == null
-                              ? Text(member['fullName'][0].toUpperCase())
+                          child: member['photoUrl'] == null ||
+                                  member['photoUrl'].toString().isEmpty
+                              ? Text(initial)
                               : null,
                         ),
-                        title: Text(member['fullName']),
+                        title: Text(fullName.isNotEmpty ? fullName : 'Unnamed Member'),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(member['email']),
+                            Text(email),
                             if (member['role'] != null &&
                                 member['role'] != 'member')
                               Padding(
@@ -190,7 +195,7 @@ class _AdminHubMembersScreenState extends State<AdminHubMembersScreen> {
                                   child: Text(
                                     member['role'].toUpperCase(),
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.bold,
                                       color: member['role'] == 'admin'
                                           ? Colors.red

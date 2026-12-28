@@ -618,6 +618,7 @@ export async function completeStudyPlannerTask(params: {
   await updateDoc(taskRef, {
     status: "completed",
     completedAt: Timestamp.fromDate(now),
+    ...(typeof params.score === "number" ? { score: params.score } : {}),
     ...(params.sessionNote?.trim() ? { sessionNote: params.sessionNote.trim() } : {}),
     updatedAt: serverTimestamp(),
   });

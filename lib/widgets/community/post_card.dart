@@ -172,7 +172,7 @@ class PostCard extends StatelessWidget {
                                         child: Text(
                                           role.toUpperCase(),
                                           style: TextStyle(
-                                            fontSize: 10,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.bold,
                                             color: roleColor,
                                           ),
@@ -212,7 +212,7 @@ class PostCard extends StatelessWidget {
                         data['category'],
                         style: TextStyle(
                           color: Theme.of(context).primaryColor,
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -735,14 +735,14 @@ class _QuizContentState extends State<QuizContent> {
       children: [
         Row(
           children: [
-            Icon(Icons.quiz, color: Colors.orange[700], size: 20),
+            Icon(Icons.quiz, color: Color(0xFF005A9C), size: 20),
             const SizedBox(width: 8),
             const Text(
               'Quiz',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: Colors.orange,
+                color: Color(0xFF005A9C),
               ),
             ),
           ],
@@ -832,7 +832,7 @@ class _QuizContentState extends State<QuizContent> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.lightbulb, color: Colors.amber, size: 20),
+                    const Icon(Icons.lightbulb, color: Color(0xFF005A9C), size: 20),
                     const SizedBox(width: 8),
                     Text(
                       'Explanation',

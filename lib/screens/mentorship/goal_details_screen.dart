@@ -175,7 +175,7 @@ class _GoalDetailsScreenState extends State<GoalDetailsScreen> {
                 Text(
                   goal.category.toUpperCase(),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.bold,
                     color: categoryColor,
                   ),
@@ -314,7 +314,7 @@ class _GoalDetailsScreenState extends State<GoalDetailsScreen> {
                         Icons.pending,
                         'Remaining',
                         (goal.totalMilestones - goal.completedMilestones).toString(),
-                        Colors.orange,
+                        Color(0xFF005A9C),
                       ),
                     ],
                   ),
@@ -335,7 +335,7 @@ class _GoalDetailsScreenState extends State<GoalDetailsScreen> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
             Text(
               value,
               style: TextStyle(
@@ -416,7 +416,7 @@ class _GoalDetailsScreenState extends State<GoalDetailsScreen> {
                       child: Text(
                         'OVERDUE',
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 12,
                           color: Colors.red.shade700,
                           fontWeight: FontWeight.bold,
                         ),
@@ -632,7 +632,7 @@ class _GoalDetailsScreenState extends State<GoalDetailsScreen> {
       case 'academic':
         return Colors.purple;
       case 'skill':
-        return Colors.orange;
+        return Color(0xFF005A9C);
       case 'personal':
         return Colors.green;
       default:

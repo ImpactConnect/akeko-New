@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../services/authenticated_http.dart';
 import '../../utils/constants.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:archive/archive.dart';
@@ -80,7 +81,7 @@ class _ResumeExistingOptimizePageState
               content: Text(
                 'DOC files not fully supported. Please use PDF or DOCX.',
               ),
-              backgroundColor: Colors.orange,
+              backgroundColor: Color(0xFF005A9C),
             ),
           );
         }
@@ -146,7 +147,7 @@ class _ResumeExistingOptimizePageState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please upload a resume first'),
-          backgroundColor: Colors.orange,
+          backgroundColor: Color(0xFF005A9C),
         ),
       );
       return;
@@ -156,7 +157,7 @@ class _ResumeExistingOptimizePageState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please add at least one target job title'),
-          backgroundColor: Colors.orange,
+          backgroundColor: Color(0xFF005A9C),
         ),
       );
       return;
@@ -173,10 +174,9 @@ class _ResumeExistingOptimizePageState
         '${Constants.functionsBaseUrl}${Constants.optimizeExistingResumeEndpoint}',
       );
 
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'resumeText': _extractedText,
           'targetRole': {
             'titles': _targetTitles,
@@ -187,7 +187,8 @@ class _ResumeExistingOptimizePageState
           },
           'template': _template,
           'userId': user.uid,
-        }),
+        },
+        timeout: const Duration(seconds: 60),
       );
 
       if (response.statusCode == 200) {

@@ -243,7 +243,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
     if (score >= 80)
       scoreColor = Colors.green;
     else if (score >= 50)
-      scoreColor = Colors.orange;
+      scoreColor = Color(0xFF005A9C);
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -454,7 +454,7 @@ class _ResumeChatPageState extends State<ResumeChatPage> {
                     onPressed: _sending
                         ? null
                         : () => _handleAction(action, sectionId, msg.content),
-                    icon: Icon(isEdit ? Icons.edit : Icons.auto_awesome),
+                    icon: Icon(isEdit ? Icons.edit : Icons.menu_book_rounded),
                     label: Text(label),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isEdit

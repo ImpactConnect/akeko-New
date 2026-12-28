@@ -1,6 +1,10 @@
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/syllabus_service.dart';
 
 /// Mobile bottom sheet allowing Secondary & Higher Ed students to:
@@ -40,6 +44,8 @@ class _AddSyllabusSheetState extends State<AddSyllabusSheet>
   List<String> _profileSubjects = [];
   bool _strictSequential = false;
   bool _busy = false;
+  bool _extractingScheme = false;
+  String? _uploadedSchemeName;
 
   List<Map<String, dynamic>> _templates = [];
   bool _loadingTemplates = true;
@@ -114,6 +120,111 @@ class _AddSyllabusSheetState extends State<AddSyllabusSheet>
         _templates = tmpls;
         _loadingTemplates = false;
       });
+    }
+  }
+
+  Future<void> _pickSchemeImage(ImageSource source) async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 2048,
+      );
+      if (picked == null) return;
+      final file = File(picked.path);
+      await _uploadAndExtractScheme(
+        file: file,
+        fileName: picked.name,
+        ext: picked.name.split('.').last.toLowerCase(),
+        size: await file.length(),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _pickSchemeFile() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'docx', 'txt', 'md', 'csv', 'png', 'jpg', 'jpeg'],
+      );
+      if (res == null || res.files.isEmpty || res.files.first.path == null) return;
+      final f = res.files.first;
+      await _uploadAndExtractScheme(
+        file: File(f.path!),
+        fileName: f.name,
+        ext: (f.extension ?? '').toLowerCase(),
+        size: f.size,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick file: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _uploadAndExtractScheme({
+    required File file,
+    required String fileName,
+    required String ext,
+    required int size,
+  }) async {
+    if (size > 5 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Maximum file size is 5 MB.')),
+        );
+      }
+      return;
+    }
+    setState(() => _extractingScheme = true);
+    try {
+      if (ext == 'txt' || ext == 'md' || ext == 'csv') {
+        final txt = (await file.readAsString()).trim();
+        if (mounted) {
+          setState(() {
+            _uploadedSchemeName = fileName;
+            _schemeCtrl.text = txt;
+          });
+        }
+        return;
+      }
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) throw Exception('Please sign in first.');
+      final safeName =
+          '${DateTime.now().millisecondsSinceEpoch}_${fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
+      final path = 'users/$uid/syllabus_uploads/$safeName';
+      final ref = FirebaseStorage.instance.ref(path);
+      await ref.putFile(file);
+      final url = await ref.getDownloadURL();
+      final extracted = await _service.extractStudyDocumentText(
+        fileUrl: url,
+        storagePath: path,
+        fileName: fileName,
+        fileType: ext,
+        fileSize: size,
+      );
+      if (mounted) {
+        setState(() {
+          _uploadedSchemeName = fileName;
+          _schemeCtrl.text = (extracted['extractedText'] ?? '').toString().trim();
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Scheme extraction failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _extractingScheme = false);
     }
   }
 
@@ -235,7 +346,7 @@ class _AddSyllabusSheetState extends State<AddSyllabusSheet>
                       if (_profileSubjects.isNotEmpty) ...[
                         const Text(
                           'Quick Pick From Your Profile',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
                         ),
                         const SizedBox(height: 6),
                         Wrap(
@@ -302,11 +413,58 @@ class _AddSyllabusSheetState extends State<AddSyllabusSheet>
                         ),
                       ],
                       const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _extractingScheme
+                                  ? null
+                                  : () => _pickSchemeImage(ImageSource.camera),
+                              icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                              label: const Text('Scan'),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _extractingScheme
+                                  ? null
+                                  : () => _pickSchemeImage(ImageSource.gallery),
+                              icon: const Icon(Icons.photo_outlined, size: 16),
+                              label: const Text('Photo'),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed:
+                                  _extractingScheme ? null : _pickSchemeFile,
+                              icon: const Icon(Icons.upload_file_outlined, size: 16),
+                              label: const Text('PDF/Doc'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_extractingScheme) ...[
+                        const SizedBox(height: 8),
+                        const LinearProgressIndicator(),
+                      ] else if (_uploadedSchemeName != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Loaded: $_uploadedSchemeName',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF059669),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
                       TextField(
                         controller: _schemeCtrl,
                         maxLines: 5,
                         decoration: const InputDecoration(
-                          labelText: 'Paste Scheme of Work / Course Outline (optional)',
+                          labelText: 'Paste or Upload Scheme of Work (optional)',
                           hintText:
                               'Week 1: ...\nWeek 2: ...\nLeave blank to auto-generate a full NERDC / WAEC / JAMB or NUC curriculum.',
                           border: OutlineInputBorder(),
@@ -322,7 +480,7 @@ class _AddSyllabusSheetState extends State<AddSyllabusSheet>
                         ),
                         subtitle: const Text(
                           'Lock next topic until passing the current topic checkpoint.',
-                          style: TextStyle(fontSize: 11),
+                          style: TextStyle(fontSize: 12),
                         ),
                         value: _strictSequential,
                         onChanged: (v) => setState(() => _strictSequential = v),
@@ -336,7 +494,7 @@ class _AddSyllabusSheetState extends State<AddSyllabusSheet>
                                 height: 16,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
-                            : const Icon(Icons.auto_awesome, size: 18),
+                            : const Icon(Icons.menu_book_rounded, size: 18),
                         label: Text(_busy ? 'Structuring Syllabus...' : 'Create Syllabus Path'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0A66C2),

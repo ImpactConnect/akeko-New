@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:intl/intl.dart';
+import '../shared/admin_components.dart';
+import '../shared/admin_theme.dart';
 
-/// Super-Admin view for auditing and managing Parent-Child Family Links
-/// (`parent_child_links`) and 24-hour family invite codes (`family_invite_codes`).
+/// Overhauled Families Management View:
+/// - Mirrors guardrail edits (`restrictCommunityDm`, `examFocusMode`, `accountPaused`)
+///   to BOTH `parent_child_links` AND `users/{childUid}.parentGuardrails` via
+///   `manageAdminOperations('update_child_guardrails')`
+/// - Fixes expired 24-hour family invite codes labeling + adds Revoke action + search/filter on Tab 2
+/// - Bounded streams cached in `initState` (no rebuild thrashing)
 class FamiliesManagementView extends StatefulWidget {
   const FamiliesManagementView({super.key});
 
@@ -11,273 +18,357 @@ class FamiliesManagementView extends StatefulWidget {
   State<FamiliesManagementView> createState() => _FamiliesManagementViewState();
 }
 
-class _FamiliesManagementViewState extends State<FamiliesManagementView> {
+class _FamiliesManagementViewState extends State<FamiliesManagementView>
+    with SingleTickerProviderStateMixin {
   final _db = FirebaseFirestore.instance;
+  final _functions = FirebaseFunctions.instanceFor(region: 'us-central1');
+  late final TabController _tabCtrl;
   final _searchCtrl = TextEditingController();
+
   String _searchQuery = '';
   String _statusFilter = 'All';
 
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _linksStream;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _codesStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 2, vsync: this);
+    _initStreams();
+  }
+
+  void _initStreams() {
+    _linksStream = _db.collection('parent_child_links').limit(120).snapshots();
+    _codesStream = _db.collection('family_invite_codes').limit(120).snapshots();
+  }
+
   @override
   void dispose() {
+    _tabCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _toggleLinkStatus(String linkId, String currentStatus) async {
-    final nextStatus = currentStatus == 'active' ? 'revoked' : 'active';
-    await _db.collection('parent_child_links').doc(linkId).update({
-      'status': nextStatus,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Parent-child link marked $nextStatus.'),
-          backgroundColor: nextStatus == 'active' ? Colors.green : Colors.orange,
+  String _fmtDate(dynamic raw) {
+    if (raw is Timestamp) return DateFormat('MMM d, yyyy HH:mm').format(raw.toDate());
+    return '—';
+  }
+
+  Future<void> _editGuardrails(String linkId, Map<String, dynamic> data) async {
+    final allowanceCtrl = TextEditingController(
+      text: '${data['weeklyCreditAllowance'] ?? 100}',
+    );
+    final perms = (data['permissions'] as Map?) ?? {};
+    final guardrails = (data['guardrails'] as Map?) ?? {};
+    bool restrictDm = guardrails['restrictCommunityDm'] == true || perms['restrictCommunityDm'] == true;
+    bool examFocus = guardrails['examFocusMode'] == true || perms['examFocusMode'] == true;
+    bool paused = guardrails['accountPaused'] == true || perms['accountPaused'] == true;
+
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            title: Text('Guardrails — ${data['childName'] ?? 'Scholar'}'),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Changes mirror automatically to users/{childUid}.parentGuardrails so Firestore rules enforce DM restrictions immediately.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: allowanceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Weekly Credit Allowance',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Restrict Community Direct Messages'),
+                    value: restrictDm,
+                    onChanged: (v) => setModalState(() => restrictDm = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Exam Focus Mode'),
+                    value: examFocus,
+                    onChanged: (v) => setModalState(() => examFocus = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Pause Child Account'),
+                    value: paused,
+                    onChanged: (v) => setModalState(() => paused = v),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save Guardrails')),
+            ],
+          ),
         ),
       );
+
+      if (saved == true) {
+        final allowance = int.tryParse(allowanceCtrl.text.trim()) ?? 100;
+        await _functions.httpsCallable('manageAdminOperations').call({
+          'action': 'update_child_guardrails',
+          'linkId': linkId,
+          'weeklyCreditAllowance': allowance.clamp(0, 100000),
+          'restrictCommunityDm': restrictDm,
+          'examFocusMode': examFocus,
+          'accountPaused': paused,
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Guardrails updated & mirrored to child account.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save guardrails: $e')),
+        );
+      }
+    } finally {
+      allowanceCtrl.dispose();
     }
   }
 
-  Future<void> _editAllowance(String linkId, Map<String, dynamic> data) async {
-    final ctrl = TextEditingController(text: '${data['weeklyCreditAllowance'] ?? 50}');
-    final perms = Map<String, dynamic>.from(data['permissions'] as Map? ?? {});
-    bool restrictDm = perms['restrictCommunityDm'] == true;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Guardrails — ${data['childName'] ?? 'Child'}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Weekly AI Credit Allowance',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                title: const Text('Restrict Community DMs'),
-                value: restrictDm,
-                onChanged: (v) => setDialogState(() => restrictDm = v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                perms['restrictCommunityDm'] = restrictDm;
-                await _db.collection('parent_child_links').doc(linkId).update({
-                  'weeklyCreditAllowance': int.tryParse(ctrl.text.trim()) ?? 50,
-                  'permissions': perms,
-                  'updatedAt': FieldValue.serverTimestamp(),
-                });
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _toggleLinkStatus(String linkId, String currentStatus) async {
+    final next = currentStatus == 'active' ? 'revoked' : 'active';
+    final ok = await showAdminConfirmDialog(
+      context,
+      title: next == 'revoked' ? 'Revoke Parent-Child Link?' : 'Restore Parent-Child Link?',
+      message: next == 'revoked'
+          ? 'Revoking this link will remove parent oversight access until re-linked.'
+          : 'This will restore active parent oversight for this child.',
+      confirmLabel: next == 'revoked' ? 'Revoke' : 'Restore',
+      destructive: next == 'revoked',
     );
+    if (!ok) return;
+
+    try {
+      await _db.collection('parent_child_links').doc(linkId).update({
+        'status': next,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Status update failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _revokeInviteCode(String codeId) async {
+    final ok = await showAdminConfirmDialog(
+      context,
+      title: 'Revoke Invite Code $codeId?',
+      message: 'This permanently removes the family invite code so it can no longer be redeemed.',
+      confirmLabel: 'Revoke Code',
+      destructive: true,
+    );
+    if (!ok) return;
+
+    try {
+      await _functions.httpsCallable('manageAdminOperations').call({
+        'action': 'revoke_family_invite_code',
+        'codeId': codeId,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Revoked invite code $codeId.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to revoke invite code: $e')),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        body: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              color: Colors.grey.shade100,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Container(
+          color: cs.surface,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.family_restroom, size: 28, color: Colors.deepPurple),
-                      const SizedBox(width: 12),
-                      Text(
-                        'Families & Parent-Child Links',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                      decoration: const InputDecoration(
+                        hintText: 'Search parent, child name, UID, or family invite code...',
+                        prefixIcon: Icon(Icons.search, size: 18),
                       ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: _searchCtrl,
-                          decoration: InputDecoration(
-                            hintText: 'Search by parent name, child name, or email...',
-                            prefixIcon: const Icon(Icons.search),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            filled: true,
-                            fillColor: Colors.white,
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          onChanged: (v) =>
-                              setState(() => _searchQuery = v.toLowerCase()),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _statusFilter,
-                          decoration: InputDecoration(
-                            labelText: 'Link Status',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            filled: true,
-                            fillColor: Colors.white,
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'All', child: Text('All')),
-                            DropdownMenuItem(value: 'active', child: Text('Active')),
-                            DropdownMenuItem(value: 'revoked', child: Text('Revoked')),
-                          ],
-                          onChanged: (v) =>
-                              setState(() => _statusFilter = v ?? 'All'),
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 160,
+                    child: DropdownButtonFormField<String>(
+                      value: _statusFilter,
+                      decoration: const InputDecoration(labelText: 'Status'),
+                      items: const ['All', 'active', 'revoked']
+                          .map((s) => DropdownMenuItem(value: s, child: Text(s.toUpperCase())))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _statusFilter = v);
+                      },
+                    ),
                   ),
                 ],
               ),
-            ),
-            const TabBar(
-              labelColor: Colors.deepPurple,
-              tabs: [
-                Tab(text: 'Parent-Child Links'),
-                Tab(text: '24-Hour Family Invite Codes'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _buildLinksTab(),
-                  _buildInviteCodesTab(),
-                ],
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TabBar(
+                  controller: _tabCtrl,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: const [
+                    Tab(text: 'Parent-Child Links & Guardrails'),
+                    Tab(text: 'Family Invite Codes'),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabCtrl,
+            children: [
+              _buildLinksTab(),
+              _buildInviteCodesTab(),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildLinksTab() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db.collection('parent_child_links').snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _linksStream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-        final docs = (snapshot.data?.docs ?? []).where((doc) {
-          final d = doc.data() as Map<String, dynamic>;
-          final p = (d['parentName'] ?? '').toString().toLowerCase();
-          final c = (d['childName'] ?? '').toString().toLowerCase();
-          final email = (d['childEmail'] ?? '').toString().toLowerCase();
-          final status = (d['status'] ?? 'active').toString();
-
-          if (_searchQuery.isNotEmpty &&
-              !p.contains(_searchQuery) &&
-              !c.contains(_searchQuery) &&
-              !email.contains(_searchQuery)) {
-            return false;
-          }
-          if (_statusFilter != 'All' && status != _statusFilter) {
-            return false;
-          }
-          return true;
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load family links: ${snap.error}'),
+          );
+        }
+        final docs = (snap.data?.docs ?? []).where((doc) {
+          final d = doc.data();
+          final st = (d['status'] ?? 'active').toString();
+          if (_statusFilter != 'All' && st != _statusFilter) return false;
+          if (_searchQuery.isEmpty) return true;
+          final hay = [d['parentName'], d['parentEmail'], d['childName'], d['parentUid'], d['childUid']]
+              .whereType<String>()
+              .join(' ')
+              .toLowerCase();
+          return hay.contains(_searchQuery);
         }).toList();
 
         if (docs.isEmpty) {
-          return Center(
-            child: Text(
-              'No parent-child links found.',
-              style: TextStyle(color: Colors.grey.shade600),
-            ),
+          return const AdminEmptyState(
+            icon: Icons.family_restroom_outlined,
+            title: 'No parent-child links found',
           );
         }
 
         return ListView.separated(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(20),
           itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (_, i) {
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, i) {
             final doc = docs[i];
-            final d = doc.data() as Map<String, dynamic>;
+            final d = doc.data();
             final status = (d['status'] ?? 'active').toString();
-            final linkType = (d['linkType'] ?? 'linked').toString();
             final perms = (d['permissions'] as Map?) ?? {};
-            final dmRestricted = perms['restrictCommunityDm'] == true;
+            final guard = (d['guardrails'] as Map?) ?? {};
+            final dmRestricted = guard['restrictCommunityDm'] == true || perms['restrictCommunityDm'] == true;
+            final linkType = (d['linkType'] ?? 'linked').toString();
 
-            return Card(
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: status == 'active'
-                      ? Colors.teal.shade100
-                      : Colors.grey.shade200,
-                  child: Icon(
-                    linkType == 'managed' ? Icons.key : Icons.link,
-                    color: status == 'active' ? Colors.teal.shade800 : Colors.grey,
-                  ),
-                ),
-                title: Text(
-                  '${d['parentName'] ?? 'Parent'}  →  ${d['childName'] ?? 'Child'}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  '${d['currentClass'] ?? d['educationLevel'] ?? 'Student'} • Type: $linkType • Weekly Cap: ${d['weeklyCreditAllowance'] ?? 50} • DM Restricted: ${dmRestricted ? 'Yes' : 'No'}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Chip(
-                      label: Text(status.toUpperCase(), style: const TextStyle(fontSize: 11)),
-                      backgroundColor: status == 'active'
-                          ? Colors.green.shade50
-                          : Colors.red.shade50,
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Edit Guardrails',
-                      icon: const Icon(Icons.shield_outlined),
-                      onPressed: () => _editAllowance(doc.id, d),
-                    ),
-                    IconButton(
-                      tooltip: status == 'active' ? 'Revoke Link' : 'Reactivate Link',
-                      icon: Icon(
-                        status == 'active' ? Icons.link_off : Icons.restore,
-                        color: status == 'active' ? Colors.red : Colors.green,
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: AdminTheme.cardDecoration(context),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${d['parentName'] ?? d['parentUid']} → ${d['childName'] ?? d['childUid']}',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                          ),
+                          AdminStatusPill(
+                            label: status,
+                            tone: status == 'active' ? AdminBadgeTone.positive : AdminBadgeTone.neutral,
+                          ),
+                          AdminStatusPill(label: linkType, tone: AdminBadgeTone.info),
+                          if (dmRestricted)
+                            const AdminStatusPill(
+                              label: 'DM Restricted',
+                              tone: AdminBadgeTone.warning,
+                              icon: Icons.shield_outlined,
+                            ),
+                        ],
                       ),
-                      onPressed: () => _toggleLinkStatus(doc.id, status),
-                    ),
-                  ],
-                ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Weekly Allowance: ${d['weeklyCreditAllowance'] ?? 100} cr · Updated: ${_fmtDate(d['updatedAt'] ?? d['createdAt'])}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _editGuardrails(doc.id, d),
+                        icon: const Icon(Icons.tune_outlined, size: 16),
+                        label: const Text('Guardrails'),
+                      ),
+                      TextButton(
+                        onPressed: () => _toggleLinkStatus(doc.id, status),
+                        child: Text(status == 'active' ? 'Revoke' : 'Restore'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             );
           },
@@ -287,50 +378,90 @@ class _FamiliesManagementViewState extends State<FamiliesManagementView> {
   }
 
   Widget _buildInviteCodesTab() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db.collection('family_invite_codes').snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _codesStream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-        final docs = snapshot.data?.docs ?? [];
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load invite codes: ${snap.error}'),
+          );
+        }
+        final now = DateTime.now();
+        final docs = (snap.data?.docs ?? []).where((doc) {
+          final d = doc.data();
+          final used = d['used'] == true;
+          final expiresTs = d['expiresAt'] as Timestamp?;
+          final expired = expiresTs != null && expiresTs.toDate().isBefore(now);
+          final computed = used ? 'used' : (expired ? 'expired' : 'active');
+          if (_statusFilter == 'active' && computed != 'active') return false;
+          if (_statusFilter == 'revoked' && computed == 'active') return false;
+          if (_searchQuery.isEmpty) return true;
+          return '${doc.id} ${d['parentName'] ?? ''} ${d['parentUid'] ?? ''}'
+              .toLowerCase()
+              .contains(_searchQuery);
+        }).toList();
+
         if (docs.isEmpty) {
-          return Center(
-            child: Text(
-              'No family invite codes generated yet.',
-              style: TextStyle(color: Colors.grey.shade600),
-            ),
+          return const AdminEmptyState(
+            icon: Icons.vpn_key_outlined,
+            title: 'No family invite codes found',
           );
         }
 
         return ListView.separated(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(20),
           itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (_, i) {
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, i) {
             final doc = docs[i];
-            final d = doc.data() as Map<String, dynamic>;
+            final d = doc.data();
             final used = d['used'] == true;
-            final exp = (d['expiresAt'] as Timestamp?)?.toDate();
-            final expLabel = exp != null ? DateFormat('MMM d, y HH:mm').format(exp) : 'N/A';
+            final expiresTs = d['expiresAt'] as Timestamp?;
+            final expired = expiresTs != null && expiresTs.toDate().isBefore(now);
 
-            return Card(
-              child: ListTile(
-                leading: const Icon(Icons.qr_code_2, color: Colors.deepPurple),
-                title: SelectableText(
-                  d['code']?.toString() ?? doc.id,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'monospace',
+            final (label, tone) = used
+                ? ('USED', AdminBadgeTone.neutral)
+                : expired
+                    ? ('EXPIRED', AdminBadgeTone.danger)
+                    : ('ACTIVE', AdminBadgeTone.positive);
+
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: AdminTheme.cardDecoration(context),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(doc.id, style: AdminTheme.monoStyle(context, fontSize: 15)),
+                            const SizedBox(width: 10),
+                            AdminStatusPill(label: label, tone: tone),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Parent: ${d['parentName'] ?? d['parentUid']} · Expires: ${_fmtDate(d['expiresAt'])}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                subtitle: Text(
-                  'Parent: ${d['parentName'] ?? 'Parent'} • Expires: $expLabel',
-                ),
-                trailing: Chip(
-                  label: Text(used ? 'USED' : 'ACTIVE'),
-                  backgroundColor: used ? Colors.grey.shade200 : Colors.green.shade50,
-                ),
+                  TextButton.icon(
+                    onPressed: () => _revokeInviteCode(doc.id),
+                    icon: Icon(Icons.delete_outline, size: 16, color: AdminTheme.dangerColor(context)),
+                    label: Text(
+                      'Revoke',
+                      style: TextStyle(color: AdminTheme.dangerColor(context)),
+                    ),
+                  ),
+                ],
               ),
             );
           },

@@ -19,6 +19,8 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../models/syllabus/syllabus_topic.dart';
 import '../../services/syllabus_service.dart';
 import '../../utils/exam_constants.dart';
+import '../../widgets/math_markdown_body.dart';
+import '../tutoring/guided_tutor_session_screen.dart';
 import '../tutoring/ai_tutor_chat_page.dart';
 
 class ExamPrepSummaryPage extends StatefulWidget {
@@ -68,6 +70,72 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
   _theoryEvaluation; // Holds detailed per-question results
   bool _savingMissedFlashcards = false;
   bool _savedMissedFlashcards = false;
+  String _reviewFilter = 'all'; // 'all' | 'missed' | 'correct'
+
+  Future<void> _studyQuestionInTutor(String topicLabel) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final res = await SyllabusService().startGuidedTutorSession(
+        mode: 'free_topic',
+        subject: _subject,
+        topic: topicLabel.isNotEmpty ? topicLabel : _subject,
+        studentName: user.displayName,
+      );
+      final sid = (res['sessionId'] ?? '').toString();
+      if (sid.isEmpty || !mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GuidedTutorSessionScreen(
+            sessionId: sid,
+            subject: _subject,
+            topic: topicLabel.isNotEmpty ? topicLabel : _subject,
+            level: _examType ?? 'Exam Prep',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not launch AI Tutor: $e')),
+        );
+      }
+    }
+  }
+
+  void _retakeMissedQuestions() {
+    final missed = _answers
+        .where((a) {
+          final fb = a['ai_feedback'] as Map<String, dynamic>?;
+          return a['isCorrect'] == false || (fb != null && fb['is_correct'] != true);
+        })
+        .map((a) => <String, dynamic>{
+              'question': a['question'] ?? a['q'] ?? a['prompt'] ?? '',
+              'options': a['options'],
+              'passage': a['passage'],
+              'instruction': a['instruction'],
+              'image_url': a['image_url'],
+              'type': a['type'] ?? _questionType ?? 'MCQ',
+              'topic': a['topic'] ?? _subject,
+            })
+        .where((q) => q['question'].toString().trim().isNotEmpty)
+        .toList();
+
+    if (missed.isEmpty) return;
+    Navigator.pushNamed(
+      context,
+      AppRoutes.examPrepQuestion,
+      arguments: {
+        'exam': _examType ?? 'Missed Drill',
+        'subject': _subject,
+        'questionCount': missed.length,
+        'mode': 'Practice',
+        'questionType': _questionType ?? 'MCQ',
+        'questions': missed,
+      },
+    );
+  }
 
   /// Check if this is a Standard Exam Theory session
   bool get _isStandardTheory {
@@ -156,12 +224,11 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
         }
       }
 
-      // Evaluate MCQ exam-mode answers in parallel chunks
+      // Evaluate MCQ exam-mode answers via Group-Aware Context Batch Evaluator first
       final pendingIndices = <int>[];
       for (int i = 0; i < _answers.length; i++) {
         final ans = _answers[i];
         if (ans['isCorrect'] != null && ans['ai_feedback'] != null) continue;
-        if (ans['isCorrect'] == true && ans['ai_feedback'] != null) continue;
         final qText = ans['question']?.toString() ?? '';
         final sAnswer = ans['student_answer']?.toString() ?? '';
         if (qText.isEmpty || sAnswer.isEmpty) continue;
@@ -169,8 +236,79 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
       }
 
       int gradedCount = 0;
+      bool batchSucceeded = false;
+
+      // Primary path: single context-grouped call that preserves diagram/table/passage chains
+      if (pendingIndices.isNotEmpty) {
+        try {
+          final batchItems = pendingIndices.map((idx) {
+            final ans = _answers[idx];
+            final opts = (ans['options'] as List<dynamic>?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const <String>[];
+            return <String, dynamic>{
+              'id': (ans['id'] ?? 'ans_$idx').toString(),
+              if (ans['id'] != null) 'firestoreDocId': ans['id'].toString(),
+              'subject': _subject,
+              'questionNumber': ans['question_number'] ?? (idx + 1),
+              'question': ans['question']?.toString() ?? '',
+              'options': opts,
+              'studentAnswer': ans['student_answer']?.toString() ?? '',
+              if (ans['correct_option'] != null)
+                'correctAnswer': ans['correct_option'].toString(),
+              if (ans['instruction'] != null)
+                'instruction': ans['instruction'].toString(),
+              if (ans['passage'] != null) 'passage': ans['passage'].toString(),
+              if (ans['image_url'] != null) 'mediaUrl': ans['image_url'].toString(),
+              if (ans['stimulus_id'] != null)
+                'stimulusId': ans['stimulus_id'].toString(),
+              if (ans['stimulus_type'] != null)
+                'stimulusType': ans['stimulus_type'].toString(),
+              if (ans['stimulus_title'] != null)
+                'stimulusTitle': ans['stimulus_title'].toString(),
+              if (ans['preceding_chain'] != null)
+                'precedingChain': ans['preceding_chain'],
+            };
+          }).toList();
+
+          final batchRes = await _ai.evaluateExamBatch(
+            examType: _examType ?? _mode,
+            subject: _subject,
+            items: batchItems,
+            persistCache: true,
+          );
+          final resultsList = (batchRes['results'] as List?) ?? [];
+          if (resultsList.isNotEmpty) {
+            for (int k = 0; k < pendingIndices.length && k < resultsList.length; k++) {
+              final ansIdx = pendingIndices[k];
+              final r = Map<String, dynamic>.from(resultsList[k] as Map);
+              final isCorr = r['isCorrect'] == true;
+              final expl = (r['explanation'] ?? '').toString();
+              final corrLetter = (r['correctAnswer'] ?? '').toString();
+              _answers[ansIdx]['isCorrect'] = isCorr;
+              if (corrLetter.isNotEmpty) {
+                _answers[ansIdx]['correct_option'] = corrLetter;
+              }
+              _answers[ansIdx]['ai_feedback'] = {
+                'is_correct': isCorr,
+                'explanation': expl,
+                'improvement': isCorr ? '' : 'Review the explanation above.',
+              };
+              gradedCount++;
+            }
+            batchSucceeded = true;
+            if (mounted) {
+              setState(() => _evalProgress = 1.0);
+            }
+          }
+        } catch (batchErr) {
+          debugPrint('[Summary] Context batch grader fallback to per-item: $batchErr');
+        }
+      }
+
       const batchSize = 5;
-      for (int b = 0; b < pendingIndices.length; b += batchSize) {
+      for (int b = 0; !batchSucceeded && b < pendingIndices.length; b += batchSize) {
         final currentBatch = pendingIndices.skip(b).take(batchSize).toList();
         await Future.wait(
           currentBatch.map((index) async {
@@ -180,9 +318,7 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
             final passage = ans['passage']?.toString();
             final imageUrl = ans['image_url']?.toString();
             final instructionText = ans['instruction']?.toString() ?? '';
-            String contextQ = instructionText.isNotEmpty
-                ? '$instructionText\n\n$qText'
-                : qText;
+            String contextQ = qText;
 
             if (ans['sub_questions'] != null) {
               final subs = (ans['sub_questions'] as List);
@@ -210,7 +346,9 @@ class _ExamPrepSummaryPageState extends State<ExamPrepSummaryPage> {
                 subject: _subject,
                 examType: _examType ?? _mode,
                 passage: passage,
+                instruction: instructionText.isNotEmpty ? instructionText : null,
                 imageUrl: imageUrl,
+                precedingChain: ans['preceding_chain'] as List<dynamic>?,
               );
 
               if (feedback.isNotEmpty) {
@@ -819,7 +957,7 @@ Return JSON:
                             const SizedBox(height: 8),
                             FilledButton.icon(
                               onPressed: _evaluateBatchAnswers,
-                              icon: const Icon(Icons.auto_awesome),
+                              icon: const Icon(Icons.menu_book_rounded),
                               label: const Text("Evaluate My Answers"),
                             ),
                           ],
@@ -942,7 +1080,7 @@ Return JSON:
                                   color: score >= maxScore * 0.7
                                       ? Colors.green
                                       : (score >= maxScore * 0.4
-                                            ? Colors.orange
+                                            ? Color(0xFF005A9C)
                                             : Colors.red),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
@@ -1120,7 +1258,48 @@ Return JSON:
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       initiallyExpanded: _evaluationComplete,
-                      children: _answers.map((ans) {
+                      children: [
+                        // Filter chips + Retake Missed CTA
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                          child: Row(
+                            children: [
+                              for (final f in const [
+                                ('all', 'All'),
+                                ('missed', 'Missed'),
+                                ('correct', 'Correct'),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(f.$2),
+                                    selected: _reviewFilter == f.$1,
+                                    onSelected: (_) =>
+                                        setState(() => _reviewFilter = f.$1),
+                                  ),
+                                ),
+                              const Spacer(),
+                              if (_answers.any((a) =>
+                                  a['isCorrect'] == false ||
+                                  ((a['ai_feedback'] as Map?)?['is_correct'] ==
+                                      false)))
+                                TextButton.icon(
+                                  onPressed: _retakeMissedQuestions,
+                                  icon: const Icon(Icons.replay_rounded, size: 16),
+                                  label: const Text('Retake Missed'),
+                                ),
+                            ],
+                          ),
+                        ),
+                        ..._answers.where((ans) {
+                          final fb = ans['ai_feedback'] as Map<String, dynamic>?;
+                          if (fb == null) return false;
+                          final ok = fb['is_correct'] == true;
+                          if (_reviewFilter == 'missed') return !ok;
+                          if (_reviewFilter == 'correct') return ok;
+                          return true;
+                        }).map((ans) {
                         final feedback =
                             ans['ai_feedback'] as Map<String, dynamic>?;
                         if (feedback == null) return const SizedBox.shrink();
@@ -1128,6 +1307,8 @@ Return JSON:
                         final isCorrect = feedback['is_correct'] == true;
                         final explanation = feedback['explanation'] ?? '';
                         final improvement = feedback['improvement'];
+                        final topicTag =
+                            (ans['topic'] ?? _subject).toString().trim();
 
                         return Card(
                           margin: const EdgeInsets.symmetric(
@@ -1146,7 +1327,7 @@ Return JSON:
                                     fontSize: 12,
                                   ),
                                 ),
-                                MarkdownBody(
+                                MathMarkdownBody(
                                   data: () {
                                     final q =
                                         ans['question'] ??
@@ -1167,14 +1348,16 @@ Return JSON:
                                     fontSize: 12,
                                   ),
                                 ),
-                                Text(ans['student_answer'].toString()),
+                                MathMarkdownBody(
+                                  data: ans['student_answer'].toString(),
+                                ),
                                 const SizedBox(height: 8),
                                 Container(
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
                                     color: isCorrect
-                                        ? Colors.green.withOpacity(0.1)
-                                        : Colors.red.withOpacity(0.1),
+                                        ? Colors.green.withValues(alpha: 0.1)
+                                        : Colors.red.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: isCorrect
@@ -1212,21 +1395,37 @@ Return JSON:
                                         ],
                                       ),
                                       const SizedBox(height: 4),
-                                      MarkdownBody(
+                                      MathMarkdownBody(
                                         data: explanation.toString(),
                                       ),
                                       if (!isCorrect &&
                                           improvement != null) ...[
                                         const Divider(),
-                                        Text(
+                                        const Text(
                                           "Improvement Tip:",
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
-                                            color: Colors.amber[800],
+                                            color: Color(0xFF005A9C),
                                           ),
                                         ),
-                                        MarkdownBody(
+                                        MathMarkdownBody(
                                           data: improvement.toString(),
+                                        ),
+                                      ],
+                                      if (!isCorrect) ...[
+                                        const SizedBox(height: 8),
+                                        OutlinedButton.icon(
+                                          onPressed: () =>
+                                              _studyQuestionInTutor(topicTag),
+                                          icon: const Icon(
+                                            Icons.school_outlined,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            'Study "$topicTag" with AI Tutor',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ),
                                       ],
                                     ],
@@ -1236,7 +1435,8 @@ Return JSON:
                             ),
                           ),
                         );
-                      }).toList(),
+                      }),
+                      ],
                     ),
 
                   // OLD UI - Only show for non-Standard Theory sessions
@@ -1516,12 +1716,12 @@ Return JSON:
                 decoration: BoxDecoration(
                   color: _topicPassed
                       ? Colors.green.withAlpha(40)
-                      : Colors.amber.withAlpha(40),
+                      : Color(0xFF005A9C).withAlpha(40),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   _topicPassed ? Icons.emoji_events_rounded : Icons.lightbulb_rounded,
-                  color: _topicPassed ? Colors.green.shade600 : Colors.amber.shade700,
+                  color: _topicPassed ? Colors.green.shade600 : Color(0xFF005A9C),
                   size: 24,
                 ),
               ),
@@ -1537,7 +1737,7 @@ Return JSON:
                         fontWeight: FontWeight.bold,
                         color: _topicPassed
                             ? (isDark ? Colors.green.shade300 : const Color(0xFF065F46))
-                            : (isDark ? Colors.amber.shade300 : const Color(0xFF92400E)),
+                            : (isDark ? Color(0xFF005A9C) : const Color(0xFF92400E)),
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -2171,7 +2371,7 @@ Return JSON:
                             ...strengths.map(
                               (s) => pw.Bullet(
                                 text: s,
-                                style: const pw.TextStyle(fontSize: 10),
+                                style: const pw.TextStyle(fontSize: 12),
                               ),
                             ),
                           ],
@@ -2192,7 +2392,7 @@ Return JSON:
                             ...weaknesses.map(
                               (s) => pw.Bullet(
                                 text: s,
-                                style: const pw.TextStyle(fontSize: 10),
+                                style: const pw.TextStyle(fontSize: 12),
                               ),
                             ),
                           ],
@@ -2340,25 +2540,25 @@ Return JSON:
                         pw.Text(
                           'Your Answer:',
                           style: pw.TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             color: PdfColors.grey700,
                           ),
                         ),
                         pw.Text(
                           studentAns ?? '(No answer)',
-                          style: const pw.TextStyle(fontSize: 11),
+                          style: const pw.TextStyle(fontSize: 12),
                         ),
                         pw.SizedBox(height: 4),
                         pw.Text(
                           'Correct / Expected:',
                           style: pw.TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             color: PdfColors.grey700,
                           ),
                         ),
                         pw.Text(
                           correctAns ?? 'N/A',
-                          style: const pw.TextStyle(fontSize: 11),
+                          style: const pw.TextStyle(fontSize: 12),
                         ),
                       ],
 
@@ -2374,14 +2574,14 @@ Return JSON:
                                 'AI Feedback:',
                                 style: pw.TextStyle(
                                   fontWeight: pw.FontWeight.bold,
-                                  fontSize: 10,
+                                  fontSize: 12,
                                   color: PdfColors.blue800,
                                 ),
                               ),
                               pw.Text(
                                 feedback.toString(),
                                 style: const pw.TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 12,
                                   color: PdfColors.blue900,
                                 ),
                               ),

@@ -9,8 +9,16 @@ export interface TheorySubQuestion {
   id: string;
   label: string;
   prompt: string;
+  imageUrl?: string;
   maxMarks?: number;
   markingPoints?: string[];
+}
+
+export interface PrecedingChainItem {
+  question_number?: number;
+  question_text?: string;
+  instruction?: string | null;
+  options?: string[];
 }
 
 export interface ExamQuestionItem {
@@ -21,10 +29,11 @@ export interface ExamQuestionItem {
   passage?: string;
   passageId?: string;
   stimulusId?: string;
-  stimulusType?: "passage" | "cloze" | "diagram" | "table_chart" | "case_study";
+  stimulusType?: "passage" | "cloze" | "diagram" | "table_chart" | "table" | "case_study" | "chain";
   stimulusTitle?: string;
   groupIndex?: number;
   groupSize?: number;
+  precedingChain?: PrecedingChainItem[];
   imageUrl?: string;
   type: QuestionKind;
   options: string[];
@@ -72,6 +81,7 @@ export interface RagEvaluation {
   transcribedText?: string;
   overallRemark?: string;
   parts?: RubricPartGrade[];
+  weaknesses?: string[];
 }
 
 interface ExamSessionState {
@@ -102,6 +112,9 @@ interface ExamSessionState {
   flagged: Record<string, boolean>;
   secondsLeft: number;
   elapsedSeconds: number;
+  startedAtMs: number | null;
+  deadlineAtMs: number | null;
+  scratchpadNotes: string;
   submitted: boolean;
   activeSessionDocId: string | null;
 
@@ -135,10 +148,26 @@ interface ExamSessionState {
   recordPracticeAttempt: (questionId: string, letter: string) => number;
   clearMcqAnswerForRetry: (questionId: string) => void;
   toggleEliminatedOption: (questionId: string, letter: string) => void;
-  patchQuestionCorrectAnswer: (questionId: string, correctAnswer: string) => void;
+  patchQuestionCorrectAnswer: (
+    questionId: string,
+    correctAnswer: string,
+    explanation?: string,
+    topic?: string
+  ) => void;
+  applyBatchEvaluations: (
+    updates: Array<{
+      id: string;
+      correctAnswer?: string;
+      explanation?: string;
+      topic?: string;
+    }>
+  ) => void;
   setTheoryAnswer: (questionId: string, text: string) => void;
   setTheoryPartAnswer: (questionId: string, partId: string, text: string) => void;
   setRagEvaluation: (questionId: string, evaluation: RagEvaluation) => void;
+  applyRagEvaluations: (evaluations: Record<string, RagEvaluation>) => void;
+  clearMcqAnswer: (questionId: string) => void;
+  setScratchpadNotes: (notes: string) => void;
   toggleFlag: (questionId: string) => void;
   tickSecond: () => void;
   submitSession: () => void;
@@ -175,6 +204,9 @@ export const useExamSessionStore = create<ExamSessionState>()(
       flagged: {},
       secondsLeft: 30 * 60,
       elapsedSeconds: 0,
+      startedAtMs: null,
+      deadlineAtMs: null,
+      scratchpadNotes: "",
       submitted: false,
       activeSessionDocId: null,
 
@@ -187,34 +219,41 @@ export const useExamSessionStore = create<ExamSessionState>()(
         sessionLabel = null,
         options
       ) =>
-        set((state) => ({
-          questions,
-          currentIdx: 0,
-          mcqAnswers: {},
-          practiceAttempts: {},
-          eliminatedOptions: {},
-          questionTimings: {},
-          theoryAnswers: {},
-          theoryPartAnswers: {},
-          ragEvaluations: {},
-          flagged: {},
-          durationMinutes,
-          secondsLeft: Math.max(60, durationMinutes * 60),
-          elapsedSeconds: 0,
-          submitted: false,
-          activeSessionDocId: sessionDocId,
-          sessionLabel,
-          allowAiTools:
-            typeof options?.allowAiTools === "boolean"
-              ? options.allowAiTools
-              : state.mode !== "cbt",
-          activeScheduledExamId: options?.scheduledExamId ?? null,
-          activeChallengeCode: options?.challengeCode ?? null,
-          activeChallengeRules: options?.challengeRules ?? null,
-          tabSwitchCount: 0,
-          highestReachedIdx: 0,
-          focusMode: Boolean(options?.challengeRules?.enforceFocusMode),
-        })),
+        set((state) => {
+          const now = Date.now();
+          const totalSec = Math.max(60, durationMinutes * 60);
+          return {
+            questions,
+            currentIdx: 0,
+            mcqAnswers: {},
+            practiceAttempts: {},
+            eliminatedOptions: {},
+            questionTimings: {},
+            theoryAnswers: {},
+            theoryPartAnswers: {},
+            ragEvaluations: {},
+            flagged: {},
+            scratchpadNotes: "",
+            durationMinutes,
+            secondsLeft: totalSec,
+            elapsedSeconds: 0,
+            startedAtMs: now,
+            deadlineAtMs: now + totalSec * 1000,
+            submitted: false,
+            activeSessionDocId: sessionDocId,
+            sessionLabel,
+            allowAiTools:
+              typeof options?.allowAiTools === "boolean"
+                ? options.allowAiTools
+                : state.mode !== "cbt",
+            activeScheduledExamId: options?.scheduledExamId ?? null,
+            activeChallengeCode: options?.challengeCode ?? null,
+            activeChallengeRules: options?.challengeRules ?? null,
+            tabSwitchCount: 0,
+            highestReachedIdx: 0,
+            focusMode: Boolean(options?.challengeRules?.enforceFocusMode),
+          };
+        }),
       incrementTabSwitch: () =>
         set((state) => ({ tabSwitchCount: state.tabSwitchCount + 1 })),
       clearQuestions: () =>
@@ -291,14 +330,41 @@ export const useExamSessionStore = create<ExamSessionState>()(
             },
           };
         }),
-      patchQuestionCorrectAnswer: (questionId, correctAnswer) =>
+      patchQuestionCorrectAnswer: (questionId, correctAnswer, explanation, topic) =>
         set((state) => ({
           questions: state.questions.map((q) =>
-            q.id === questionId && !q.correctAnswer.trim()
-              ? { ...q, correctAnswer }
+            q.id === questionId
+              ? {
+                  ...q,
+                  correctAnswer: q.correctAnswer.trim() || correctAnswer,
+                  explanation: q.explanation || explanation || undefined,
+                  topic:
+                    q.topic && q.topic.toLowerCase() !== "general"
+                      ? q.topic
+                      : topic || q.topic,
+                }
               : q
           ),
         })),
+      applyBatchEvaluations: (updates) =>
+        set((state) => {
+          const map = new Map(updates.map((u) => [u.id, u]));
+          return {
+            questions: state.questions.map((q) => {
+              const u = map.get(q.id);
+              if (!u) return q;
+              return {
+                ...q,
+                correctAnswer: q.correctAnswer.trim() || String(u.correctAnswer || "").trim(),
+                explanation: q.explanation || u.explanation || undefined,
+                topic:
+                  q.topic && q.topic.toLowerCase() !== "general"
+                    ? q.topic
+                    : u.topic || q.topic,
+              };
+            }),
+          };
+        }),
       setTheoryAnswer: (questionId, text) =>
         set((state) => ({
           theoryAnswers: { ...state.theoryAnswers, [questionId]: text },
@@ -317,6 +383,17 @@ export const useExamSessionStore = create<ExamSessionState>()(
         set((state) => ({
           ragEvaluations: { ...state.ragEvaluations, [questionId]: evaluation },
         })),
+      applyRagEvaluations: (evaluations) =>
+        set((state) => ({
+          ragEvaluations: { ...state.ragEvaluations, ...evaluations },
+        })),
+      clearMcqAnswer: (questionId) =>
+        set((state) => {
+          const next = { ...state.mcqAnswers };
+          delete next[questionId];
+          return { mcqAnswers: next };
+        }),
+      setScratchpadNotes: (notes) => set({ scratchpadNotes: notes }),
       toggleFlag: (questionId) =>
         set((state) => ({
           flagged: { ...state.flagged, [questionId]: !state.flagged[questionId] },
@@ -324,7 +401,11 @@ export const useExamSessionStore = create<ExamSessionState>()(
       tickSecond: () =>
         set((state) => {
           if (state.submitted) return state;
-          const nextElapsed = state.elapsedSeconds + 1;
+          const now = Date.now();
+          const wallElapsed = state.startedAtMs
+            ? Math.max(0, Math.floor((now - state.startedAtMs) / 1000))
+            : state.elapsedSeconds + 1;
+          const nextElapsed = Math.max(state.elapsedSeconds + 1, wallElapsed);
           const activeQ = state.questions[state.currentIdx];
           const nextTimings = activeQ
             ? {
@@ -333,31 +414,43 @@ export const useExamSessionStore = create<ExamSessionState>()(
               }
             : state.questionTimings;
           if (state.mode === "cbt") {
+            const nextLeft = state.deadlineAtMs
+              ? Math.max(0, Math.ceil((state.deadlineAtMs - now) / 1000))
+              : state.secondsLeft > 0
+                ? state.secondsLeft - 1
+                : 0;
             return {
               elapsedSeconds: nextElapsed,
               questionTimings: nextTimings,
-              secondsLeft: state.secondsLeft > 0 ? state.secondsLeft - 1 : 0,
+              secondsLeft: nextLeft,
             };
           }
           return { elapsedSeconds: nextElapsed, questionTimings: nextTimings };
         }),
       submitSession: () => set({ submitted: true }),
       resetSession: () =>
-        set((state) => ({
-          currentIdx: 0,
-          mcqAnswers: {},
-          practiceAttempts: {},
-          eliminatedOptions: {},
-          questionTimings: {},
-          theoryAnswers: {},
-          theoryPartAnswers: {},
-          ragEvaluations: {},
-          flagged: {},
-          secondsLeft: Math.max(60, state.durationMinutes * 60),
-          elapsedSeconds: 0,
-          submitted: false,
-          questions: state.questions,
-        })),
+        set((state) => {
+          const now = Date.now();
+          const totalSec = Math.max(60, state.durationMinutes * 60);
+          return {
+            currentIdx: 0,
+            mcqAnswers: {},
+            practiceAttempts: {},
+            eliminatedOptions: {},
+            questionTimings: {},
+            theoryAnswers: {},
+            theoryPartAnswers: {},
+            ragEvaluations: {},
+            flagged: {},
+            scratchpadNotes: "",
+            secondsLeft: totalSec,
+            elapsedSeconds: 0,
+            startedAtMs: now,
+            deadlineAtMs: now + totalSec * 1000,
+            submitted: false,
+            questions: state.questions,
+          };
+        }),
     }),
     {
       name: "akeko-cbt-session-v6",
@@ -388,6 +481,9 @@ export const useExamSessionStore = create<ExamSessionState>()(
         flagged: state.flagged,
         secondsLeft: state.secondsLeft,
         elapsedSeconds: state.elapsedSeconds,
+        startedAtMs: state.startedAtMs,
+        deadlineAtMs: state.deadlineAtMs,
+        scratchpadNotes: state.scratchpadNotes,
         submitted: state.submitted,
         activeSessionDocId: state.activeSessionDocId,
       }),

@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../../services/authenticated_http.dart';
 import '../../utils/constants.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
@@ -164,11 +165,11 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
         }
       }
 
-      final res = await http.post(
+      final res = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'resumeId': widget.resumeId, 'format': format}),
-      ).timeout(const Duration(seconds: 30));
+        {'resumeId': widget.resumeId, 'format': format},
+        timeout: const Duration(seconds: 30),
+      );
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -304,7 +305,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
           margin: const pw.EdgeInsets.only(top: 10),
           child: pw.Text(
             'Page ${context.pageNumber} of ${context.pagesCount}',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+            style: pw.TextStyle(fontSize: 12, color: PdfColors.grey600),
           ),
         ),
         build: (context) {
@@ -324,7 +325,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                   pw.SizedBox(height: 8),
                   pw.Text(
                     [email, phone, location].where((e) => e.toString().isNotEmpty).join(' | '),
-                    style: pw.TextStyle(color: PdfColors.grey800, fontSize: 11),
+                    style: pw.TextStyle(color: PdfColors.grey800, fontSize: 12),
                   ),
                 ],
               ),
@@ -341,7 +342,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blueGrey),
                   ),
                   pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
-                  pw.Text(summary.toString(), style: const pw.TextStyle(height: 1.5, fontSize: 11)),
+                  pw.Text(summary.toString(), style: const pw.TextStyle(height: 1.5, fontSize: 12)),
                   pw.SizedBox(height: 24),
                 ],
               ),
@@ -376,7 +377,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                             ),
                             pw.Text(
                               '${exp['start'] ?? ''} - ${exp['end'] ?? ''}',
-                              style: pw.TextStyle(color: PdfColors.grey, fontSize: 11),
+                              style: pw.TextStyle(color: PdfColors.grey, fontSize: 12),
                             ),
                           ],
                         ),
@@ -388,7 +389,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                         if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
                           pw.Text(
                             exp['responsibilities'].toString(),
-                            style: const pw.TextStyle(height: 1.4, fontSize: 11),
+                            style: const pw.TextStyle(height: 1.4, fontSize: 12),
                           ),
                           pw.SizedBox(height: 8),
                         ],
@@ -397,7 +398,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                           pw.SizedBox(height: 4),
                           pw.Text(
                             exp['achievements'].toString(),
-                            style: pw.TextStyle(height: 1.4, fontSize: 11, color: PdfColors.grey900),
+                            style: pw.TextStyle(height: 1.4, fontSize: 12, color: PdfColors.grey900),
                           ),
                           pw.SizedBox(height: 8),
                         ],
@@ -406,7 +407,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                           pw.SizedBox(height: 4),
                           pw.Text(
                             exp['metrics'].toString(),
-                            style: pw.TextStyle(height: 1.4, fontSize: 11, color: PdfColors.grey900),
+                            style: pw.TextStyle(height: 1.4, fontSize: 12, color: PdfColors.grey900),
                           ),
                         ],
                       ],
@@ -442,13 +443,13 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                               ),
                               pw.Text(
                                 '${edu['start'] ?? ''} - ${edu['end'] ?? ''}',
-                                style: pw.TextStyle(color: PdfColors.grey700, fontSize: 10),
+                                style: pw.TextStyle(color: PdfColors.grey700, fontSize: 12),
                               ),
                             ],
                           ),
                           pw.Text(
                             edu['degree'] ?? '',
-                            style: const pw.TextStyle(fontSize: 11),
+                            style: const pw.TextStyle(fontSize: 12),
                           ),
                           pw.SizedBox(height: 4),
                         ],
@@ -481,17 +482,17 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                               crossAxisAlignment: pw.CrossAxisAlignment.start,
                               children: [
                                 pw.Text(cert['name'] ?? cert['title'] ?? '',
-                                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
                                 if ((cert['issuer']?.toString() ?? '').isNotEmpty)
                                   pw.Text(cert['issuer'].toString(),
-                                          style: const pw.TextStyle(fontSize: 10)),
+                                          style: const pw.TextStyle(fontSize: 12)),
                               ],
                             ),
                           ),
                           if ((cert['date']?.toString() ?? '').isNotEmpty || 
                               (cert['year']?.toString() ?? '').isNotEmpty)
                             pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
-                                    style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                                    style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey700)),
                         ],
                       ),
                     )).toList(),
@@ -514,7 +515,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     pw.Container(height: 1, color: blueGrey, margin: const pw.EdgeInsets.only(bottom: 8)),
                     pw.Text(
                       [...technicalSkills, ...softSkills, ...languages].where((s) => s.toString().isNotEmpty).join(' | '),
-                      style: const pw.TextStyle(height: 1.5, fontSize: 11),
+                      style: const pw.TextStyle(height: 1.5, fontSize: 12),
                     ),
                   ],
                 ),
@@ -589,7 +590,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
           margin: const pw.EdgeInsets.only(top: 10, bottom: 20),
           child: pw.Text(
             'Page ${context.pageNumber} of ${context.pagesCount}',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+            style: pw.TextStyle(fontSize: 12, color: PdfColors.grey600),
           ),
         ),
         build: (context) => [
@@ -631,7 +632,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     pw.SizedBox(height: 24),
                     
                     // Contact section
-                    pw.Text('CONTACT', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                    pw.Text('CONTACT', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
                     pw.SizedBox(height: 8),
                     if (email.isNotEmpty) ...[
                       pw.Row(children: [
@@ -659,7 +660,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     
                     // Skills as chips (limit to first 8)
                     if (allSkills.isNotEmpty) ...[
-                      pw.Text('SKILLS', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                      pw.Text('SKILLS', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
                       pw.SizedBox(height: 8),
                       pw.Wrap(
                         spacing: 4,
@@ -678,14 +679,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     
                     // Education (limit to 2)
                     if (education.isNotEmpty) ...[
-                      pw.Text('EDUCATION', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                      pw.Text('EDUCATION', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
                       pw.SizedBox(height: 8),
                       ...education.take(2).map((edu) => pw.Padding(
                         padding: const pw.EdgeInsets.only(bottom: 10),
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text(edu['school'] ?? '', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                            pw.Text(edu['school'] ?? '', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
                             pw.SizedBox(height: 2),
                             pw.Text(edu['degree'] ?? '', style: pw.TextStyle(color: PdfColor.fromInt(0xFFCCCCCC), fontSize: 8)),
                             pw.Text('${edu['start'] ?? ''} - ${edu['end'] ?? ''}', style: pw.TextStyle(color: PdfColor.fromInt(0xFFAAAAAA), fontSize: 7)),
@@ -697,14 +698,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     
                     // Certifications (limit to 2)
                     if (certs.isNotEmpty) ...[
-                      pw.Text('CERTIFICATIONS', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                      pw.Text('CERTIFICATIONS', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
                       pw.SizedBox(height: 8),
                       ...certs.take(2).map((cert) => pw.Padding(
                         padding: const pw.EdgeInsets.only(bottom: 10),
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text(cert['name'] ?? cert['title'] ?? '', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                            pw.Text(cert['name'] ?? cert['title'] ?? '', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
                             if ((cert['issuer']?.toString() ?? '').isNotEmpty)
                               pw.Text(cert['issuer'].toString(), style: pw.TextStyle(color: PdfColor.fromInt(0xFFCCCCCC), fontSize: 8)),
                           ],
@@ -725,7 +726,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                       if (summary.toString().isNotEmpty) ...[
                         pw.Text('PROFILE', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: darkBlue)),
                         pw.Container(height: 2, width: 50, color: darkBlue, margin: const pw.EdgeInsets.only(top: 3, bottom: 8)),
-                        pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 9, height: 1.4)),
+                        pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 12, height: 1.4)),
                         pw.SizedBox(height: 16),
                       ],
                       if (experience.isNotEmpty) ...[
@@ -736,7 +737,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                           child: pw.Column(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
-                              pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                              pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
                               pw.Text('${exp['company'] ?? ''} | ${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
                               pw.SizedBox(height: 4),
                               if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
@@ -810,9 +811,9 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
-                      pw.Text(email, style: const pw.TextStyle(fontSize: 10)),
-                      pw.Text(phone, style: const pw.TextStyle(fontSize: 10)),
-                      pw.Text(location, style: const pw.TextStyle(fontSize: 10)),
+                      pw.Text(email, style: const pw.TextStyle(fontSize: 12)),
+                      pw.Text(phone, style: const pw.TextStyle(fontSize: 12)),
+                      pw.Text(location, style: const pw.TextStyle(fontSize: 12)),
                     ],
                   ),
                 ],
@@ -834,7 +835,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                         if (summary.toString().isNotEmpty) ...[
                           pw.Text('PROFILE', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
                           pw.SizedBox(height: 6),
-                          pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 10, height: 1.4)),
+                          pw.Text(summary.toString(), style: const pw.TextStyle(fontSize: 12, height: 1.4)),
                           pw.SizedBox(height: 16),
                         ],
                         
@@ -846,22 +847,22 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                             child: pw.Column(
                               crossAxisAlignment: pw.CrossAxisAlignment.start,
                               children: [
-                                pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
-                                pw.Text('${exp['company'] ?? ''}', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700, fontStyle: pw.FontStyle.italic)),
-                                pw.Text('${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                                pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                                pw.Text('${exp['company'] ?? ''}', style: pw.TextStyle(fontSize: 12, color: PdfColors.grey700, fontStyle: pw.FontStyle.italic)),
+                                pw.Text('${exp['start'] ?? ''} - ${exp['end'] ?? ''}', style: pw.TextStyle(fontSize: 12, color: PdfColors.grey600)),
                                 if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty) ...[
                                   pw.SizedBox(height: 3),
-                                  pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 9, height: 1.3)),
+                                  pw.Text(exp['responsibilities'].toString(), style: const pw.TextStyle(fontSize: 12, height: 1.3)),
                                 ],
                                 if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
                                   pw.SizedBox(height: 3),
-                                  pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                                  pw.Text(exp['achievements'].toString(), style: const pw.TextStyle(fontSize: 9, height: 1.3)),
+                                  pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
+                                  pw.Text(exp['achievements'].toString(), style: const pw.TextStyle(fontSize: 12, height: 1.3)),
                                 ],
                                 if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
                                   pw.SizedBox(height: 2),
-                                  pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                                  pw.Text(exp['metrics'].toString(), style: const pw.TextStyle(fontSize: 9, height: 1.3)),
+                                  pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
+                                  pw.Text(exp['metrics'].toString(), style: const pw.TextStyle(fontSize: 12, height: 1.3)),
                                 ],
                               ],
                             ),
@@ -889,13 +890,13 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                                 pw.Expanded(
                                   child: pw.Text(
                                     '${cert['name'] ?? cert['title'] ?? ''} - ${cert['issuer']?.toString() ?? ''}',
-                                    style: const pw.TextStyle(fontSize: 9),
+                                    style: const pw.TextStyle(fontSize: 12),
                                   ),
                                 ),
                                 if ((cert['date']?.toString() ?? '').isNotEmpty || 
                                     (cert['year']?.toString() ?? '').isNotEmpty)
                                   pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
-                                          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                                          style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey700)),
                               ],
                             ),
                           )),
@@ -927,8 +928,8 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                             child: pw.Column(
                               crossAxisAlignment: pw.CrossAxisAlignment.start,
                               children: [
-                                pw.Text(edu['school'] ?? '', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                                pw.Text(edu['degree'] ?? '', style: const pw.TextStyle(fontSize: 9)),
+                                pw.Text(edu['school'] ?? '', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                                pw.Text(edu['degree'] ?? '', style: const pw.TextStyle(fontSize: 12)),
                                 pw.Text('${edu['start'] ?? ''} - ${edu['end'] ?? ''}', style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
                               ],
                             ),
@@ -973,7 +974,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
           margin: const pw.EdgeInsets.only(top: 10),
           child: pw.Text(
             'Page ${context.pageNumber} of ${context.pagesCount}',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+            style: pw.TextStyle(fontSize: 12, color: PdfColors.grey600),
           ),
         ),
         build: (context) {
@@ -989,14 +990,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
             pw.Center(
               child: pw.Text(
                 '${contact['email'] ?? ''} | ${contact['phone'] ?? ''} | ${contact['location'] ?? ''}',
-                style: const pw.TextStyle(fontSize: 9),
+                style: const pw.TextStyle(fontSize: 12),
               ),
             ),
             pw.SizedBox(height: 16),
             
             // Summary
             if (summary.toString().isNotEmpty) ...[
-              pw.Text(summary.toString(), textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 10)),
+              pw.Text(summary.toString(), textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 12)),
               pw.SizedBox(height: 16),
             ],
             
@@ -1006,7 +1007,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
             pw.SizedBox(height: 8),
             
             if (technicalSkills.isNotEmpty) ...[
-              pw.Text('Technical Skills', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.Text('Technical Skills', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
               pw.Wrap(
                 spacing: 8,
@@ -1017,14 +1018,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     border: pw.Border.all(color: PdfColors.grey600),
                     borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
                   ),
-                  child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 9)),
+                  child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 12)),
                 )).toList(),
               ),
               pw.SizedBox(height: 12),
             ],
             
             if (softSkills.isNotEmpty) ...[
-              pw.Text('Soft Skills', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.Text('Soft Skills', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
               pw.Wrap(
                 spacing: 8,
@@ -1035,14 +1036,14 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     border: pw.Border.all(color: PdfColors.grey600),
                     borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
                   ),
-                  child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 9)),
+                  child: pw.Text(skill.toString(), style: const pw.TextStyle(fontSize: 12)),
                 )).toList(),
               ),
               pw.SizedBox(height: 12),
             ],
             
             if (languages.isNotEmpty) ...[
-              pw.Text('Languages', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.Text('Languages', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
               pw.Wrap(
                 spacing: 8,
@@ -1053,7 +1054,7 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                     border: pw.Border.all(color: PdfColors.grey600),
                     borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
                   ),
-                  child: pw.Text(lang.toString(), style: const pw.TextStyle(fontSize: 9)),
+                  child: pw.Text(lang.toString(), style: const pw.TextStyle(fontSize: 12)),
                 )).toList(),
               ),
             ],
@@ -1071,17 +1072,17 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(cert['name'] ?? cert['title'] ?? '',
-                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
                     pw.Row(
                       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                       children: [
                         if ((cert['issuer']?.toString() ?? '').isNotEmpty)
                           pw.Expanded(child: pw.Text(cert['issuer'].toString(),
-                                  style: pw.TextStyle(fontStyle: pw.FontStyle.italic, fontSize: 10))),
+                                  style: pw.TextStyle(fontStyle: pw.FontStyle.italic, fontSize: 12))),
                         if ((cert['date']?.toString() ?? '').isNotEmpty || 
                             (cert['year']?.toString() ?? '').isNotEmpty)
                           pw.Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
-                                  style: const pw.TextStyle(color: PdfColors.grey700, fontSize: 10)),
+                                  style: const pw.TextStyle(color: PdfColors.grey700, fontSize: 12)),
                       ],
                     ),
                   ],
@@ -1100,31 +1101,31 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
-                    pw.Text('${exp['company']} | ${exp['start']} - ${exp['end']}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                    pw.Text(exp['title'] ?? '', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('${exp['company']} | ${exp['start']} - ${exp['end']}', style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey700)),
                     if (exp['responsibilities'] != null && exp['responsibilities'].toString().isNotEmpty)
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(top: 4),
-                        child: pw.Text(exp['responsibilities'], style: const pw.TextStyle(fontSize: 9)),
+                        child: pw.Text(exp['responsibilities'], style: const pw.TextStyle(fontSize: 12)),
                       ),
                     if (exp['achievements'] != null && exp['achievements'].toString().isNotEmpty) ...[
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(top: 6),
-                        child: pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                        child: pw.Text('Key Achievements:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(top: 2),
-                        child: pw.Text(exp['achievements'], style: const pw.TextStyle(fontSize: 9)),
+                        child: pw.Text(exp['achievements'], style: const pw.TextStyle(fontSize: 12)),
                       ),
                     ],
                     if (exp['metrics'] != null && exp['metrics'].toString().isNotEmpty) ...[
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(top: 6),
-                        child: pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                        child: pw.Text('Metrics:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(top: 2),
-                        child: pw.Text(exp['metrics'], style: const pw.TextStyle(fontSize: 9)),
+                        child: pw.Text(exp['metrics'], style: const pw.TextStyle(fontSize: 12)),
                       ),
                     ],
                   ],
@@ -1143,8 +1144,8 @@ class _ResumeReviewPageState extends State<ResumeReviewPage> {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('${edu['degree']} in ${edu['field']}', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                    pw.Text('${edu['school']} | ${edu['start']} - ${edu['end']}', style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text('${edu['degree']} in ${edu['field']}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('${edu['school']} | ${edu['start']} - ${edu['end']}', style: const pw.TextStyle(fontSize: 12)),
                   ],
                 ),
               )).toList(),
@@ -1453,7 +1454,7 @@ class _BottomBarButton extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 color: onTap == null ? Colors.grey : color,
                 fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal,
               ),
@@ -1694,7 +1695,7 @@ class _ModernLayout extends StatelessWidget {
                           .map((s) => Chip(
                                 label: Text(s,
                                     style: const TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         color: Color(0xFF2C3E50))),
                                 backgroundColor: Colors.white,
                                 padding: EdgeInsets.zero,
@@ -1714,7 +1715,7 @@ class _ModernLayout extends StatelessWidget {
                           .map((s) => Chip(
                                 label: Text(s,
                                     style: const TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         color: Color(0xFF2C3E50))),
                                 backgroundColor: Colors.white70,
                                 padding: EdgeInsets.zero,
@@ -2011,7 +2012,7 @@ class _OnePageLayout extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(s,
-                                      style: const TextStyle(fontSize: 11)),
+                                      style: const TextStyle(fontSize: 12)),
                                 ))
                             .toList(),
                       ),
@@ -2032,7 +2033,7 @@ class _OnePageLayout extends StatelessWidget {
                                     style: const TextStyle(fontSize: 12)),
                                 Text('${e['start']} - ${e['end']}',
                                     style: TextStyle(
-                                        fontSize: 11, color: Colors.grey[600])),
+                                        fontSize: 12, color: Colors.grey[600])),
                               ],
                             ),
                           )),
@@ -2052,7 +2053,7 @@ class _OnePageLayout extends StatelessWidget {
                                 if ((cert['date']?.toString() ?? '').isNotEmpty || 
                                     (cert['year']?.toString() ?? '').isNotEmpty)
                                   Text(cert['date']?.toString() ?? cert['year']?.toString() ?? '',
-                                       style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+                                       style: TextStyle(fontSize: 12, color: Colors.grey[600])),
                               ],
                             ),
                           )),

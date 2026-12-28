@@ -8,7 +8,7 @@ import {
   Loader2,
   Plus,
   Save,
-  Sparkles,
+  Layers,
   Target,
   Trash2,
   TrendingUp,
@@ -30,14 +30,14 @@ function getStandingLabel(cgpa: number, scale: GradingScale): { label: string; c
   if (scale === "5.0") {
     if (cgpa >= 4.5) return { label: "First Class Honours", color: "text-emerald-600" };
     if (cgpa >= 3.5) return { label: "Second Class Upper (2:1)", color: "text-emerald-600" };
-    if (cgpa >= 2.4) return { label: "Second Class Lower (2:2)", color: "text-amber-600" };
-    if (cgpa >= 1.5) return { label: "Third Class", color: "text-orange-600" };
+    if (cgpa >= 2.4) return { label: "Second Class Lower (2:2)", color: "text-brand" };
+    if (cgpa >= 1.5) return { label: "Third Class", color: "text-brand" };
     return { label: "Pass / Academic Probation", color: "text-rose-600" };
   }
   if (cgpa >= 3.5) return { label: "Distinction / First Class", color: "text-emerald-600" };
   if (cgpa >= 3.0) return { label: "Upper Credit / 2:1", color: "text-emerald-600" };
-  if (cgpa >= 2.5) return { label: "Lower Credit / 2:2", color: "text-amber-600" };
-  if (cgpa >= 2.0) return { label: "Pass", color: "text-orange-600" };
+  if (cgpa >= 2.5) return { label: "Lower Credit / 2:2", color: "text-brand" };
+  if (cgpa >= 2.0) return { label: "Pass", color: "text-brand" };
   return { label: "Below Good Standing", color: "text-rose-600" };
 }
 
@@ -174,22 +174,22 @@ export default function CgpaForecasterPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-[#DCE2EA] bg-[radial-gradient(ellipse_at_88%_12%,rgba(56,189,248,0.16),transparent_52%),radial-gradient(ellipse_at_12%_88%,rgba(99,91,255,0.10),transparent_52%),linear-gradient(135deg,#FFFFFF_0%,#F4F8FF_100%)] p-6 shadow-[0_22px_50px_-34px_rgba(17,24,39,0.2)] dark:border-slate-800 dark:bg-[radial-gradient(ellipse_at_88%_12%,rgba(56,163,241,0.14),transparent_52%),radial-gradient(ellipse_at_12%_88%,rgba(99,91,255,0.12),transparent_52%),linear-gradient(135deg,#111b29_0%,#0f1a2d_100%)]">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-xs font-bold text-brand">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE2EA] bg-white/90 px-3.5 py-1 text-xs font-bold text-[#0966A6] dark:border-slate-700 dark:bg-slate-900/90 dark:text-[#58b4ff]">
             <Calculator className="h-3.5 w-3.5" /> Tertiary Power-Up
           </span>
-          <h1 className="mt-2 font-heading text-2xl font-extrabold">
+          <h1 className="mt-2 font-heading text-2xl font-bold text-[#111827] sm:text-3xl dark:text-white">
             CGPA Calculator &amp; Target Forecaster
           </h1>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 max-w-2xl text-xs text-[#586273] sm:text-sm dark:text-slate-300">
             Simulate your semester grades on the 5.0 University or 4.0 Polytechnic/Global scale
             and see the exact GPA needed next semester to hit your dream class of degree.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl border bg-card p-1">
+          <div className="inline-flex rounded-full border border-[#DCE2EA] bg-white/90 p-1 dark:border-slate-700 dark:bg-slate-900">
             {(["5.0", "4.0"] as const).map((sc) => (
               <button
                 key={sc}
@@ -198,8 +198,8 @@ export default function CgpaForecasterPage() {
                   setScale(sc);
                   setTargetCgpa(sc === "5.0" ? 4.5 : 3.5);
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                  scale === sc ? "bg-brand text-white" : "text-muted-foreground"
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                  scale === sc ? "bg-[#0966A6] text-white" : "text-[#586273] dark:text-slate-300"
                 }`}
               >
                 {sc} Scale
@@ -311,9 +311,9 @@ export default function CgpaForecasterPage() {
                     value={row.code}
                     onChange={(e) => updateCourse(row.id, { code: e.target.value })}
                     placeholder={`Course ${idx + 1} (e.g. CSC 301)`}
-                    className="col-span-6 rounded-lg border bg-card px-3 py-2 text-xs font-semibold outline-none focus:border-brand"
+                    className="col-span-12 rounded-lg border bg-card px-3 py-2 text-xs font-semibold focus:border-brand focus:outline-none sm:col-span-6"
                   />
-                  <div className="col-span-2">
+                  <div className="col-span-4 sm:col-span-2">
                     <input
                       type="number"
                       min={1}
@@ -321,13 +321,15 @@ export default function CgpaForecasterPage() {
                       value={row.units}
                       onChange={(e) => updateCourse(row.id, { units: Number(e.target.value) })}
                       title="Credit Units"
-                      className="w-full rounded-lg border bg-card px-2 py-2 text-center text-xs font-bold outline-none focus:border-brand"
+                      aria-label={`Course ${idx + 1} units`}
+                      className="w-full rounded-lg border bg-card px-2 py-2 text-center text-xs font-bold focus:border-brand focus:outline-none"
                     />
                   </div>
                   <select
                     value={row.grade}
                     onChange={(e) => updateCourse(row.id, { grade: e.target.value })}
-                    className="col-span-3 rounded-lg border bg-card px-2 py-2 text-xs font-bold outline-none focus:border-brand"
+                    aria-label={`Course ${idx + 1} grade`}
+                    className="col-span-6 rounded-lg border bg-card px-2 py-2 text-xs font-bold focus:border-brand focus:outline-none sm:col-span-3"
                   >
                     {gradeOptions.map((g) => (
                       <option key={g} value={g}>
@@ -338,7 +340,7 @@ export default function CgpaForecasterPage() {
                   <button
                     type="button"
                     onClick={() => removeCourse(row.id)}
-                    className="col-span-1 flex justify-center text-muted-foreground hover:text-red-500"
+                    className="col-span-2 flex h-10 items-center justify-center rounded-lg text-muted-foreground hover:text-red-500 sm:col-span-1"
                     aria-label="Remove course"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -412,7 +414,7 @@ export default function CgpaForecasterPage() {
 
             <div className="rounded-xl bg-brand-light/70 p-3 text-xs text-foreground">
               <p className="flex items-center gap-1.5 font-bold text-brand">
-                <Sparkles className="h-3.5 w-3.5" /> Scholarship Tip
+                <Layers className="h-3.5 w-3.5" /> Scholarship Tip
               </p>
               <p className="mt-1 leading-relaxed text-muted-foreground">
                 Most international MSc scholarships (Chevening, Commonwealth, Erasmus+) look for

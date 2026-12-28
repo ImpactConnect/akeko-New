@@ -1,17 +1,20 @@
-import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../screens/tutoring/guided_tutor_session_screen.dart';
 import '../../screens/tutoring/voice_tutor_page.dart';
 import '../../services/syllabus_service.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_text_styles.dart';
+import 'tutor_launch_sheet.dart';
+import 'tutor_response_parser.dart';
 
 /// Mobile AI Tutor Command Center section:
-/// 1) Daily-cached AI Progress Coach + Live Streak & Study Goals stats
-/// 2) 4-Mode Study Session Launcher (From Syllabus, Open Tutor, Upload Note, Voice Mode)
+/// 1) Header with Credits / Top-Up pill + Language selector (`EN/YO/IG/HA/Pidgin`)
+/// 2) Daily-cached AI Progress Coach + Live Streak & Study Goals stats
+/// 3) 4-Mode Study Session Launcher (Curriculum Syllabus, Open Tutor, Note Lab, Voice)
+/// 4) Quick Subject Launch chips
 class TutorCommandHubSection extends StatefulWidget {
   const TutorCommandHubSection({super.key});
 
@@ -20,16 +23,84 @@ class TutorCommandHubSection extends StatefulWidget {
 }
 
 class _TutorCommandHubSectionState extends State<TutorCommandHubSection> {
+  static const List<String> _defaultSubjects = [
+    'Mathematics',
+    'English Language',
+    'Physics',
+    'Chemistry',
+    'Biology',
+    'Economics',
+  ];
+
   final SyllabusService _service = SyllabusService();
   Map<String, dynamic>? _coach;
   Map<String, dynamic>? _stats;
   bool _loadingCoach = true;
   bool _launching = false;
 
+  String _firstName = '';
+  String _studentLevel = '';
+  String _language = 'en';
+  bool _isUnlimited = false;
+  int _spendableCredits = 0;
+  List<String> _quickSubjects = List<String>.from(_defaultSubjects);
+
   @override
   void initState() {
     super.initState();
+    _loadProfile();
     _loadCoach();
+  }
+
+  Future<void> _loadProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final d = snap.data() ?? const <String, dynamic>{};
+
+      final fullName = (d['fullName'] ?? d['name'] ?? user.displayName ?? '')
+          .toString()
+          .trim();
+      final first = fullName.isNotEmpty ? fullName.split(' ').first : '';
+
+      final cls = (d['currentClass'] ?? d['currentLevel'] ?? '').toString().trim();
+      final stream = (d['academicStream'] ?? d['discipline'] ?? '').toString().trim();
+      final level = [cls, stream].where((e) => e.isNotEmpty).join(' • ');
+
+      final rawSubjs =
+          (d['currentSubjects'] as List<dynamic>?) ??
+          (d['currentCourses'] as List<dynamic>?) ??
+          const [];
+      final profileSubjects = rawSubjs
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+
+      final mergedSubjects = <String>[
+        ...profileSubjects,
+        ..._defaultSubjects.where((s) => !profileSubjects.contains(s)),
+      ].take(8).toList();
+
+      final aiCredits = (d['ai_credits'] as num?)?.toInt() ?? 0;
+      final orgCredits = (d['org_credits'] as num?)?.toInt() ?? 0;
+      final savedLang =
+          (d['preferredLanguage'] ?? d['preferred_voice_language'] ?? 'en')
+              .toString();
+
+      if (!mounted) return;
+      setState(() {
+        _firstName = first;
+        _studentLevel = level;
+        _language = tutorLanguageByCode(savedLang).code;
+        _isUnlimited = d['is_unlimited'] == true || d['ai_unlimited'] == true;
+        _spendableCredits = aiCredits + orgCredits;
+        _quickSubjects = mergedSubjects;
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadCoach({bool forceRefresh = false}) async {
@@ -40,11 +111,17 @@ class _TutorCommandHubSectionState extends State<TutorCommandHubSection> {
     }
     setState(() => _loadingCoach = true);
     try {
-      final res = await _service.fetchTutorProgressCoach(forceRefresh: forceRefresh);
+      final res = await _service.fetchTutorProgressCoach(
+        forceRefresh: forceRefresh,
+      );
       if (mounted) {
         setState(() {
-          _coach = res['coach'] is Map ? Map<String, dynamic>.from(res['coach'] as Map) : null;
-          _stats = res['stats'] is Map ? Map<String, dynamic>.from(res['stats'] as Map) : null;
+          _coach = res['coach'] is Map
+              ? Map<String, dynamic>.from(res['coach'] as Map)
+              : null;
+          _stats = res['stats'] is Map
+              ? Map<String, dynamic>.from(res['stats'] as Map)
+              : null;
         });
       }
     } catch (_) {
@@ -54,516 +131,486 @@ class _TutorCommandHubSectionState extends State<TutorCommandHubSection> {
     }
   }
 
-  Future<void> _openModeDialog(String mode) async {
-    final subjectCtrl = TextEditingController(text: 'Physics');
-    final topicCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    String studentLevel = 'Secondary';
-    List<String> studentSubjects = [];
-    if (uid != null) {
-      try {
-        final snap = await FirebaseFirestore.instance.collection('users').doc(uid).get();
-        final d = snap.data() ?? {};
-        final subjs = (d['currentSubjects'] as List<dynamic>?) ??
-            (d['currentCourses'] as List<dynamic>?) ??
-            const [];
-        studentSubjects = subjs.map((s) => s.toString().trim()).where((s) => s.isNotEmpty).toList();
-        if (studentSubjects.isNotEmpty) subjectCtrl.text = studentSubjects.first;
-        final ed = (d['educationLevel'] ?? 'Secondary').toString();
-        studentLevel = ed == 'Undergraduate'
-            ? '${d['currentLevel'] ?? 'Undergraduate'} · ${d['discipline'] ?? ''}'
-            : '${d['currentClass'] ?? 'Secondary'} ${d['academicStream'] ?? ''}'.trim();
-      } catch (_) {}
-    }
-
-    final fallbackSubjects = [
-      'Mathematics',
-      'English Language',
-      'Physics',
-      'Chemistry',
-      'Biology',
-      'Economics',
-    ];
-    final combinedSubjects = <String>{...studentSubjects, ...fallbackSubjects}.toList();
-    String selectedOption = combinedSubjects.contains(subjectCtrl.text)
-        ? subjectCtrl.text
-        : (combinedSubjects.isNotEmpty ? combinedSubjects.first : '__CUSTOM__');
-    bool useCustomSubject = selectedOption == '__CUSTOM__';
-    if (!useCustomSubject) subjectCtrl.text = selectedOption;
-    bool extractingDoc = false;
-    String? uploadedFileName;
-    String? uploadedFileUrl;
-    String? uploadError;
-
-    if (!mounted) return;
-    await showDialog<void>(
+  Future<void> _pickLanguage() async {
+    final selected = await showModalBottomSheet<String>(
       context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dCtx, setDialogState) {
-            return AlertDialog(
-              title: Text(
-                mode == 'free_topic'
-                    ? 'Start Open Tutor (Outline-First)'
-                    : mode == 'upload_note'
-                        ? 'Upload / Paste Note Tutor'
-                        : 'Start Voice Tutor',
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Level: $studentLevel',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: useCustomSubject ? '__CUSTOM__' : selectedOption,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Subject / Course *',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final s in combinedSubjects)
-                          DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)),
-                        const DropdownMenuItem(
-                          value: '__CUSTOM__',
-                          child: Text('+ Type custom subject / course...'),
-                        ),
-                      ],
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setDialogState(() {
-                          if (val == '__CUSTOM__') {
-                            useCustomSubject = true;
-                            subjectCtrl.clear();
-                          } else {
-                            useCustomSubject = false;
-                            selectedOption = val;
-                            subjectCtrl.text = val;
-                          }
-                        });
-                      },
-                    ),
-                    if (useCustomSubject) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: subjectCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Type Custom Subject / Course *',
-                          hintText: 'e.g. Further Mathematics, CSC 201',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: topicCtrl,
-                      decoration: InputDecoration(
-                        labelText: mode == 'upload_note' ? 'Note Title (optional)' : 'Topic *',
-                        hintText: 'e.g. Projectile Motion, Electrolysis',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    if (mode == 'upload_note') ...[
-                      const SizedBox(height: 12),
-                      if (uploadError != null) ...[
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(8),
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.red.withAlpha(25),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.red.withAlpha(90)),
-                          ),
-                          child: Text(
-                            uploadError!,
-                            style: TextStyle(fontSize: 11.5, color: Colors.red.shade700),
-                          ),
-                        ),
-                      ],
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            side: const BorderSide(color: Color(0xFF0A66C2)),
-                            backgroundColor: const Color(0xFF0A66C2).withAlpha(18),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          onPressed: extractingDoc || uid == null
-                              ? null
-                              : () async {
-                                  final picked = await FilePicker.platform.pickFiles(
-                                    type: FileType.custom,
-                                    allowedExtensions: ['pdf', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg'],
-                                    withData: true,
-                                  );
-                                  if (picked == null || picked.files.isEmpty) return;
-                                  final f = picked.files.first;
-                                  const maxBytes = 5 * 1024 * 1024;
-                                  if (f.size > maxBytes) {
-                                    setDialogState(() {
-                                      uploadError =
-                                          'File "${f.name}" is over the 5 MB maximum limit.';
-                                    });
-                                    return;
-                                  }
-                                  setDialogState(() {
-                                    extractingDoc = true;
-                                    uploadError = null;
-                                  });
-                                  try {
-                                    final safeName =
-                                        '${DateTime.now().millisecondsSinceEpoch}_${f.name.replaceAll(RegExp(r"[^a-zA-Z0-9._-]"), "_")}';
-                                    final storagePath =
-                                        'users/$uid/tutor_sessions/note_${DateTime.now().millisecondsSinceEpoch}/$safeName';
-                                    final ref = FirebaseStorage.instance.ref(storagePath);
-                                    if (f.bytes != null) {
-                                      await ref.putData(f.bytes!);
-                                    } else if (f.path != null) {
-                                      await ref.putFile(File(f.path!));
-                                    } else {
-                                      throw Exception('Could not read selected file bytes.');
-                                    }
-                                    final url = await ref.getDownloadURL();
-                                    final ext = f.extension?.toLowerCase() ??
-                                        (f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '');
-                                    final extracted = await _service.extractStudyDocumentText(
-                                      fileUrl: url,
-                                      storagePath: storagePath,
-                                      fileName: f.name,
-                                      fileType: ext,
-                                      fileSize: f.size,
-                                    );
-                                    final text = (extracted['extractedText'] ?? '').toString();
-                                    setDialogState(() {
-                                      uploadedFileName = f.name;
-                                      uploadedFileUrl = url;
-                                      if (text.isNotEmpty) noteCtrl.text = text;
-                                    });
-                                  } catch (e) {
-                                    setDialogState(() {
-                                      uploadError = e.toString();
-                                    });
-                                  } finally {
-                                    setDialogState(() => extractingDoc = false);
-                                  }
-                                },
-                          icon: extractingDoc
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : Icon(
-                                  uploadedFileName != null
-                                      ? Icons.check_circle_rounded
-                                      : Icons.upload_file_rounded,
-                                  color: uploadedFileName != null
-                                      ? const Color(0xFF059669)
-                                      : const Color(0xFF0A66C2),
-                                ),
-                          label: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                extractingDoc
-                                    ? 'Extracting document text...'
-                                    : (uploadedFileName != null
-                                        ? 'Uploaded: $uploadedFileName'
-                                        : 'Upload Document (PDF, DOCX, TXT, Photo)'),
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                              ),
-                              const Text(
-                                'Accepted file size: not more than 5 MB',
-                                style: TextStyle(fontSize: 10.5, color: Colors.grey),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: noteCtrl,
-                        maxLines: 5,
-                        decoration: const InputDecoration(
-                          labelText: 'Extracted / Pasted Notes *',
-                          hintText: 'Upload a file above or paste your notes here...',
-                          border: OutlineInputBorder(),
-                          alignLabelWithHint: true,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: _launching ? null : () => Navigator.pop(ctx),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: _launching
-                      ? null
-                      : () async {
-                          final subj = subjectCtrl.text.trim();
-                          final top = topicCtrl.text.trim();
-                          if (subj.isEmpty || (mode != 'upload_note' && top.isEmpty)) return;
-                          if (mode == 'upload_note' && noteCtrl.text.trim().isEmpty) return;
-
-                          if (mode == 'voice') {
-                            Navigator.pop(ctx);
-                            final sid = 'voice_${DateTime.now().millisecondsSinceEpoch}';
-                            if (uid != null) {
-                              await FirebaseFirestore.instance
-                                  .collection('users')
-                                  .doc(uid)
-                                  .collection('tutor_sessions')
-                                  .doc(sid)
-                                  .set({
-                                'sessionId': sid,
-                                'mode': 'voice',
-                                'subject': subj,
-                                'topic': top,
-                                'level': studentLevel,
-                                'last_updated': FieldValue.serverTimestamp(),
-                                'last_accessed': FieldValue.serverTimestamp(),
-                              }, SetOptions(merge: true));
-                            }
-                            if (!mounted) return;
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => VoiceTutorPage(
-                                  sessionId: sid,
-                                  subject: subj,
-                                  level: studentLevel,
-                                  topic: top,
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-
-                          setDialogState(() => _launching = true);
-                          setState(() => _launching = true);
-                          try {
-                            final res = await _service.startGuidedTutorSession(
-                              mode: mode,
-                              subject: subj,
-                              topic: top.isNotEmpty ? top : '$subj Notes',
-                              level: studentLevel,
-                              studentName: FirebaseAuth.instance.currentUser?.displayName,
-                              noteText: mode == 'upload_note' ? noteCtrl.text.trim() : null,
-                              fileName: uploadedFileName,
-                              fileUrl: uploadedFileUrl,
-                            );
-                            final sessionId = res['sessionId']?.toString() ?? '';
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            if (mounted && sessionId.isNotEmpty) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => GuidedTutorSessionScreen(
-                                    sessionId: sessionId,
-                                    subject: subj,
-                                    topic: top.isNotEmpty ? top : '$subj Notes',
-                                    level: studentLevel,
-                                    mode: mode,
-                                  ),
-                                ),
-                              );
-                            }
-                          } catch (e) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Could not start session: $e')),
-                              );
-                            }
-                          } finally {
-                            if (mounted) setState(() => _launching = false);
-                          }
-                        },
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
                   child: Text(
-                    _launching
-                        ? 'Building Outline...'
-                        : (mode == 'voice' ? 'Launch Voice' : 'Build Outline & Start'),
+                    'Tutor Language',
+                    style: AppTextStyles.heading2(ctx),
                   ),
                 ),
-              ],
-            );
-          },
+              ),
+              ...kTutorLanguages.map((lang) {
+                final active = lang.code == _language;
+                return ListTile(
+                  title: Text(lang.label),
+                  trailing: active
+                      ? Icon(
+                          Icons.check_circle_rounded,
+                          color: Theme.of(ctx).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(ctx, lang.code),
+                );
+              }),
+              const SizedBox(height: 8),
+            ],
+          ),
         );
       },
     );
 
-    subjectCtrl.dispose();
-    topicCtrl.dispose();
-    noteCtrl.dispose();
+    if (selected == null || selected == _language) return;
+    setState(() => _language = selected);
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) {
+      _service.savePreferredLanguage(uid, selected);
+    }
+  }
+
+  Future<void> _launchSession(
+    String mode, {
+    String? initialSubject,
+    String? initialTopic,
+  }) async {
+    if (_launching) return;
+    final launch = await TutorLaunchSheet.show(
+      context,
+      mode: mode,
+      service: _service,
+      initialSubject: initialSubject,
+      initialTopic: initialTopic,
+      initialLanguage: _language,
+    );
+    if (launch == null || !mounted) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    if (launch.mode == 'voice') {
+      final sessionId = 'voice_${DateTime.now().millisecondsSinceEpoch}';
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('tutor_sessions')
+          .doc(sessionId)
+          .set({
+        'subject': launch.subject,
+        'topic': launch.topic,
+        'level': launch.level,
+        'mode': 'voice',
+        'language': launch.language,
+        'voice': launch.voice,
+        'session_name': '${launch.subject} • ${launch.topic}',
+        'createdAt': FieldValue.serverTimestamp(),
+        'last_updated': FieldValue.serverTimestamp(),
+      });
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VoiceTutorPage(
+            sessionId: sessionId,
+            subject: launch.subject,
+            level: launch.level,
+            topic: launch.topic,
+            language: launch.language,
+            voice: launch.voice,
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _launching = true);
+    try {
+      final res = await _service.startGuidedTutorSession(
+        mode: launch.mode,
+        subject: launch.subject,
+        topic: launch.topic,
+        level: launch.level,
+        educationLevel: launch.educationLevel,
+        studentName: user.displayName,
+        language: launch.language,
+        diagramMode: launch.diagramMode,
+        noteText: launch.noteText,
+        fileName: launch.fileName,
+        fileUrl: launch.fileUrl,
+      );
+      final sessionId = (res['sessionId'] ?? '').toString();
+      if (sessionId.isEmpty) {
+        throw Exception('Failed to create tutor session.');
+      }
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GuidedTutorSessionScreen(
+            sessionId: sessionId,
+            subject: launch.subject,
+            topic: launch.topic,
+            level: launch.level,
+            mode: launch.mode,
+            language: launch.language,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(TutorResponseParser.cleanErrorMessage('$e')),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _launching = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final streak = (_stats?['streakDays'] as num?)?.toInt() ?? 0;
-    final sessionsCount = (_stats?['totalSessions'] as num?)?.toInt() ?? 0;
-    final mastered = (_stats?['masteredTopics'] as num?)?.toInt() ?? 0;
-    final goalAvg = (_stats?['avgGoalProgress'] as num?)?.toInt() ?? 0;
+    final accent = isDark ? AppColors.accentBlue : AppColors.primaryBlue;
+    final teal = isDark ? AppColors.highlightTealDark : AppColors.highlightTeal;
+    final cardBg = isDark ? AppColors.darkCardBg : Colors.white;
+    final surfaceAlt = isDark ? AppColors.darkElevatedBg : AppColors.lightCanvas;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.borderLight;
+    final langOpt = tutorLanguageByCode(_language);
+
+    final streak = (_stats?['streakDays'] ?? 0).toString();
+    final sessionsCount = (_stats?['totalSessions'] ?? 0).toString();
+    final mastered = (_stats?['masteredTopics'] ?? 0).toString();
+    final goalAvg = (_stats?['avgGoalProgress'] ?? 0).toString();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. AI Progress Coach + Streak/Goals Card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1A2338) : const Color(0xFFF0F7FF),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: const Color(0xFF0A66C2).withAlpha(70),
+        // 1. Clean Top Header: Greeting + Credits Pill + Language Switcher
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _firstName.isNotEmpty
+                        ? 'AI Tutor · Hi, $_firstName'
+                        : 'AI Tutor Studio',
+                    style: AppTextStyles.heading2(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (_studentLevel.isNotEmpty)
+                    Text(
+                      _studentLevel,
+                      style: AppTextStyles.caption(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
+            // Credits / Pro Pill
+            InkWell(
+              onTap: () =>
+                  Navigator.pushNamed(context, AppRoutes.aiCreditPurchase),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: (!_isUnlimited && _spendableCredits <= 0)
+                      ? (isDark ? AppColors.errorRedDark : AppColors.errorRed)
+                          .withValues(alpha: 0.14)
+                      : accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.bolt_rounded,
+                      size: 14,
+                      color: (!_isUnlimited && _spendableCredits <= 0)
+                          ? (isDark ? AppColors.errorRedDark : AppColors.errorRed)
+                          : accent,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      _isUnlimited
+                          ? 'Pro'
+                          : _spendableCredits <= 0
+                              ? 'Top Up'
+                              : '$_spendableCredits Cr',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: (!_isUnlimited && _spendableCredits <= 0)
+                            ? (isDark
+                                ? AppColors.errorRedDark
+                                : AppColors.errorRed)
+                            : accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            // Language Pill
+            InkWell(
+              onTap: _pickLanguage,
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.translate_rounded, size: 14, color: accent),
+                    const SizedBox(width: 4),
+                    Text(
+                      langOpt.shortLabel,
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        if (_launching) ...[
+          const SizedBox(height: 10),
+          LinearProgressIndicator(
+            color: accent,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ],
+
+        const SizedBox(height: 14),
+
+        // 2. Academic Progress Coach + Telemetry Strip
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: borderColor),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.auto_awesome, size: 16, color: Color(0xFF0A66C2)),
+                  Icon(Icons.auto_awesome_rounded, size: 16, color: accent),
                   const SizedBox(width: 6),
-                  const Text(
-                    'AI Progress Coach',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0A66C2),
+                  Text(
+                    'Academic Coach',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: accent,
                     ),
                   ),
                   const Spacer(),
                   IconButton(
                     constraints: const BoxConstraints(),
                     padding: EdgeInsets.zero,
+                    tooltip: 'Refresh coach remark',
                     icon: Icon(
                       Icons.refresh_rounded,
                       size: 18,
-                      color: _loadingCoach ? Colors.grey : const Color(0xFF0A66C2),
+                      color: _loadingCoach ? Colors.grey : accent,
                     ),
-                    onPressed: _loadingCoach ? null : () => _loadCoach(forceRefresh: true),
+                    onPressed: _loadingCoach
+                        ? null
+                        : () => _loadCoach(forceRefresh: true),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               if (_loadingCoach && _coach == null)
                 const LinearProgressIndicator()
               else ...[
                 Text(
-                  _coach?['headline']?.toString() ?? 'Keep building your study momentum!',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  _coach?['headline']?.toString() ??
+                      'Keep building your study momentum!',
+                  style: AppTextStyles.body(context).copyWith(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   _coach?['report']?.toString() ??
                       'Start a guided syllabus or outline session today to track your mastery.',
-                  style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                  style: AppTextStyles.caption(context).copyWith(fontSize: 13),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if ((_coach?['motivation'] ?? '').toString().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '“${_coach!['motivation']}”',
-                    style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
-                  ),
-                ],
               ],
               const SizedBox(height: 12),
               Row(
                 children: [
-                  _statChip('🔥 $streak d', 'Streak', isDark),
+                  _statChip(context, '${streak}d', 'Streak', surfaceAlt),
                   const SizedBox(width: 8),
-                  _statChip('$sessionsCount', 'Sessions', isDark),
+                  _statChip(context, sessionsCount, 'Sessions', surfaceAlt),
                   const SizedBox(width: 8),
-                  _statChip('$mastered', 'Mastered', isDark),
+                  _statChip(context, mastered, 'Mastered', surfaceAlt),
                   const SizedBox(width: 8),
-                  _statChip('$goalAvg%', 'Goals', isDark),
+                  _statChip(context, '$goalAvg%', 'Goals', surfaceAlt),
                 ],
               ),
             ],
           ),
         ),
+
         const SizedBox(height: 16),
 
-        // 2. Start a Study Session (4 Explicit Modes)
+        // 3. 4-Mode Study Session Launcher (2x2 Grid)
         Text(
           'Start a Study Session',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: AppTextStyles.subheading(context).copyWith(
+            fontWeight: FontWeight.w700,
+            color: isDark ? AppColors.darkText : AppColors.darkGray,
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         GridView.count(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2,
           mainAxisSpacing: 10,
           crossAxisSpacing: 10,
-          childAspectRatio: 1.55,
+          childAspectRatio: 1.52,
           children: [
             _modeCard(
+              context: context,
               icon: Icons.explore_outlined,
-              color: const Color(0xFF059669),
-              title: 'From Syllabus',
-              subtitle: 'Curriculum & AI generator',
-              isDark: isDark,
+              color: teal,
+              title: 'Curriculum Syllabus',
+              subtitle: 'Roadmap & mastery quiz',
+              cardBg: cardBg,
+              borderColor: borderColor,
               onTap: () => Navigator.pushNamed(context, AppRoutes.syllabusJourney),
             ),
             _modeCard(
-              icon: Icons.chat_bubble_outline_rounded,
-              color: const Color(0xFF0A66C2),
+              context: context,
+              icon: Icons.menu_book_outlined,
+              color: accent,
               title: 'Open Tutor',
-              subtitle: 'Subject + Topic outline',
-              isDark: isDark,
-              onTap: () => _openModeDialog('free_topic'),
+              subtitle: 'Outline + diagrams',
+              cardBg: cardBg,
+              borderColor: borderColor,
+              onTap: () => _launchSession('free_topic'),
             ),
             _modeCard(
-              icon: Icons.upload_file_outlined,
+              context: context,
+              icon: Icons.document_scanner_outlined,
               color: const Color(0xFF0891B2),
-              title: 'Upload Note',
-              subtitle: 'Summary + Outline',
-              isDark: isDark,
-              onTap: () => _openModeDialog('upload_note'),
+              title: 'Note & PDF Lab',
+              subtitle: 'Camera, photo or PDF',
+              cardBg: cardBg,
+              borderColor: borderColor,
+              onTap: () => _launchSession('upload_note'),
             ),
             _modeCard(
+              context: context,
               icon: Icons.mic_none_rounded,
               color: const Color(0xFF7C3AED),
-              title: 'Voice Mode',
-              subtitle: 'Course + Topic voice',
-              isDark: isDark,
-              onTap: () => _openModeDialog('voice'),
+              title: 'Voice Tutor',
+              subtitle: 'Live spoken coaching',
+              cardBg: cardBg,
+              borderColor: borderColor,
+              onTap: () => _launchSession('voice'),
             ),
           ],
+        ),
+
+        const SizedBox(height: 14),
+
+        // 4. Quick Subject Launch Strip
+        Text(
+          'Quick Subject Launch',
+          style: AppTextStyles.caption(context).copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: _quickSubjects.map((subj) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ActionChip(
+                  label: Text(subj),
+                  avatar: Icon(Icons.play_arrow_rounded, size: 16, color: accent),
+                  onPressed: () =>
+                      _launchSession('free_topic', initialSubject: subj),
+                ),
+              );
+            }).toList(),
+          ),
         ),
       ],
     );
   }
 
-  Widget _statChip(String value, String label, bool isDark) {
+  Widget _statChip(
+    BuildContext context,
+    String value,
+    String label,
+    Color bg,
+  ) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : Colors.white,
+          color: bg,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           children: [
-            Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-            Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+            Text(
+              value,
+              style: AppTextStyles.monoMetric(context, fontSize: 14),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: AppTextStyles.caption(context).copyWith(fontSize: 11.5),
+            ),
           ],
         ),
       ),
@@ -571,37 +618,55 @@ class _TutorCommandHubSectionState extends State<TutorCommandHubSection> {
   }
 
   Widget _modeCard({
+    required BuildContext context,
     required IconData icon,
     required Color color,
     required String title,
     required String subtitle,
-    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
     required VoidCallback onTap,
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadius.md),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+          color: cardBg,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: borderColor),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(icon, color: color, size: 22),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, color: color, size: 19),
+            ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.body(context).copyWith(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 Text(
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  style: AppTextStyles.caption(context).copyWith(fontSize: 11.5),
                 ),
               ],
             ),

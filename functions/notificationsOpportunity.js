@@ -21,7 +21,9 @@ const messaging = admin.messaging();
  */
 async function getUserTokens(userId) {
     const tokensSnap = await db.collection('users').doc(userId).collection('fcmTokens').get();
-    return tokensSnap.docs.map(doc => doc.data().token).filter(t => t);
+    return tokensSnap.docs
+        .map((doc) => (doc.data() && doc.data().token ? String(doc.data().token).trim() : doc.id))
+        .filter((t) => Boolean(t));
 }
 
 /**

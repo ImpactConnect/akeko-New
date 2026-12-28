@@ -44,7 +44,7 @@ class ResumeStartPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
-                leading: Icon(Icons.auto_awesome, color: colors.primary),
+                leading: Icon(Icons.menu_book_rounded, color: colors.primary),
                 title: const Text('Generate New Resume'),
                 subtitle: const Text(
                   'Start with a guided form. Import details from your profile or fill fresh.',

@@ -11,6 +11,8 @@ exports.sendAdminNotification = onCall(
     {
         region: 'us-central1',
         cors: true,
+        timeoutSeconds: 300,
+        memory: '512MiB',
         // Allow public invocation - auth is enforced inside the function
         invoker: 'public',
     },
@@ -106,24 +108,31 @@ exports.sendAdminNotification = onCall(
             console.log(`Matched ${matchedDocs.length}/${usersSnapshot.size} users for audience=${audience}`);
 
             const matchedUserIds = matchedDocs.map((d) => d.id);
-            const tokens = [];
+            const tokensSet = new Set();
 
-            for (const userDoc of matchedDocs) {
-                const tokensSnapshot = await db.collection('users')
-                    .doc(userDoc.id)
-                    .collection('fcmTokens')
-                    .get();
-
-                tokensSnapshot.docs.forEach(t => {
-                    tokens.push(t.id);
-                });
+            // Parallelize fcmTokens reads in batches of 50 to avoid sequential N+1 timeout
+            for (let i = 0; i < matchedDocs.length; i += 50) {
+                const slice = matchedDocs.slice(i, i + 50);
+                const snaps = await Promise.all(
+                    slice.map((userDoc) =>
+                        db.collection('users').doc(userDoc.id).collection('fcmTokens').get()
+                    )
+                );
+                for (const tokensSnapshot of snaps) {
+                    tokensSnapshot.docs.forEach((t) => {
+                        const tok = (t.data() && t.data().token) ? String(t.data().token).trim() : t.id;
+                        if (tok) tokensSet.add(tok);
+                    });
+                }
             }
+            const tokens = Array.from(tokensSet);
 
-            console.log(`Collected ${tokens.length} FCM tokens across ${matchedUserIds.length} matched users`);
+            console.log(`Collected ${tokens.length} unique FCM tokens across ${matchedUserIds.length} matched users`);
 
-            // Always create in-app notifications for matched users (Web + Mobile), chunked by 400
-            for (let i = 0; i < matchedUserIds.length; i += 400) {
-                const chunk = matchedUserIds.slice(i, i + 400);
+            // Always create in-app notifications for matched users (Web + Mobile),
+            // chunked by 200 users (200 * 2 writes = 400 ops, safely under Firestore's 500-op WriteBatch limit)
+            for (let i = 0; i < matchedUserIds.length; i += 200) {
+                const chunk = matchedUserIds.slice(i, i + 200);
                 const inAppBatch = db.batch();
                 for (const uid of chunk) {
                     const userNotifRef = db.collection('users').doc(uid).collection('notifications').doc();

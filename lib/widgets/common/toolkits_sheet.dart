@@ -37,7 +37,7 @@ void showToolkitsSheet(BuildContext context) {
               ),
               _ToolkitChip(
                 icon: Icons.forum_outlined,
-                color: Colors.orange,
+                color: Color(0xFF005A9C),
                 label: 'Forum',
                 routeName: AppRoutes.forumList,
               ),

@@ -49,7 +49,7 @@ class HubResourceCard extends StatelessWidget {
             ),
             Text(
               'Added ${timeago.format(resource.createdAt)}',
-              style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+              style: TextStyle(fontSize: 12, color: Colors.grey[500]),
             ),
           ],
         ),
@@ -179,7 +179,7 @@ class HubResourceCard extends StatelessWidget {
       case ResourceType.image:
         return Colors.purple;
       case ResourceType.video:
-        return Colors.orange;
+        return Color(0xFF005A9C);
       case ResourceType.link:
         return Colors.blue;
       default:

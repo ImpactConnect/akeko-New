@@ -2,13 +2,14 @@
 
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   Clock,
   Flag,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
+  Layers,
   CheckCircle2,
   XCircle,
   Keyboard,
@@ -37,20 +38,37 @@ import {
   ZoomIn,
   Camera,
   DownloadCloud,
+  Eraser,
+  Gauge,
+  StickyNote,
   Type,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/app-providers";
 import { callCloudFunction } from "@/lib/firebase/client";
 import { MathMarkdown } from "@/components/ui/math-markdown";
-import { CbtCalculatorModal } from "@/components/exam/cbt-calculator";
-import { JambMarathonPanel } from "@/components/exam/jamb-marathon-panel";
 import {
   ExamPrepHub,
   type StartCustomExamPayload,
   type StartStandardExamPayload,
 } from "@/components/exam/exam-prep-hub";
-import { ExamResultsDashboard } from "@/components/exam/exam-results-dashboard";
-import { GuidedTutorSession } from "@/components/tutor/guided-tutor-session";
+
+const CbtCalculatorModal = dynamic(
+  () => import("@/components/exam/cbt-calculator").then((m) => m.CbtCalculatorModal),
+  { ssr: false }
+);
+const JambMarathonPanel = dynamic(
+  () => import("@/components/exam/jamb-marathon-panel").then((m) => m.JambMarathonPanel),
+  { ssr: false }
+);
+const ExamResultsDashboard = dynamic(
+  () =>
+    import("@/components/exam/exam-results-dashboard").then((m) => m.ExamResultsDashboard),
+  { ssr: false }
+);
+const GuidedTutorSession = dynamic(
+  () => import("@/components/tutor/guided-tutor-session").then((m) => m.GuidedTutorSession),
+  { ssr: false }
+);
 import {
   startGuidedTutorSessionCall,
   type TutorSessionMeta,
@@ -64,9 +82,17 @@ import {
   applyChallengeQuestionTransforms,
   callCheckPracticeAnswer,
   callDetectQuestionSubjectTopic,
+  callEvaluateExamBatch,
   callExamPrepHint,
   callGenerateCustomExam,
+  callGradeTheoryBatch,
   callGradeTheoryRubric,
+  callReportQuestionError,
+  computeSessionWeightedScore,
+  type QuestionErrorReportResult,
+  computeTheoryMarks,
+  hasTheoryResponse,
+  type PersistedTheoryEvaluation,
   callStartPeerChallengeAttempt,
   callSubmitPeerChallengeScore,
   deleteOfflineExamPack,
@@ -102,6 +128,21 @@ import {
 import { completeStudyPlannerTask } from "@/services/learning-web-service";
 
 const OPTION_KEYS = ["A", "B", "C", "D", "E"];
+const THEORY_SYMBOLS = [
+  { label: "^", insert: "^" },
+  { label: "_", insert: "_" },
+  { label: "→", insert: " → " },
+  { label: "⇌", insert: " ⇌ " },
+  { label: "Δ", insert: "Δ" },
+  { label: "√", insert: "√(" },
+  { label: "π", insert: "π" },
+  { label: "θ", insert: "θ" },
+  { label: "°", insert: "°" },
+  { label: "≤", insert: " ≤ " },
+  { label: "≥", insert: " ≥ " },
+  { label: "×", insert: " × " },
+  { label: "$math$", insert: "$x$" },
+];
 
 type ExamStage = "hub" | "preparing" | "exam" | "results" | "marathon";
 type NavFilter = "all" | "flagged" | "unanswered" | "missed";
@@ -109,7 +150,8 @@ type NavFilter = "all" | "flagged" | "unanswered" | "missed";
 function cleanOptionDisplay(raw: string): string {
   return String(raw || "")
     .trim()
-    .replace(/^[A-Ea-e]\s*[.):\-]\s+/, "")
+    .replace(/^[A-Ea-e]\s*[.):]\s*/, "")
+    .replace(/^[A-Ea-e]\s+-\s+/, "")
     .trim();
 }
 
@@ -143,6 +185,8 @@ function ExamPrepCbtPageInner() {
     flagged,
     secondsLeft,
     elapsedSeconds,
+    durationMinutes,
+    scratchpadNotes,
     submitted,
     activeSessionDocId,
     activeScheduledExamId,
@@ -161,10 +205,14 @@ function ExamPrepCbtPageInner() {
     clearMcqAnswerForRetry,
     toggleEliminatedOption,
     patchQuestionCorrectAnswer,
+    applyBatchEvaluations,
     practiceAttempts,
     setTheoryAnswer,
     setTheoryPartAnswer,
     setRagEvaluation,
+    applyRagEvaluations,
+    clearMcqAnswer,
+    setScratchpadNotes,
     toggleFlag,
     tickSecond,
     submitSession,
@@ -186,6 +234,7 @@ function ExamPrepCbtPageInner() {
   const [startingExam, setStartingExam] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [passageFontSize, setPassageFontSize] = useState<"sm" | "base" | "lg">("sm");
+  const [passageCollapsed, setPassageCollapsed] = useState(false);
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
   const [handwritingPreview, setHandwritingPreview] = useState<Record<string, string>>({});
   const [savedOfflineNotice, setSavedOfflineNotice] = useState(false);
@@ -201,6 +250,10 @@ function ExamPrepCbtPageInner() {
 
   // Stage 2 Exam Room UI state
   const [calcOpen, setCalcOpen] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
+  const [confidenceTags, setConfidenceTags] = useState<Record<string, "sure" | "guessing">>({});
+  const firedMilestonesRef = useRef<Set<number>>(new Set());
   const [gradingRag, setGradingRag] = useState(false);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [navFilter, setNavFilter] = useState<NavFilter>("all");
@@ -208,8 +261,16 @@ function ExamPrepCbtPageInner() {
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [exitModalOpen, setExitModalOpen] = useState(false);
   const [autoSubmitNotice, setAutoSubmitNotice] = useState(false);
+  const [submitSyncError, setSubmitSyncError] = useState<string | null>(null);
+  const [retryingSync, setRetryingSync] = useState(false);
+  const pendingSyncRef = useRef<(() => Promise<void>) | null>(null);
   const [savedCardIds, setSavedCardIds] = useState<Record<string, boolean>>({});
   const [savingCardId, setSavingCardId] = useState<string | null>(null);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportNote, setReportNote] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportResult, setReportResult] = useState<QuestionErrorReportResult | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   // Centered Socratic Hint Popup Modal (replaces inline drawer!)
   const [hintModal, setHintModal] = useState<{
@@ -297,6 +358,12 @@ function ExamPrepCbtPageInner() {
       setSyllabuses(syls);
       setMistakeVault(vault);
       setOfflinePacks(listOfflineExamPacks());
+    } catch (err) {
+      setStartError(
+        err instanceof Error
+          ? err.message
+          : "Could not refresh your exam hub data. Please try again."
+      );
     } finally {
       setLoadingHub(false);
     }
@@ -319,7 +386,7 @@ function ExamPrepCbtPageInner() {
       const hasAnswer =
         q.type === "mcq"
           ? Boolean(mcqAnswers[q.id])
-          : Boolean((theoryAnswers[q.id] || "").trim());
+          : hasTheoryResponse(q, theoryAnswers, theoryPartAnswers, handwritingPreview);
       if (hasAnswer) answeredCount++;
       if (flagged[q.id]) flaggedCount++;
 
@@ -344,7 +411,16 @@ function ExamPrepCbtPageInner() {
       flaggedCount,
       missedIndices,
     };
-  }, [questions, mcqAnswers, theoryAnswers, flagged, submitted, ragEvaluations]);
+  }, [
+    questions,
+    mcqAnswers,
+    theoryAnswers,
+    theoryPartAnswers,
+    handwritingPreview,
+    flagged,
+    submitted,
+    ragEvaluations,
+  ]);
 
   // 3. Submit handler (shared by manual confirm & CBT 00:00 auto-submit)
   const executeSubmitExam = useCallback(
@@ -359,58 +435,249 @@ function ExamPrepCbtPageInner() {
       if (triggeredByTimer) setAutoSubmitNotice(true);
 
       const mcqList = questions.filter((q) => q.type === "mcq");
-      const mcqCorrect = mcqList.reduce(
-        (acc, q) =>
-          acc + (mcqAnswers[q.id]?.toUpperCase() === q.correctAnswer.toUpperCase() ? 1 : 0),
-        0
+      const resolvedAnswerById = new Map<string, string>();
+      mcqList.forEach((q) => {
+        if (q.correctAnswer.trim()) {
+          resolvedAnswerById.set(q.id, q.correctAnswer.trim().toUpperCase());
+        }
+      });
+
+      const needsAiBatchEval = mcqList.some((q) => !q.correctAnswer.trim());
+      if (needsAiBatchEval && mcqList.length > 0) {
+        setPreparingMeta({
+          title: "AI Chief Examiner Grading...",
+          subtitle: `Evaluating ${mcqList.length} objective question(s) with full diagram, table, passage, and chain context`,
+          modeBadge: "Context-Aware AI Assessment",
+          aiNote:
+            "Akeko+ AI inspects shared exhibits and preceding chained questions to verify every answer accurately.",
+        });
+        setStage("preparing");
+        try {
+          const batchRes = await callEvaluateExamBatch({
+            examType,
+            subject,
+            persistCache: true,
+            items: mcqList.map((q) => ({
+              id: q.id,
+              firestoreDocId: q.id,
+              subject,
+              questionNumber: q.questionNumber,
+              question: q.question,
+              options: q.options,
+              chosenLetter: mcqAnswers[q.id] || "",
+              correctAnswer: q.correctAnswer || undefined,
+              explanation: q.explanation,
+              topic: q.topic,
+              instruction: q.instruction,
+              passage: q.passage,
+              mediaUrl: q.imageUrl,
+              stimulusId: q.stimulusId,
+              stimulusType: q.stimulusType,
+              stimulusTitle: q.stimulusTitle,
+              precedingChain: q.precedingChain,
+            })),
+          });
+          applyBatchEvaluations(
+            batchRes.results.map((r) => ({
+              id: r.id,
+              correctAnswer: r.correctAnswer,
+              explanation: r.explanation,
+              topic: r.topic,
+            }))
+          );
+          batchRes.results.forEach((r) => {
+            if (r.correctAnswer) {
+              resolvedAnswerById.set(r.id, r.correctAnswer.toUpperCase());
+            }
+          });
+        } catch {
+          // Proceed to results even if offline/timeout
+        } finally {
+          setPreparingMeta(null);
+        }
+      }
+
+      const mergedRagEvaluations: Record<string, RagEvaluation> = { ...ragEvaluations };
+      const theoryList = questions.filter((q) => q.type === "theory");
+      const ungradedAnsweredTheory = theoryList.filter(
+        (q) =>
+          !mergedRagEvaluations[q.id] &&
+          hasTheoryResponse(q, theoryAnswers, theoryPartAnswers, handwritingPreview)
       );
-      const ragCorrect = Object.values(ragEvaluations).filter((e) => e.is_correct).length;
-      const totalCorrect = mcqCorrect + ragCorrect;
-      const safeTotal = Math.max(1, questions.length);
 
-      if (firebaseUser && activeSessionDocId) {
-        await completeExamSessionRecord({
-          sessionId: activeSessionDocId,
-          correct: totalCorrect,
-          total: safeTotal,
-          timeSpentSeconds: elapsedSeconds,
-        }).catch(() => {});
+      if (ungradedAnsweredTheory.length > 0) {
+        setPreparingMeta({
+          title: "AI Chief Examiner Grading Written Scripts...",
+          subtitle: `Scoring ${ungradedAnsweredTheory.length} written theory question(s) against marking rubrics with partial credit`,
+          modeBadge: "Weighted Rubric Grading",
+          aiNote:
+            "Akeko+ AI evaluates every sub-part, diagram, table, chain dependency, and handwritten working photo.",
+        });
+        setStage("preparing");
+        try {
+          const batchTheoryRes = await callGradeTheoryBatch({
+            examType,
+            subject,
+            items: ungradedAnsweredTheory.map((q) => {
+              const hasSubParts = Boolean(q.subQuestions && q.subQuestions.length > 0);
+              return {
+                id: q.id,
+                question: q.question,
+                subject,
+                examType,
+                instruction: q.instruction,
+                passage: q.passage,
+                imageUrl: q.imageUrl,
+                stimulusTitle: q.stimulusTitle,
+                precedingChain: q.precedingChain,
+                subQuestions: hasSubParts ? q.subQuestions : undefined,
+                answersByPart: hasSubParts ? theoryPartAnswers[q.id] || {} : undefined,
+                userAnswer: (theoryAnswers[q.id] || "").trim() || undefined,
+                handwritingImageDataUrl: handwritingPreview[q.id] || undefined,
+              };
+            }),
+          });
+          if (batchTheoryRes?.results) {
+            Object.entries(batchTheoryRes.results).forEach(([qId, evalData]) => {
+              mergedRagEvaluations[qId] = evalData;
+            });
+            applyRagEvaluations(batchTheoryRes.results);
+          }
+        } catch {
+          // Proceed cleanly to results even if offline/timeout
+        } finally {
+          setPreparingMeta(null);
+        }
       }
 
-      if (firebaseUser && activeScheduledExamId) {
-        await callRecordScheduledExamSubmission({
-          scheduledExamId: activeScheduledExamId,
-          correct: totalCorrect,
-          total: safeTotal,
-          elapsedSeconds,
-          sessionId: activeSessionDocId,
-        }).catch(() => {});
+      const weighted = computeSessionWeightedScore({
+        questions,
+        mcqAnswers,
+        resolvedAnswerById,
+        ragEvaluations: mergedRagEvaluations,
+      });
+
+      const totalCorrect = weighted.earnedMarks;
+      const safeTotal = weighted.maxMarks;
+
+      let theoryEvaluationPayload: PersistedTheoryEvaluation | null = null;
+      if (theoryList.length > 0) {
+        const weaknessSet = new Set<string>();
+        const persistedQuestions = theoryList.map((q, idx) => {
+          const evalData = mergedRagEvaluations[q.id] || null;
+          if (evalData?.weaknesses) {
+            evalData.weaknesses.forEach((w) => {
+              if (w.trim()) weaknessSet.add(w.trim());
+            });
+          } else if ((!evalData || !evalData.is_correct) && q.topic) {
+            weaknessSet.add(q.topic);
+          }
+          const marks = computeTheoryMarks(q, evalData || undefined);
+          return {
+            id: q.id,
+            questionNumber: q.questionNumber ?? idx + 1,
+            question: q.question,
+            topic: q.topic || subject,
+            studentAnswer: (theoryAnswers[q.id] || "").trim(),
+            partAnswers: theoryPartAnswers[q.id] || undefined,
+            evaluation: evalData,
+            awarded: marks.earned,
+            maxMarks: marks.max,
+          };
+        });
+        theoryEvaluationPayload = {
+          totalAwarded: weighted.theoryEarned,
+          totalMax: Math.max(1, weighted.theoryMax),
+          percentage: Math.round(
+            (weighted.theoryEarned / Math.max(1, weighted.theoryMax)) * 100
+          ),
+          weaknesses: Array.from(weaknessSet).slice(0, 10),
+          questions: persistedQuestions,
+        };
       }
 
-      if (firebaseUser && activeChallengeCode) {
-        await callSubmitPeerChallengeScore({
-          code: activeChallengeCode,
-          correct: totalCorrect,
-          total: safeTotal,
-          elapsedSeconds,
-          tabSwitches: tabSwitchCount,
-        }).catch(() => {});
-      }
+      const runResultSync = async () => {
+        const failedSteps: string[] = [];
+        if (firebaseUser && activeSessionDocId) {
+          try {
+            await completeExamSessionRecord({
+              sessionId: activeSessionDocId,
+              correct: totalCorrect,
+              total: safeTotal,
+              timeSpentSeconds: elapsedSeconds,
+              uid: firebaseUser.uid,
+              subject,
+              theoryEvaluation: theoryEvaluationPayload,
+            });
+          } catch (err) {
+            console.error("[exam-prep] completeExamSessionRecord failed:", err);
+            failedSteps.push("session score");
+          }
+        }
 
-      if (firebaseUser && linkedStudyTaskRef.current) {
-        const linked = linkedStudyTaskRef.current;
-        linkedStudyTaskRef.current = null;
-        await completeStudyPlannerTask({
-          uid: firebaseUser.uid,
-          goalId: linked.goalId,
-          taskId: linked.taskId,
-          subject: linked.subject || subject || "Study",
-          title: linked.title || `${subject || "Study"} Practice CBT`,
-          durationMinutes: Math.max(5, Math.round(elapsedSeconds / 60)),
-          activityType: "pastQuestions",
-          score: Math.round((totalCorrect / safeTotal) * 100),
-        }).catch(() => {});
-      }
+        if (firebaseUser && activeScheduledExamId) {
+          try {
+            await callRecordScheduledExamSubmission({
+              scheduledExamId: activeScheduledExamId,
+              correct: totalCorrect,
+              total: safeTotal,
+              elapsedSeconds,
+              sessionId: activeSessionDocId,
+            });
+          } catch (err) {
+            console.error("[exam-prep] callRecordScheduledExamSubmission failed:", err);
+            failedSteps.push("assigned exam submission");
+          }
+        }
+
+        if (firebaseUser && activeChallengeCode) {
+          try {
+            await callSubmitPeerChallengeScore({
+              code: activeChallengeCode,
+              correct: totalCorrect,
+              total: safeTotal,
+              elapsedSeconds,
+              tabSwitches: tabSwitchCount,
+            });
+          } catch (err) {
+            console.error("[exam-prep] callSubmitPeerChallengeScore failed:", err);
+            failedSteps.push("challenge leaderboard score");
+          }
+        }
+
+        if (firebaseUser && linkedStudyTaskRef.current) {
+          const linked = linkedStudyTaskRef.current;
+          try {
+            await completeStudyPlannerTask({
+              uid: firebaseUser.uid,
+              goalId: linked.goalId,
+              taskId: linked.taskId,
+              subject: linked.subject || subject || "Study",
+              title: linked.title || `${subject || "Study"} Practice CBT`,
+              durationMinutes: Math.max(5, Math.round(elapsedSeconds / 60)),
+              activityType: "pastQuestions",
+              score: Math.round((totalCorrect / safeTotal) * 100),
+            });
+            linkedStudyTaskRef.current = null;
+          } catch (err) {
+            console.error("[exam-prep] completeStudyPlannerTask failed:", err);
+            failedSteps.push("study planner check-off");
+          }
+        }
+
+        if (failedSteps.length > 0) {
+          pendingSyncRef.current = runResultSync;
+          setSubmitSyncError(
+            `Your results are shown below, but syncing ${failedSteps.join(", ")} failed. Click Retry Sync to save your score.`
+          );
+        } else {
+          pendingSyncRef.current = null;
+          setSubmitSyncError(null);
+        }
+      };
+
+      setSubmitSyncError(null);
+      await runResultSync();
 
       setStage("results");
       void refreshHubData();
@@ -426,9 +693,16 @@ function ExamPrepCbtPageInner() {
       tabSwitchCount,
       questions,
       mcqAnswers,
+      theoryAnswers,
+      theoryPartAnswers,
+      handwritingPreview,
       ragEvaluations,
       elapsedSeconds,
       refreshHubData,
+      examType,
+      subject,
+      applyBatchEvaluations,
+      applyRagEvaluations,
     ]
   );
 
@@ -444,12 +718,54 @@ function ExamPrepCbtPageInner() {
     return () => document.removeEventListener("visibilitychange", onVisChange);
   }, [stage, submitted, activeChallengeRules?.enforceFocusMode, incrementTabSwitch]);
 
-  // 4. Timer tick (runs ONLY in Stage 2 "exam" while not submitted)
+  // 4. Wall-clock timer tick + background-tab resync + beforeunload exit guard
   useEffect(() => {
     if (stage !== "exam" || submitted || questions.length === 0) return;
     const id = setInterval(() => tickSecond(), 1000);
-    return () => clearInterval(id);
+    const onVis = () => {
+      if (!document.hidden) tickSecond();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [stage, submitted, questions.length, tickSecond]);
+
+  // Warn user before accidental refresh / tab close during active Timed CBT
+  useEffect(() => {
+    if (stage !== "exam" || mode !== "cbt" || submitted || questions.length === 0) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "Your timed exam is currently in progress. Leaving now may interrupt your session.";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [stage, mode, submitted, questions.length]);
+
+  // Non-blocking milestone countdown notices at 10m, 5m, and 1m remaining in CBT mode
+  useEffect(() => {
+    if (stage !== "exam" || mode !== "cbt" || submitted || questions.length === 0) {
+      firedMilestonesRef.current.clear();
+      setMilestoneNotice(null);
+      return;
+    }
+    const milestones: Array<{ sec: number; msg: string }> = [
+      { sec: 600, msg: "10 minutes remaining — review your pacing and flagged items." },
+      { sec: 300, msg: "5 minutes remaining — start finalizing unanswered questions." },
+      { sec: 60, msg: "1 minute remaining — exam will auto-submit at 00:00." },
+    ];
+    for (const m of milestones) {
+      if (
+        secondsLeft <= m.sec &&
+        secondsLeft > m.sec - 5 &&
+        !firedMilestonesRef.current.has(m.sec)
+      ) {
+        firedMilestonesRef.current.add(m.sec);
+        setMilestoneNotice(m.msg);
+      }
+    }
+  }, [stage, mode, submitted, questions.length, secondsLeft]);
 
   // 5. Auto-submit when Timed CBT reaches 00:00
   useEffect(() => {
@@ -527,15 +843,33 @@ function ExamPrepCbtPageInner() {
         const result = await callCheckPracticeAnswer({
           question: q.question,
           subject,
+          examType,
+          questionDocId: q.id,
           topic: q.topic,
           options: q.options,
           chosenLetter: letter,
           correctLetter: correctLetter || undefined,
           attemptNumber: attempt,
           explanation: q.explanation,
+          instruction: q.instruction,
+          passage: q.passage,
+          imageUrl: q.imageUrl,
+          questionNumber: q.questionNumber,
+          stimulusId: q.stimulusId,
+          stimulusTitle: q.stimulusTitle,
+          stimulusType: q.stimulusType,
+          precedingChain: q.precedingChain,
         });
-        if (result.resolvedCorrectLetter && !correctLetter) {
-          patchQuestionCorrectAnswer(q.id, result.resolvedCorrectLetter);
+        if (
+          result.resolvedCorrectLetter &&
+          result.resolvedCorrectLetter !== correctLetter
+        ) {
+          patchQuestionCorrectAnswer(
+            q.id,
+            result.resolvedCorrectLetter,
+            result.resolvedExplanation,
+            result.resolvedTopic
+          );
         }
         setPracticeFeedback((prev) => (prev ? { ...prev, loading: false, result } : prev));
       } catch {
@@ -589,7 +923,8 @@ function ExamPrepCbtPageInner() {
         exitModalOpen ||
         hintModal ||
         practiceFeedback ||
-        tutorModal
+        tutorModal ||
+        reportModalOpen
       ) {
         return;
       }
@@ -618,6 +953,8 @@ function ExamPrepCbtPageInner() {
         toggleFlag(currentQuestion.id);
       } else if (key === "C") {
         setCalcOpen((v) => !v);
+      } else if (key === "S") {
+        setScratchpadOpen((v) => !v);
       } else if (key === "F") {
         setFocusMode(!focusMode);
       }
@@ -629,6 +966,7 @@ function ExamPrepCbtPageInner() {
       hintModal,
       practiceFeedback,
       tutorModal,
+      reportModalOpen,
       currentQuestion,
       submitted,
       activeChallengeRules,
@@ -963,7 +1301,7 @@ function ExamPrepCbtPageInner() {
   // OR `/exam-prep?drillSubject=...&drillTopic=...&studyTaskId=...&goalId=...`
   useEffect(() => {
     const deepId = searchParams.get("scheduledExamId");
-    const challengeParam = searchParams.get("challenge");
+    const challengeParam = searchParams.get("challenge") || searchParams.get("challengeCode");
     const studyTaskId = searchParams.get("studyTaskId");
     const goalId = searchParams.get("goalId");
     const drillSubject = searchParams.get("drillSubject");
@@ -1087,7 +1425,11 @@ function ExamPrepCbtPageInner() {
         question: currentQuestion.question,
         subject,
         examType,
+        instruction: currentQuestion.instruction,
         passage: currentQuestion.passage,
+        imageUrl: currentQuestion.imageUrl,
+        stimulusTitle: currentQuestion.stimulusTitle,
+        precedingChain: currentQuestion.precedingChain,
         subQuestions: hasSubParts ? currentQuestion.subQuestions : undefined,
         answersByPart: hasSubParts ? partMap : undefined,
         userAnswer: userAnswer || undefined,
@@ -1157,6 +1499,13 @@ function ExamPrepCbtPageInner() {
         examType,
         question: currentQuestion.question,
         options: currentQuestion.options,
+        instruction: currentQuestion.instruction,
+        passage: currentQuestion.passage,
+        imageUrl: currentQuestion.imageUrl,
+        questionNumber: currentQuestion.questionNumber,
+        stimulusTitle: currentQuestion.stimulusTitle,
+        stimulusType: currentQuestion.stimulusType,
+        precedingChain: currentQuestion.precedingChain,
       });
       setHintModal({
         questionNumber: currentIdx + 1,
@@ -1282,7 +1631,7 @@ function ExamPrepCbtPageInner() {
   if (!authLoading && !firebaseUser) {
     return (
       <div className="mx-auto max-w-4xl py-8">
-        <div className="rounded-3xl border bg-card p-10 text-center space-y-4">
+        <div className="rounded-xl border bg-card p-10 text-center space-y-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-light text-brand">
             <Lock className="h-7 w-7" />
           </div>
@@ -1312,21 +1661,53 @@ function ExamPrepCbtPageInner() {
     );
   }
 
+  const isInstitutionRole =
+    profile?.role === "institution_admin" || profile?.role === "teacher";
+
+  if (isInstitutionRole) {
+    return (
+      <div className="mx-auto flex min-h-[65vh] max-w-2xl items-center justify-center p-4">
+        <div className="w-full rounded-xl border bg-card p-8 text-center shadow-lg space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/15 text-brand">
+            <GraduationCap className="h-7 w-7" />
+          </div>
+          <h1 className="font-heading text-xl font-extrabold">
+            Exam Prep CBT is for Student Practice
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            Manage school question banks, scheduled CBT mock exams, and class challenges inside Assignments &amp; Challenges.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <Link
+              href="/institution/assignments"
+              className="bg-brand hover:bg-brand-dark transition-colors rounded-xl px-5 py-2.5 text-xs font-bold text-white"
+            >
+              Open Assignments &amp; Challenges
+            </Link>
+            <Link
+              href="/dashboard"
+              className="rounded-xl border bg-background px-5 py-2.5 text-xs font-bold hover:border-brand"
+            >
+              Back to School Dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ==================== INTERSTITIAL: "GETTING READY..." TRANSITION SCREEN ====================
   if (stage === "preparing") {
     return (
       <div className="mx-auto flex min-h-[70vh] max-w-2xl items-center justify-center p-4">
-        <div className="w-full rounded-3xl border bg-card p-8 text-center shadow-xl space-y-5">
-          <div className="relative mx-auto flex h-20 w-20 items-center justify-center">
-            <span className="absolute inset-0 animate-ping rounded-full bg-brand/20" />
-            <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-brand/15 text-brand">
-              <Loader2 className="h-8 w-8 animate-spin" />
-            </div>
+        <div className="w-full rounded-xl border bg-card p-8 text-center shadow-xl space-y-5">
+          <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-xl bg-brand/15 text-brand">
+            <Loader2 className="h-8 w-8 animate-spin" />
           </div>
 
           <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-[11px] font-extrabold text-brand">
-              <Sparkles className="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-xs font-extrabold text-brand">
+              <Layers className="h-3.5 w-3.5" />
               {preparingMeta?.modeBadge || "Preparing Exam Room"}
             </span>
             <h1 className="font-heading text-2xl font-extrabold">
@@ -1427,7 +1808,7 @@ function ExamPrepCbtPageInner() {
     return (
       <div className="mx-auto max-w-7xl space-y-4">
         {autoSubmitNotice && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-300">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-light px-4 py-3 text-xs font-medium text-brand">
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 shrink-0" />
               <span>
@@ -1437,9 +1818,32 @@ function ExamPrepCbtPageInner() {
             <button
               type="button"
               onClick={() => setAutoSubmitNotice(false)}
-              className="rounded-lg p-1 hover:bg-amber-500/15"
+              className="rounded-lg p-1 hover:bg-brand-light"
             >
               <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        {submitSyncError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{submitSyncError}</span>
+            </div>
+            <button
+              type="button"
+              disabled={retryingSync}
+              onClick={() => {
+                if (!pendingSyncRef.current) return;
+                setRetryingSync(true);
+                void pendingSyncRef.current().finally(() => setRetryingSync(false));
+              }}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+            >
+              {retryingSync ? "Syncing..." : "Retry Sync"}
             </button>
           </div>
         )}
@@ -1452,9 +1856,11 @@ function ExamPrepCbtPageInner() {
           questions={questions}
           mcqAnswers={mcqAnswers}
           theoryAnswers={theoryAnswers}
+          theoryPartAnswers={theoryPartAnswers}
           ragEvaluations={ragEvaluations}
           questionTimings={questionTimings}
           practiceAttempts={practiceAttempts}
+          confidenceTags={confidenceTags}
           challengeCode={activeChallengeCode}
           onReviewQuestions={(missedOnly) => {
             setReviewMissedOnly(missedOnly);
@@ -1497,8 +1903,12 @@ function ExamPrepCbtPageInner() {
         currentPickedLetter === currentCorrectLetter));
   const revealCurrentAnswer =
     Boolean(currentQuestion) && (submitted || Boolean(practiceResolved));
-  const progressPct =
-    questions.length > 0 ? Math.round(((currentIdx + 1) / questions.length) * 100) : 0;
+  const completionPct =
+    questions.length > 0 ? Math.round((stats.answeredCount / questions.length) * 100) : 0;
+  const targetSecPerQ =
+    questions.length > 0 ? Math.max(15, Math.round((durationMinutes * 60) / questions.length)) : 60;
+  const currentPaceSecPerQ =
+    stats.answeredCount > 0 ? Math.round(elapsedSeconds / stats.answeredCount) : 0;
   const lowTimeWarning = mode === "cbt" && !submitted && secondsLeft <= 300;
 
   // Filtered indices for the Navigator Grid
@@ -1509,7 +1919,7 @@ function ExamPrepCbtPageInner() {
       if (navFilter === "unanswered") {
         return q.type === "mcq"
           ? !mcqAnswers[q.id]
-          : !(theoryAnswers[q.id] || "").trim();
+          : !hasTheoryResponse(q, theoryAnswers, theoryPartAnswers, handwritingPreview);
       }
       if (navFilter === "missed" && submitted) {
         return stats.missedIndices.includes(idx);
@@ -1552,11 +1962,11 @@ function ExamPrepCbtPageInner() {
                     {activeExamLabel}
                   </h1>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${
                       submitted
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                         : mode === "cbt"
-                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          ? "bg-brand-light text-brand"
                           : "bg-brand-light text-brand"
                     }`}
                   >
@@ -1567,27 +1977,31 @@ function ExamPrepCbtPageInner() {
                         : "Study Practice"}
                   </span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {stats.answeredCount} of {questions.length} answered
                   {stats.flaggedCount > 0 ? ` · ${stats.flaggedCount} flagged` : ""}
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={handleSaveCurrentPackOffline}
                 title="Save this paper for offline practice"
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 sm:py-2 ${
                   savedOfflineNotice
                     ? "border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                     : "bg-background hover:border-brand/40"
                 }`}
               >
-                <DownloadCloud className="h-3.5 w-3.5" />
+                {savedOfflineNotice ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <DownloadCloud className="h-3.5 w-3.5" />
+                )}
                 <span className="hidden md:inline">
-                  {savedOfflineNotice ? "Saved Offline ✓" : "Offline"}
+                  {savedOfflineNotice ? "Saved Offline" : "Offline"}
                 </span>
               </button>
 
@@ -1595,20 +2009,35 @@ function ExamPrepCbtPageInner() {
                 type="button"
                 onClick={() => setCalcOpen((v) => !v)}
                 title="Toggle Scientific Calculator (C)"
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 sm:py-2 ${
                   calcOpen
                     ? "border-brand bg-brand-light text-brand"
                     : "bg-background hover:border-brand/40"
                 }`}
               >
-                <Calculator className="h-3.5 w-3.5" /> Calc
+                <Calculator className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Calc</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setScratchpadOpen((v) => !v)}
+                title="Toggle Rough-Work Scratchpad (S)"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 sm:py-2 ${
+                  scratchpadOpen
+                    ? "border-brand bg-brand-light text-brand"
+                    : "bg-background hover:border-brand/40"
+                }`}
+              >
+                <StickyNote className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Notes</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setFocusMode(!focusMode)}
                 title="Distraction-Free Fullscreen CBT (F)"
-                className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-semibold hover:border-brand/40"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border bg-background px-2.5 py-1.5 text-xs font-semibold hover:border-brand/40 sm:px-3 sm:py-2"
               >
                 {focusMode ? (
                   <Minimize2 className="h-3.5 w-3.5" />
@@ -1625,11 +2054,11 @@ function ExamPrepCbtPageInner() {
                       ? "Countdown timer — auto-submits at 00:00"
                       : "Untimed study practice — elapsed study time"
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-xs sm:text-sm font-bold ${
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-xs font-bold sm:px-3 sm:py-2 sm:text-sm ${
                     mode === "cbt"
                       ? lowTimeWarning
                         ? "animate-pulse bg-red-500/15 text-red-600 dark:text-red-400"
-                        : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                        : "bg-brand-light text-brand"
                       : "bg-muted text-muted-foreground"
                   }`}
                 >
@@ -1642,9 +2071,9 @@ function ExamPrepCbtPageInner() {
                 <button
                   type="button"
                   onClick={() => setSubmitModalOpen(true)}
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  className="min-h-[38px] rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 sm:px-4 sm:py-2"
                 >
-                  Submit Exam
+                  Submit<span className="hidden sm:inline"> Exam</span>
                 </button>
               ) : (
                 <button
@@ -1653,7 +2082,7 @@ function ExamPrepCbtPageInner() {
                     setFocusMode(false);
                     setStage("results");
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand-dark"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-brand px-3.5 py-1.5 text-xs font-bold text-white hover:bg-brand-dark sm:px-4 sm:py-2"
                 >
                   <Award className="h-3.5 w-3.5" /> Back to Results
                 </button>
@@ -1661,21 +2090,94 @@ function ExamPrepCbtPageInner() {
             </div>
           </div>
 
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-brand transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-muted-foreground">
+              <span>
+                Completion: {completionPct}% ({stats.answeredCount}/{questions.length} answered · Q
+                {currentIdx + 1})
+              </span>
+              {mode === "cbt" && !submitted && (
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    currentPaceSecPerQ > targetSecPerQ * 1.25
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-emerald-600 dark:text-emerald-400"
+                  }`}
+                >
+                  <Gauge className="h-3 w-3" />
+                  Target: {targetSecPerQ}s/Q
+                  {currentPaceSecPerQ > 0 ? ` · Pace: ${currentPaceSecPerQ}s/Q` : ""}
+                </span>
+              )}
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-brand transition-all duration-300"
+                style={{ width: `${completionPct}%` }}
+              />
+            </div>
           </div>
 
+          {milestoneNotice && !submitted && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-200">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                {milestoneNotice}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMilestoneNotice(null)}
+                className="rounded p-0.5 hover:bg-amber-500/20"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {scratchpadOpen && (
+            <div className="rounded-xl border bg-background p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                  <StickyNote className="h-3.5 w-3.5 text-brand" /> Rough-Work Scratchpad (Saved
+                  Locally)
+                </span>
+                <div className="flex items-center gap-2">
+                  {scratchpadNotes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setScratchpadNotes("")}
+                      className="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setScratchpadOpen(false)}
+                    className="rounded p-0.5 text-muted-foreground hover:bg-muted"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <textarea
+                rows={3}
+                value={scratchpadNotes}
+                onChange={(e) => setScratchpadNotes(e.target.value)}
+                placeholder="Jot formulas, intermediate calculations, or elimination notes here..."
+                className="w-full rounded-lg border bg-card p-2.5 text-xs focus:border-brand focus:outline-none"
+              />
+            </div>
+          )}
+
           {activeChallengeRules && !submitted && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-extrabold text-indigo-600 dark:text-indigo-300">
                   Challenge Rules:
                 </span>
                 {activeChallengeRules.lockNavigation && (
-                  <span className="rounded bg-amber-500/15 px-2 py-0.5 font-bold text-amber-700 dark:text-amber-300">
+                  <span className="rounded bg-brand-light px-2 py-0.5 font-bold text-brand">
                     Forward-Only Flow (No Backtracking)
                   </span>
                 )}
@@ -1710,7 +2212,7 @@ function ExamPrepCbtPageInner() {
                     questions.length - stats.missedIndices.length
                   } correct · ${stats.missedIndices.length} missed)`}
             </p>
-            <div className="inline-flex rounded-xl border bg-background p-0.5 text-[11px] font-bold">
+            <div className="inline-flex rounded-xl border bg-background p-0.5 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => {
@@ -1754,7 +2256,7 @@ function ExamPrepCbtPageInner() {
         )}
 
         {!currentQuestion ? (
-          <div className="rounded-3xl border border-dashed bg-card p-12 text-center space-y-3">
+          <div className="rounded-xl border border-dashed bg-card p-12 text-center space-y-3">
             <p className="font-heading text-base font-bold">No active exam loaded</p>
             <button
               type="button"
@@ -1765,12 +2267,12 @@ function ExamPrepCbtPageInner() {
             </button>
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-12">
+          <div className="grid gap-5 lg:grid-cols-12 lg:gap-6">
             {/* Sticky Reference Passage / Zoomable Diagram Split Pane (Intact Stimulus Groups!) */}
             {hasSplitContext && (
-              <div className="rounded-3xl border bg-card p-6 lg:sticky lg:top-6 lg:col-span-4 lg:max-h-[78vh] lg:overflow-y-auto space-y-4">
+              <div className="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-6 lg:sticky lg:top-6 lg:col-span-4 lg:max-h-[78vh] lg:overflow-y-auto lg:space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
                     <BookOpen className="h-4 w-4 shrink-0 text-brand" />
                     <div className="min-w-0">
                       <h2 className="truncate font-heading text-sm font-bold">
@@ -1780,84 +2282,99 @@ function ExamPrepCbtPageInner() {
                             : "Reference Passage & Exhibit")}
                       </h2>
                       {currentQuestion.groupSize && currentQuestion.groupSize > 1 && (
-                        <span className="inline-flex rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-extrabold text-brand">
+                        <span className="inline-flex rounded-full bg-brand/15 px-2 py-0.5 text-xs font-extrabold text-brand">
                           Chained Exhibit · Q{currentQuestion.groupIndex || 1} of{" "}
                           {currentQuestion.groupSize}
                         </span>
                       )}
                     </div>
                   </div>
-                  {currentQuestion.passage && (
-                    <div className="inline-flex items-center gap-1 rounded-lg border bg-background p-0.5">
-                      <Type className="ml-1 h-3 w-3 text-muted-foreground" />
-                      {(["sm", "base", "lg"] as const).map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          onClick={() => setPassageFontSize(sz)}
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                            passageFontSize === sz
-                              ? "bg-brand text-white"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {sz === "sm" ? "A-" : sz === "base" ? "A" : "A+"}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {currentQuestion.imageUrl && (
-                  <div className="group relative">
-                    <img
-                      src={currentQuestion.imageUrl}
-                      alt="Question diagram"
-                      onClick={() => setZoomedImageUrl(currentQuestion.imageUrl || null)}
-                      className="w-full cursor-zoom-in rounded-xl border bg-white/95 object-contain transition hover:opacity-95"
-                    />
+                  <div className="flex items-center gap-1.5">
+                    {currentQuestion.passage && (
+                      <div className="inline-flex items-center gap-1 rounded-lg border bg-background p-0.5">
+                        <Type className="ml-1 h-3 w-3 text-muted-foreground" />
+                        {(["sm", "base", "lg"] as const).map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setPassageFontSize(sz)}
+                            className={`rounded-md px-1.5 py-0.5 text-xs font-bold uppercase ${
+                              passageFontSize === sz
+                                ? "bg-brand text-white"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {sz === "sm" ? "A-" : sz === "base" ? "A" : "A+"}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setZoomedImageUrl(currentQuestion.imageUrl || null)}
-                      className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2.5 py-1 text-[10px] font-bold text-white"
+                      onClick={() => setPassageCollapsed((v) => !v)}
+                      className="rounded-lg border bg-background px-2.5 py-1 text-xs font-bold text-brand lg:hidden"
                     >
-                      <ZoomIn className="h-3 w-3" /> Zoom Diagram
+                      {passageCollapsed ? "Show" : "Hide"}
                     </button>
                   </div>
-                )}
-                {currentQuestion.passage && (
-                  <MathMarkdown
-                    content={currentQuestion.passage}
-                    className={`leading-relaxed text-foreground ${
-                      passageFontSize === "lg"
-                        ? "text-base"
-                        : passageFontSize === "base"
-                          ? "text-[15px]"
-                          : "text-sm"
-                    }`}
-                  />
-                )}
+                </div>
+                <div
+                  className={`${
+                    passageCollapsed ? "hidden lg:block" : "block"
+                  } max-h-[38dvh] space-y-3 overflow-y-auto pr-1 lg:max-h-none lg:overflow-visible`}
+                >
+                  {currentQuestion.imageUrl && (
+                    <div className="group relative">
+                      <img
+                        src={currentQuestion.imageUrl}
+                        alt="Question diagram"
+                        onClick={() => setZoomedImageUrl(currentQuestion.imageUrl || null)}
+                        className="w-full cursor-zoom-in rounded-xl border bg-white/95 object-contain transition hover:opacity-95"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setZoomedImageUrl(currentQuestion.imageUrl || null)}
+                        className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2.5 py-1 text-xs font-bold text-white"
+                      >
+                        <ZoomIn className="h-3 w-3" /> Zoom Diagram
+                      </button>
+                    </div>
+                  )}
+                  {currentQuestion.passage && (
+                    <MathMarkdown
+                      content={currentQuestion.passage}
+                      className={`leading-relaxed text-foreground ${
+                        passageFontSize === "lg"
+                          ? "text-base"
+                          : passageFontSize === "base"
+                            ? "text-[15px]"
+                            : "text-sm"
+                      }`}
+                    />
+                  )}
+                </div>
               </div>
             )}
 
             {/* Main Question Card */}
             <div
-              className={`flex flex-col rounded-3xl border bg-card p-6 ${
+              className={`flex min-w-0 flex-col rounded-xl border bg-card p-4 sm:p-6 ${
                 hasSplitContext ? "lg:col-span-5" : "lg:col-span-8"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-brand">
+                    <span className="text-xs font-bold text-brand">
                       Question {currentIdx + 1} of {questions.length}
                     </span>
-                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold uppercase">
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold uppercase">
                       {currentQuestion.type === "theory"
                         ? "Theory · AI Graded"
                         : "Objective MCQ"}
                     </span>
                     {currentQuestion.year && (
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
                         {currentQuestion.year}
                       </span>
                     )}
@@ -1874,7 +2391,7 @@ function ExamPrepCbtPageInner() {
                   onClick={() => toggleFlag(currentQuestion.id)}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                     flagged[currentQuestion.id]
-                      ? "border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                      ? "border-brand bg-brand-light text-brand"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -1884,7 +2401,7 @@ function ExamPrepCbtPageInner() {
               </div>
 
               {currentQuestion.instruction && (
-                <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
+                <div className="mt-4 rounded-xl border border-brand/25 bg-brand-light px-3.5 py-2 text-xs text-brand">
                   <MathMarkdown content={currentQuestion.instruction} />
                 </div>
               )}
@@ -1964,9 +2481,9 @@ function ExamPrepCbtPageInner() {
                                 ? "Restore option"
                                 : "Strike out eliminated distractor (or right-click option)"
                             }
-                            className={`flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition sm:h-10 sm:w-9 ${
                               isEliminated
-                                ? "border-amber-500/40 bg-amber-500/10 text-amber-600"
+                                ? "border-brand/40 bg-brand-light text-brand"
                                 : "bg-background text-muted-foreground hover:text-foreground"
                             }`}
                           >
@@ -1976,6 +2493,75 @@ function ExamPrepCbtPageInner() {
                       </div>
                     );
                   })}
+                  {mode === "cbt" && !submitted && Boolean(mcqAnswers[currentQuestion.id]) && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => clearMcqAnswer(currentQuestion.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-brand hover:text-brand"
+                      >
+                        <Eraser className="h-3.5 w-3.5" /> Clear Selection
+                      </button>
+                    </div>
+                  )}
+
+                  {!submitted && Boolean(mcqAnswers[currentQuestion.id]) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background/70 px-3 py-2 text-xs">
+                      <span className="font-semibold text-muted-foreground">
+                        Confidence check (optional):
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfidenceTags((prev) => ({
+                              ...prev,
+                              [currentQuestion.id]: "sure",
+                            }))
+                          }
+                          className={`rounded-lg border px-2.5 py-1 font-bold transition ${
+                            confidenceTags[currentQuestion.id] === "sure"
+                              ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-card text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Sure
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfidenceTags((prev) => ({
+                              ...prev,
+                              [currentQuestion.id]: "guessing",
+                            }))
+                          }
+                          className={`rounded-lg border px-2.5 py-1 font-bold transition ${
+                            confidenceTags[currentQuestion.id] === "guessing"
+                              ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                              : "bg-card text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Guessing
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!submitted &&
+                    (() => {
+                      const recentFast = Object.values(questionTimings)
+                        .slice(-3)
+                        .filter((sec) => sec > 0 && sec < 6);
+                      if (recentFast.length < 3) return null;
+                      return (
+                        <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                          <span>
+                            Pacing Coach: Your last 3 answers took under 6s each — pause a moment to watch for distractor traps.
+                          </span>
+                        </div>
+                      );
+                    })()}
                 </div>
               ) : (
                 <div className="mt-6 space-y-3.5">
@@ -1986,7 +2572,7 @@ function ExamPrepCbtPageInner() {
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-extrabold text-brand">Part {sq.label}</span>
                             {sq.maxMarks && (
-                              <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold">
+                              <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-bold">
                                 {sq.maxMarks} marks
                               </span>
                             )}
@@ -2002,7 +2588,7 @@ function ExamPrepCbtPageInner() {
                               setTheoryPartAnswer(currentQuestion.id, sq.id, e.target.value)
                             }
                             placeholder={`Write your answer for Part ${sq.label}...`}
-                            className="w-full rounded-xl border bg-card p-3 text-xs outline-none focus:border-brand disabled:opacity-75"
+                            className="w-full rounded-xl border bg-card p-3 text-xs focus:outline-none focus:border-brand disabled:opacity-75"
                           />
                         </div>
                       ))}
@@ -2014,8 +2600,45 @@ function ExamPrepCbtPageInner() {
                       value={theoryAnswers[currentQuestion.id] || ""}
                       onChange={(e) => setTheoryAnswer(currentQuestion.id, e.target.value)}
                       placeholder="Write your full structured theory / essay response here..."
-                      className="w-full rounded-2xl border bg-background p-4 text-sm outline-none focus:border-brand disabled:opacity-75"
+                      className="w-full rounded-2xl border bg-background p-4 text-sm focus:outline-none focus:border-brand disabled:opacity-75"
                     />
+                  )}
+
+                  {/* Scientific / Math Quick-Insert Palette */}
+                  {!submitted && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-muted/30 px-2.5 py-2">
+                      <span className="mr-1 text-[11px] font-bold text-muted-foreground">
+                        Symbols:
+                      </span>
+                      {THEORY_SYMBOLS.map((sym) => (
+                        <button
+                          key={sym.label}
+                          type="button"
+                          onClick={() => {
+                            if (
+                              currentQuestion.subQuestions &&
+                              currentQuestion.subQuestions.length > 0
+                            ) {
+                              const firstPart = currentQuestion.subQuestions[0];
+                              const existing =
+                                (theoryPartAnswers[currentQuestion.id] || {})[firstPart.id] || "";
+                              setTheoryPartAnswer(
+                                currentQuestion.id,
+                                firstPart.id,
+                                `${existing}${sym.insert}`
+                              );
+                            } else {
+                              const existing = theoryAnswers[currentQuestion.id] || "";
+                              setTheoryAnswer(currentQuestion.id, `${existing}${sym.insert}`);
+                            }
+                          }}
+                          className="min-h-[36px] rounded-md border bg-card px-2.5 py-1 text-xs font-semibold hover:border-brand hover:text-brand"
+                          title={`Insert ${sym.label}`}
+                        >
+                          {sym.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
 
                   {/* Handwritten Solution Photo OCR Upload */}
@@ -2045,26 +2668,33 @@ function ExamPrepCbtPageInner() {
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={
-                          gradingRag ||
-                          (!(theoryAnswers[currentQuestion.id] || "").trim() &&
-                            !Object.values(theoryPartAnswers[currentQuestion.id] || {}).some((v) =>
-                              v.trim()
-                            ) &&
-                            !handwritingPreview[currentQuestion.id])
-                        }
-                        onClick={handleGradeTheoryRag}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
-                      >
-                        {gradingRag ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Send className="h-3.5 w-3.5" />
-                        )}
-                        {gradingRag ? "Grading Rubric..." : "Grade with Partial Rubric"}
-                      </button>
+                      {aiToolsUnlocked ? (
+                        <button
+                          type="button"
+                          disabled={
+                            gradingRag ||
+                            !hasTheoryResponse(
+                              currentQuestion,
+                              theoryAnswers,
+                              theoryPartAnswers,
+                              handwritingPreview
+                            )
+                          }
+                          onClick={handleGradeTheoryRag}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
+                        >
+                          {gradingRag ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          {gradingRag ? "Grading Rubric..." : "Grade with Partial Rubric"}
+                        </button>
+                      ) : (
+                        <span className="rounded-lg border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                          CBT Mode · Auto-graded on final Submit
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -2077,7 +2707,7 @@ function ExamPrepCbtPageInner() {
                       />
                       <div className="flex-1">
                         <p className="font-bold">Handwritten Working Attached</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           AI Vision OCR will transcribe and award partial rubric marks.
                         </p>
                       </div>
@@ -2102,7 +2732,7 @@ function ExamPrepCbtPageInner() {
                       className={`rounded-2xl border p-4 text-xs space-y-3 ${
                         currentRag.is_correct
                           ? "border-emerald-500/30 bg-emerald-500/10"
-                          : "border-amber-500/30 bg-amber-500/10"
+                          : "border-brand/30 bg-brand-light"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2116,7 +2746,7 @@ function ExamPrepCbtPageInner() {
                       </div>
 
                       {currentRag.transcribedText && (
-                        <div className="rounded-xl border bg-background/80 p-2.5 text-[11px]">
+                        <div className="rounded-xl border bg-background/80 p-2.5 text-xs">
                           <p className="font-bold text-muted-foreground">Transcribed Handwriting:</p>
                           <MathMarkdown content={currentRag.transcribedText} />
                         </div>
@@ -2137,17 +2767,17 @@ function ExamPrepCbtPageInner() {
                               </div>
                               <MathMarkdown content={pt.feedback} />
                               {pt.pointsHit.length > 0 && (
-                                <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                                <p className="text-xs text-emerald-700 dark:text-emerald-300">
                                   <strong>Earned marks:</strong> {pt.pointsHit.join(" · ")}
                                 </p>
                               )}
                               {pt.pointsMissed.length > 0 && (
-                                <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                                <p className="text-xs text-rose-700 dark:text-rose-300">
                                   <strong>Missed points:</strong> {pt.pointsMissed.join(" · ")}
                                 </p>
                               )}
                               {pt.modelAnswer && (
-                                <details className="pt-1 text-[11px]">
+                                <details className="pt-1 text-xs">
                                   <summary className="cursor-pointer font-bold text-brand">
                                     View Model Full-Marks Answer
                                   </summary>
@@ -2188,7 +2818,7 @@ function ExamPrepCbtPageInner() {
                     <button
                       type="button"
                       onClick={handleGetHintPopup}
-                      className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:border-amber-500/50"
+                      className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-bold text-brand hover:border-brand/50"
                     >
                       <Lightbulb className="h-3.5 w-3.5" /> Get Hint
                     </button>
@@ -2221,10 +2851,23 @@ function ExamPrepCbtPageInner() {
                     >
                       <Bot className="h-3.5 w-3.5" /> Study Topic with AI Tutor
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportNote("");
+                        setReportResult(null);
+                        setReportError(null);
+                        setReportModalOpen(true);
+                      }}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-300"
+                      title="Flag a suspected wrong answer key or question typo for instant AI re-verification"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" /> Report Issue
+                    </button>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-brand" />
                     <span>
                       <strong>Strict Exam Mode:</strong> AI Hints &amp; Study Helpers are locked
                       until you submit your exam.
@@ -2284,11 +2927,11 @@ function ExamPrepCbtPageInner() {
             </div>
 
             {/* Right Sidebar: Question Navigator Grid + Filters + Legend + Shortcuts */}
-            <div className="space-y-4 lg:col-span-3">
-              <div className="rounded-3xl border bg-card p-5 space-y-4">
+            <div className="min-w-0 space-y-4 lg:col-span-3">
+              <div className="rounded-xl border bg-card p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-heading text-sm font-bold">Question Navigator</h2>
-                  <span className="text-[11px] font-semibold text-muted-foreground">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {stats.answeredCount}/{questions.length} done
                   </span>
                 </div>
@@ -2298,7 +2941,7 @@ function ExamPrepCbtPageInner() {
                   <button
                     type="button"
                     onClick={() => setNavFilter("all")}
-                    className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                    className={`rounded-lg px-2 py-1 text-xs font-bold transition ${
                       navFilter === "all"
                         ? "bg-brand text-white"
                         : "bg-muted text-muted-foreground hover:text-foreground"
@@ -2311,7 +2954,7 @@ function ExamPrepCbtPageInner() {
                       <button
                         type="button"
                         onClick={() => setNavFilter("unanswered")}
-                        className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                        className={`rounded-lg px-2 py-1 text-xs font-bold transition ${
                           navFilter === "unanswered"
                             ? "bg-brand text-white"
                             : "bg-muted text-muted-foreground hover:text-foreground"
@@ -2322,9 +2965,9 @@ function ExamPrepCbtPageInner() {
                       <button
                         type="button"
                         onClick={() => setNavFilter("flagged")}
-                        className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                        className={`rounded-lg px-2 py-1 text-xs font-bold transition ${
                           navFilter === "flagged"
-                            ? "bg-amber-500 text-white"
+                            ? "bg-brand text-white"
                             : "bg-muted text-muted-foreground hover:text-foreground"
                         }`}
                       >
@@ -2335,7 +2978,7 @@ function ExamPrepCbtPageInner() {
                     <button
                       type="button"
                       onClick={() => setNavFilter("missed")}
-                      className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                      className={`rounded-lg px-2 py-1 text-xs font-bold transition ${
                         navFilter === "missed"
                           ? "bg-red-600 text-white"
                           : "bg-muted text-muted-foreground hover:text-foreground"
@@ -2348,7 +2991,7 @@ function ExamPrepCbtPageInner() {
 
                 {/* Number Grid */}
                 {navIndices.length === 0 ? (
-                  <p className="py-4 text-center text-[11px] text-muted-foreground">
+                  <p className="py-4 text-center text-xs text-muted-foreground">
                     No questions match this filter.
                   </p>
                 ) : (
@@ -2363,7 +3006,12 @@ function ExamPrepCbtPageInner() {
                       const isAnswered =
                         q.type === "mcq"
                           ? Boolean(mcqAnswers[q.id])
-                          : Boolean((theoryAnswers[q.id] || "").trim());
+                          : hasTheoryResponse(
+                              q,
+                              theoryAnswers,
+                              theoryPartAnswers,
+                              handwritingPreview
+                            );
                       const isMissed = submitted && stats.missedIndices.includes(idx);
 
                       let cellClass = "bg-muted/70 text-foreground hover:bg-muted";
@@ -2375,7 +3023,7 @@ function ExamPrepCbtPageInner() {
                         cellClass = "bg-muted/35 text-muted-foreground/50 cursor-not-allowed";
                       } else if (isFlagged) {
                         cellClass =
-                          "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40";
+                          "bg-brand-light text-brand border border-brand/40";
                       } else if (isAnswered) {
                         cellClass =
                           "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30";
@@ -2396,11 +3044,11 @@ function ExamPrepCbtPageInner() {
                             setHintModal(null);
                             setRoomError(null);
                           }}
-                          className={`relative flex h-9 items-center justify-center rounded-xl text-xs font-bold transition ${cellClass}`}
+                          className={`relative flex h-10 items-center justify-center rounded-xl text-xs font-bold transition sm:h-9 ${cellClass}`}
                         >
                           {idx + 1}
                           {isFlagged && !isActive && (
-                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-brand" />
                           )}
                         </button>
                       );
@@ -2409,7 +3057,7 @@ function ExamPrepCbtPageInner() {
                 )}
 
                 {/* Status Legend */}
-                <div className="flex flex-wrap gap-x-3 gap-y-1.5 border-t pt-3 text-[10px] text-muted-foreground">
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5 border-t pt-3 text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-1">
                     <span className="h-2.5 w-2.5 rounded-xs bg-brand" /> Current
                   </span>
@@ -2428,7 +3076,7 @@ function ExamPrepCbtPageInner() {
                         <span className="h-2.5 w-2.5 rounded-xs bg-emerald-500/40" /> Answered
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-xs bg-amber-500/40" /> Flagged
+                        <span className="h-2.5 w-2.5 rounded-xs bg-brand/40" /> Flagged
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="h-2.5 w-2.5 rounded-xs bg-muted" /> Unanswered
@@ -2439,37 +3087,37 @@ function ExamPrepCbtPageInner() {
               </div>
 
               {/* Keyboard Shortcuts Card */}
-              <div className="rounded-3xl border bg-card p-4 space-y-2 text-[11px] text-muted-foreground">
+              <div className="rounded-xl border bg-card p-4 space-y-2 text-xs text-muted-foreground">
                 <div className="flex items-center gap-1.5 font-bold text-foreground">
                   <Keyboard className="h-3.5 w-3.5 text-brand" /> CBT Shortcuts
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
                   <span>
-                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                       A–D
                     </kbd>{" "}
                     Choose
                   </span>
                   <span>
-                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                       N / P
                     </kbd>{" "}
                     Next / Prev
                   </span>
                   <span>
-                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                       R
                     </kbd>{" "}
                     Flag
                   </span>
                   <span>
-                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                       C
                     </kbd>{" "}
                     Calc
                   </span>
                   <span>
-                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                    <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                       F
                     </kbd>{" "}
                     Focus
@@ -2487,7 +3135,7 @@ function ExamPrepCbtPageInner() {
       {/* ZOOMABLE DIAGRAM LIGHTBOX MODAL */}
       {zoomedImageUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
           onClick={() => setZoomedImageUrl(null)}
         >
           <div
@@ -2512,18 +3160,18 @@ function ExamPrepCbtPageInner() {
 
       {/* SOCRATIC HINT POPUP MODAL (Dedicated Pop-up Screen!) */}
       {hintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-amber-500/35 bg-card shadow-2xl">
-            <div className="flex items-center justify-between border-b bg-amber-500/10 px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4">
+          <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-brand/35 bg-card shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b bg-brand-light px-5 py-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-light text-brand">
                   <Lightbulb className="h-5 w-5" />
                 </div>
                 <div>
                   <h2 className="font-heading text-sm font-extrabold">
                     Socratic Hint · Question {hintModal.questionNumber}
                   </h2>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {hintModal.topic} · No spoilers
                   </p>
                 </div>
@@ -2537,10 +3185,10 @@ function ExamPrepCbtPageInner() {
               </button>
             </div>
 
-            <div className="p-5 text-sm">
+            <div className="overflow-y-auto p-5 text-sm">
               {hintModal.loading ? (
                 <div className="flex flex-col items-center justify-center gap-2.5 py-8 text-xs text-muted-foreground">
-                  <Loader2 className="h-6 w-6 animate-spin text-amber-500" />
+                  <Loader2 className="h-6 w-6 animate-spin text-brand" />
                   <span>Preparing a targeted clue without revealing the answer...</span>
                 </div>
               ) : (
@@ -2585,9 +3233,9 @@ function ExamPrepCbtPageInner() {
             ? "border-emerald-500/40 bg-emerald-500/10"
             : "border-red-500/40 bg-red-500/10";
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-md overflow-hidden rounded-3xl border bg-card shadow-2xl">
-              <div className={`flex items-center gap-3 border-b px-5 py-4 ${tone}`}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4">
+            <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-xl border bg-card shadow-2xl">
+              <div className={`flex shrink-0 items-center gap-3 border-b px-5 py-4 ${tone}`}>
                 <div
                   className={`flex h-10 w-10 items-center justify-center rounded-xl ${
                     practiceFeedback.loading
@@ -2611,14 +3259,14 @@ function ExamPrepCbtPageInner() {
                       ? `Checking your answer (${practiceFeedback.chosenLetter})...`
                       : res?.headline || (ok ? "Correct!" : "Incorrect")}
                   </h2>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     You picked option {practiceFeedback.chosenLetter}
                     {res ? ` · Attempt ${res.attemptNumber} of 2` : ""}
                   </p>
                 </div>
               </div>
 
-              <div className="p-5 text-sm">
+              <div className="overflow-y-auto p-5 text-sm">
                 {practiceFeedback.loading ? (
                   <div className="flex flex-col items-center gap-2 py-6 text-xs text-muted-foreground">
                     <Loader2 className="h-6 w-6 animate-spin text-brand" />
@@ -2641,7 +3289,7 @@ function ExamPrepCbtPageInner() {
                         if (fq) clearMcqAnswerForRetry(fq.id);
                         setPracticeFeedback(null);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-brand px-5 py-2 text-xs font-semibold text-white hover:bg-brand-dark"
                     >
                       <RotateCcw className="h-3.5 w-3.5" /> Try Again (1 retry)
                     </button>
@@ -2674,16 +3322,16 @@ function ExamPrepCbtPageInner() {
 
       {/* EMBEDDED AI TUTOR POPUP (auto-detected subject & topic, read-only) */}
       {tutorModal && tutorModal.phase !== "session" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border bg-card shadow-2xl">
-            <div className="flex items-center justify-between border-b px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4">
+          <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-xl border bg-card shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand/15 text-brand">
                   <GraduationCap className="h-5 w-5" />
                 </div>
                 <div>
                   <h2 className="font-heading text-sm font-extrabold">Study This Topic with AI Tutor</h2>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Subject &amp; topic detected automatically from your question.
                   </p>
                 </div>
@@ -2698,7 +3346,7 @@ function ExamPrepCbtPageInner() {
               </button>
             </div>
 
-            <div className="space-y-3 p-5 text-xs">
+            <div className="space-y-3 overflow-y-auto p-5 text-xs">
               {tutorModal.phase === "detecting" ? (
                 <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
                   <Loader2 className="h-6 w-6 animate-spin text-brand" />
@@ -2713,13 +3361,13 @@ function ExamPrepCbtPageInner() {
                   )}
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <div className="rounded-xl border bg-background px-3.5 py-2.5">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <p className="text-xs font-bold text-muted-foreground">
                         Subject
                       </p>
                       <p className="mt-0.5 font-extrabold">{tutorModal.subject}</p>
                     </div>
                     <div className="rounded-xl border bg-background px-3.5 py-2.5">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <p className="text-xs font-bold text-muted-foreground">
                         Topic
                       </p>
                       <p className="mt-0.5 font-extrabold">{tutorModal.topic}</p>
@@ -2731,7 +3379,7 @@ function ExamPrepCbtPageInner() {
                     </p>
                     <p className="mt-1 leading-relaxed">{tutorModal.focusNote}</p>
                   </div>
-                  <p className="rounded-xl bg-muted/50 px-3.5 py-2 text-[11px] text-muted-foreground">
+                  <p className="rounded-xl bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground">
                     Your tutor will build a Study Outline around this topic. This session is saved to
                     your Tutor past sessions, and the back button returns you to this question.
                   </p>
@@ -2752,7 +3400,7 @@ function ExamPrepCbtPageInner() {
                 type="button"
                 disabled={tutorModal.phase === "detecting" || tutorModal.phase === "starting"}
                 onClick={() => void handleStartTutorSession()}
-                className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-50"
               >
                 {tutorModal.phase === "starting" ? (
                   <>
@@ -2770,8 +3418,8 @@ function ExamPrepCbtPageInner() {
       )}
 
       {tutorModal && tutorModal.phase === "session" && tutorModal.session && firebaseUser && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6">
-          <div className="mx-auto max-w-6xl rounded-3xl border bg-background p-3 shadow-2xl sm:p-4">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-3 sm:p-6">
+          <div className="mx-auto max-w-6xl rounded-xl border bg-background p-3 shadow-2xl sm:p-4">
             <GuidedTutorSession
               uid={firebaseUser.uid}
               session={tutorModal.session}
@@ -2786,8 +3434,8 @@ function ExamPrepCbtPageInner() {
 
       {/* Submit Confirmation Modal */}
       {submitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl border bg-card p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-xl border bg-card p-5 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600">
@@ -2814,7 +3462,7 @@ function ExamPrepCbtPageInner() {
                 <p className="font-heading text-xl font-extrabold text-emerald-600">
                   {stats.answeredCount}
                 </p>
-                <p className="text-[11px] text-muted-foreground">Answered</p>
+                <p className="text-xs text-muted-foreground">Answered</p>
               </div>
               <div className="rounded-2xl border bg-background p-3">
                 <p
@@ -2824,36 +3472,77 @@ function ExamPrepCbtPageInner() {
                 >
                   {stats.unansweredCount}
                 </p>
-                <p className="text-[11px] text-muted-foreground">Unanswered</p>
+                <p className="text-xs text-muted-foreground">Unanswered</p>
               </div>
               <div className="rounded-2xl border bg-background p-3">
                 <p
                   className={`font-heading text-xl font-extrabold ${
-                    stats.flaggedCount > 0 ? "text-amber-500" : "text-foreground"
+                    stats.flaggedCount > 0 ? "text-brand" : "text-foreground"
                   }`}
                 >
                   {stats.flaggedCount}
                 </p>
-                <p className="text-[11px] text-muted-foreground">Flagged</p>
+                <p className="text-xs text-muted-foreground">Flagged</p>
               </div>
             </div>
 
             {(stats.unansweredCount > 0 || stats.flaggedCount > 0) && (
-              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  You still have{" "}
-                  {stats.unansweredCount > 0
-                    ? `${stats.unansweredCount} unanswered question${
-                        stats.unansweredCount === 1 ? "" : "s"
-                      }`
-                    : ""}
-                  {stats.unansweredCount > 0 && stats.flaggedCount > 0 ? " and " : ""}
-                  {stats.flaggedCount > 0
-                    ? `${stats.flaggedCount} flagged item${stats.flaggedCount === 1 ? "" : "s"}`
-                    : ""}
-                  . You can go back and finish them or submit now for AI Diagnosis.
-                </span>
+              <div className="space-y-2.5 rounded-xl border border-brand/30 bg-brand-light p-3 text-xs text-brand">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    You still have{" "}
+                    {stats.unansweredCount > 0
+                      ? `${stats.unansweredCount} unanswered question${
+                          stats.unansweredCount === 1 ? "" : "s"
+                        }`
+                      : ""}
+                    {stats.unansweredCount > 0 && stats.flaggedCount > 0 ? " and " : ""}
+                    {stats.flaggedCount > 0
+                      ? `${stats.flaggedCount} flagged item${stats.flaggedCount === 1 ? "" : "s"}`
+                      : ""}
+                    . You can jump straight to them or submit now for AI Diagnosis.
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2 pl-6">
+                  {stats.unansweredCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstUnanswered = questions.findIndex((q) =>
+                          q.type === "mcq"
+                            ? !mcqAnswers[q.id]
+                            : !hasTheoryResponse(
+                                q,
+                                theoryAnswers,
+                                theoryPartAnswers,
+                                handwritingPreview
+                              )
+                        );
+                        setSubmitModalOpen(false);
+                        setNavFilter("unanswered");
+                        if (firstUnanswered >= 0) setCurrentIdx(firstUnanswered);
+                      }}
+                      className="rounded-lg bg-background px-2.5 py-1 font-bold text-foreground shadow-xs hover:text-brand"
+                    >
+                      Jump to First Unanswered
+                    </button>
+                  )}
+                  {stats.flaggedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstFlagged = questions.findIndex((q) => Boolean(flagged[q.id]));
+                        setSubmitModalOpen(false);
+                        setNavFilter("flagged");
+                        if (firstFlagged >= 0) setCurrentIdx(firstFlagged);
+                      }}
+                      className="rounded-lg bg-background px-2.5 py-1 font-bold text-foreground shadow-xs hover:text-brand"
+                    >
+                      Jump to First Flagged
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2877,10 +3566,159 @@ function ExamPrepCbtPageInner() {
         </div>
       )}
 
+      {/* Student Report Question / Answer Error Modal (with Instant Independent Re-Check) */}
+      {reportModalOpen && currentQuestion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4">
+          <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-xl border bg-card shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                  <AlertTriangle className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="font-heading text-sm font-extrabold">
+                    Report Question or Answer Issue
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Question {currentIdx + 1} · Instant Chief Examiner re-check
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportModalOpen(false)}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                aria-label="Close report dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 overflow-y-auto p-5 text-xs">
+              {reportResult ? (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-emerald-800 dark:text-emerald-200">
+                    <p className="font-bold">Report logged for our academic team</p>
+                    <p className="mt-1 leading-relaxed">
+                      Thank you for helping keep Akeko+ 100% accurate.
+                    </p>
+                  </div>
+                  {reportResult.aiAudit && (
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-1.5 ${
+                        reportResult.aiAudit.agreedWithKey
+                          ? "border-border bg-background"
+                          : "border-amber-500/40 bg-amber-500/10"
+                      }`}
+                    >
+                      <p className="font-extrabold text-foreground">
+                        {reportResult.aiAudit.agreedWithKey
+                          ? `Independent Audit Confirmed Option ${reportResult.aiAudit.verifiedLetter}`
+                          : `Answer Key Updated to Option ${reportResult.aiAudit.verifiedLetter}`}
+                      </p>
+                      {reportResult.aiAudit.briefProof && (
+                        <MathMarkdown
+                          content={reportResult.aiAudit.briefProof}
+                          className="text-xs leading-relaxed text-foreground"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <p className="leading-relaxed text-muted-foreground">
+                    Think the marked answer is wrong, the options are ambiguous, or there is a
+                    typo? Submit a report and Akeko+ will immediately run an independent blind
+                    verification and notify our exam reviewers.
+                  </p>
+                  {reportError && (
+                    <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 font-semibold text-red-700 dark:text-red-300">
+                      {reportError}
+                    </div>
+                  )}
+                  <div>
+                    <label className="font-bold text-foreground">
+                      What looks wrong? (optional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={reportNote}
+                      onChange={(e) => setReportNote(e.target.value)}
+                      placeholder="e.g. The explanation calculates $450 (Option B), but Option A ($400) was marked correct."
+                      className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setReportModalOpen(false)}
+                className="rounded-xl border bg-background px-4 py-2 text-xs font-bold"
+              >
+                {reportResult ? "Back to Question" : "Cancel"}
+              </button>
+              {!reportResult && (
+                <button
+                  type="button"
+                  disabled={reportSubmitting}
+                  onClick={async () => {
+                    setReportSubmitting(true);
+                    setReportError(null);
+                    try {
+                      const res = await callReportQuestionError({
+                        question: currentQuestion.question,
+                        subject,
+                        examType,
+                        topic: currentQuestion.topic,
+                        questionDocId: currentQuestion.id,
+                        options: currentQuestion.options,
+                        claimedCorrectAnswer: currentQuestion.correctAnswer,
+                        studentAnswer: mcqAnswers[currentQuestion.id] || "",
+                        explanation: currentQuestion.explanation,
+                        studentNote: reportNote.trim() || undefined,
+                        imageUrl: currentQuestion.imageUrl,
+                      });
+                      if (
+                        res.aiAudit &&
+                        !res.aiAudit.agreedWithKey &&
+                        res.aiAudit.verifiedLetter
+                      ) {
+                        patchQuestionCorrectAnswer(
+                          currentQuestion.id,
+                          res.aiAudit.verifiedLetter,
+                          res.aiAudit.briefProof || currentQuestion.explanation
+                        );
+                      }
+                      setReportResult(res);
+                    } catch (err) {
+                      setReportError(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not submit report right now. Please try again."
+                      );
+                    } finally {
+                      setReportSubmitting(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand-dark disabled:opacity-50"
+                >
+                  {reportSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {reportSubmitting ? "Auditing & Reporting..." : "Run Audit & Report"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Exit Confirmation Modal */}
       {exitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-3xl border bg-card p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-sm space-y-4 overflow-y-auto rounded-xl border bg-card p-5 shadow-2xl sm:p-6">
             <h2 className="font-heading text-base font-extrabold">Pause &amp; Return to Hub?</h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Your progress ({stats.answeredCount}/{questions.length} answered) stays saved in this

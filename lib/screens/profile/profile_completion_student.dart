@@ -380,9 +380,7 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
 
       final storageRef = FirebaseStorage.instance
           .ref()
-          .child('profile_pictures')
-          .child(uid)
-          .child('profile.jpg');
+          .child('user_avatars/avatar_${uid}_${DateTime.now().millisecondsSinceEpoch}.jpg');
 
       final uploadTask = storageRef.putData(
         Uint8List.fromList(compressed),
@@ -465,24 +463,22 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
 
     setState(() => _isUploading = true);
 
-    // Get current user data to preserve role
-    String role = 'student'; // Default for new users
+    // Determine whether this is a new user doc (only set role on initial creation;
+    // hardened firestore.rules blocks client updates to 'role' and 'verified')
+    bool isExistingUser = false;
+    String role = 'student';
     try {
       final userDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
           .get();
       if (userDoc.exists) {
-        // Preserve existing role when editing
+        isExistingUser = true;
         role = userDoc.data()?['role'] as String? ?? 'student';
-        print('📝 Editing existing profile, preserving role: $role');
       } else {
-        // New user - use role from SharedPreferences or default to student
         role = prefs.getString('user_role') ?? 'student';
-        print('📝 New profile, using role: $role');
       }
-    } catch (e) {
-      print('📝 Error checking existing role, defaulting to student: $e');
+    } catch (_) {
       role = 'student';
     }
 
@@ -495,10 +491,10 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       interests.add(_otherInterestController.text.trim());
     }
 
-    final data = {
+    final data = <String, dynamic>{
       'fullName': _nameController.text.trim(),
       'email': email,
-      'role': role, // Now correctly preserves existing role
+      if (!isExistingUser) 'role': role,
       'gender': _gender,
       'country': _country,
       'state': _stateCityController.text.trim().isEmpty
@@ -515,8 +511,10 @@ class _ProfileCompletionStudentState extends State<ProfileCompletionStudent> {
       'bio': _bioController.text.trim().isEmpty
           ? null
           : _bioController.text.trim(),
-      'verified': false,
-      'createdAt': FieldValue.serverTimestamp(),
+      'profileCompleted': true,
+      'onboardingCompleted': true,
+      if (!isExistingUser) 'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
     };
 
     try {

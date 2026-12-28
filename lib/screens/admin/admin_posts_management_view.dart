@@ -14,6 +14,7 @@ class _AdminPostsManagementViewState extends State<AdminPostsManagementView> {
   String? _selectedHubId;
   List<Map<String, dynamic>> _hubs = [];
   bool _loadingHubs = true;
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -39,6 +40,33 @@ class _AdminPostsManagementViewState extends State<AdminPostsManagementView> {
       debugPrint('[AdminPosts] Error loading hubs: $e');
       if (mounted) {
         setState(() => _loadingHubs = false);
+      }
+    }
+  }
+
+  Future<void> _togglePinPost(String postId, bool currentlyPinned) async {
+    if (_selectedHubId == null) return;
+    try {
+      final ref = _selectedHubId == '__general__'
+          ? _db.collection('posts').doc(postId)
+          : _db
+              .collection('communityHubs')
+              .doc(_selectedHubId)
+              .collection('posts')
+              .doc(postId);
+      await ref.update({'isPinned': !currentlyPinned});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(currentlyPinned ? 'Post unpinned' : 'Post pinned to top'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update pin: $e'), backgroundColor: Colors.red),
+        );
       }
     }
   }
@@ -185,15 +213,16 @@ class _AdminPostsManagementViewState extends State<AdminPostsManagementView> {
 
     return Column(
       children: [
-        // Hub selector
+        // Hub selector & Search
         Container(
           padding: const EdgeInsets.all(16),
-          color: Colors.grey.shade100,
+          color: Theme.of(context).colorScheme.surfaceContainerLowest,
           child: Row(
             children: [
               const Text('Select Hub:', style: TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Expanded(
+                flex: 2,
                 child: DropdownButton<String>(
                   value: _selectedHubId,
                   isExpanded: true,
@@ -206,6 +235,19 @@ class _AdminPostsManagementViewState extends State<AdminPostsManagementView> {
                   onChanged: (value) {
                     setState(() => _selectedHubId = value);
                   },
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search posts or author...',
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
                 ),
               ),
             ],
@@ -239,7 +281,16 @@ class _AdminPostsManagementViewState extends State<AdminPostsManagementView> {
                       return const Center(child: CircularProgressIndicator());
                     }
 
-                    final posts = snapshot.data?.docs ?? [];
+                    final posts = (snapshot.data?.docs ?? []).where((doc) {
+                      if (_searchQuery.isEmpty) return true;
+                      final p = doc.data() as Map<String, dynamic>;
+                      final text = (p['text'] ?? '').toString().toLowerCase();
+                      final title = (p['articleTitle'] ?? '').toString().toLowerCase();
+                      final author = (p['authorName'] ?? p['userName'] ?? '').toString().toLowerCase();
+                      return text.contains(_searchQuery) ||
+                          title.contains(_searchQuery) ||
+                          author.contains(_searchQuery);
+                    }).toList();
 
                     if (posts.isEmpty) {
                       return Center(
@@ -309,6 +360,16 @@ class _AdminPostsManagementViewState extends State<AdminPostsManagementView> {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                IconButton(
+                                  icon: Icon(
+                                    post['isPinned'] == true
+                                        ? Icons.push_pin
+                                        : Icons.push_pin_outlined,
+                                    color: post['isPinned'] == true ? Colors.amber.shade800 : Colors.grey,
+                                  ),
+                                  tooltip: post['isPinned'] == true ? 'Unpin Post' : 'Pin Post',
+                                  onPressed: () => _togglePinPost(post['id'], post['isPinned'] == true),
+                                ),
                                 IconButton(
                                   icon: const Icon(Icons.visibility, color: Colors.blue),
                                   tooltip: 'View Details',

@@ -386,9 +386,7 @@ class _ProfileCompletionMentorState extends State<ProfileCompletionMentor> {
 
       final storageRef = FirebaseStorage.instance
           .ref()
-          .child('profile_pictures')
-          .child(uid)
-          .child('profile.jpg');
+          .child('user_avatars/avatar_${uid}_${DateTime.now().millisecondsSinceEpoch}.jpg');
 
       final uploadTask = storageRef.putData(
         Uint8List.fromList(compressed),

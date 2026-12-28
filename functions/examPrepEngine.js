@@ -15,12 +15,41 @@
  */
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const {
-  loadTutorProviderConfig,
-  loadExamProviderConfig,
   callLLMGeneric,
+  fillTemplateLoose,
 } = require('./utils/aiHandler');
+const {
+  loadDomainAiConfig,
+  getDomainPrompt,
+  callDomainLLM,
+} = require('./utils/unifiedAiRouter');
+const { deductActionCredits, refundCredits, getCreditCost } = require('./utils/creditHandler');
+const {
+  stripOptionPrefix,
+  resolveOptionalAnswerKey,
+  computeContextHash,
+  normalizeAndLinkQuestions,
+  commitNormalizedQuestionsToFirestore,
+} = require('./utils/questionIngestNormalizer');
+const {
+  formatQuestionContextBlock,
+  buildMultimodalUserMessage,
+  evaluateExamBatchWithContext,
+} = require('./utils/examContextBuilder');
+const { syncSubjectMetadata } = require('./utils/examConfigMetadata');
+const {
+  OPTION_LETTERS,
+  detectExplanationAnswerMismatch,
+  matchAnswerToOptionLetter,
+  assembleVerifiedMcq,
+  verifyMcqBatchBlindly,
+} = require('./utils/mcqIntegrity');
+
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -49,42 +78,249 @@ function cleanAndParseJson(rawText) {
 }
 
 async function resolveExamProvider() {
-  try {
-    const examCfg = await loadExamProviderConfig();
-    if (examCfg && examCfg.apiKey) {
-      return {
-        providerId: (examCfg.provider || 'openai').toLowerCase(),
-        apiKey: examCfg.apiKey,
-        apiBase: examCfg.apiBase,
-        model: examCfg.model || 'gpt-4o-mini',
-        temperature: 0.45,
-        maxTokens: 2800,
-        extraHeaders: examCfg.extraHeaders,
-      };
+  const examCfg = await loadDomainAiConfig('exam_prep');
+  return {
+    providerId: examCfg.providerId,
+    apiKey: examCfg.apiKey,
+    apiBase: examCfg.apiBase,
+    model: examCfg.model || 'gemini-2.5-flash',
+    temperature: examCfg.temperature ?? 0.4,
+    maxTokens: examCfg.maxTokens ?? 2800,
+    extraHeaders: examCfg.extraHeaders,
+    enableHints: examCfg.enableHints,
+    enableEli10: examCfg.enableEli10,
+    enableDiagnosis: examCfg.enableDiagnosis,
+    enableCustomMock: examCfg.enableCustomMock,
+    theoryGradingStrictness: examCfg.theoryGradingStrictness || 'balanced',
+  };
+}
+
+function buildTheoryStrictnessInstruction(strictnessRaw) {
+  const strictness = String(strictnessRaw || 'balanced').toLowerCase();
+  if (strictness === 'strict') {
+    return 'GRADING STRICTNESS (STRICT / WAEC CHIEF EXAMINER): Award marks ONLY for precise academic terminology, complete derivations, units, and all required key points. Do not award full marks for vague or incomplete responses.';
+  }
+  if (strictness === 'encouraging') {
+    return 'GRADING STRICTNESS (ENCOURAGING / FORMATIVE): Give constructive partial credit for clear conceptual understanding even if phrasing is informal, while pointing out exactly what is needed for full exam marks.';
+  }
+  return 'GRADING STRICTNESS (BALANCED): Award fair partial marks when core concepts and supporting steps are accurate, and clearly note any missing details or units.';
+}
+
+async function gradeSingleTheoryRubric(providerCfg, payload = {}) {
+  const question = String(payload.question || '').trim();
+  const subject = String(payload.subject || 'General').trim();
+  const examType = String(payload.examType || 'Theory').trim();
+  const passage = String(payload.passage || '').trim();
+  const instruction = String(payload.instruction || payload.context || '').trim();
+  const mainMediaUrl = String(
+    payload.imageUrl || payload.mediaUrl || payload.image_url || payload.media_url || ''
+  ).trim();
+  const subQuestions = Array.isArray(payload.subQuestions) ? payload.subQuestions : [];
+  const answersByPart =
+    payload.answersByPart && typeof payload.answersByPart === 'object' ? payload.answersByPart : {};
+  const singleAnswer = String(payload.userAnswer || '').trim();
+  const handwritingDataUrl = String(payload.handwritingImageDataUrl || '').trim();
+
+  if (!question && subQuestions.length === 0) {
+    throw new HttpsError('invalid-argument', 'question is required for theory rubric grading.');
+  }
+
+  let transcribedText = '';
+  if (handwritingDataUrl && handwritingDataUrl.startsWith('data:image/')) {
+    try {
+      const ocrResp = await callLLMGeneric(
+        { ...providerCfg, temperature: 0.1, maxTokens: 1200 },
+        [
+          {
+            role: 'system',
+            content:
+              'Transcribe handwritten exam solutions accurately, preserving ALL question/sub-part labels (e.g., 1(a), (b), (i), (ii)) and mathematical/chemical formulas in LaTeX ($...$). Return ONLY the transcribed solution text.',
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `Transcribe this student's handwritten ${subject} solution cleanly, keeping every part label intact:`,
+              },
+              {
+                type: 'image_url',
+                image_url: { url: handwritingDataUrl },
+              },
+            ],
+          },
+        ]
+      );
+      transcribedText = String(ocrResp || '').trim();
+    } catch (ocrErr) {
+      console.warn('[ExamPrepAssistant] Handwriting OCR fallback:', ocrErr.message);
     }
+  }
+
+  const diagramUrls = [];
+  if (mainMediaUrl) diagramUrls.push(mainMediaUrl);
+
+  const hasHandwrittenSheet = Boolean(transcribedText);
+  const normalizedParts =
+    subQuestions.length > 0
+      ? subQuestions.map((sq, idx) => {
+          const id = String(sq.id || sq.label || `part_${idx + 1}`);
+          const label = String(sq.label || `${String.fromCharCode(97 + idx)})`);
+          const maxMarks = Math.max(1, Number(sq.maxMarks || sq.max_marks || 5));
+          const typed = String(answersByPart[id] || answersByPart[label] || '').trim();
+          const partImg = String(sq.media_url || sq.image_url || sq.imageUrl || '').trim();
+          if (partImg && !diagramUrls.includes(partImg)) diagramUrls.push(partImg);
+          return {
+            id,
+            label,
+            prompt: String(sq.prompt || sq.text || ''),
+            partImg,
+            maxMarks,
+            markingPoints: Array.isArray(sq.markingPoints || sq.marking_points)
+              ? sq.markingPoints || sq.marking_points
+              : sq.answer
+                ? [String(sq.answer)]
+                : [],
+            studentAnswer: typed,
+          };
+        })
+      : [
+          {
+            id: 'main',
+            label: 'Main Essay',
+            prompt: question,
+            partImg: '',
+            maxMarks: Math.max(1, Number(payload.maxMarks || 10)),
+            markingPoints: [],
+            studentAnswer: singleAnswer,
+          },
+        ];
+
+  const contextBlock = formatQuestionContextBlock({
+    passage,
+    instruction,
+    mediaUrl: mainMediaUrl,
+    stimulusTitle: payload.stimulusTitle,
+    precedingChain: payload.precedingChain,
+  });
+
+  const strictnessInstruction = buildTheoryStrictnessInstruction(
+    providerCfg.theoryGradingStrictness
+  );
+
+  const handwrittenBlock = hasHandwrittenSheet
+    ? `\n=== TRANSCRIBED HANDWRITTEN WORKING SHEET (MATCH LABELLED SECTIONS TO CORRESPONDING PARTS BELOW) ===\n${transcribedText}\n====================================================================================================\n`
+    : '';
+
+  const rubricPrompt = `You are a Chief ${examType} ${subject} Examiner grading a theory/essay question with PARTIAL RUBRIC CREDIT (not binary pass/fail).
+${strictnessInstruction}
+${contextBlock ? `\n=== PRECEDING CONTEXT (DIAGRAM / TABLE / PASSAGE / CHAIN) ===\n${contextBlock}\n=============================================================\n` : ''}${handwrittenBlock}
+Main Question Stem: ${question || 'Answer the structured sub-questions below:'}
+
+Parts & Typed Student Responses (Evaluate sequentially — later parts like 1(b) or 1(c) may build on context or values from 1(a)! If a Handwritten Working Sheet is provided above, map any labelled section matching each part label e.g. (a), (b), (i) to that part even if the typed response is blank):
+${normalizedParts
+  .map(
+    (p) =>
+      `[${p.label} | Max ${p.maxMarks} marks]${p.partImg ? ' [Has Attached Sub-Diagram]' : ''}\nPrompt: ${p.prompt}\n${p.markingPoints.length > 0 ? `Marking Guide: ${p.markingPoints.join('; ')}\n` : ''}Typed Student Answer: ${p.studentAnswer || (hasHandwrittenSheet ? '(Check Handwritten Working Sheet above for this part)' : '(Blank / Unanswered)')}`
+  )
+  .join('\n\n')}
+
+GRADING RULES:
+1. Inspect all attached diagrams, tables, chemical equations, passages, preceding parts, AND the handwritten working sheet (if provided) carefully to deduce the authoritative academic solution for each part.
+2. Award fair partial marks (0 to maxMarks) for each part based on marking points demonstrated (including valid method/carry-forward steps in dependent calculations). If neither typed text nor handwritten working addresses a part, award 0.
+3. List specific "pointsHit" (what earned marks) and "pointsMissed" (what lost marks).
+4. Provide a crisp "modelAnswer" showing how to score full marks. Use KaTeX ($...$) for formulas.
+5. In "weaknesses", list 0-3 concise canonical syllabus topic names where the student lost marks (not full questions).
+
+Return EXCLUSIVELY valid JSON:
+{
+  "parts": [
+    {
+      "id": "part_id",
+      "label": "1(a)",
+      "awarded": 3,
+      "maxMarks": 5,
+      "pointsHit": ["Correctly defined..."],
+      "pointsMissed": ["Did not include SI unit..."],
+      "feedback": "Concise examiner comment",
+      "modelAnswer": "Complete full-marks solution"
+    }
+  ],
+  "overallRemark": "2-sentence summary of the student's written exam technique.",
+  "weaknesses": ["Topic Name 1"]
+}`;
+
+  const rubricMsg = buildMultimodalUserMessage(rubricPrompt, diagramUrls);
+  const raw = await callLLMGeneric(
+    { ...providerCfg, temperature: 0.25, maxTokens: 2200 },
+    [
+      {
+        role: 'system',
+        content: `Grade with fair partial rubric marks using full visual, chain, and handwritten context. ${strictnessInstruction} Output valid JSON only.`,
+      },
+      rubricMsg,
+    ]
+  );
+
+  let parsed = {};
+  try {
+    parsed = cleanAndParseJson(raw);
   } catch (_) {}
 
-  const tutorCfg = await loadTutorProviderConfig();
+  const gradedParts = normalizedParts.map((p, idx) => {
+    const match = Array.isArray(parsed.parts)
+      ? parsed.parts.find((gp) => gp.id === p.id || gp.label === p.label) || parsed.parts[idx]
+      : null;
+    const hasAnyInput = Boolean(p.studentAnswer) || hasHandwrittenSheet;
+    const awarded = hasAnyInput
+      ? Math.max(0, Math.min(p.maxMarks, Math.round(Number(match?.awarded ?? 0))))
+      : 0;
+    return {
+      id: p.id,
+      label: p.label,
+      awarded,
+      maxMarks: p.maxMarks,
+      pointsHit: Array.isArray(match?.pointsHit) ? match.pointsHit.map(String) : [],
+      pointsMissed: Array.isArray(match?.pointsMissed) ? match.pointsMissed.map(String) : [],
+      feedback: String(
+        match?.feedback || (hasAnyInput ? 'Evaluated against marking scheme.' : 'Unanswered.')
+      ),
+      modelAnswer: String(match?.modelAnswer || ''),
+    };
+  });
+
+  const totalAwarded = gradedParts.reduce((s, p) => s + p.awarded, 0);
+  const totalMax = Math.max(1, gradedParts.reduce((s, p) => s + p.maxMarks, 0));
+  const percentage = Math.round((totalAwarded / totalMax) * 100);
+  const weaknesses = Array.isArray(parsed.weaknesses)
+    ? parsed.weaknesses.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+
   return {
-    providerId: (tutorCfg.providerId || tutorCfg.provider || 'openai').toLowerCase(),
-    apiKey: tutorCfg.apiKey,
-    apiBase: tutorCfg.apiBase,
-    model: tutorCfg.model || 'gpt-4o-mini',
-    temperature: 0.45,
-    maxTokens: 2800,
-    extraHeaders: tutorCfg.extraHeaders,
+    ok: true,
+    is_correct: percentage >= 60,
+    totalAwarded,
+    totalMax,
+    percentage,
+    transcribedText: transcribedText || undefined,
+    parts: gradedParts,
+    weaknesses,
+    overallRemark: String(
+      parsed.overallRemark || `You earned ${totalAwarded}/${totalMax} marks (${percentage}%).`
+    ),
+    explanation: gradedParts
+      .map((p) => `**${p.label} (${p.awarded}/${p.maxMarks}):** ${p.feedback}`)
+      .join('\n\n'),
+    correct_answer: gradedParts.map((p) => `${p.label}: ${p.modelAnswer}`).join('\n\n'),
   };
 }
 
 function stripOptionLetter(opt) {
-  return String(opt || '')
-    .trim()
-    .replace(/^[A-Ea-e]\s*[.):\-]\s+/, '')
-    .trim();
+  return stripOptionPrefix(opt);
 }
 
 exports.examPrepAssistant = onCall(
-  { timeoutSeconds: 120, memory: '512MiB' },
+  { timeoutSeconds: 240, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to use Exam Prep AI.');
@@ -99,74 +335,137 @@ exports.examPrepAssistant = onCall(
 
     const providerCfg = await resolveExamProvider();
 
-    // ---------------- 1. SOCRATIC HINT (NO SPOILER) ----------------
+    // ---------------- 1. SOCRATIC HINT (NO SPOILER, FULL PRECEDING CONTEXT + VISION) ----------------
     if (action === 'hint') {
+      if (providerCfg.enableHints === false) {
+        throw new HttpsError('failed-precondition', 'AI Exam Hints are currently disabled by an administrator.');
+      }
       const question = String(data.question || '').trim();
       const subject = String(data.subject || 'General').trim();
       const topic = String(data.topic || subject).trim();
       const examType = String(data.examType || 'Exam').trim();
       const options = Array.isArray(data.options) ? data.options.slice(0, 5) : [];
+      const mediaUrl = String(data.imageUrl || data.mediaUrl || data.image_url || data.media_url || '').trim();
+      const contextBlock = formatQuestionContextBlock({
+        passage: data.passage,
+        instruction: data.instruction,
+        mediaUrl,
+        stimulusTitle: data.stimulusTitle,
+        stimulusType: data.stimulusType,
+        questionNumber: data.questionNumber,
+        precedingChain: data.precedingChain,
+      });
 
       if (!question) {
         throw new HttpsError('invalid-argument', 'question is required for hint.');
       }
 
-      const prompt = `You are Akeko AI, an expert ${examType} tutor giving a helpful Socratic HINT for a student currently answering a practice question.
-Subject: ${subject}
-Topic: ${topic}
-Question: ${question}
-${options.length > 0 ? `Options:\n${options.map((o, i) => `${String.fromCharCode(65 + i)}. ${stripOptionLetter(o)}`).join('\n')}` : ''}
+      const hintCost = await getCreditCost('exam_hint');
+      await deductActionCredits(uid, 'exam_hint');
 
-STRICT RULES:
-1. DO NOT reveal the correct answer letter or directly state which option is correct!
-2. Give 2 crisp, encouraging bullet points:
-   - **Key Clue / Formula:** Remind them of the core concept, rule, or formula needed.
-   - **Elimination Tip:** Point out a subtle exam trap or how to rule out a wrong direction.
-3. Keep it concise (under 90 words) and use KaTeX LaTeX ($...$) for formulas.`;
+      const formattedOptions = options.length > 0
+        ? options.map((o, i) => `${String.fromCharCode(65 + i)}. ${stripOptionLetter(o)}`).join('\n')
+        : '(Theory / Free response)';
 
-      const text = String(
-        (await callLLMGeneric({ ...providerCfg, temperature: 0.4, maxTokens: 320 }, [
-          { role: 'system', content: 'Give concise Socratic exam hints without spoiling the answer.' },
-          { role: 'user', content: prompt },
-        ])) || ''
-      ).trim();
+      const template = await getDomainPrompt('exam_prep', 'question_hint');
+      const fullQuestionWithContext = contextBlock ? `${contextBlock}\n\nQuestion: ${question}` : question;
+      const prompt = fillTemplateLoose(template, {
+        examType,
+        subject,
+        topic,
+        question: fullQuestionWithContext,
+        options: formattedOptions,
+      });
+
+      const userMsg = buildMultimodalUserMessage(prompt, mediaUrl ? [mediaUrl] : []);
+      let text = '';
+      try {
+        text = String(
+          (await callLLMGeneric(
+            { ...providerCfg, temperature: providerCfg.temperature ?? 0.4, maxTokens: 380 },
+            [
+              { role: 'system', content: 'Give concise Socratic exam hints grounded in any attached diagram/table/passage without spoiling the answer.' },
+              userMsg,
+            ]
+          )) || ''
+        ).trim();
+      } catch (llmErr) {
+        await refundCredits(uid, hintCost, 'Exam hint AI failure').catch(() => {});
+        throw llmErr;
+      }
 
       return { ok: true, text };
     }
 
-    // ---------------- 2. EXPLAIN LIKE I'M 10 ----------------
+    // ---------------- 2. EXPLAIN LIKE I'M 10 (CONTEXT-AWARE + VISION) ----------------
     if (action === 'eli10') {
+      if (providerCfg.enableEli10 === false) {
+        throw new HttpsError('failed-precondition', 'Explain Like 10 is currently disabled by an administrator.');
+      }
       const question = String(data.question || '').trim();
       const subject = String(data.subject || 'General').trim();
       const topic = String(data.topic || subject).trim();
       const correctAnswer = String(data.correctAnswer || '').trim();
       const revealAnswer = Boolean(data.revealAnswer);
+      const mediaUrl = String(data.imageUrl || data.mediaUrl || data.image_url || data.media_url || '').trim();
+      const contextBlock = formatQuestionContextBlock({
+        passage: data.passage,
+        instruction: data.instruction,
+        mediaUrl,
+        stimulusTitle: data.stimulusTitle,
+        stimulusType: data.stimulusType,
+        questionNumber: data.questionNumber,
+        precedingChain: data.precedingChain,
+      });
 
       if (!question) {
         throw new HttpsError('invalid-argument', 'question is required for eli10.');
       }
 
-      const prompt = `You are Akeko AI explaining a tricky ${subject} exam question (${topic}) as simply as possible — as if explaining to a bright 10-year-old using a relatable everyday Nigerian analogy.
-Question: ${question}
-${revealAnswer && correctAnswer ? `Correct Answer: ${correctAnswer}` : 'Note: Do NOT spoil the final option letter yet; explain the underlying concept simply so the student can figure it out!'}
+      const eli10Cost = await getCreditCost('exam_teach');
+      await deductActionCredits(uid, 'exam_teach');
 
-FORMAT:
-- **In Plain Words:** 2 simple sentences explaining what the question is really asking.
-- **Everyday Analogy:** 1 vivid, memorable real-life comparison.
-- **Key Takeaway:** 1 short sentence they will never forget in the exam hall.`;
+      const answerContext = revealAnswer && correctAnswer
+        ? `Correct Answer: ${correctAnswer}`
+        : 'Note: Do NOT spoil the final option letter yet; explain the underlying concept simply so the student can figure it out!';
 
-      const text = String(
-        (await callLLMGeneric({ ...providerCfg, temperature: 0.55, maxTokens: 450 }, [
-          { role: 'system', content: 'Explain academic exam concepts in ultra-simple, warm, relatable language.' },
-          { role: 'user', content: prompt },
-        ])) || ''
-      ).trim();
+      const template = await getDomainPrompt('exam_prep', 'explain_like_10');
+      const fullQuestionWithContext = contextBlock ? `${contextBlock}\n\nQuestion: ${question}` : question;
+      const prompt = fillTemplateLoose(template, {
+        subject,
+        topic,
+        question: fullQuestionWithContext,
+        answerContext,
+      });
+
+      const userMsg = buildMultimodalUserMessage(prompt, mediaUrl ? [mediaUrl] : []);
+      let text = '';
+      try {
+        text = String(
+          (await callLLMGeneric(
+            { ...providerCfg, temperature: 0.5, maxTokens: 500 },
+            [
+              { role: 'system', content: 'Explain academic exam concepts in ultra-simple, warm, relatable language.' },
+              userMsg,
+            ]
+          )) || ''
+        ).trim();
+      } catch (llmErr) {
+        await refundCredits(uid, eli10Cost, 'Exam ELI10 AI failure').catch(() => {});
+        throw llmErr;
+      }
 
       return { ok: true, text };
     }
 
     // ---------------- 3. POST-EXAM PERFORMANCE DIAGNOSIS + WEAKNESS SYNC ----------------
     if (action === 'analyze_results') {
+      if (providerCfg.enableDiagnosis === false) {
+        throw new HttpsError(
+          'failed-precondition',
+          'AI Post-Exam Diagnosis is currently paused by the administrator.'
+        );
+      }
       const examType = String(data.examType || 'CBT').trim();
       const subject = String(data.subject || 'General').trim();
       const items = Array.isArray(data.items) ? data.items.slice(0, 40) : [];
@@ -356,6 +655,16 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
                   ? 'conceptual'
                   : 'application';
 
+            const prevHistory = Array.isArray(prev.history) ? prev.history : [];
+            const nextHistory = [
+              ...prevHistory,
+              {
+                scorePercent: sessionPct,
+                dateIso: new Date().toISOString(),
+                source: 'exam_prep_cbt',
+              },
+            ].slice(-8);
+
             batch.set(
               progRef,
               {
@@ -373,6 +682,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
                 gapType: errorType,
                 source: 'exam_prep_cbt',
                 examType,
+                history: nextHistory,
                 attempts: admin.firestore.FieldValue.increment(1),
                 updatedAt: admin.firestore.FieldValue.serverTimestamp(),
               },
@@ -480,6 +790,12 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
 
     // ---------------- 4. CUSTOM / UNIVERSITY / SYLLABUS / WEAKNESS / PARENT AI EXAM GENERATOR ----------------
     if (action === 'generate_custom_exam') {
+      if (providerCfg.enableCustomMock === false) {
+        throw new HttpsError(
+          'failed-precondition',
+          'AI Custom Mock Generation is currently paused by the administrator.'
+        );
+      }
       const drillKind = String(data.drillKind || (data.isWeaknessDrill ? 'weakness' : 'custom')).toLowerCase();
       const subject = String(data.subject || 'General Study').trim();
       const level = String(data.level || 'Secondary / University').trim();
@@ -535,9 +851,14 @@ ${noteText ? `\nSOURCE LECTURE NOTES / MATERIAL:\n"""\n${noteText}\n"""\nGround 
 
 REQUIREMENTS:
 1. Mix Direct conceptual questions and Applied/Scenario exam-twist questions. Distribute evenly across the Focus Topics.
-2. For Objective MCQs: provide EXACTLY 4 clean options WITHOUT leading "A. "/"B. " prefixes, set "type": "mcq", and set "correctAnswer" to "A", "B", "C", or "D".
+2. For Objective MCQs (SOLVE-FIRST VALUE-ANCHORED — ZERO LETTER ERRORS):
+   - Set "type": "mcq".
+   - FIRST write "solutionSteps" solving the question completely from start to finish and explicitly verifying the final value/fact.
+   - THEN set "correctOptionText" to the EXACT single right answer text matching your solved result (WITHOUT any "A. "/"B. " prefix).
+   - THEN set "distractors" to an array of EXACTLY 3 plausible but unmistakably WRONG option strings (all distinct from "correctOptionText" and from each other, WITHOUT "A. "/"B. " prefixes).
+   - Also provide a crisp student-facing "explanation".
 3. For Theory questions: set "type": "theory", "options": [], and put the concise Marking Scheme inside "correctAnswer" and "explanation".
-4. Include a clear "topic" tag and step-by-step "explanation" on every question. Use KaTeX LaTeX ($...$) for formulas.
+4. Include a clear "topic" tag on every question. Use KaTeX LaTeX ($...$) ONLY for mathematical/scientific formulas — for currency/money problems default to Nigerian Naira (₦) and NEVER wrap plain dollar currency amounts like $200 inside $...$ math delimiters.
 
 Return EXCLUSIVELY valid JSON (no markdown fences):
 {
@@ -547,17 +868,18 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
       "type": "mcq",
       "topic": "Specific Topic Name",
       "question": "Clear exam question",
-      "options": ["Option text 1", "Option text 2", "Option text 3", "Option text 4"],
-      "correctAnswer": "A",
+      "solutionSteps": "Step 1: ... Step 2: ... Verified final answer = ...",
+      "correctOptionText": "Exact right answer value",
+      "distractors": ["Wrong option 1", "Wrong option 2", "Wrong option 3"],
       "explanation": "Step-by-step solution + key exam rule"
     }
   ]
 }`;
 
       const raw = await callLLMGeneric(
-        { ...providerCfg, temperature: 0.45, maxTokens: 3800 },
+        { ...providerCfg, temperature: 0.35, maxTokens: 4200 },
         [
-          { role: 'system', content: 'You are an expert exam writer. Output strictly valid JSON only.' },
+          { role: 'system', content: 'You are an expert exam writer. Solve every question accurately before constructing options. Output strictly valid JSON only.' },
           { role: 'user', content: prompt },
         ]
       );
@@ -570,34 +892,54 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
       }
 
       const rawQs = Array.isArray(parsed.questions) ? parsed.questions : [];
-      const questions = rawQs
+      const assembled = rawQs
         .filter((q) => q && String(q.question || '').trim())
         .slice(0, count)
         .map((q, idx) => {
           const isTheory =
             String(q.type || '').toLowerCase() === 'theory' ||
-            !Array.isArray(q.options) ||
-            q.options.length < 2;
-          const cleanOpts = isTheory
-            ? []
-            : q.options.slice(0, 4).map((o) => stripOptionLetter(o));
-          let ans = String(q.correctAnswer || 'A').trim();
-          if (!isTheory) {
-            const firstLetter = ans.toUpperCase().match(/[A-D]/);
-            ans = firstLetter ? firstLetter[0] : 'A';
+            (!q.correctOptionText && (!Array.isArray(q.options) || q.options.length < 2));
+          if (isTheory) {
+            return {
+              id: String(q.id || `cq_${Date.now()}_${idx + 1}`),
+              questionNumber: idx + 1,
+              type: 'theory',
+              topic: String(q.topic || topicsList[0] || subject).trim(),
+              year: String(new Date().getFullYear()),
+              question: String(q.question).trim(),
+              options: [],
+              correctAnswer: String(q.correctAnswer || q.explanation || '').trim(),
+              explanation: String(q.explanation || q.solutionSteps || '').trim(),
+            };
           }
+          const mcq = assembleVerifiedMcq(q, { maxOptions: 4, shuffle: true });
+          if (!mcq) return null;
           return {
             id: String(q.id || `cq_${Date.now()}_${idx + 1}`),
             questionNumber: idx + 1,
-            type: isTheory ? 'theory' : 'mcq',
+            type: 'mcq',
             topic: String(q.topic || topicsList[0] || subject).trim(),
             year: String(new Date().getFullYear()),
-            question: String(q.question).trim(),
-            options: cleanOpts,
-            correctAnswer: ans,
-            explanation: String(q.explanation || '').trim(),
+            question: mcq.question,
+            options: mcq.options,
+            correctAnswer: mcq.correctAnswer,
+            explanation: mcq.explanation,
           };
-        });
+        })
+        .filter(Boolean);
+
+      const { questions: verifiedQuestions } = await verifyMcqBatchBlindly({
+        questions: assembled,
+        providerCfg,
+        subject,
+        examLabel,
+        callLLMGeneric,
+      });
+
+      const questions = verifiedQuestions.map((q, idx) => ({
+        ...q,
+        questionNumber: idx + 1,
+      }));
 
       if (questions.length === 0) {
         throw new HttpsError('internal', 'No valid exam questions were generated. Please retry.');
@@ -680,10 +1022,19 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
           const cleanOpts = isTheory
             ? []
             : q.options.slice(0, 5).map((o) => stripOptionLetter(o));
-          let ans = String(q.correctAnswer || 'A').trim();
+          let ans = String(q.correctAnswer || '').trim();
+          const expText = String(q.explanation || '').trim();
           if (!isTheory) {
-            const firstLetter = ans.toUpperCase().match(/[A-E]/);
-            ans = firstLetter ? firstLetter[0] : 'A';
+            // Never silently default to 'A' — match option text or explicit letter only
+            ans = matchAnswerToOptionLetter(ans, cleanOpts) || '';
+            const check = detectExplanationAnswerMismatch({
+              options: cleanOpts,
+              claimedLetter: ans,
+              explanation: expText,
+            });
+            if (check.mismatch && check.suggestedLetter) {
+              ans = check.suggestedLetter;
+            }
           }
           return {
             id: String(q.id || `bank_q_${Date.now()}_${idx + 1}`),
@@ -694,7 +1045,7 @@ Return EXCLUSIVELY valid JSON (no markdown fences):
             question: String(q.question).trim(),
             options: cleanOpts,
             correctAnswer: ans,
-            explanation: String(q.explanation || '').trim(),
+            explanation: expText,
           };
         });
 
@@ -777,19 +1128,36 @@ Return EXCLUSIVELY valid JSON:
       }
     }
 
-    // ---------------- 7. PRACTICE ANSWER CHECK & 1-RETRY FEEDBACK ----------------
+    // ---------------- 7. PRACTICE ANSWER CHECK & 1-RETRY FEEDBACK (MULTIMODAL + CHAIN CONTEXT) ----------------
     if (action === 'check_practice_answer') {
       const question = String(data.question || '').trim();
       const subject = String(data.subject || 'General').trim();
+      const examType = String(data.examType || '').trim();
+      const questionDocId = String(data.questionDocId || '').trim();
       const topic = String(data.topic || subject).trim();
       const options = Array.isArray(data.options)
         ? data.options.slice(0, 5).map((o) => stripOptionLetter(o))
         : [];
-      const chosenLetter = String(data.chosenLetter || '').trim().toUpperCase().charAt(0);
-      const rawCorrect = String(data.correctLetter || '').trim().toUpperCase();
-      let correctLetter = /^[A-E]/.test(rawCorrect) ? rawCorrect.charAt(0) : '';
+      const chosenLetter =
+        resolveOptionalAnswerKey(data.chosenLetter, options, false) ||
+        String(data.chosenLetter || '').trim().toUpperCase().charAt(0);
+      let correctLetter = resolveOptionalAnswerKey(data.correctLetter, options, false) || '';
       const attemptNumber = Math.max(1, Number(data.attemptNumber || 1));
-      const officialExplanation = String(data.explanation || '').trim();
+      let officialExplanation = String(data.explanation || '').trim();
+
+      const mediaUrl = String(data.imageUrl || data.mediaUrl || data.image_url || data.media_url || '').trim();
+      const instruction = String(data.instruction || data.context || '').trim();
+      const passage = String(data.passage || data.passage_text || '').trim();
+      const stimulusId = String(data.stimulusId || data.stimulus_id || '').trim() || null;
+      const contextBlock = formatQuestionContextBlock({
+        passage,
+        instruction,
+        mediaUrl,
+        stimulusTitle: data.stimulusTitle,
+        stimulusType: data.stimulusType,
+        questionNumber: data.questionNumber,
+        precedingChain: data.precedingChain,
+      });
 
       if (!question || !chosenLetter) {
         throw new HttpsError(
@@ -798,29 +1166,94 @@ Return EXCLUSIVELY valid JSON:
         );
       }
 
-      // If Firestore past_question has no stored answer key (`correct_answer: null`),
-      // resolve the verified answer key with the LLM before evaluating the student's pick!
+      // Contradiction Guard: if the supplied correctLetter contradicts the question's own
+      // explanation (e.g. claimed "A: $400" while explanation proves "$450" = option B),
+      // invalidate the stale key and let the independent multimodal verifier resolve the truth!
+      if (correctLetter && officialExplanation && options.length >= 2) {
+        const contradiction = detectExplanationAnswerMismatch({
+          options,
+          claimedLetter: correctLetter,
+          explanation: officialExplanation,
+        });
+        if (contradiction.mismatch) {
+          console.warn(
+            `[ExamPrepAssistant] check_practice_answer caught contradiction (${contradiction.reason}). Triggering independent AI resolution.`
+          );
+          correctLetter = '';
+        }
+      }
+
+      // Answer-Key-Free Past Question Resolution (or Contradiction Recovery):
+      // Deduce the verified answer key using ALL preceding context (diagram vision, table, passage/cloze, chain siblings)
+      let newlyResolvedTopic = '';
       if (!correctLetter && options.length >= 2) {
         try {
-          const solvePrompt = `You are a verified ${subject} (${topic}) chief examiner. Identify the single correct option letter (A-${String.fromCharCode(64 + options.length)}) for this objective question.
+          const solvePrompt = `You are a verified ${examType || ''} ${subject} (${topic}) chief examiner.
+Carefully use ALL preceding context (attached diagram/graph/circuit, data table, chemical equation, comprehension/cloze passage, and earlier chained questions) to solve the question FIRST and identify the single factually accurate option (A-${String.fromCharCode(64 + options.length)}).
+${contextBlock ? `\n=== PRECEDING CONTEXT ===\n${contextBlock}\n=========================\n` : ''}
 Question: ${question}
 Options:
 ${options.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join('\n')}
-Return ONLY valid JSON: {"correctLetter": "A"}`;
+
+Return ONLY valid JSON:
+{"solvedValue": "Exact final calculated value or concept", "correctOptionText": "Exact text of matching option without A./B. prefix", "correctLetter": "A", "topic": "Specific 2-5 word topic", "explanation": "Concise 1-2 sentence academic solution"}`;
+
+          const solveMsg = buildMultimodalUserMessage(solvePrompt, mediaUrl ? [mediaUrl] : []);
           const solveRaw = await callLLMGeneric(
-            { ...providerCfg, temperature: 0.1, maxTokens: 60 },
+            { ...providerCfg, temperature: 0.0, maxTokens: 320 },
             [
               { role: 'system', content: 'Output strictly valid JSON only.' },
-              { role: 'user', content: solvePrompt },
+              solveMsg,
             ]
           );
           const solved = cleanAndParseJson(solveRaw);
-          const cand = String(solved.correctLetter || '').trim().toUpperCase().charAt(0);
-          if (/^[A-E]$/.test(cand)) {
+          const cand =
+            matchAnswerToOptionLetter(solved.correctOptionText, options) ||
+            matchAnswerToOptionLetter(solved.solvedValue, options) ||
+            resolveOptionalAnswerKey(solved.correctLetter, options, false);
+          if (cand) {
             correctLetter = cand;
+            if (solved.explanation) {
+              officialExplanation = String(solved.explanation).trim();
+            }
+            if (solved.topic && String(solved.topic).trim().toLowerCase() !== 'general') {
+              newlyResolvedTopic = String(solved.topic).trim();
+            }
+
+            // Persist invalidation-safe AI resolution cache to past_questions when coordinates exist
+            if (
+              examType &&
+              subject &&
+              questionDocId &&
+              !['CUSTOM', 'DRILL', 'SYLLABUS', 'ASSIGNED'].includes(examType.toUpperCase()) &&
+              !questionDocId.startsWith('q-') &&
+              !questionDocId.startsWith('cq_')
+            ) {
+              const ctxHash = computeContextHash({
+                question_text: question,
+                options,
+                instruction,
+                passage,
+                media_url: mediaUrl,
+                stimulus_id: stimulusId,
+                sub_questions: [],
+              });
+              db.collection('past_questions')
+                .doc(examType)
+                .collection(subject)
+                .doc(questionDocId)
+                .update({
+                  ai_resolved_answer: correctLetter,
+                  ...(officialExplanation ? { ai_explanation: officialExplanation } : {}),
+                  ...(newlyResolvedTopic ? { ai_topic: newlyResolvedTopic } : {}),
+                  ai_context_hash: ctxHash,
+                  ai_evaluated_at: admin.firestore.FieldValue.serverTimestamp(),
+                })
+                .catch(() => {});
+            }
           }
         } catch (solveErr) {
-          console.warn('[ExamPrepAssistant] On-the-fly answer key resolve failed:', solveErr.message);
+          console.warn('[ExamPrepAssistant] On-the-fly context answer key resolve failed:', solveErr.message);
         }
       }
 
@@ -844,6 +1277,7 @@ Return ONLY valid JSON: {"correctLetter": "A"}`;
       const correctIdx = correctLetter.charCodeAt(0) - 65;
       const chosenText = options[chosenIdx] || chosenLetter;
       const correctText = options[correctIdx] || correctLetter;
+      const effectiveTopic = newlyResolvedTopic || topic;
 
       let headline = isCorrect
         ? attemptNumber === 1
@@ -856,54 +1290,56 @@ Return ONLY valid JSON: {"correctLetter": "A"}`;
       // Deterministic fallback comment if LLM fails
       let comment = isCorrect
         ? officialExplanation ||
-          `**${chosenLetter} (${chosenText})** is right because it directly satisfies the core rule in ${topic}.`
+          `**${chosenLetter} (${chosenText})** is right because it directly satisfies the core rule in ${effectiveTopic}.`
         : canRetry
-          ? `Option **${chosenLetter} (${chosenText})** isn't quite right for this question. Think carefully about the key relationship or definition in **${topic}** and try one more time!`
+          ? `Option **${chosenLetter} (${chosenText})** isn't quite right for this question. Think carefully about the key relationship in **${effectiveTopic}** and try one more time!`
           : `Option **${chosenLetter}** is not right here. The correct choice is **${correctLetter} (${correctText})**.${officialExplanation ? `\n\n${officialExplanation}` : ''}`;
 
       try {
+        const ctxPrefix = contextBlock ? `${contextBlock}\n\n` : '';
         const prompt = canRetry
-          ? `You are Akeko+ Practice Coach giving instant feedback on a student's FIRST attempt (wrong) in ${subject} (${topic}).
-Question: ${question}
+          ? `You are Akeko+ Practice Coach giving instant feedback on a student's FIRST attempt (wrong) in ${subject} (${effectiveTopic}).
+${ctxPrefix}Question: ${question}
 Options:
 ${options.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join('\n')}
 Student Picked: ${chosenLetter} (${chosenText}) — INCORRECT.
 
 STRICT NO-SPOILER RULES (Student gets 1 retry!):
 1. DO NOT reveal that ${correctLetter} is the correct answer, and DO NOT name or quote the correct option!
-2. In 2-3 friendly, clear sentences (under 75 words):
-   - Explain gently WHY option ${chosenLetter} ("${chosenText}") is incorrect or what misconception it represents.
-   - Give one sharp guiding clue so the student can figure out the right option on their 1 retry.
+2. In 2-3 friendly, clear sentences (under 80 words):
+   - Explain gently WHY option ${chosenLetter} ("${chosenText}") does not match the question/diagram/table/passage.
+   - Give one sharp guiding clue from the context so the student can figure out the right option on their 1 retry.
 3. Use KaTeX ($...$) for any math/formulas.`
           : isCorrect
-            ? `You are Akeko+ Practice Coach praising and reinforcing a student's CORRECT answer (${attemptNumber === 1 ? '1st try' : '2nd try'}) in ${subject} (${topic}).
-Question: ${question}
+            ? `You are Akeko+ Practice Coach praising and reinforcing a student's CORRECT answer (${attemptNumber === 1 ? '1st try' : '2nd try'}) in ${subject} (${effectiveTopic}).
+${ctxPrefix}Question: ${question}
 Correct Option Picked: ${chosenLetter} (${chosenText})
-${officialExplanation ? `Official Notes: ${officialExplanation}` : ''}
+${officialExplanation ? `Verified Notes: ${officialExplanation}` : ''}
 
 RULES:
-1. In 2-3 crisp, encouraging sentences (under 80 words), confirm WHY **${chosenLetter} (${chosenText})** is right and highlight the key exam takeaway to remember.
+1. In 2-3 crisp, encouraging sentences (under 85 words), confirm WHY **${chosenLetter} (${chosenText})** is right based on the concept/context and highlight the key exam takeaway.
 2. Use KaTeX ($...$) for any math/formulas.`
-            : `You are Akeko+ Practice Coach explaining the final answer after the student used their retry and missed in ${subject} (${topic}).
-Question: ${question}
+            : `You are Akeko+ Practice Coach explaining the final answer after the student used their retry and missed in ${subject} (${effectiveTopic}).
+${ctxPrefix}Question: ${question}
 Student's 2nd Try: ${chosenLetter} (${chosenText}) — INCORRECT.
 Correct Answer: ${correctLetter} (${correctText})
-${officialExplanation ? `Official Notes: ${officialExplanation}` : ''}
+${officialExplanation ? `Verified Notes: ${officialExplanation}` : ''}
 
 RULES:
 1. In 3 clear, supportive sentences (under 95 words):
    - Briefly clarify why **${chosenLetter} (${chosenText})** doesn't fit.
-   - Clearly explain why **${correctLetter} (${correctText})** is the correct answer and state the core rule to remember.
+   - Clearly explain why **${correctLetter} (${correctText})** is the correct answer using the passage/diagram/table/rule.
 2. Use KaTeX ($...$) for any math/formulas.`;
 
+        const feedbackMsg = buildMultimodalUserMessage(prompt, mediaUrl ? [mediaUrl] : []);
         const llmText = String(
-          (await callLLMGeneric({ ...providerCfg, temperature: 0.35, maxTokens: 280 }, [
+          (await callLLMGeneric({ ...providerCfg, temperature: 0.35, maxTokens: 300 }, [
             {
               role: 'system',
               content:
                 'Give concise, encouraging, pedagogically sharp exam practice feedback in Markdown.',
             },
-            { role: 'user', content: prompt },
+            feedbackMsg,
           ])) || ''
         ).trim();
 
@@ -920,171 +1356,81 @@ RULES:
         canRetry,
         attemptNumber,
         resolvedCorrectLetter: correctLetter,
+        resolvedExplanation: officialExplanation || comment,
+        resolvedTopic: effectiveTopic,
         headline,
         comment,
       };
     }
 
-    // ---------------- 8. MULTI-PART RUBRIC THEORY GRADING (+ HANDWRITTEN PHOTO OCR) ----------------
+    // ---------------- 8. MULTI-PART RUBRIC THEORY GRADING (+ VISION DIAGRAMS, TABLES & HANDWRITTEN OCR) ----------------
     if (action === 'grade_theory_rubric') {
-      const question = String(data.question || '').trim();
+      return await gradeSingleTheoryRubric(providerCfg, data);
+    }
+
+    // ---------------- 8B. BATCH THEORY RUBRIC GRADING (AUTO-RUN ON FINAL EXAM SUBMIT) ----------------
+    if (action === 'grade_theory_batch') {
       const subject = String(data.subject || 'General').trim();
       const examType = String(data.examType || 'Theory').trim();
-      const passage = String(data.passage || '').trim();
-      const subQuestions = Array.isArray(data.subQuestions) ? data.subQuestions : [];
-      const answersByPart =
-        data.answersByPart && typeof data.answersByPart === 'object' ? data.answersByPart : {};
-      const singleAnswer = String(data.userAnswer || '').trim();
-      const handwritingDataUrl = String(data.handwritingImageDataUrl || '').trim();
+      const items = Array.isArray(data.items) ? data.items.slice(0, 25) : [];
 
-      if (!question) {
-        throw new HttpsError('invalid-argument', 'question is required for theory rubric grading.');
+      if (items.length === 0) {
+        return { ok: true, results: {}, weaknesses: [] };
       }
 
-      let transcribedText = '';
-      if (handwritingDataUrl && handwritingDataUrl.startsWith('data:image/')) {
-        try {
-          const ocrResp = await callLLMGeneric(
-            { ...providerCfg, temperature: 0.1, maxTokens: 900 },
-            [
-              {
-                role: 'system',
-                content:
-                  'Transcribe handwritten exam solutions accurately, preserving step labels (a, b, c) and math formulas in LaTeX ($...$). Return ONLY the transcribed solution text.',
-              },
-              {
-                role: 'user',
-                content: [
-                  {
-                    type: 'text',
-                    text: `Transcribe this student's handwritten ${subject} answer cleanly:`,
-                  },
-                  {
-                    type: 'image_url',
-                    image_url: { url: handwritingDataUrl },
-                  },
-                ],
-              },
-            ]
-          );
-          transcribedText = String(ocrResp || '').trim();
-        } catch (ocrErr) {
-          console.warn('[ExamPrepAssistant] Handwriting OCR fallback:', ocrErr.message);
+      const results = {};
+      const allWeaknesses = new Set();
+      const concurrency = 3;
+      let cursor = 0;
+
+      const worker = async () => {
+        while (cursor < items.length) {
+          const currentIdx = cursor++;
+          const item = items[currentIdx];
+          const itemId = String(item?.id || `q_${currentIdx}`);
+          try {
+            const evalRes = await gradeSingleTheoryRubric(providerCfg, {
+              ...item,
+              subject: item?.subject || subject,
+              examType: item?.examType || examType,
+            });
+            results[itemId] = evalRes;
+            if (Array.isArray(evalRes.weaknesses)) {
+              evalRes.weaknesses.forEach((w) => allWeaknesses.add(w));
+            }
+          } catch (itemErr) {
+            console.warn(`[ExamPrepAssistant] grade_theory_batch failed for ${itemId}:`, itemErr.message);
+            const fallbackMax =
+              Array.isArray(item?.subQuestions) && item.subQuestions.length > 0
+                ? item.subQuestions.reduce(
+                    (sum, sq) => sum + Math.max(1, Number(sq.maxMarks || sq.max_marks || 5)),
+                    0
+                  )
+                : Math.max(1, Number(item?.maxMarks || 10));
+            results[itemId] = {
+              ok: false,
+              is_correct: false,
+              totalAwarded: 0,
+              totalMax: fallbackMax,
+              percentage: 0,
+              parts: [],
+              weaknesses: [],
+              overallRemark: 'Automatic grading timed out for this question. You can retry grading individually.',
+              explanation: 'Automatic grading timed out for this question.',
+              correct_answer: '',
+            };
+          }
         }
-      }
+      };
 
-      const normalizedParts =
-        subQuestions.length > 0
-          ? subQuestions.map((sq, idx) => {
-              const id = String(sq.id || sq.label || `part_${idx + 1}`);
-              const label = String(sq.label || `${String.fromCharCode(97 + idx)})`);
-              const maxMarks = Math.max(1, Number(sq.maxMarks || sq.max_marks || 5));
-              const typed = String(answersByPart[id] || answersByPart[label] || '').trim();
-              return {
-                id,
-                label,
-                prompt: String(sq.prompt || sq.text || ''),
-                maxMarks,
-                markingPoints: Array.isArray(sq.markingPoints) ? sq.markingPoints : [],
-                studentAnswer: typed || (idx === 0 ? transcribedText : ''),
-              };
-            })
-          : [
-              {
-                id: 'main',
-                label: 'Main Essay',
-                prompt: question,
-                maxMarks: Math.max(1, Number(data.maxMarks || 10)),
-                markingPoints: [],
-                studentAnswer: [singleAnswer, transcribedText].filter(Boolean).join('\n\n'),
-              },
-            ];
-
-      const rubricPrompt = `You are a Chief ${examType} ${subject} Examiner grading a theory/essay question with PARTIAL RUBRIC CREDIT (not binary pass/fail).
-${passage ? `Reference Passage/Context:\n${passage}\n` : ''}
-Main Question: ${question}
-
-Parts & Student Responses:
-${normalizedParts
-  .map(
-    (p) =>
-      `[${p.label} | Max ${p.maxMarks} marks]\nPrompt: ${p.prompt}\n${p.markingPoints.length > 0 ? `Marking Guide: ${p.markingPoints.join('; ')}\n` : ''}Student Answer: ${p.studentAnswer || '(Blank / Unanswered)'}`
-  )
-  .join('\n\n')}
-
-GRADING RULES:
-1. Award fair partial marks (0 to maxMarks) for each part based on marking points demonstrated. Blank = 0.
-2. List specific "pointsHit" (what earned marks) and "pointsMissed" (what lost marks).
-3. Provide a crisp "modelAnswer" showing how to score full marks. Use KaTeX ($...$) for formulas.
-
-Return EXCLUSIVELY valid JSON:
-{
-  "parts": [
-    {
-      "id": "part_id",
-      "label": "1(a)",
-      "awarded": 3,
-      "maxMarks": 5,
-      "pointsHit": ["Correctly defined..."],
-      "pointsMissed": ["Did not include SI unit..."],
-      "feedback": "Concise examiner comment",
-      "modelAnswer": "Complete full-marks solution"
-    }
-  ],
-  "overallRemark": "2-sentence summary of the student's written exam technique."
-}`;
-
-      const raw = await callLLMGeneric(
-        { ...providerCfg, temperature: 0.25, maxTokens: 1800 },
-        [
-          { role: 'system', content: 'Grade strictly with fair partial marks. Output valid JSON only.' },
-          { role: 'user', content: rubricPrompt },
-        ]
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
       );
-
-      let parsed = {};
-      try {
-        parsed = cleanAndParseJson(raw);
-      } catch (_) {}
-
-      const gradedParts = normalizedParts.map((p, idx) => {
-        const match = Array.isArray(parsed.parts)
-          ? parsed.parts.find((gp) => gp.id === p.id || gp.label === p.label) || parsed.parts[idx]
-          : null;
-        const awarded = p.studentAnswer
-          ? Math.max(0, Math.min(p.maxMarks, Math.round(Number(match?.awarded ?? 0))))
-          : 0;
-        return {
-          id: p.id,
-          label: p.label,
-          awarded,
-          maxMarks: p.maxMarks,
-          pointsHit: Array.isArray(match?.pointsHit) ? match.pointsHit.map(String) : [],
-          pointsMissed: Array.isArray(match?.pointsMissed) ? match.pointsMissed.map(String) : [],
-          feedback: String(match?.feedback || (p.studentAnswer ? 'Evaluated against marking scheme.' : 'Unanswered.')),
-          modelAnswer: String(match?.modelAnswer || ''),
-        };
-      });
-
-      const totalAwarded = gradedParts.reduce((s, p) => s + p.awarded, 0);
-      const totalMax = Math.max(1, gradedParts.reduce((s, p) => s + p.maxMarks, 0));
-      const percentage = Math.round((totalAwarded / totalMax) * 100);
 
       return {
         ok: true,
-        is_correct: percentage >= 60,
-        totalAwarded,
-        totalMax,
-        percentage,
-        transcribedText: transcribedText || undefined,
-        parts: gradedParts,
-        overallRemark: String(
-          parsed.overallRemark || `You earned ${totalAwarded}/${totalMax} marks (${percentage}%).`
-        ),
-        explanation: gradedParts
-          .map((p) => `**${p.label} (${p.awarded}/${p.maxMarks}):** ${p.feedback}`)
-          .join('\n\n'),
-        correct_answer: gradedParts.map((p) => `${p.label}: ${p.modelAnswer}`).join('\n\n'),
+        results,
+        weaknesses: Array.from(allWeaknesses).slice(0, 12),
       };
     }
 
@@ -1134,12 +1480,13 @@ DOMAIN REQUIREMENT: ${domainHint}
 ALREADY TESTED TOPICS (choose a DIFFERENT topic strictly inside ${subject}): ${coveredTopics.join(', ') || 'None yet'}.
 ${extraStrict ? `\nCRITICAL CORRECTION: Your previous draft went off-subject! The question MUST be 100% about ${subject} ONLY. Any question about Biology, Photosynthesis, Physics, or another subject is STRICTLY FORBIDDEN.` : ''}
 
-Generate ONE authentic ${subject} Objective MCQ question at ${difficulty} difficulty with:
-- 4 clean options (NO "A." or "B." prefixes inside option text),
-- exact "correctAnswer" ("A"-"D"),
+Generate ONE authentic ${subject} Objective MCQ question at ${difficulty} difficulty using SOLVE-FIRST value-anchored construction:
+- FIRST solve the question in "solutionSteps" and verify the exact answer,
+- THEN set "correctOptionText" to the single exact right answer (NO "A."/"B." prefix),
+- THEN set "distractors" to EXACTLY 3 distinct wrong option strings (NO "A."/"B." prefix),
 - specific ${subject} curriculum "topic",
 - concise "explanation".
-${isQuantStem ? 'Use KaTeX ($...$) for math or chemical formulas.' : 'Write clear, plain exam prose without unnecessary LaTeX.'}
+${isQuantStem ? 'Use KaTeX ($...$) ONLY for math/chemical formulas — use ₦ for currency and NEVER wrap plain dollar amounts inside $...$.' : 'Write clear, plain exam prose without unnecessary LaTeX.'}
 
 Return EXCLUSIVELY valid JSON:
 {
@@ -1150,19 +1497,20 @@ Return EXCLUSIVELY valid JSON:
     "difficulty": "${difficulty}",
     "topic": "Specific ${subject} Topic",
     "question": "${subject} question text",
-    "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
-    "correctAnswer": "A",
+    "solutionSteps": "Worked derivation proving the exact answer",
+    "correctOptionText": "Exact right answer",
+    "distractors": ["Wrong 1", "Wrong 2", "Wrong 3"],
     "explanation": "Concise explanation"
   }
 }`;
 
       const runDiagLlm = async (extraStrict) => {
         const raw = await callLLMGeneric(
-          { ...providerCfg, temperature: extraStrict ? 0.2 : 0.4, maxTokens: 550 },
+          { ...providerCfg, temperature: extraStrict ? 0.2 : 0.35, maxTokens: 650 },
           [
             {
               role: 'system',
-              content: `You are strictly a ${subject} examiner. Output ONLY valid JSON containing a ${subject} multiple-choice question. Never switch to another subject.`,
+              content: `You are strictly a ${subject} examiner. Solve before constructing options. Output ONLY valid JSON containing a ${subject} multiple-choice question. Never switch to another subject.`,
             },
             { role: 'user', content: buildDiagPrompt(extraStrict) },
           ]
@@ -1186,27 +1534,37 @@ Return EXCLUSIVELY valid JSON:
         q = await runDiagLlm(true);
       }
 
-      const cleanOpts = Array.isArray(q.options)
-        ? q.options.slice(0, 4).map((o) => stripOptionLetter(o))
-        : [];
-      const ans = String(q.correctAnswer || 'A').trim().toUpperCase().match(/[A-D]/)?.[0] || 'A';
+      const assembledDiag = assembleVerifiedMcq(q, { maxOptions: 4, shuffle: true });
+      if (!assembledDiag) {
+        throw new HttpsError('internal', 'Could not generate a valid diagnostic question. Please retry.');
+      }
+
+      const diagItem = {
+        id: String(q.id || `diag_${Date.now()}`),
+        subject,
+        questionNumber: history.length + 1,
+        type: 'mcq',
+        difficulty,
+        topic: String(q.topic || subject).trim(),
+        year: String(new Date().getFullYear()),
+        question: assembledDiag.question,
+        options: assembledDiag.options,
+        correctAnswer: assembledDiag.correctAnswer,
+        explanation: assembledDiag.explanation,
+      };
+
+      const { questions: verifiedDiag } = await verifyMcqBatchBlindly({
+        questions: [diagItem],
+        providerCfg,
+        subject,
+        examLabel: 'Adaptive Diagnostic',
+        callLLMGeneric,
+      });
 
       return {
         ok: true,
         difficulty,
-        question: {
-          id: String(q.id || `diag_${Date.now()}`),
-          subject,
-          questionNumber: history.length + 1,
-          type: 'mcq',
-          difficulty,
-          topic: String(q.topic || subject).trim(),
-          year: String(new Date().getFullYear()),
-          question: String(q.question || '').trim(),
-          options: cleanOpts,
-          correctAnswer: ans,
-          explanation: String(q.explanation || '').trim(),
-        },
+        question: verifiedDiag[0] || diagItem,
       };
     }
 
@@ -1267,6 +1625,146 @@ Return EXCLUSIVELY valid JSON:
       return { ok: true, questions: enriched };
     }
 
+    // ---------------- 11. GROUP-AWARE BATCH EXAM GRADER (Timed CBT, JAMB /400 Marathon & Admin AI Preview) ----------------
+    if (action === 'evaluate_exam_batch') {
+      const examType = String(data.examType || 'CBT').trim();
+      const defaultSubject = String(data.subject || 'General').trim();
+      const rawItems = Array.isArray(data.items) ? data.items.slice(0, 200) : [];
+      const persistCache = data.persistCache !== false;
+
+      if (rawItems.length === 0) {
+        throw new HttpsError('invalid-argument', 'items array is required for evaluate_exam_batch.');
+      }
+
+      const { results, resolvedByAiCount } = await evaluateExamBatchWithContext({
+        db,
+        providerCfg,
+        examType,
+        defaultSubject,
+        items: rawItems,
+        persistCache,
+      });
+
+      // Compute aggregate & per-subject summaries (ready for both single-subject CBT and 4-subject JAMB /400 Marathon)
+      const bySubject = new Map();
+      let totalCorrect = 0;
+      for (const r of results) {
+        if (r.isCorrect) totalCorrect += 1;
+        if (!bySubject.has(r.subject)) {
+          bySubject.set(r.subject, { subject: r.subject, correct: 0, total: 0, scaled100: 0 });
+        }
+        const entry = bySubject.get(r.subject);
+        entry.total += 1;
+        if (r.isCorrect) entry.correct += 1;
+      }
+
+      const perSubject = Array.from(bySubject.values()).map((s) => ({
+        ...s,
+        scaled100: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
+      }));
+      const utmeScore400 = perSubject.reduce((sum, s) => sum + s.scaled100, 0);
+      const totalQuestions = results.length;
+      const scorePercent = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
+
+      return {
+        ok: true,
+        results,
+        resolvedByAiCount,
+        summary: {
+          totalCorrect,
+          totalQuestions,
+          scorePercent,
+          utmeScore400,
+          perSubject,
+        },
+      };
+    }
+
+    // ---------------- 12. STUDENT QUESTION / ANSWER ERROR REPORT + INSTANT BLIND RE-CHECK ----------------
+    if (action === 'report_question_error') {
+      const question = String(data.question || '').trim();
+      if (!question) {
+        throw new HttpsError('invalid-argument', 'question is required to report an issue.');
+      }
+      const subject = String(data.subject || 'General').trim();
+      const examType = String(data.examType || 'CBT').trim();
+      const topic = String(data.topic || subject).trim();
+      const questionDocId = String(data.questionDocId || '').trim();
+      const options = Array.isArray(data.options)
+        ? data.options.slice(0, 5).map((o) => stripOptionLetter(o))
+        : [];
+      const claimedCorrectAnswer = String(data.claimedCorrectAnswer || '').trim().toUpperCase();
+      const studentAnswer = String(data.studentAnswer || '').trim().toUpperCase();
+      const explanation = String(data.explanation || '').trim();
+      const studentNote = String(data.studentNote || '').trim().slice(0, 600);
+      const mediaUrl = String(data.imageUrl || data.mediaUrl || '').trim();
+
+      let aiAudit = null;
+      if (options.length >= 2) {
+        try {
+          const auditPrompt = `You are a Chief Examiner auditing a student-reported answer key dispute for ${examType} ${subject} (${topic}).
+Solve the question independently from first principles. Do NOT assume the existing answer key is right.
+
+Question: ${question}
+Options:
+${options.map((o, i) => `${OPTION_LETTERS[i]}. ${o}`).join('\n')}
+
+Return ONLY valid JSON:
+{"solvedValue": "Exact final answer", "verifiedOptionText": "Exact text of the right option without A./B. prefix", "verifiedLetter": "A", "briefProof": "1-2 concise sentences proving the right option"}`;
+
+          const auditMsg = buildMultimodalUserMessage(auditPrompt, mediaUrl ? [mediaUrl] : []);
+          const auditRaw = await callLLMGeneric(
+            { ...providerCfg, temperature: 0.0, maxTokens: 320 },
+            [
+              { role: 'system', content: 'Output strictly valid JSON only.' },
+              auditMsg,
+            ]
+          );
+          const parsedAudit = cleanAndParseJson(auditRaw);
+          const verifiedLetter =
+            matchAnswerToOptionLetter(parsedAudit.verifiedOptionText, options) ||
+            matchAnswerToOptionLetter(parsedAudit.solvedValue, options) ||
+            matchAnswerToOptionLetter(parsedAudit.verifiedLetter, options) ||
+            '';
+          if (verifiedLetter) {
+            const agreedWithKey =
+              Boolean(claimedCorrectAnswer) &&
+              verifiedLetter === claimedCorrectAnswer.charAt(0);
+            aiAudit = {
+              verifiedLetter,
+              agreedWithKey,
+              briefProof: String(parsedAudit.briefProof || '').trim(),
+            };
+          }
+        } catch (auditErr) {
+          console.warn('[ExamPrepAssistant] report_question_error audit failed:', auditErr.message);
+        }
+      }
+
+      const reportRef = await db.collection('question_error_reports').add({
+        reporterUid: uid,
+        examType,
+        subject,
+        topic,
+        questionDocId: questionDocId || null,
+        question,
+        options,
+        claimedCorrectAnswer: claimedCorrectAnswer || null,
+        studentAnswer: studentAnswer || null,
+        explanation: explanation || null,
+        studentNote: studentNote || null,
+        aiAudit,
+        status: aiAudit && !aiAudit.agreedWithKey ? 'confirmed_mismatch' : 'open',
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      return {
+        ok: true,
+        reportId: reportRef.id,
+        aiAudit,
+      };
+    }
+
     throw new HttpsError('invalid-argument', `Unsupported examPrepAssistant action: ${action}`);
   }
 );
@@ -1274,8 +1772,13 @@ Return EXCLUSIVELY valid JSON:
 function sanitizeBankQuestions(rawQuestions, defaultSubject, defaultTerm) {
   if (!Array.isArray(rawQuestions)) return [];
   return rawQuestions
-    .filter((q) => q && String(q.question || '').trim())
-    .slice(0, 60)
+    .filter(
+      (q) =>
+        q &&
+        (String(q.question || q.question_text || '').trim() ||
+          Array.isArray(q.subQuestions || q.sub_questions || q.questions))
+    )
+    .slice(0, 80)
     .map((q, idx) => {
       const isTheory =
         String(q.type || '').toLowerCase() === 'theory' ||
@@ -1284,23 +1787,33 @@ function sanitizeBankQuestions(rawQuestions, defaultSubject, defaultTerm) {
       const cleanOpts = isTheory
         ? []
         : q.options.slice(0, 5).map((o) => stripOptionLetter(o)).filter(Boolean);
-      let ans = String(q.correctAnswer || 'A').trim();
-      if (!isTheory) {
-        const m = ans.toUpperCase().match(/[A-E]/);
-        ans = m ? m[0] : 'A';
-      }
+      const resolvedAns =
+        resolveOptionalAnswerKey(
+          q.correctAnswer ?? q.correct_answer ?? q.answer,
+          cleanOpts,
+          isTheory
+        ) || '';
       return {
         id: String(q.id || `q_${Date.now()}_${idx + 1}`),
-        questionNumber: idx + 1,
+        questionNumber: Number(q.questionNumber || q.question_number || idx + 1) || idx + 1,
         type: isTheory ? 'theory' : 'mcq',
         topic: String(q.topic || defaultSubject || 'General').trim(),
         year: String(q.year || defaultTerm || new Date().getFullYear()).trim(),
-        question: String(q.question).trim(),
+        question: String(q.question || q.question_text || '').trim(),
         options: cleanOpts,
-        correctAnswer: ans,
+        correctAnswer: resolvedAns,
         explanation: String(q.explanation || '').trim(),
         ...(q.instruction ? { instruction: String(q.instruction).trim() } : {}),
         ...(q.passage ? { passage: String(q.passage).trim() } : {}),
+        ...(q.imageUrl || q.image_url || q.media_url
+          ? { imageUrl: String(q.imageUrl || q.image_url || q.media_url).trim() }
+          : {}),
+        ...(q.stimulusId || q.stimulus_id
+          ? { stimulusId: String(q.stimulusId || q.stimulus_id).trim() }
+          : {}),
+        ...(Array.isArray(q.subQuestions || q.sub_questions)
+          ? { subQuestions: q.subQuestions || q.sub_questions }
+          : {}),
       };
     });
 }
@@ -1443,7 +1956,41 @@ exports.saveScopedExamBank = onCall(
       return { ok: true, bankId: bankRef.id, questionCount: questions.length };
     }
 
-    throw new HttpsError('invalid-argument', 'scope must be "institution" or "parent".');
+    if (scope === 'sponsor') {
+      const userSnap = await db.collection('users').doc(uid).get();
+      const userData = userSnap.data() || {};
+      const role = String(userData.role || '').toLowerCase();
+      if (!['sponsor', 'admin', 'super_admin'].includes(role) && !userData.isSponsor) {
+        throw new HttpsError('permission-denied', 'Only sponsor accounts can save sponsor exam banks.');
+      }
+
+      const bankRef = data.bankId
+        ? db.collection('sponsor_exams').doc(String(data.bankId))
+        : db.collection('sponsor_exams').doc();
+
+      await bankRef.set(
+        {
+          sponsorUid: uid,
+          sponsorName: userData.fullName || userData.displayName || 'Sponsor',
+          beneficiaryUids: Array.isArray(data.beneficiaryUids) ? data.beneficiaryUids.map(String) : [],
+          title,
+          subject,
+          term: term || 'Sponsor Assessment',
+          category: ['past', 'practice', 'mock'].includes(category) ? category : 'mock',
+          level,
+          questionFormat,
+          questionCount: questions.length,
+          questions,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      return { ok: true, bankId: bankRef.id, questionCount: questions.length };
+    }
+
+    throw new HttpsError('invalid-argument', 'scope must be "institution", "parent", or "sponsor".');
   }
 );
 
@@ -1582,8 +2129,69 @@ exports.publishScheduledExam = onCall(
         targetUids = activeLinks.map((l) => String(l.childUid));
         targetClassName = 'All Linked Children';
       }
+    } else if (sourceType === 'sponsor') {
+      const userSnap = await db.collection('users').doc(uid).get();
+      const userData = userSnap.data() || {};
+      const role = String(userData.role || '').toLowerCase();
+      if (!['sponsor', 'admin', 'super_admin'].includes(role) && !userData.isSponsor) {
+        throw new HttpsError('permission-denied', 'Only sponsor accounts can schedule beneficiary exams.');
+      }
+      creatorName = userData.fullName || userData.displayName || 'Sponsor';
+      sourceLabel = `${creatorName} (Sponsor)`;
+
+      if (questions.length === 0 && bankId) {
+        const bankSnap = await db.collection('sponsor_exams').doc(bankId).get();
+        if (bankSnap.exists && bankSnap.data()?.sponsorUid === uid) {
+          questions = sanitizeBankQuestions(bankSnap.data()?.questions, subject, term);
+        }
+      }
+
+      const codeSnaps = await db
+        .collection('sponsor_codes')
+        .where('sponsorId', '==', uid)
+        .limit(50)
+        .get();
+      const codeDocs = [...codeSnaps.docs];
+      const seenCodes = new Set(codeDocs.map((d) => d.id));
+      const assignedCodes = Array.isArray(userData.assignedSponsorCodes)
+        ? userData.assignedSponsorCodes.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
+        : [];
+      for (const c of assignedCodes) {
+        if (seenCodes.has(c)) continue;
+        const snap = await db.collection('sponsor_codes').doc(c).get();
+        if (snap.exists) {
+          codeDocs.push(snap);
+          seenCodes.add(c);
+        }
+      }
+
+      const beneficiaryMap = new Map();
+      await Promise.all(
+        codeDocs.map(async (cDoc) => {
+          const redSnap = await cDoc.ref.collection('redemptions').limit(500).get().catch(() => null);
+          if (redSnap) {
+            redSnap.docs.forEach((rd) => {
+              beneficiaryMap.set(rd.id, String(rd.data()?.fullName || 'Scholar'));
+            });
+          }
+        })
+      );
+
+      if (data.targetStudentUid) {
+        const studentUid = String(data.targetStudentUid).trim();
+        if (!beneficiaryMap.has(studentUid)) {
+          throw new HttpsError('permission-denied', 'Target scholar is not a beneficiary of your sponsor codes.');
+        }
+        targetScope = 'student';
+        targetUids = [studentUid];
+        targetClassName = beneficiaryMap.get(studentUid) || 'Scholar';
+      } else {
+        targetScope = 'all';
+        targetUids = Array.from(beneficiaryMap.keys());
+        targetClassName = 'All Sponsored Scholars';
+      }
     } else {
-      throw new HttpsError('invalid-argument', 'sourceType must be "institution" or "parent".');
+      throw new HttpsError('invalid-argument', 'sourceType must be "institution", "parent", or "sponsor".');
     }
 
     if (targetUids.length === 0) {
@@ -1592,6 +2200,45 @@ exports.publishScheduledExam = onCall(
 
     const questionCount =
       questions.length > 0 ? questions.length : Math.max(5, Math.min(60, Number(data.questionCount || 20)));
+
+    const existingId = data.scheduledExamId ? String(data.scheduledExamId).trim() : null;
+    if (existingId) {
+      const existingRef = db.collection('scheduled_exams').doc(existingId);
+      const existingSnap = await existingRef.get();
+      if (!existingSnap.exists) {
+        throw new HttpsError('not-found', 'Scheduled exam not found.');
+      }
+      const existingData = existingSnap.data() || {};
+      const canEdit =
+        existingData.creatorUid === uid ||
+        (sourceType === 'institution' && existingData.sourceId === sourceId);
+      if (!canEdit) {
+        throw new HttpsError('permission-denied', 'You do not have permission to edit this scheduled exam.');
+      }
+      await existingRef.set(
+        {
+          title,
+          subject,
+          term,
+          category,
+          pacingMode,
+          allowAiTools,
+          durationMinutes,
+          availableFrom: admin.firestore.Timestamp.fromMillis(safeFromMs),
+          availableUntil: admin.firestore.Timestamp.fromMillis(safeUntilMs),
+          questionCount,
+          ...(questions.length > 0 ? { questions } : {}),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return {
+        ok: true,
+        scheduledExamId: existingRef.id,
+        targetCount: Array.isArray(existingData.targetUids) ? existingData.targetUids.length : targetUids.length,
+        updated: true,
+      };
+    }
 
     const assignRef = db.collection('scheduled_exams').doc();
     const payload = {
@@ -1687,8 +2334,49 @@ exports.recordScheduledExamSubmission = onCall(
       throw new HttpsError('permission-denied', 'You are not assigned to this scheduled exam.');
     }
 
-    const correct = Math.max(0, Number(data.correct || 0));
-    const total = Math.max(1, Number(data.total || 1));
+    const examStatus = String(examData.status || 'active').toLowerCase();
+    if (examStatus === 'closed' || examStatus === 'cancelled') {
+      throw new HttpsError('failed-precondition', 'This scheduled exam is closed and no longer accepting submissions.');
+    }
+
+    const GRACE_MS = 5 * 60 * 1000;
+    const dueMs = examData.dueDate?.toMillis ? examData.dueDate.toMillis() : 0;
+    if (dueMs > 0 && Date.now() > dueMs + GRACE_MS) {
+      throw new HttpsError('deadline-exceeded', 'The submission window for this scheduled exam has closed.');
+    }
+
+    const existingSub = examData.submissions && examData.submissions[uid];
+    if (existingSub && examData.allowRetake !== true) {
+      throw new HttpsError('already-exists', 'You have already submitted this scheduled exam.');
+    }
+
+    // Server-side grading when question bank with answer keys and student answers are available
+    let correct = Math.max(0, Math.floor(Number(data.correct || 0)));
+    let total = Math.max(1, Math.floor(Number(data.total || 1)));
+    const storedQuestions = Array.isArray(examData.questions) ? examData.questions : [];
+    const submittedAnswers = data.answers && typeof data.answers === 'object' ? data.answers : null;
+
+    if (storedQuestions.length > 0) {
+      const keyedCount = storedQuestions.filter((q) => q && (q.correctAnswer || q.correctOption)).length;
+      if (submittedAnswers && keyedCount === storedQuestions.length) {
+        let serverCorrect = 0;
+        storedQuestions.forEach((q, idx) => {
+          const expected = String(q.correctAnswer || q.correctOption || '').trim().toUpperCase().charAt(0);
+          const chosen = String(submittedAnswers[q.id] ?? submittedAnswers[idx] ?? '').trim().toUpperCase().charAt(0);
+          if (expected && chosen && expected === chosen) serverCorrect += 1;
+        });
+        correct = serverCorrect;
+        total = storedQuestions.length;
+      } else {
+        total = Math.min(total, storedQuestions.length);
+        correct = Math.min(correct, total);
+      }
+    } else {
+      const maxQ = Math.max(1, Number(examData.questionCount || total));
+      total = Math.min(total, maxQ);
+      correct = Math.min(correct, total);
+    }
+
     const scorePercent = Math.round((correct / total) * 100);
 
     await ref.update({
@@ -2133,78 +2821,82 @@ exports.startPeerChallengeAttempt = onCall(
     }
 
     const ref = db.collection('exam_challenges').doc(code);
-    const snap = await ref.get();
-    if (!snap.exists) {
-      throw new HttpsError('not-found', `Challenge "${code}" was not found.`);
-    }
-
-    const c = snap.data() || {};
-    const status = String(c.status || 'active').toLowerCase();
-    if (status === 'paused') {
-      throw new HttpsError(
-        'failed-precondition',
-        'This challenge is currently paused by the coordinator.'
-      );
-    }
-    if (status === 'closed') {
-      throw new HttpsError(
-        'failed-precondition',
-        'This challenge has been closed and is no longer accepting attempts.'
-      );
-    }
-
-    const nowMs = Date.now();
-    const fromMs = c.availableFrom?.toMillis ? c.availableFrom.toMillis() : 0;
-    const untilMs = c.availableUntil?.toMillis ? c.availableUntil.toMillis() : 0;
-    if (fromMs > nowMs) {
-      throw new HttpsError(
-        'failed-precondition',
-        `This challenge opens on ${new Date(fromMs).toLocaleString('en-NG')}.`
-      );
-    }
-    if (untilMs > 0 && untilMs < nowMs) {
-      throw new HttpsError('failed-precondition', 'The deadline for this challenge has passed.');
-    }
-
-    const targets = Array.isArray(c.targetUids) ? c.targetUids : [];
-    const allowPublic = c.allowPublicCodeJoin !== false;
-    if (!allowPublic && targets.length > 0 && !targets.includes(uid) && c.creatorUid !== uid) {
-      throw new HttpsError(
-        'permission-denied',
-        'This challenge is invite-only and your account is not on the target student list.'
-      );
-    }
-
-    const rules = normalizeChallengeRules(c.rules);
-    const activeMap = c.activeParticipants && typeof c.activeParticipants === 'object' ? c.activeParticipants : {};
-    const prevPart = activeMap[uid] || {};
-    const entries = c.entries && typeof c.entries === 'object' ? c.entries : {};
-    const hasSubmitted = Boolean(entries[uid]);
-    const prevAttempts = Math.max(Number(prevPart.attemptCount || 0), hasSubmitted ? 1 : 0);
-
-    if (rules.maxAttempts > 0 && prevAttempts >= rules.maxAttempts) {
-      throw new HttpsError(
-        'failed-precondition',
-        `Maximum attempts (${rules.maxAttempts}) already reached for this challenge.`
-      );
-    }
-
     const userSnap = await db.collection('users').doc(uid).get();
     const uData = userSnap.data() || {};
     const name = String(
       uData.fullName || uData.displayName || request.auth.token.name || 'Scholar'
     ).trim();
 
-    await ref.update({
-      [`activeParticipants.${uid}`]: {
-        uid,
-        name,
-        status: 'in_progress',
-        attemptCount: prevAttempts + 1,
-        tabSwitches: 0,
-        startedAt: admin.firestore.FieldValue.serverTimestamp(),
-      },
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    const rules = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        throw new HttpsError('not-found', `Challenge "${code}" was not found.`);
+      }
+
+      const c = snap.data() || {};
+      const status = String(c.status || 'active').toLowerCase();
+      if (status === 'paused') {
+        throw new HttpsError(
+          'failed-precondition',
+          'This challenge is currently paused by the coordinator.'
+        );
+      }
+      if (status === 'closed') {
+        throw new HttpsError(
+          'failed-precondition',
+          'This challenge has been closed and is no longer accepting attempts.'
+        );
+      }
+
+      const nowMs = Date.now();
+      const fromMs = c.availableFrom?.toMillis ? c.availableFrom.toMillis() : 0;
+      const untilMs = c.availableUntil?.toMillis ? c.availableUntil.toMillis() : 0;
+      if (fromMs > nowMs) {
+        throw new HttpsError(
+          'failed-precondition',
+          `This challenge opens on ${new Date(fromMs).toLocaleString('en-NG')}.`
+        );
+      }
+      if (untilMs > 0 && untilMs < nowMs) {
+        throw new HttpsError('failed-precondition', 'The deadline for this challenge has passed.');
+      }
+
+      const targets = Array.isArray(c.targetUids) ? c.targetUids : [];
+      const allowPublic = c.allowPublicCodeJoin !== false;
+      if (!allowPublic && targets.length > 0 && !targets.includes(uid) && c.creatorUid !== uid) {
+        throw new HttpsError(
+          'permission-denied',
+          'This challenge is invite-only and your account is not on the target student list.'
+        );
+      }
+
+      const normalizedRules = normalizeChallengeRules(c.rules);
+      const activeMap = c.activeParticipants && typeof c.activeParticipants === 'object' ? c.activeParticipants : {};
+      const prevPart = activeMap[uid] || {};
+      const entries = c.entries && typeof c.entries === 'object' ? c.entries : {};
+      const hasSubmitted = Boolean(entries[uid]);
+      const prevAttempts = Math.max(Number(prevPart.attemptCount || 0), hasSubmitted ? 1 : 0);
+
+      if (normalizedRules.maxAttempts > 0 && prevAttempts >= normalizedRules.maxAttempts) {
+        throw new HttpsError(
+          'failed-precondition',
+          `Maximum attempts (${normalizedRules.maxAttempts}) already reached for this challenge.`
+        );
+      }
+
+      tx.update(ref, {
+        [`activeParticipants.${uid}`]: {
+          uid,
+          name,
+          status: 'in_progress',
+          attemptCount: prevAttempts + 1,
+          tabSwitches: 0,
+          startedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      return normalizedRules;
     });
 
     return { ok: true, rules };
@@ -2233,16 +2925,70 @@ exports.submitPeerChallengeScore = onCall(
       throw new HttpsError('not-found', 'Challenge code not found.');
     }
 
+    const challengeData = snap.data() || {};
+    const cStatus = String(challengeData.status || 'active').toLowerCase();
+    if (cStatus === 'closed' || cStatus === 'paused') {
+      throw new HttpsError(
+        'failed-precondition',
+        `This challenge is currently ${cStatus} and is not accepting score submissions.`
+      );
+    }
+
+    const GRACE_MS = 5 * 60 * 1000;
+    const untilMs = challengeData.availableUntil?.toMillis ? challengeData.availableUntil.toMillis() : 0;
+    if (untilMs > 0 && Date.now() > untilMs + GRACE_MS) {
+      throw new HttpsError('deadline-exceeded', 'The deadline for this challenge has passed.');
+    }
+
+    const targets = Array.isArray(challengeData.targetUids) ? challengeData.targetUids : [];
+    const allowPublic = challengeData.allowPublicCodeJoin !== false;
+    if (!allowPublic && targets.length > 0 && !targets.includes(uid) && challengeData.creatorUid !== uid) {
+      throw new HttpsError('permission-denied', 'You are not authorized to submit to this invite-only challenge.');
+    }
+
+    const rules = normalizeChallengeRules(challengeData.rules);
+    const existingEntry = challengeData.entries && challengeData.entries[uid];
+    const activePart = challengeData.activeParticipants && challengeData.activeParticipants[uid];
+    if (existingEntry && rules.maxAttempts > 0 && Number(activePart?.attemptCount || 1) >= rules.maxAttempts && activePart?.status === 'submitted') {
+      throw new HttpsError('already-exists', 'Your final attempt for this challenge has already been submitted.');
+    }
+
     const userSnap = await db.collection('users').doc(uid).get();
     const uData = userSnap.data() || {};
     const name = String(
       uData.fullName || uData.displayName || request.auth.token.name || 'Scholar'
     ).trim();
 
-    const correct = Math.max(0, Number(data.correct || 0));
-    const total = Math.max(1, Number(data.total || 1));
+    let correct = Math.max(0, Math.floor(Number(data.correct || 0)));
+    let total = Math.max(1, Math.floor(Number(data.total || 1)));
+    const storedQuestions = Array.isArray(challengeData.questions) ? challengeData.questions : [];
+    const submittedAnswers = data.answers && typeof data.answers === 'object' ? data.answers : null;
+
+    if (storedQuestions.length > 0) {
+      const keyedCount = storedQuestions.filter((q) => q && (q.correctAnswer || q.correctOption)).length;
+      if (submittedAnswers && keyedCount === storedQuestions.length) {
+        let serverCorrect = 0;
+        storedQuestions.forEach((q, idx) => {
+          const expected = String(q.correctAnswer || q.correctOption || '').trim().toUpperCase().charAt(0);
+          const chosen = String(submittedAnswers[q.id] ?? submittedAnswers[idx] ?? '').trim().toUpperCase().charAt(0);
+          if (expected && chosen && expected === chosen) serverCorrect += 1;
+        });
+        correct = serverCorrect;
+        total = storedQuestions.length;
+      } else {
+        total = Math.min(total, storedQuestions.length);
+        correct = Math.min(correct, total);
+      }
+    } else {
+      const maxQ = Math.max(1, Number(challengeData.questionCount || total));
+      total = Math.min(total, maxQ);
+      correct = Math.min(correct, total);
+    }
+
     const scorePercent = Math.round((correct / total) * 100);
     const tabSwitches = Math.max(0, Number(data.tabSwitches || 0));
+
+    const elapsedSeconds = Math.max(0, Number(data.elapsedSeconds || 0));
 
     await ref.update({
       [`entries.${uid}`]: {
@@ -2251,7 +2997,7 @@ exports.submitPeerChallengeScore = onCall(
         score: correct,
         total,
         scorePercent,
-        elapsedSeconds: Math.max(0, Number(data.elapsedSeconds || 0)),
+        elapsedSeconds,
         tabSwitches,
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
       },
@@ -2259,6 +3005,58 @@ exports.submitPeerChallengeScore = onCall(
       [`activeParticipants.${uid}.tabSwitches`]: tabSwitches,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
+
+    // If this Timed CBT Test belongs to a Study Group, automatically post the student's result card!
+    if (challengeData.groupId) {
+      try {
+        const updatedSnap = await ref.get();
+        const allEntries = Object.values((updatedSnap.data() || {}).entries || {});
+        allEntries.sort((a, b) => {
+          const diff = Number(b.scorePercent || 0) - Number(a.scorePercent || 0);
+          if (diff !== 0) return diff;
+          return Number(a.elapsedSeconds || 999999) - Number(b.elapsedSeconds || 999999);
+        });
+        const rank = Math.max(1, allEntries.findIndex((e) => e.uid === uid) + 1);
+        const postingMode = challengeData.resultPostingMode || 'full_public';
+        const showRawScore = postingMode === 'full_public' || rank <= 10;
+
+        const mins = Math.floor(elapsedSeconds / 60);
+        const secs = elapsedSeconds % 60;
+        const timeStr = `${mins}m ${String(secs).padStart(2, '0')}s`;
+
+        await db
+          .collection('communityHubs')
+          .doc(String(challengeData.groupId))
+          .collection('posts')
+          .add({
+            authorId: uid,
+            authorName: name,
+            authorRole: String(uData.role || 'student'),
+            postKind: 'cbt_result',
+            text: showRawScore
+              ? `Completed **${challengeData.title || 'Timed CBT Test'}** — scored **${scorePercent}%** (${correct}/${total}) in ${timeStr} · Currently ranked **#${rank}** of ${allEntries.length}!`
+              : `Completed **${challengeData.title || 'Timed CBT Test'}** in ${timeStr}! Check the Timed CBT Results tab to see the group podium.`,
+            attachment: {
+              challengeCode: code,
+              testTitle: challengeData.title || 'Timed CBT Test',
+              subject: challengeData.subject || 'General',
+              score: showRawScore ? correct : null,
+              total: showRawScore ? total : null,
+              scorePercent: showRawScore ? scorePercent : null,
+              rank: showRawScore ? rank : null,
+              participantsCount: allEntries.length,
+              timeStr,
+              resultPostingMode: postingMode,
+            },
+            likeCount: 0,
+            likedBy: [],
+            commentCount: 0,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+      } catch (e) {
+        console.error('[submitPeerChallengeScore] Non-fatal group post error:', e);
+      }
+    }
 
     return { ok: true, scorePercent };
   }
@@ -2469,71 +3267,58 @@ exports.submitSponsorQuestionPack = onCall(
       );
     }
 
-    const userSnap = await db.collection('users').doc(uid).get();
+    const [userSnap, adminSnap] = await Promise.all([
+      db.collection('users').doc(uid).get(),
+      db.collection('admins').doc(uid).get(),
+    ]);
     const uData = userSnap.data() || {};
-    const role = String(uData.role || '').toLowerCase();
-    const isAdmin = role === 'admin' || role === 'super_admin';
+    const rawRole = String(uData.role || '');
+    const role = rawRole.toLowerCase();
+    const isAdmin =
+      adminSnap.exists ||
+      ['admin', 'super_admin', 'superadmin', 'owner'].includes(role);
     const publishDirect = isAdmin && Boolean(data.publishDirect);
 
     if (publishDirect) {
-      const colRef = db.collection('past_questions').doc(examType).collection(subject);
-      const batch = db.batch();
-
-      for (const st of stimuli) {
-        if (!st || !st.id) continue;
-        const stRef = colRef.doc('stimuli').collection('items').doc(String(st.id));
-        batch.set(
-          stRef,
-          {
-            stimulus_type: String(st.stimulusType || (st.mediaUrl ? 'diagram' : 'passage')),
-            title: String(st.title || 'Reference Exhibit'),
-            instruction: String(st.instruction || ''),
-            content_markdown: String(st.passage || ''),
-            media_url: st.mediaUrl ? String(st.mediaUrl) : null,
-            year,
-            created_at: admin.firestore.FieldValue.serverTimestamp(),
-          },
-          { merge: true }
+      const norm = normalizeAndLinkQuestions(data.questions, {
+        examType,
+        subject,
+        year,
+      });
+      if (!norm.valid) {
+        throw new HttpsError(
+          'invalid-argument',
+          `Validation failed: ${norm.errors.slice(0, 10).join('; ')}`
         );
       }
 
-      questions.forEach((q, idx) => {
-        const qRef = colRef.doc();
-        const rawOrig = Array.isArray(data.questions) ? data.questions[idx] || {} : {};
-        batch.set(qRef, {
-          question_number: q.questionNumber || idx + 1,
-          question_text: q.question,
-          question: q.question,
-          type: q.type === 'theory' ? 'Theory' : 'MCQ',
-          options: q.options,
-          correct_answer: q.correctAnswer,
-          explanation: q.explanation,
-          topic: q.topic,
-          year,
-          instruction: q.instruction || null,
-          passage: q.passage || null,
-          media_url: rawOrig.imageUrl || rawOrig.media_url || null,
-          stimulus_id: rawOrig.stimulusId || rawOrig.stimulus_id || null,
-          group_order: rawOrig.groupOrder || rawOrig.group_order || idx + 1,
-          sub_questions: Array.isArray(rawOrig.subQuestions) ? rawOrig.subQuestions : null,
-          answer_source: 'staged_verified',
-          created_at: admin.firestore.FieldValue.serverTimestamp(),
-        });
+      const mergedStimuli = [...norm.stimuli];
+      for (const st of stimuli) {
+        if (!st || !st.id) continue;
+        if (!mergedStimuli.some((m) => m.id === st.id)) {
+          mergedStimuli.push({
+            id: String(st.id),
+            year,
+            stimulus_type: String(st.stimulusType || (st.mediaUrl ? 'diagram' : 'passage')),
+            title: String(st.title || 'Reference Exhibit'),
+            instruction: String(st.instruction || '') || null,
+            content_markdown: String(st.passage || '') || null,
+            passage: String(st.passage || '') || null,
+            media_url: st.mediaUrl ? String(st.mediaUrl) : null,
+            assigned_questions: [],
+          });
+        }
+      }
+
+      const stats = await commitNormalizedQuestionsToFirestore(db, {
+        examType,
+        subject,
+        questions: norm.questions,
+        stimuli: mergedStimuli,
       });
+      await syncSubjectMetadata(db, examType, subject, { ensureSubjectListed: true });
 
-      // Ensure exam_config lists this subject
-      const cfgRef = db.collection('exam_config').doc(examType);
-      batch.set(
-        cfgRef,
-        {
-          subjects: admin.firestore.FieldValue.arrayUnion(subject),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      await batch.commit();
-      return { ok: true, status: 'published', publishedCount: questions.length };
+      return { ok: true, status: 'published', publishedCount: stats.totalWritten };
     }
 
     const subRef = db.collection('question_submissions').doc();

@@ -20,31 +20,21 @@ const { RtcTokenBuilder, RtcRole } = require('agora-token');
  * }
  */
 exports.generateAgoraToken = functions.https.onCall(async (data, context) => {
-    const { channelName, uid = 0, role = 'publisher', userId } = data;
+    if (!context.auth || !context.auth.uid) {
+        throw new functions.https.HttpsError(
+            'unauthenticated',
+            'Authentication is required to join a mentorship call.'
+        );
+    }
 
-    // Safe logging without circular references
-    console.log('🔍 Request:', {
-        channelName: channelName,
-        channelNameType: typeof channelName,
-        userId: userId,
-        uid: uid,
-        role: role,
-        hasAuthContext: !!context.auth,
-        authUid: context.auth?.uid
-    });
+    const { channelName, uid = 0, role = 'publisher' } = data || {};
+    const userId = context.auth.uid;
 
     // Validation
     if (!channelName || typeof channelName !== 'string') {
         throw new functions.https.HttpsError(
             'invalid-argument',
             'channelName is required and must be a string'
-        );
-    }
-
-    if (!userId) {
-        throw new functions.https.HttpsError(
-            'invalid-argument',
-            'userId is required'
         );
     }
 

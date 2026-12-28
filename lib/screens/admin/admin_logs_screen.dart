@@ -13,6 +13,33 @@ class AdminLogsScreen extends StatefulWidget {
 class _AdminLogsScreenState extends State<AdminLogsScreen> {
   final _searchController = TextEditingController();
   int _logLimit = 100;
+  String _typeFilter = 'all';
+  late Stream<QuerySnapshot> _logsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _logsStream = _buildLogsStream();
+  }
+
+  Stream<QuerySnapshot> _buildLogsStream() {
+    Query query = FirebaseFirestore.instance
+        .collection('user_logs')
+        .orderBy('timestamp', descending: true);
+    if (_typeFilter != 'all') {
+      query = FirebaseFirestore.instance
+          .collection('user_logs')
+          .where('type', isEqualTo: _typeFilter)
+          .orderBy('timestamp', descending: true);
+    }
+    return query.limit(_logLimit).snapshots();
+  }
+
+  void _refreshStream() {
+    setState(() {
+      _logsStream = _buildLogsStream();
+    });
+  }
 
   @override
   void dispose() {
@@ -24,41 +51,71 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('User Activity Logs'),
+        title: const Text('Client Telemetry & Activity Logs'),
+        automaticallyImplyLeading: false,
         actions: [
           IconButton(
+            tooltip: 'Refresh stream',
             icon: const Icon(Icons.refresh),
-            onPressed: () => setState(() {}),
+            onPressed: _refreshStream,
           ),
         ],
       ),
       body: Column(
         children: [
-          // Search Bar
+          // Search & Type Filter Bar
           Padding(
             padding: const EdgeInsets.all(16.0),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Search by Name, Email, or User ID...',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: 'Search by Name, Email, or User ID...',
+                      prefixIcon: const Icon(Icons.search),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              onChanged: (value) => setState(() {}),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 190,
+                  child: DropdownButtonFormField<String>(
+                    value: _typeFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Log Type',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'all', child: Text('All Types')),
+                      DropdownMenuItem(value: 'error', child: Text('Errors Only')),
+                      DropdownMenuItem(value: 'network', child: Text('Network')),
+                      DropdownMenuItem(value: 'performance', child: Text('Performance')),
+                      DropdownMenuItem(value: 'userAction', child: Text('User Actions')),
+                      DropdownMenuItem(value: 'feedback', child: Text('Feedback')),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      _typeFilter = v;
+                      _refreshStream();
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
 
           // List
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('user_logs')
-                  .orderBy('timestamp', descending: true)
-                  .limit(_logLimit)
-                  .snapshots(),
+              stream: _logsStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Center(child: Text('Error: ${snapshot.error}'));
@@ -113,7 +170,10 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 20),
                         child: Center(
                           child: TextButton(
-                            onPressed: () => setState(() => _logLimit += 100),
+                            onPressed: () {
+                              _logLimit += 100;
+                              _refreshStream();
+                            },
                             child: const Text('Load More Logs'),
                           ),
                         ),
@@ -350,7 +410,7 @@ class _ActivityItem extends StatelessWidget {
         break;
       case 'performance':
         icon = Icons.speed;
-        color = Colors.orange;
+        color = Color(0xFF005A9C);
         break;
       case 'network':
         icon = Icons.cloud_off;
@@ -380,17 +440,59 @@ class _ActivityItem extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(message, style: const TextStyle(fontSize: 13)),
-                // Optional: Show details if it's an error
-                if (type == 'error' && log['details'] != null)
+                if (log['details'] != null || log['stackTrace'] != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      log['details'].toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontFamily: 'monospace',
+                    child: InkWell(
+                      onTap: () {
+                        final fullDump = [
+                          if (log['details'] != null) 'Details:\n${log['details']}',
+                          if (log['stackTrace'] != null) '\nStack Trace:\n${log['stackTrace']}',
+                        ].join('\n');
+                        showDialog<void>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text('Log Details (${type.toString().toUpperCase()})'),
+                            content: SizedBox(
+                              width: 620,
+                              child: SingleChildScrollView(
+                                child: SelectableText(
+                                  fullDump,
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            actions: [
+                              TextButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(ClipboardData(text: fullDump));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Log dump copied')),
+                                  );
+                                },
+                                icon: const Icon(Icons.copy, size: 16),
+                                label: const Text('Copy'),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('Close'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      child: Text(
+                        '${log['details'] ?? log['stackTrace']}  [Inspect]',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontFamily: 'monospace',
+                          color: Color(0xFF005A9C),
+                        ),
                       ),
                     ),
                   ),

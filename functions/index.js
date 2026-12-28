@@ -9,6 +9,8 @@ const VOICE_ONLY = process.env.DEPLOY_VOICE_ONLY === '1';
 if (VOICE_ONLY) {
     exports.createVoiceSession = require('./createVoiceSession').createVoiceSession;
     exports.voiceTutorQuery = require('./voiceTutorQuery').voiceTutorQuery;
+    exports.manageVoiceEngineConfig = require('./voiceAdminEngine').manageVoiceEngineConfig;
+    exports.generateTTS = require('./generateTTS').generateTTS;
     exports.examExplainQuestion = require('./generateExamExplainQuestion').examExplainQuestion;
     exports.examExplainLike10 = require('./generateExamExplainLike10').examExplainLike10;
 } else if (EXAM_ONLY) {
@@ -25,6 +27,7 @@ if (VOICE_ONLY) {
     // Export ONLY Smart Learning AI functions for targeted deployment
     exports.generateStudyInsights = require('./generateStudyInsights').generateStudyInsights;
     exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
+exports.adaptStudyGoalOnTaskUpdate = require('./adaptStudyPlan').adaptStudyGoalOnTaskUpdate;
     exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
 } else {
     exports.generateShortlist = require('./generateShortlist').generateShortlist;
@@ -41,11 +44,10 @@ if (VOICE_ONLY) {
     exports.generateResume = require('./generateResume').generateResume;
     exports.calculateAtsScore = require('./calculateAtsScore').calculateAtsScore;
     exports.exportResume = require('./exportResume').exportResume;
-    exports.seedResumePrompts = require('./seedResumePrompts').seedResumePrompts;
+    // Seeders intentionally disabled in production exports (seedResumePrompts, seedResumeProviders, seedCarouselData)
     exports.rewriteResumeText = require('./rewriteResumeText').rewriteResumeText;
     // exports.optimizeExistingResume = require('./optimizeExistingResume').optimizeExistingResume; // Using V2 below
     exports.optimizeResumeOnSubmit = require('./optimizeResumeOnSubmit').optimizeResumeOnSubmit;
-    exports.seedResumeProviders = require('./seedResumeProviders').seedResumeProviders;
     exports.resumeChat = require('./resumeChat').resumeChat;
 
     // Resume Auditor V2
@@ -61,19 +63,29 @@ if (VOICE_ONLY) {
     exports.optimizeExistingResume = require('./resumeOptimizer').optimizeExistingResume;
 
     // Credit Management
-    exports.redeemSponsorCode = require('./credits/redemption').redeemSponsorCode;
-    exports.verifyPaystackPayment = require('./credits/payment').verifyPaystackPayment;
+    const creditsPayment = require('./credits/payment');
+    const subscriptionLifecycle = require('./credits/subscriptionLifecycle');
+    const creditsRedemption = require('./credits/redemption');
+    exports.redeemSponsorCode = creditsRedemption.redeemSponsorCode;
+    exports.validateCheckoutPromoCode = creditsRedemption.validateCheckoutPromoCode;
+    exports.initializePaystackCheckout = creditsPayment.initializePaystackCheckout;
+    exports.verifyPaystackPayment = creditsPayment.verifyPaystackPayment;
+    exports.paystackWebhook = creditsPayment.paystackWebhook;
+    exports.grantAdminSubscription = subscriptionLifecycle.grantAdminSubscription;
+    exports.getEffectiveSubscriptionStatus = subscriptionLifecycle.getEffectiveSubscriptionStatus;
+    exports.reconcileExpiredSubscriptions = subscriptionLifecycle.reconcileExpiredSubscriptions;
+    exports.adjustUserWalletAdmin = subscriptionLifecycle.adjustUserWalletAdmin;
 
-    // Carousel seeder
-    exports.seedCarouselData = require('./seed_data').seedCarouselData;
     // AI Tutor functions
     exports.generateTutorResponse = require('./generateTutorResponse').generateTutorResponse;
     exports.processImageForOCR = require('./processImageForOCR').processImageForOCR;
-    exports.processAudioForSTT = require('./processAudioForSTT').processAudioForSTT;
     exports.processDocumentForStudy = require('./processDocumentForStudy').processDocumentForStudy;
     exports.processTextForStudy = require('./processTextForStudy').processTextForStudy;
     exports.generateTTS = require('./generateTTS').generateTTS;
     exports.createVoiceSession = require('./createVoiceSession').createVoiceSession;
+    exports.voiceTutorQuery = require('./voiceTutorQuery').voiceTutorQuery;
+    exports.manageVoiceEngineConfig = require('./voiceAdminEngine').manageVoiceEngineConfig;
+    exports.manageAiPlatformConfig = require('./aiAdminControlEngine').manageAiPlatformConfig;
     exports.translateText = require('./translateText').translateText;
     // Note Summary (comprehensive, different from exam prep)
     exports.summarizeNote = require('./summarizeNote').summarizeNote;
@@ -113,6 +125,7 @@ exports.examEvaluate = require('./examAIHelpers').examEvaluate;
 
 // Ensure these are exported for Admin features, regardless of EXAM_ONLY flag
 exports.ingestExamPdf = require('./ingestExamPdf').ingestExamPdf;
+exports.manageExamBankAdmin = require('./ingestExamPdf').manageExamBankAdmin;
 exports.fetchExamQuestions = require('./fetchExamQuestions').fetchExamQuestions;
 exports.getAvailableYears = require('./getAvailableYears').getAvailableYears;
 exports.syncQuestionVector = require('./syncQuestionVectors').syncQuestionVector;
@@ -122,8 +135,8 @@ exports.detectQuestionTopic = require('./detectQuestionTopic').detectQuestionTop
 
 // Smart Learning AI functions
 exports.generateStudyInsights = require('./generateStudyInsights').generateStudyInsights;
-exports.seedSmartLearningPrompts = require('./seedSmartLearningPrompts').seedSmartLearningPrompts;
 exports.adaptStudyPlan = require('./adaptStudyPlan').adaptStudyPlan;
+exports.adaptStudyGoalOnTaskUpdate = require('./adaptStudyPlan').adaptStudyGoalOnTaskUpdate;
 exports.generateTaskRecommendation = require('./generateTaskRecommendation').generateTaskRecommendation;
 exports.updateAccountabilityOnTaskChange = require('./updateAccountability').updateAccountabilityOnTaskChange;
 
@@ -156,8 +169,6 @@ exports.verifyVectorBackfill = require('./verifyVectorBackfill').verifyVectorBac
 // Theory Evaluation
 exports.evaluateTheoryExam = require('./evaluateTheoryExam').evaluateTheoryExam;
 exports.evaluateTheoryExamHttp = require('./evaluateTheoryExam').evaluateTheoryExamHttp;
-exports.seedAppPrompts = require('./seedAppPrompts').seedAppPrompts;
-exports.seedCareerPromptsHttp = require('./seed_career_ai_prompts').seedCareerPromptsHttp;
 
 // ==================== SMART LEARNING NOTIFICATIONS ====================
 // Scheduled notifications for study reminders, daily digest, and exam countdown
@@ -198,6 +209,10 @@ exports.resetManagedChildPassword = parentPortal.resetManagedChildPassword;
 exports.createFamilyInviteCode = parentPortal.createFamilyInviteCode;
 exports.redeemFamilyInviteCode = parentPortal.redeemFamilyInviteCode;
 exports.transferFamilyCredits = parentPortal.transferFamilyCredits;
+exports.updateChildGuardrails = parentPortal.updateChildGuardrails;
+exports.updateManagedChildProfile = parentPortal.updateManagedChildProfile;
+exports.assignParentStudyGoal = parentPortal.assignParentStudyGoal;
+exports.getParentChildActivitySummary = parentPortal.getParentChildActivitySummary;
 
 // ==================== SCHOOL / INSTITUTION PORTAL ====================
 const institutionPortal = require('./institutionPortal');
@@ -207,12 +222,24 @@ exports.enrollInstitutionStudents = institutionPortal.enrollInstitutionStudents;
 exports.joinInstitutionByCode = institutionPortal.joinInstitutionByCode;
 exports.assignInstitutionTask = institutionPortal.assignInstitutionTask;
 exports.transferInstitutionCredits = institutionPortal.transferInstitutionCredits;
+exports.inviteInstitutionStaff = institutionPortal.inviteInstitutionStaff;
+exports.manageInstitutionMember = institutionPortal.manageInstitutionMember;
+exports.resetInstitutionStudentPassword = institutionPortal.resetInstitutionStudentPassword;
+exports.getInstitutionCohortSummary = institutionPortal.getInstitutionCohortSummary;
+
+// ==================== SPONSOR IMPACT PORTAL ====================
+const sponsorPortal = require('./sponsorPortal');
+exports.getSponsorImpactDashboard = sponsorPortal.getSponsorImpactDashboard;
+exports.broadcastSponsorMessage = sponsorPortal.broadcastSponsorMessage;
+exports.getSponsorBeneficiaryWeaknesses = sponsorPortal.getSponsorBeneficiaryWeaknesses;
+exports.createSponsorCohortCode = sponsorPortal.createSponsorCohortCode;
 
 // ==================== HOLISTIC POWER-UPS ====================
 const powerUps = require('./powerUps');
 exports.runMockInterviewTurn = powerUps.runMockInterviewTurn;
 exports.generateParentWeeklyDigest = powerUps.generateParentWeeklyDigest;
 exports.sendScheduledWeeklyParentDigest = powerUps.sendScheduledWeeklyParentDigest;
+exports.generateStudentProgressReport = powerUps.generateStudentProgressReport;
 
 // ==================== SYLLABUS & CURRICULUM AI TUTOR ====================
 const syllabusTutor = require('./syllabusTutor');
@@ -220,6 +247,8 @@ exports.parseSchemeOfWork = syllabusTutor.parseSchemeOfWork;
 exports.assignCurriculumToStudents = syllabusTutor.assignCurriculumToStudents;
 exports.syllabusTopicTutor = syllabusTutor.syllabusTopicTutor;
 exports.generateTopicMasteryQuiz = syllabusTutor.generateTopicMasteryQuiz;
+exports.syncTemplateEditsToStudents = syllabusTutor.syncTemplateEditsToStudents;
+exports.diagnoseWeaknessTopic = syllabusTutor.diagnoseWeaknessTopic;
 
 // ==================== GUIDED TUTOR SESSIONS & PROGRESS COACH ====================
 const tutorSessionEngine = require('./tutorSessionEngine');
@@ -250,6 +279,44 @@ exports.generateCareerDossierV2 = careerAdvisorEngine.generateCareerDossierV2;
 exports.chatCareerCoachV2 = careerAdvisorEngine.chatCareerCoachV2;
 exports.createCareerShareSnapshot = careerAdvisorEngine.createCareerShareSnapshot;
 exports.getSharedCareerReport = careerAdvisorEngine.getSharedCareerReport;
+
+// ==================== STUDY GROUPS & COMMUNITY ENGINE ====================
+const studyGroupsEngine = require('./studyGroupsEngine');
+exports.createStudyGroup = studyGroupsEngine.createStudyGroup;
+exports.joinStudyGroupByCode = studyGroupsEngine.joinStudyGroupByCode;
+exports.manageStudyGroup = studyGroupsEngine.manageStudyGroup;
+exports.verifyGroupDoubtWithAI = studyGroupsEngine.verifyGroupDoubtWithAI;
+exports.getStudyGroupInvitePreview = studyGroupsEngine.getStudyGroupInvitePreview;
+
+// ==================== RESUME STUDIO V2 & OPPORTUNITY POSITIONING ENGINE ====================
+const resumeStudioV2 = require('./resumeStudioV2');
+exports.extractJobPostingFromUrl = resumeStudioV2.extractJobPostingFromUrl;
+exports.tailorResumeForOpening = resumeStudioV2.tailorResumeForOpening;
+exports.parseAndOptimizeUploadedResume = resumeStudioV2.parseAndOptimizeUploadedResume;
+exports.generateCandidatePositioningKit = resumeStudioV2.generateCandidatePositioningKit;
+exports.chatResumeCoachV2 = resumeStudioV2.chatResumeCoachV2;
+exports.generateAiResumeFromScratch = resumeStudioV2.generateAiResumeFromScratch;
+exports.finetuneEntireResumeDraft = resumeStudioV2.finetuneEntireResumeDraft;
+
+// ==================== USER ACCOUNT MANAGEMENT (NDPR) ====================
+const userAccountManagement = require('./userAccountManagement');
+exports.deleteOwnAccount = userAccountManagement.deleteOwnAccount;
+
+// ==================== UNIFIED AUDITED ADMIN OPERATIONS ====================
+const adminManagement = require('./adminManagement');
+exports.manageAdminOperations = adminManagement.manageAdminOperations;
+
+// ==================== COMPLIANT EXAM ACQUISITION & STAGING STUDIO ====================
+const harvestExamSource = require('./harvestExamSource');
+exports.harvestExamSource = harvestExamSource.harvestExamSource;
+
+// ==================== GAMIFIED LEARNING ENGINE (PHASE 2 & 3) ====================
+const gamificationEngine = require('./gamificationEngine');
+exports.generateGamifiedActivity = gamificationEngine.generateGamifiedActivity;
+exports.evaluateGamifiedResponse = gamificationEngine.evaluateGamifiedResponse;
+exports.getWeeklyLeagueBoard = gamificationEngine.getWeeklyLeagueBoard;
+exports.getSchoolHonorRoll = gamificationEngine.getSchoolHonorRoll;
+
 
 
 

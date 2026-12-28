@@ -1,23 +1,108 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:just_audio/just_audio.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import '../../models/syllabus/syllabus.dart';
 import '../../models/syllabus/syllabus_module.dart';
 import '../../models/syllabus/syllabus_topic.dart';
+import '../../routes/app_routes.dart';
 import '../../services/syllabus_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_text_styles.dart';
 import '../../widgets/math_markdown_body.dart';
+import '../../widgets/tutoring/exam_questions_popup.dart';
+import '../../widgets/tutoring/inline_mastery_check_card.dart';
+import '../../widgets/tutoring/tutor_inline_diagram_card.dart';
+import '../../widgets/tutoring/tutor_message_action_bar.dart';
+import '../../widgets/tutoring/tutor_response_parser.dart';
 import 'flashcards_review_screen.dart';
 
 class _TutorMessage {
+  final String id;
   final String sender; // 'user' | 'assistant'
   final String content;
+  final Map<String, dynamic>? masteryCheck;
+  final List<Map<String, dynamic>> suggestedVisuals;
+  final List<Map<String, dynamic>> generatedVisuals;
+  final Map<String, dynamic>? visualPlacement;
+  final String? voiceUrl;
 
-  const _TutorMessage({required this.sender, required this.content});
+  const _TutorMessage({
+    required this.id,
+    required this.sender,
+    required this.content,
+    this.masteryCheck,
+    this.suggestedVisuals = const [],
+    this.generatedVisuals = const [],
+    this.visualPlacement,
+    this.voiceUrl,
+  });
+
+  _TutorMessage copyWith({
+    List<Map<String, dynamic>>? generatedVisuals,
+    String? voiceUrl,
+  }) {
+    return _TutorMessage(
+      id: id,
+      sender: sender,
+      content: content,
+      masteryCheck: masteryCheck,
+      suggestedVisuals: suggestedVisuals,
+      generatedVisuals: generatedVisuals ?? this.generatedVisuals,
+      visualPlacement: visualPlacement,
+      voiceUrl: voiceUrl ?? this.voiceUrl,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'sender': sender,
+      'content': content,
+      if (masteryCheck != null) 'masteryCheck': masteryCheck,
+      if (suggestedVisuals.isNotEmpty) 'suggestedVisuals': suggestedVisuals,
+      if (generatedVisuals.isNotEmpty) 'generatedVisuals': generatedVisuals,
+      if (visualPlacement != null) 'visualPlacement': visualPlacement,
+      if (voiceUrl != null && voiceUrl!.isNotEmpty) 'voiceUrl': voiceUrl,
+    };
+  }
+
+  factory _TutorMessage.fromMap(Map<String, dynamic> m, int fallbackIndex) {
+    final visuals = TutorResponseParser.extractSuggestedVisuals(m);
+    final rawGen = m['generatedVisuals'];
+    final genList = rawGen is List
+        ? rawGen
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+
+    return _TutorMessage(
+      id: (m['id'] ?? 'm_$fallbackIndex').toString(),
+      sender: m['sender']?.toString() == 'user' ? 'user' : 'assistant',
+      content: (m['content'] ?? '').toString(),
+      masteryCheck: m['masteryCheck'] is Map
+          ? Map<String, dynamic>.from(m['masteryCheck'] as Map)
+          : null,
+      suggestedVisuals: visuals,
+      generatedVisuals: genList,
+      visualPlacement: m['visualPlacement'] is Map
+          ? Map<String, dynamic>.from(m['visualPlacement'] as Map)
+          : null,
+      voiceUrl: m['voiceUrl']?.toString(),
+    );
+  }
 }
 
-/// Distraction-free native mobile Syllabus Lesson Canvas powered by `syllabusTopicTutor` & `generateTopicMasteryQuiz`.
-/// Persists cross-device lesson threads in `users/{uid}/syllabuses/{syllabusId}/topic_chats/{topicId}`,
-/// surfaces contextual Next-Step coaching, and auto-saves flashcards on quiz completion.
+/// Distraction-free native mobile Syllabus Lesson Canvas powered by
+/// `syllabusTopicTutor`, `generateTutorVisualIllustration`, and
+/// `generateTopicMasteryQuiz`. Supports step-by-step objective progression,
+/// interleaved textbook diagrams with pinch-zoom, inline Check Your
+/// Understanding MCQs, Listen (TTS), Exam Questions popup, and PDF export.
 class SyllabusTopicTutorScreen extends StatefulWidget {
   final Syllabus syllabus;
   final SyllabusModule module;
@@ -33,13 +118,16 @@ class SyllabusTopicTutorScreen extends StatefulWidget {
   });
 
   @override
-  State<SyllabusTopicTutorScreen> createState() => _SyllabusTopicTutorScreenState();
+  State<SyllabusTopicTutorScreen> createState() =>
+      _SyllabusTopicTutorScreenState();
 }
 
 class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
   final SyllabusService _service = SyllabusService();
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  StreamSubscription<PlayerState>? _playerSub;
 
   late Syllabus _syllabus;
   late SyllabusModule _module;
@@ -49,15 +137,29 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
   String _language = 'en';
   bool _loadingHistory = true;
   bool _busy = false;
+  bool _exportingPdf = false;
   bool _showObjectives = false;
+  int _activeStepIndex = 0;
 
-  static const List<Map<String, String>> _languages = [
-    {'code': 'en', 'label': 'English'},
-    {'code': 'yo', 'label': 'Yoruba'},
-    {'code': 'ig', 'label': 'Igbo'},
-    {'code': 'ha', 'label': 'Hausa'},
-    {'code': 'pidgin', 'label': 'Pidgin'},
-  ];
+  // Diagram state & quota
+  bool _includeDiagrams = true;
+  int _diagramCreditCost = 3;
+  bool _isProUnlimited = false;
+  int _proDailyLimit = 8;
+  int _proUsedToday = 0;
+  int _spendableCredits = 0;
+  int _autoPaidVisualCount = 0;
+  bool _quotaExceededHit = false;
+  final Set<String> _generatingVisualKeys = {};
+  final Set<String> _autoExpandedVisualKeys = {};
+  final Map<String, String> _visualErrors = {};
+
+  // TTS state
+  String? _speakingMessageId;
+  String? _loadingAudioMessageId;
+
+  String get _topicSessionId =>
+      'syl_${_syllabus.id}_${_topic.id}'.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
 
   @override
   void initState() {
@@ -65,14 +167,36 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
     _syllabus = widget.syllabus;
     _module = widget.module;
     _topic = widget.topic;
+    _playerSub = _audioPlayer.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed && mounted) {
+        setState(() => _speakingMessageId = null);
+      }
+    });
+    _loadVisualPricing();
     _loadPersistedTopicChat(runInitialAction: true);
   }
 
   @override
   void dispose() {
+    _playerSub?.cancel();
+    _audioPlayer.dispose();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadVisualPricing() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final pricing = await _service.fetchVisualPricingAndUsage(uid);
+    if (!mounted) return;
+    setState(() {
+      _diagramCreditCost = (pricing['creditCost'] as num?)?.toInt() ?? 3;
+      _isProUnlimited = pricing['isUnlimited'] == true;
+      _proDailyLimit = (pricing['proDailyLimit'] as num?)?.toInt() ?? 8;
+      _proUsedToday = (pricing['usedToday'] as num?)?.toInt() ?? 0;
+      _spendableCredits = (pricing['spendableCredits'] as num?)?.toInt() ?? 0;
+    });
   }
 
   Future<void> _loadPersistedTopicChat({bool runInitialAction = false}) async {
@@ -80,18 +204,19 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
     setState(() {
       _loadingHistory = true;
       _messages.clear();
+      _activeStepIndex = 0;
     });
 
     if (uid != null) {
-      final saved = await _service.fetchTopicChatHistory(
+      final saved = await _service.fetchRichTopicChatHistory(
         userId: uid,
         syllabusId: _syllabus.id,
         topicId: _topic.id,
       );
       if (mounted && saved.isNotEmpty) {
-        _messages.addAll(
-          saved.map((m) => _TutorMessage(sender: m['sender']!, content: m['content']!)),
-        );
+        for (var i = 0; i < saved.length; i++) {
+          _messages.add(_TutorMessage.fromMap(saved[i], i));
+        }
       }
     }
 
@@ -104,9 +229,20 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
       } else if (widget.initialAction == 'prerequisite_rescue') {
         _runAction('prerequisite_rescue');
       } else if (widget.initialAction == 'teach' && _messages.isEmpty) {
-        _runAction('teach');
+        _runAction(_topic.objectives.length > 1 ? 'teach_step' : 'teach', stepIndex: 0);
       }
     }
+  }
+
+  Future<void> _persistChatHistory() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    await _service.saveRichTopicChatHistory(
+      userId: uid,
+      syllabusId: _syllabus.id,
+      topicId: _topic.id,
+      messages: _messages.map((m) => m.toMap()).toList(),
+    );
   }
 
   void _scrollToBottom() {
@@ -128,7 +264,9 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
         flat.add((mod: m, top: t));
       }
     }
-    final idx = flat.indexWhere((e) => e.mod.id == _module.id && e.top.id == _topic.id);
+    final idx = flat.indexWhere(
+      (e) => e.mod.id == _module.id && e.top.id == _topic.id,
+    );
     if (idx >= 0 && idx + 1 < flat.length) return flat[idx + 1];
     return null;
   }
@@ -136,14 +274,19 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
   Future<void> _switchTopic(SyllabusModule mod, SyllabusTopic top) async {
     if (_syllabus.strictSequential && top.isLocked) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pass the current topic checkpoint to unlock this topic.')),
+        const SnackBar(
+          content: Text('Pass the current topic checkpoint to unlock this topic.'),
+        ),
       );
       return;
     }
+    await _audioPlayer.stop();
     setState(() {
       _module = mod;
       _topic = top;
       _showObjectives = false;
+      _speakingMessageId = null;
+      _loadingAudioMessageId = null;
     });
     await _loadPersistedTopicChat();
   }
@@ -152,10 +295,15 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final accent = isDark ? AppColors.accentBlue : AppColors.primaryBlue;
+        final teal =
+            isDark ? AppColors.highlightTealDark : AppColors.highlightTeal;
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.65,
@@ -164,7 +312,7 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
             return Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(18, 4, 12, 8),
                   child: Row(
                     children: [
                       Expanded(
@@ -173,11 +321,11 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                           children: [
                             Text(
                               '${_syllabus.subject} Roadmap',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              style: AppTextStyles.heading2(ctx),
                             ),
                             Text(
                               '${_syllabus.masteredTopics}/${_syllabus.totalTopics} topics mastered (${_syllabus.progressPercentage}%)',
-                              style: const TextStyle(fontSize: 12, color: Colors.grey),
+                              style: AppTextStyles.caption(ctx),
                             ),
                           ],
                         ),
@@ -200,18 +348,19 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Text(
                             mod.title,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.grey,
+                            style: AppTextStyles.caption(ctx).copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
                         for (final top in mod.topics)
                           ListTile(
                             dense: true,
-                            selected: mod.id == _module.id && top.id == _topic.id,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            selected:
+                                mod.id == _module.id && top.id == _topic.id,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                             leading: Icon(
                               top.isMastered
                                   ? Icons.check_circle_rounded
@@ -222,27 +371,30 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                                           : Icons.play_circle_outline,
                               size: 20,
                               color: top.isMastered
-                                  ? const Color(0xFF059669)
+                                  ? teal
                                   : top.needsRevision
-                                      ? Colors.amber.shade700
-                                      : const Color(0xFF0A66C2),
+                                      ? AppColors.warningYellow
+                                      : accent,
                             ),
                             title: Text(
                               top.title,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                             trailing: top.mockScore != null
                                 ? Text(
                                     '${top.mockScore}%',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
+                                    style: AppTextStyles.monoMetric(
+                                      ctx,
+                                      fontSize: 12.5,
                                     ),
                                   )
                                 : top.weekNumber != null
                                     ? Text(
                                         'Wk ${top.weekNumber}',
-                                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                        style: AppTextStyles.caption(ctx),
                                       )
                                     : null,
                             onTap: () {
@@ -266,33 +418,56 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
     String action, {
     String? userMessage,
     List<String>? missedConcepts,
+    int? stepIndex,
   }) async {
     if (_busy) return;
     final trimmed = (userMessage ?? '').trim();
     if (action == 'reply' && trimmed.isEmpty) return;
 
-    final bubbleText = action == 'teach'
-        ? 'Teach me "${_topic.title}" step-by-step.'
-        : action == 'prerequisite_rescue'
-            ? 'Refresh the prerequisite basics I need before "${_topic.title}".'
-            : action == 'remediate'
-                ? 'Walk me through a quick remedial lesson on what I missed in "${_topic.title}".'
-                : trimmed;
+    final effectiveStep = stepIndex ?? _activeStepIndex;
+    final stepTitle = (_topic.objectives.isNotEmpty &&
+            effectiveStep >= 0 &&
+            effectiveStep < _topic.objectives.length)
+        ? _topic.objectives[effectiveStep]
+        : null;
+
+    final bubbleText = action == 'teach_step' && stepTitle != null
+        ? 'Teach Step ${effectiveStep + 1}: $stepTitle'
+        : action == 'teach'
+            ? 'Teach me "${_topic.title}" step-by-step.'
+            : action == 'prerequisite_rescue'
+                ? 'Refresh the prerequisite basics I need before "${_topic.title}".'
+                : action == 'remediate'
+                    ? 'Walk me through a quick remedial lesson on what I missed in "${_topic.title}".'
+                    : trimmed;
 
     final historyPayload = _messages
-        .take(8)
+        .skip(_messages.length > 8 ? _messages.length - 8 : 0)
         .map((m) => {'sender': m.sender, 'content': m.content})
         .toList();
 
     setState(() {
       _busy = true;
-      _messages.add(_TutorMessage(sender: 'user', content: bubbleText));
+      if (stepIndex != null) _activeStepIndex = stepIndex;
+      _messages.add(
+        _TutorMessage(
+          id: 'u_${DateTime.now().millisecondsSinceEpoch}',
+          sender: 'user',
+          content: bubbleText,
+        ),
+      );
       if (action == 'reply') _inputCtrl.clear();
     });
     _scrollToBottom();
 
     try {
-      final reply = await _service.callSyllabusTopicTutor(
+      final learningSteps = _topic.objectives
+          .asMap()
+          .entries
+          .map((e) => {'index': e.key, 'title': e.value})
+          .toList();
+
+      final data = await _service.callSyllabusTopicTutorFull(
         subject: _syllabus.subject,
         examType: _syllabus.term ?? _syllabus.examType,
         level: _syllabus.level,
@@ -304,37 +479,317 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
         history: historyPayload,
         userMessage: trimmed.isNotEmpty ? trimmed : null,
         missedConcepts: missedConcepts,
+        diagramMode: _includeDiagrams ? 'auto_inline' : 'text_only',
+        learningSteps: learningSteps,
+        activeStepIndex: action == 'teach_step' ? effectiveStep : null,
+        focusedSubtopic: stepTitle,
       );
+
+      final reply = (data['reply'] ?? '').toString().trim();
+      final visuals = TutorResponseParser.extractSuggestedVisuals(data);
+      final masteryCheck = data['masteryCheck'] is Map
+          ? Map<String, dynamic>.from(data['masteryCheck'] as Map)
+          : null;
+      final visualPlacement = data['visualPlacement'] is Map
+          ? Map<String, dynamic>.from(data['visualPlacement'] as Map)
+          : null;
+
       if (!mounted) return;
       setState(() {
-        _messages.add(_TutorMessage(
-          sender: 'assistant',
-          content: reply.isNotEmpty
-              ? reply
-              : 'I could not generate an explanation right now. Please try again.',
-        ));
+        _messages.add(
+          _TutorMessage(
+            id: 'a_${DateTime.now().millisecondsSinceEpoch}',
+            sender: 'assistant',
+            content: reply.isNotEmpty
+                ? reply
+                : 'I could not generate an explanation right now. Please try again.',
+            masteryCheck: masteryCheck,
+            suggestedVisuals: visuals,
+            visualPlacement: visualPlacement,
+          ),
+        );
       });
       _scrollToBottom();
-
-      // Persist cross-device in Firestore (`topic_chats`)
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null) {
-        await _service.saveTopicChatHistory(
-          userId: uid,
-          syllabusId: _syllabus.id,
-          topicId: _topic.id,
-          messages: _messages
-              .map((m) => {'sender': m.sender, 'content': m.content})
-              .toList(),
-        );
-      }
+      await _persistChatHistory();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Tutor error: $e'), backgroundColor: Colors.red.shade700),
+        SnackBar(
+          content: Text(TutorResponseParser.cleanErrorMessage('$e')),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _requestDiagram(
+    int msgIndex,
+    Map<String, dynamic> visual, {
+    bool silentAuto = false,
+  }) async {
+    if (msgIndex < 0 || msgIndex >= _messages.length) return;
+    final msg = _messages[msgIndex];
+    final conceptKey =
+        (visual['conceptKey'] ?? visual['title'] ?? 'diagram').toString();
+    final genKey = '${msg.id}:$conceptKey';
+    if (_generatingVisualKeys.contains(genKey)) return;
+
+    final title = (visual['title'] ?? 'Textbook Diagram').toString();
+    setState(() {
+      _generatingVisualKeys.add(genKey);
+      _visualErrors.remove(genKey);
+    });
+
+    try {
+      final res = await _service.generateTutorVisualIllustration(
+        source: 'syllabus',
+        sessionId: _topicSessionId,
+        messageId: msg.id,
+        conceptKey: conceptKey,
+        title: title,
+        prompt: (visual['prompt'] ?? title).toString(),
+        subject: _syllabus.subject,
+        level: _syllabus.level,
+      );
+
+      final imageUrl = (res['imageUrl'] ?? res['image_url'] ?? '').toString();
+      if (imageUrl.isNotEmpty && mounted) {
+        final updatedGen = List<Map<String, dynamic>>.from(msg.generatedVisuals)
+          ..removeWhere((g) => g['conceptKey'] == conceptKey)
+          ..add({
+            'conceptKey': conceptKey,
+            'title': (res['title'] ?? title).toString(),
+            'imageUrl': imageUrl,
+            'fromCache': res['fromCache'] == true,
+          });
+        setState(() {
+          _messages[msgIndex] = msg.copyWith(generatedVisuals: updatedGen);
+          if (res['fromCache'] != true) {
+            if (_isProUnlimited) {
+              _proUsedToday += 1;
+            } else {
+              final charged =
+                  (res['creditsCharged'] as num?)?.toInt() ?? _diagramCreditCost;
+              _spendableCredits = (_spendableCredits - charged).clamp(0, 999999);
+            }
+          }
+        });
+        await _persistChatHistory();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final raw = e.toString();
+      final isQuota = raw.toUpperCase().contains('QUOTA_EXCEEDED');
+      final clean = TutorResponseParser.cleanErrorMessage(raw);
+      setState(() {
+        _visualErrors[genKey] = clean;
+        if (isQuota) _quotaExceededHit = true;
+      });
+      if (!silentAuto) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(clean),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _generatingVisualKeys.remove(genKey));
+    }
+  }
+
+  Future<void> _toggleSpeakMessage(int msgIndex) async {
+    if (msgIndex < 0 || msgIndex >= _messages.length) return;
+    final msg = _messages[msgIndex];
+    if (_speakingMessageId == msg.id) {
+      await _audioPlayer.stop();
+      if (mounted) setState(() => _speakingMessageId = null);
+      return;
+    }
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    await _audioPlayer.stop();
+    setState(() {
+      _speakingMessageId = null;
+      _loadingAudioMessageId = msg.id;
+    });
+
+    try {
+      var url = msg.voiceUrl ?? '';
+      if (url.isEmpty) {
+        url = await _service.generateTutorTtsUrl(
+          uid: uid,
+          sessionId: _topicSessionId,
+          text: msg.content,
+          language: _language,
+        );
+        if (mounted) {
+          setState(() {
+            _messages[msgIndex] = msg.copyWith(voiceUrl: url);
+          });
+        }
+      }
+      await _audioPlayer.setUrl(url);
+      if (!mounted) return;
+      setState(() {
+        _loadingAudioMessageId = null;
+        _speakingMessageId = msg.id;
+      });
+      await _audioPlayer.play();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadingAudioMessageId = null;
+          _speakingMessageId = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(TutorResponseParser.cleanErrorMessage('$e'))),
+        );
+      }
+    }
+  }
+
+  void _openExamQuestions(String msgId, String content) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ExamQuestionsPopup(
+        sessionId: _topicSessionId,
+        messageId: msgId,
+        subject: _syllabus.subject,
+        topic: _topic.title,
+        level: _syllabus.level,
+        conceptTitle: _topic.title,
+        responseExcerpt: content,
+        language: _language,
+        onRemediateGaps: (missed) {
+          final tags = missed
+              .map((e) => (e['conceptTag'] ?? e['question'] ?? '').toString())
+              .where((e) => e.isNotEmpty)
+              .toList();
+          _runAction('remediate', missedConcepts: tags);
+        },
+      ),
+    );
+  }
+
+  Future<void> _exportTopicPdf() async {
+    if (_exportingPdf || _messages.isEmpty) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final doc = pw.Document();
+      final widgets = <pw.Widget>[
+        pw.Text(
+          _topic.title,
+          style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          '${_syllabus.subject} • ${_syllabus.level} • ${_module.title}',
+          style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey700),
+        ),
+        if (_topic.objectives.isNotEmpty) ...[
+          pw.SizedBox(height: 10),
+          pw.Text(
+            'Learning Objectives',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+          for (final obj in _topic.objectives)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 2),
+              child: pw.Text('• $obj', style: const pw.TextStyle(fontSize: 10)),
+            ),
+        ],
+        pw.Divider(height: 18),
+      ];
+
+      for (final msg in _messages) {
+        widgets.add(
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 8),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  msg.sender == 'user' ? 'Student' : 'Akeko AI Tutor',
+                  style: pw.TextStyle(
+                    fontSize: 10,
+                    fontWeight: pw.FontWeight.bold,
+                    color: msg.sender == 'user'
+                        ? PdfColors.blue800
+                        : PdfColors.teal800,
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  msg.content.replaceAll(RegExp(r'[#*`_]'), ''),
+                  style: const pw.TextStyle(fontSize: 10.5, lineSpacing: 2.5),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        for (final gen in msg.generatedVisuals) {
+          final url = (gen['imageUrl'] ?? '').toString();
+          if (url.isEmpty) continue;
+          try {
+            final resp = await http
+                .get(Uri.parse(url))
+                .timeout(const Duration(seconds: 15));
+            if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+              final img = pw.MemoryImage(resp.bodyBytes);
+              widgets.add(
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 8),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'Diagram: ${gen['title'] ?? 'Illustration'}',
+                        style: pw.TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                      pw.SizedBox(height: 4),
+                      pw.Center(
+                        child: pw.Image(img, height: 200, fit: pw.BoxFit.contain),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          } catch (_) {}
+        }
+      }
+
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(28),
+          build: (_) => widgets,
+        ),
+      );
+      await Printing.layoutPdf(
+        name: '${_topic.title.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}_lesson.pdf',
+        onLayout: (_) async => doc.save(),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('PDF export failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
     }
   }
 
@@ -381,13 +836,62 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
     );
   }
 
+  Future<void> _pickLanguage() async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Tutor Language', style: AppTextStyles.heading2(ctx)),
+              ),
+            ),
+            ...kTutorLanguages.map((lang) => ListTile(
+                  title: Text(lang.label),
+                  trailing: lang.code == _language
+                      ? Icon(
+                          Icons.check_circle_rounded,
+                          color: Theme.of(ctx).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(ctx, lang.code),
+                )),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && chosen != _language) {
+      setState(() => _language = chosen);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.accentBlue : AppColors.primaryBlue;
+    final teal = isDark ? AppColors.highlightTealDark : AppColors.highlightTeal;
+    final cardBg = isDark ? AppColors.darkCardBg : Colors.white;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.borderLight;
+    final langOpt = tutorLanguageByCode(_language);
     final nextMeta = _nextTopicInSequence;
+    final proRemaining =
+        (_proDailyLimit - _proUsedToday).clamp(0, _proDailyLimit);
+    final hasNextStep = _topic.objectives.length > 1 &&
+        _activeStepIndex + 1 < _topic.objectives.length;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
+      backgroundColor:
+          isDark ? AppColors.darkGradientTop : AppColors.lightCanvas,
       appBar: AppBar(
         elevation: 0,
         title: Column(
@@ -395,12 +899,15 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
           children: [
             Text(
               _topic.title,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              style: AppTextStyles.body(context).copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
             Text(
               '${_syllabus.subject} · ${_syllabus.progressPercentage}% mastered',
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
+              style: AppTextStyles.caption(context).copyWith(fontSize: 12),
               overflow: TextOverflow.ellipsis,
             ),
           ],
@@ -412,70 +919,175 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
             onPressed: _openRoadmapSheet,
           ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.translate_rounded),
-            tooltip: 'Tutor Language',
-            initialValue: _language,
-            onSelected: (val) => setState(() => _language = val),
-            itemBuilder: (_) => _languages
-                .map((l) => PopupMenuItem(value: l['code'], child: Text(l['label']!)))
-                .toList(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.style_outlined),
-            tooltip: 'Flashcards',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const FlashcardsReviewScreen()),
-              );
+            tooltip: 'Lesson options',
+            onSelected: (val) {
+              switch (val) {
+                case 'language':
+                  _pickLanguage();
+                  break;
+                case 'flashcards':
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const FlashcardsReviewScreen(),
+                    ),
+                  );
+                  break;
+                case 'pdf':
+                  _exportTopicPdf();
+                  break;
+              }
             },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'language',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.translate_rounded, size: 19),
+                  title: Text('Language (${langOpt.label})'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'flashcards',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.style_outlined, size: 19),
+                  title: Text('Flashcard Vault'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'pdf',
+                enabled: !_exportingPdf && _messages.isNotEmpty,
+                child: const ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.picture_as_pdf_outlined, size: 19),
+                  title: Text('Export Lesson PDF'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
       body: Column(
         children: [
-          // Slim collapsible Objectives bar (collapsed by default!)
+          // Diagram Toggle Strip
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            decoration: BoxDecoration(
+              color: cardBg,
+              border: Border(bottom: BorderSide(color: borderColor)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_mosaic_outlined, size: 16, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _isProUnlimited
+                        ? 'Diagrams · Pro ($proRemaining/$_proDailyLimit free today)'
+                        : 'Diagrams · $_diagramCreditCost AI Credits / new',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Switch.adaptive(
+                  value: _includeDiagrams,
+                  onChanged: (v) {
+                    setState(() => _includeDiagrams = v);
+                    if (uid != null) {
+                      _service.saveDiagramModePreference(
+                        uid,
+                        v ? 'auto_expand' : 'off',
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // Step-by-Step Objective Stepper + Collapsible Objectives
           if (_topic.objectives.isNotEmpty)
             Container(
-              color: isDark ? const Color(0xFF151C2C) : Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: cardBg,
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkWell(
-                    onTap: () => setState(() => _showObjectives = !_showObjectives),
+                    onTap: () =>
+                        setState(() => _showObjectives = !_showObjectives),
                     child: Row(
                       children: [
-                        Text(
-                          '${_module.title}${_topic.weekNumber != null ? ' · Week ${_topic.weekNumber}' : ''}',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                        Expanded(
+                          child: Text(
+                            '${_module.title}${_topic.weekNumber != null ? ' · Week ${_topic.weekNumber}' : ''}',
+                            style: AppTextStyles.caption(context),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        const Spacer(),
                         Text(
                           'Objectives (${_topic.objectives.length})',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0A66C2),
+                          style: AppTextStyles.caption(context).copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: accent,
                           ),
                         ),
                         Icon(
-                          _showObjectives ? Icons.expand_less : Icons.expand_more,
+                          _showObjectives
+                              ? Icons.expand_less
+                              : Icons.expand_more,
                           size: 16,
-                          color: const Color(0xFF0A66C2),
+                          color: accent,
                         ),
                       ],
                     ),
                   ),
+                  if (_topic.objectives.length > 1) ...[
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: List.generate(_topic.objectives.length, (i) {
+                          final active = i == _activeStepIndex;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('Step ${i + 1}'),
+                              selected: active,
+                              onSelected: _busy
+                                  ? null
+                                  : (_) => _runAction(
+                                        'teach_step',
+                                        stepIndex: i,
+                                      ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  ],
                   if (_showObjectives)
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: _topic.objectives
-                            .map((o) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 3),
-                                  child: Text('• $o', style: const TextStyle(fontSize: 12)),
+                            .asMap()
+                            .entries
+                            .map((e) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    '${e.key + 1}. ${e.value}',
+                                    style: AppTextStyles.caption(context),
+                                  ),
                                 ))
                             .toList(),
                       ),
@@ -483,9 +1095,9 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                 ],
               ),
             ),
-          const Divider(height: 1),
+          Divider(height: 1, color: borderColor),
 
-          // Distraction-Free Lesson Stream
+          // Lesson Stream
           Expanded(
             child: _loadingHistory
                 ? const Center(child: CircularProgressIndicator())
@@ -499,36 +1111,52 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                               Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0A66C2).withAlpha(25),
+                                  color: accent.withValues(alpha: 0.12),
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.school_rounded,
                                   size: 36,
-                                  color: Color(0xFF0A66C2),
+                                  color: accent,
                                 ),
                               ),
                               const SizedBox(height: 12),
                               Text(
                                 _topic.title,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                                style: AppTextStyles.heading2(context),
                               ),
                               const SizedBox(height: 6),
-                              const Text(
-                                'Get a clear step-by-step explanation with worked examples, then prove mastery with a quick 5-question quiz.',
+                              Text(
+                                'Get a clear step-by-step explanation with diagrams and worked examples, then prove mastery with a quick 5-question quiz.',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                                style: AppTextStyles.caption(context),
                               ),
                               const SizedBox(height: 18),
-                              ElevatedButton.icon(
-                                onPressed: _busy ? null : () => _runAction('teach'),
+                              FilledButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _runAction(
+                                          _topic.objectives.length > 1
+                                              ? 'teach_step'
+                                              : 'teach',
+                                          stepIndex: 0,
+                                        ),
                                 icon: const Icon(Icons.menu_book_rounded, size: 18),
-                                label: const Text('Start Guided Lesson'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF0A66C2),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                                label: Text(
+                                  _topic.objectives.length > 1
+                                      ? 'Start Step 1 of ${_topic.objectives.length}'
+                                      : 'Start Guided Lesson',
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: accent,
+                                  foregroundColor: isDark
+                                      ? AppColors.darkAccentOnFill
+                                      : Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                    vertical: 12,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 10),
@@ -537,7 +1165,9 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                                 alignment: WrapAlignment.center,
                                 children: [
                                   TextButton(
-                                    onPressed: _busy ? null : () => _runAction('prerequisite_rescue'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _runAction('prerequisite_rescue'),
                                     child: const Text('Refresh basics first'),
                                   ),
                                   TextButton(
@@ -556,19 +1186,22 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                         itemCount: _messages.length + (_busy ? 1 : 0),
                         itemBuilder: (_, idx) {
                           if (idx == _messages.length) {
-                            return const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 10),
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Row(
                                 children: [
                                   SizedBox(
                                     width: 16,
                                     height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: accent,
+                                    ),
                                   ),
-                                  SizedBox(width: 10),
+                                  const SizedBox(width: 10),
                                   Text(
                                     'Akeko Tutor is writing your explanation...',
-                                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                                    style: AppTextStyles.caption(context),
                                   ),
                                 ],
                               ),
@@ -577,107 +1210,343 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
 
                           final msg = _messages[idx];
                           final isUser = msg.sender == 'user';
-                          return Align(
-                            alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              padding: const EdgeInsets.all(12),
-                              constraints: BoxConstraints(
-                                maxWidth: MediaQuery.of(context).size.width * 0.88,
+                          final isLatest = idx == _messages.length - 1;
+
+                          if (isUser) {
+                            return Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      MediaQuery.of(context).size.width * 0.84,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Text(
+                                  msg.content,
+                                  style: AppTextStyles.body(context).copyWith(
+                                    fontSize: 14.5,
+                                    color: isDark
+                                        ? AppColors.darkAccentOnFill
+                                        : Colors.white,
+                                  ),
+                                ),
                               ),
-                              decoration: BoxDecoration(
-                                color: isUser
-                                    ? const Color(0xFF0A66C2)
-                                    : (isDark ? const Color(0xFF1E293B) : Colors.white),
-                                borderRadius: BorderRadius.circular(14),
-                                border: isUser
-                                    ? null
-                                    : Border.all(
-                                        color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                            );
+                          }
+
+                          // Visual widgets for this syllabus message
+                          final visualWidgets =
+                              msg.suggestedVisuals.asMap().entries.map((entry) {
+                            final vIdx = entry.key;
+                            final vis = entry.value;
+                            final cKey = (vis['conceptKey'] ??
+                                    vis['title'] ??
+                                    'diagram_$vIdx')
+                                .toString();
+                            final genKey = '${msg.id}:$cKey';
+                            final isGen =
+                                _generatingVisualKeys.contains(genKey);
+                            final errText = _visualErrors[genKey];
+                            final saved = msg.generatedVisuals.cast<Map<String, dynamic>?>().firstWhere(
+                                  (g) => g?['conceptKey'] == cKey,
+                                  orElse: () => null,
+                                );
+                            final title = (saved?['title'] ??
+                                    vis['title'] ??
+                                    'Textbook Diagram')
+                                .toString();
+                            final fromCache = saved?['fromCache'] == true ||
+                                vis['cached'] == true;
+                            final cost =
+                                (vis['creditCost'] as num?)?.toInt() ??
+                                    _diagramCreditCost;
+
+                            final canAffordAuto = fromCache ||
+                                _isProUnlimited ||
+                                (_spendableCredits >= cost &&
+                                    _autoPaidVisualCount < 8);
+
+                            if (saved == null &&
+                                _includeDiagrams &&
+                                !_quotaExceededHit &&
+                                !isGen &&
+                                errText == null &&
+                                canAffordAuto &&
+                                !_autoExpandedVisualKeys.contains(genKey) &&
+                                isLatest) {
+                              _autoExpandedVisualKeys.add(genKey);
+                              if (!fromCache && !_isProUnlimited) {
+                                _autoPaidVisualCount += 1;
+                              }
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) {
+                                  _requestDiagram(idx, vis, silentAuto: true);
+                                }
+                              });
+                            }
+
+                            return TutorInlineDiagramCard(
+                              title: title,
+                              imageUrl: saved?['imageUrl']?.toString(),
+                              isFromCache: fromCache,
+                              isLoading: isGen,
+                              errorMessage: errText,
+                              creditCost: cost,
+                              isProUnlimited: _isProUnlimited,
+                              proDailyLimit: _proDailyLimit,
+                              proUsedToday: _proUsedToday,
+                              onGenerateOrRetry: () => _requestDiagram(idx, vis),
+                              onUpgradeOrTopUp: () => Navigator.pushNamed(
+                                context,
+                                AppRoutes.aiCreditPurchase,
+                              ),
+                            );
+                          }).toList();
+
+                          final parsed = TutorResponseParser.segmentStudyResponse(
+                            msg.content,
+                          );
+                          final afterBlockIndex = msg.visualPlacement != null
+                              ? (msg.visualPlacement!['afterBlockIndex'] as num?)
+                                  ?.toInt()
+                              : null;
+                          final split = visualWidgets.isNotEmpty
+                              ? TutorResponseParser.splitAtVisualAnchor(
+                                  parsed.mainBody,
+                                  afterBlockIndex: afterBlockIndex,
+                                )
+                              : TutorMarkdownSplit(
+                                  beforeVisuals: parsed.mainBody,
+                                  afterVisuals: '',
+                                );
+
+                          return Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (split.beforeVisuals.isNotEmpty)
+                                  MathMarkdownBody(data: split.beforeVisuals),
+                                ...visualWidgets,
+                                if (split.afterVisuals.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  MathMarkdownBody(data: split.afterVisuals),
+                                ],
+                                if (parsed.examTraps != null)
+                                  Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(top: 10),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(
+                                        alpha: isDark ? 0.14 : 0.08,
                                       ),
-                              ),
-                              child: isUser
-                                  ? Text(
-                                      msg.content,
-                                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                                    )
-                                  : Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: accent.withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        MathMarkdownBody(data: msg.content),
-                                        const Divider(height: 16),
-                                        InkWell(
-                                          onTap: _busy
-                                              ? null
-                                              : () => _runAction('prerequisite_rescue'),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.help_outline_rounded,
-                                                size: 14,
-                                                color: Colors.amber.shade700,
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              Icons.warning_amber_rounded,
+                                              size: 15,
+                                              color: accent,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              'COMMON EXAM TRAPS',
+                                              style: AppTextStyles.caption(context)
+                                                  .copyWith(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: accent,
                                               ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Confused? Refresh basics',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Colors.amber.shade800,
-                                                ),
-                                              ),
-                                            ],
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        MathMarkdownBody(data: parsed.examTraps!),
+                                      ],
+                                    ),
+                                  ),
+                                if (parsed.closingNote != null)
+                                  Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(top: 10),
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: teal.withValues(
+                                        alpha: isDark ? 0.14 : 0.08,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: teal.withValues(alpha: 0.32),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(
+                                          Icons.tips_and_updates_outlined,
+                                          size: 16,
+                                          color: teal,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: MathMarkdownBody(
+                                            data: parsed.closingNote!,
                                           ),
                                         ),
                                       ],
                                     ),
+                                  ),
+                                if (msg.masteryCheck != null)
+                                  InlineMasteryCheckCard(
+                                    masteryCheck: msg.masteryCheck!,
+                                    onAnswered: (isCorrect, conceptTag) {
+                                      if (uid != null) {
+                                        _service.recordInlineMasteryCheckResult(
+                                          userId: uid,
+                                          subject: _syllabus.subject,
+                                          topic: _topic.title,
+                                          conceptTag: conceptTag,
+                                          isCorrect: isCorrect,
+                                        );
+                                      }
+                                    },
+                                    onClarify: (prompt) =>
+                                        _runAction('reply', userMessage: prompt),
+                                  ),
+                                TutorMessageActionBar(
+                                  isSpeaking: _speakingMessageId == msg.id,
+                                  isLoadingAudio:
+                                      _loadingAudioMessageId == msg.id,
+                                  busy: _busy,
+                                  onToggleListen: () =>
+                                      _toggleSpeakMessage(idx),
+                                  onSimplerAnalogy: () => _runAction(
+                                    'reply',
+                                    userMessage:
+                                        'Can you explain this using a relatable everyday real-life analogy?',
+                                  ),
+                                  onMoreExamples: () => _runAction(
+                                    'reply',
+                                    userMessage:
+                                        'Please give me 2 more worked step-by-step examples on this concept.',
+                                  ),
+                                  onExamQuestions: () =>
+                                      _openExamQuestions(msg.id, msg.content),
+                                  nextActionLabel: isLatest && hasNextStep
+                                      ? 'Continue to Step ${_activeStepIndex + 2}/${_topic.objectives.length}'
+                                      : null,
+                                  onNextAction: isLatest && hasNextStep
+                                      ? () => _runAction(
+                                            'teach_step',
+                                            stepIndex: _activeStepIndex + 1,
+                                          )
+                                      : null,
+                                ),
+                                const SizedBox(height: 8),
+                                InkWell(
+                                  onTap: _busy
+                                      ? null
+                                      : () => _runAction('prerequisite_rescue'),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.help_outline_rounded,
+                                        size: 14,
+                                        color: accent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Confused? Refresh prerequisite basics',
+                                        style: AppTextStyles.caption(context)
+                                            .copyWith(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: accent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           );
                         },
                       ),
           ),
 
-          // Contextual Single Next-Step Coaching Strip
+          // Contextual Next-Step Coaching Strip
           if (_messages.isNotEmpty)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: isDark ? const Color(0xFF1A2438) : const Color(0xFFF1F5F9),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkElevatedBg : AppColors.lightSurfaceAlt,
+                border: Border(top: BorderSide(color: borderColor)),
+              ),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       _topic.isMastered
                           ? 'Topic Mastered ✓'
-                          : 'Ready to check your understanding?',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _topic.isMastered ? const Color(0xFF059669) : Colors.grey.shade700,
+                          : 'Ready to check your mastery?',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: _topic.isMastered ? teal : null,
                       ),
                     ),
                   ),
                   if (_topic.isMastered && nextMeta != null)
-                    ElevatedButton(
-                      onPressed: () => _switchTopic(nextMeta.mod, nextMeta.top),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
+                    FilledButton(
+                      onPressed: () =>
+                          _switchTopic(nextMeta.mod, nextMeta.top),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: teal,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
                       ),
                       child: const Text('Next Topic →'),
                     )
                   else
-                    ElevatedButton.icon(
+                    FilledButton.icon(
                       onPressed: _openMasteryQuiz,
                       icon: const Icon(Icons.verified_rounded, size: 15),
                       label: const Text('Take 5-Q Quiz'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: teal,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
                       ),
                     ),
                 ],
@@ -690,10 +1559,8 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF151C2C) : Colors.white,
-                border: Border(
-                  top: BorderSide(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
-                ),
+                color: cardBg,
+                border: Border(top: BorderSide(color: borderColor)),
               ),
               child: Row(
                 children: [
@@ -701,12 +1568,18 @@ class _SyllabusTopicTutorScreenState extends State<SyllabusTopicTutorScreen> {
                     child: TextField(
                       controller: _inputCtrl,
                       textInputAction: TextInputAction.send,
-                      onSubmitted: (val) => _runAction('reply', userMessage: val),
+                      onSubmitted: (val) =>
+                          _runAction('reply', userMessage: val),
                       decoration: InputDecoration(
                         hintText: 'Ask a follow-up or answer check-in...',
                         isDense: true,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                   ),
@@ -882,7 +1755,7 @@ class _MasteryQuizSheetState extends State<_MasteryQuizSheet> {
                       ),
                       Text(
                         'Pass mark: $_passMark%${_realCount > 0 ? ' · $_realCount verified past questions' : ''}',
-                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
                       ),
                     ],
                   ),
@@ -915,10 +1788,10 @@ class _MasteryQuizSheetState extends State<_MasteryQuizSheet> {
                               decoration: BoxDecoration(
                                 color: _passed
                                     ? const Color(0xFF059669).withAlpha(24)
-                                    : Colors.amber.withAlpha(32),
+                                    : Color(0xFF005A9C).withAlpha(32),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: _passed ? const Color(0xFF059669) : Colors.amber.shade700,
+                                  color: _passed ? const Color(0xFF059669) : Color(0xFF005A9C),
                                 ),
                               ),
                               child: Column(
@@ -1042,12 +1915,12 @@ class _MasteryQuizSheetState extends State<_MasteryQuizSheet> {
             children: [
               Text(
                 'Question ${idx + 1}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
               ),
               Text(
                 q['examBadge']?.toString() ?? 'Practice',
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: FontWeight.bold,
                   color: q['source'] == 'past_question'
                       ? const Color(0xFF059669)

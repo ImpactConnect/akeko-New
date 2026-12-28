@@ -15,8 +15,25 @@ class AdminAssignMentorSheet extends StatefulWidget {
 class _AdminAssignMentorSheetState extends State<AdminAssignMentorSheet> {
   final CommunityService _communityService = CommunityService();
   final TextEditingController _searchController = TextEditingController();
+  late final Stream<QuerySnapshot> _mentorsStream;
   String _query = '';
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _mentorsStream = FirebaseFirestore.instance
+        .collection('users')
+        .where('role', whereIn: ['mentor', 'tutor'])
+        .limit(100)
+        .snapshots();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _assignMentor(String userId, String userName) async {
     setState(() => _isLoading = true);
@@ -76,15 +93,16 @@ class _AdminAssignMentorSheetState extends State<AdminAssignMentorSheet> {
           const SizedBox(height: 16),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('users')
-                  .where(
-                    'role',
-                    whereIn: ['mentor', 'tutor'],
-                  ) // optimized query
-                  .limit(20)
-                  .snapshots(),
+              stream: _mentorsStream,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Failed to load mentors: ${snapshot.error}',
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  );
+                }
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }

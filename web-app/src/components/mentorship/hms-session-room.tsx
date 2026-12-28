@@ -133,10 +133,10 @@ export function HmsSessionRoom({
   const hasRemoteScreen = peers.some((p) => (p.auxiliaryTracks?.length || 0) > 0);
 
   return (
-    <div className="rounded-3xl border border-brand/30 bg-card p-6 shadow-xl space-y-5">
+    <div className="rounded-xl border border-brand/30 bg-card p-6 shadow-xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
             <ShieldCheck className="h-3.5 w-3.5" /> 100ms WebRTC · Server-Signed Token
           </span>
           <h2 className="mt-2 font-heading text-lg font-extrabold">{sessionGoal}</h2>
@@ -153,7 +153,7 @@ export function HmsSessionRoom({
       </div>
 
       {error && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+        <div className="rounded-xl border border-brand/30 bg-brand-light px-4 py-3 text-xs text-brand">
           {error}
         </div>
       )}
@@ -172,7 +172,7 @@ export function HmsSessionRoom({
             type="button"
             disabled={joining}
             onClick={handleJoin}
-            className="ai-gradient-bg inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-bold text-white shadow-md disabled:opacity-50"
+            className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-bold text-white shadow-md disabled:opacity-50"
           >
             {joining ? <Loader2 className="h-4 w-4 animate-spin" /> : <PhoneCall className="h-4 w-4" />}
             {joining ? "Connecting to 100ms..." : "Join Audio & Screen-Share Room"}
@@ -204,7 +204,7 @@ export function HmsSessionRoom({
                   <p className="truncate text-sm font-bold">
                     {peer.name} {peer.isLocal ? "(You)" : ""}
                   </p>
-                  <p className="text-[11px] text-muted-foreground capitalize">
+                  <p className="text-xs text-muted-foreground capitalize">
                     {peer.roleName || "speaker"}
                   </p>
                 </div>

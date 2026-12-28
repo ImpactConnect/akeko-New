@@ -281,7 +281,7 @@ class _CompleteRegistrationDialogState extends State<CompleteRegistrationDialog>
           await fn.call({'code': code});
         } else {
           final fn = FirebaseFunctions.instance.httpsCallable('joinInstitutionByCode');
-          await fn.call({'joinCode': code});
+          await fn.call({'code': code});
         }
       }
 
@@ -437,7 +437,7 @@ class _CompleteRegistrationDialogState extends State<CompleteRegistrationDialog>
                     children: _subjectOptions.map((subj) {
                       final picked = _selectedSubjects.contains(subj);
                       return FilterChip(
-                        label: Text(subj, style: const TextStyle(fontSize: 11)),
+                        label: Text(subj, style: const TextStyle(fontSize: 12)),
                         selected: picked,
                         onSelected: (sel) {
                           setState(() {

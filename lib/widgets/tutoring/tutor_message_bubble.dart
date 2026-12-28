@@ -106,7 +106,7 @@ class TutorMessageBubble extends StatelessWidget {
                         child: Text(
                           'Explain Like I\'m 10',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: colorScheme.primary,
                           ),

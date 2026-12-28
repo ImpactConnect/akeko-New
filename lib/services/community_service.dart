@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../models/community_hub_model.dart';
 import '../models/hub_resource_model.dart'; // [NEW]
 import '../models/hub_event_model.dart';
@@ -13,31 +14,68 @@ class CommunityService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseStorage _storage = FirebaseStorage.instance;
 
-  /// Fetch hubs from Firestore. Seeds if empty.
+  /// Fetch public hubs + user's own joined private hubs safely under hardened rules.
   Future<List<CommunityHub>> getHubs() async {
     try {
-      debugPrint('👉 getHubs() started');
-      
       final currentUser = FirebaseAuth.instance.currentUser;
-      debugPrint('👉 Current Auth State: ${currentUser != null ? "LOGGED IN (${currentUser.uid})" : "NOT LOGGED IN"}');
-      
-      debugPrint('👉 Querying /communityHubs...');
-      final snapshot = await _firestore.collection('communityHubs').get();
-      debugPrint('👉 Query successful. Found ${snapshot.docs.length} hubs.');
+      final publicSnap = await _firestore
+          .collection('communityHubs')
+          .where('isPrivate', isEqualTo: false)
+          .get();
 
-      if (snapshot.docs.isEmpty) {
-        return [];
+      final Map<String, CommunityHub> merged = {};
+      for (final doc in publicSnap.docs) {
+        merged[doc.id] = CommunityHub.fromFirestore(doc);
       }
 
-      return snapshot.docs.map((doc) {
-        return CommunityHub.fromFirestore(doc);
-      }).toList();
+      if (currentUser != null) {
+        try {
+          final joinedSnap = await _firestore
+              .collection('users')
+              .doc(currentUser.uid)
+              .collection('joinedHubs')
+              .get();
+          for (final jDoc in joinedSnap.docs) {
+            if (merged.containsKey(jDoc.id)) continue;
+            final hubSnap = await _firestore
+                .collection('communityHubs')
+                .doc(jDoc.id)
+                .get();
+            if (hubSnap.exists) {
+              merged[hubSnap.id] = CommunityHub.fromFirestore(hubSnap);
+            }
+          }
+        } catch (e) {
+          debugPrint('[CommunityService] Joined private hubs lookup warning: $e');
+        }
+      }
+
+      return merged.values.toList();
     } catch (e, stackTrace) {
-      debugPrint('❌ FAILED TO FETCH HUBS: $e');
+      debugPrint('[CommunityService] Failed to fetch hubs: $e');
       debugPrint('StackTrace: $stackTrace');
-      debugPrint('User ID: ${FirebaseAuth.instance.currentUser?.uid}');
       return [];
     }
+  }
+
+  /// Join a Study Group via Group Invite Code or Sponsor Code (`joinStudyGroupByCode`)
+  Future<Map<String, dynamic>> joinStudyGroupByCode(String code) async {
+    final fn = FirebaseFunctions.instance.httpsCallable('joinStudyGroupByCode');
+    final res = await fn.call({'code': code.trim().toUpperCase()});
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  /// Fact-check a Study Group Doubt Q&A post with AI Tutor (`verifyGroupDoubtWithAI`)
+  Future<Map<String, dynamic>> verifyGroupDoubtWithAI({
+    required String hubId,
+    required String postId,
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable(
+      'verifyGroupDoubtWithAI',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+    );
+    final res = await fn.call({'hubId': hubId, 'postId': postId});
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
   }
 
   /// Join a hub

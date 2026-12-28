@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../shared/admin_components.dart';
+import '../shared/admin_theme.dart';
 
-/// Executive KPI Overview tab for Akeko+ Super-Admin Panel.
-/// Displays live breakdowns across Roles, Student Education Tracks,
-/// Registration v2 Completeness, Institutions, and Parent-Child Links.
+/// Executive KPI Overview powered by Firestore server-side `.count()`
+/// aggregations (eliminating unbounded full-collection scans on page open).
 class AdminOverviewView extends StatefulWidget {
-  final ValueChanged<int>? onNavigateTab;
+  final ValueChanged<AdminSection>? onNavigateSection;
 
-  const AdminOverviewView({super.key, this.onNavigateTab});
+  const AdminOverviewView({super.key, this.onNavigateSection});
 
   @override
   State<AdminOverviewView> createState() => _AdminOverviewViewState();
@@ -17,25 +18,32 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
   final _db = FirebaseFirestore.instance;
   bool _loading = true;
   String? _error;
+  DateTime? _lastSyncedAt;
 
+  // User & Persona Counts
   int _totalUsers = 0;
-  final Map<String, int> _roleCounts = {};
-  final Map<String, int> _educationCounts = {
-    'Secondary': 0,
-    'Undergraduate': 0,
-    'Graduate': 0,
-    'Unset / Legacy': 0,
-  };
-  int _studentsCompleteV2 = 0;
-  int _studentsIncomplete = 0;
+  int _studentsCount = 0;
+  int _parentsCount = 0;
+  int _mentorsCount = 0;
+  int _sponsorsCount = 0;
+  int _teachersCount = 0;
+  int _instAdminsCount = 0;
+  int _adminsCount = 0;
 
+  // Ecosystem Counts
   int _totalInstitutions = 0;
-  int _pilotInstitutions = 0;
   int _verifiedInstitutions = 0;
-  int _totalSeatCapacity = 0;
-
   int _activeParentLinks = 0;
-  int _managedChildLinks = 0;
+  int _activeSubscriptions = 0;
+  int _activeOpportunities = 0;
+  int _studyGroupsCount = 0;
+
+  // Action Queues ("Needs Attention")
+  int _pendingMentors = 0;
+  int _pendingSubmissions = 0;
+  int _openReports = 0;
+  int _recentErrors = 0;
+  int _feedbackCount = 0;
 
   @override
   void initState() {
@@ -43,49 +51,13 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     _loadMetrics();
   }
 
-  String _normalizeLevel(String? raw) {
-    final v = (raw ?? '').toLowerCase();
-    if (v.isEmpty) return 'Unset / Legacy';
-    if (v.contains('second') || v.contains('high') || v.contains('ss') || v.contains('jss')) {
-      return 'Secondary';
+  Future<int> _safeCount(Query<Map<String, dynamic>> query) async {
+    try {
+      final snap = await query.count().get();
+      return snap.count ?? 0;
+    } catch (_) {
+      return 0;
     }
-    if (v.contains('grad') && !v.contains('undergrad')) {
-      return 'Graduate';
-    }
-    if (v.contains('undergrad') || v.contains('terti') || v.contains('univ') || v.contains('poly')) {
-      return 'Undergraduate';
-    }
-    return 'Unset / Legacy';
-  }
-
-  bool _isStudentProfileComplete(Map<String, dynamic> d) {
-    final ed = (d['educationLevel'] ?? '').toString().trim();
-    final country = (d['country'] ?? '').toString().trim();
-    final state = (d['state'] ?? '').toString().trim();
-    final city = (d['city'] ?? '').toString().trim();
-    if (ed.isEmpty || country.isEmpty || state.isEmpty || city.isEmpty) {
-      return false;
-    }
-    final norm = _normalizeLevel(ed);
-    if (norm == 'Secondary') {
-      final cls = (d['currentClass'] ?? '').toString().trim();
-      final subs = (d['currentSubjects'] as List?) ?? [];
-      return cls.isNotEmpty && subs.isNotEmpty;
-    }
-    if (norm == 'Undergraduate') {
-      final inst = (d['institution'] ?? '').toString().trim();
-      final disc = (d['discipline'] ?? d['course'] ?? '').toString().trim();
-      final lvl = (d['currentLevel'] ?? '').toString().trim();
-      final courses = (d['currentCourses'] as List?) ?? [];
-      return inst.isNotEmpty && disc.isNotEmpty && lvl.isNotEmpty && courses.isNotEmpty;
-    }
-    if (norm == 'Graduate') {
-      final disc = (d['discipline'] ?? d['course'] ?? '').toString().trim();
-      final goal = (d['primaryGoal'] ?? '').toString().trim();
-      final skills = (d['skills'] as List?) ?? [];
-      return disc.isNotEmpty && goal.isNotEmpty && skills.isNotEmpty;
-    }
-    return false;
   }
 
   Future<void> _loadMetrics() async {
@@ -95,405 +67,458 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     });
 
     try {
-      final results = await Future.wait([
-        _db.collection('users').get(),
-        _db.collection('institutions').get(),
-        _db.collection('parent_child_links').get(),
+      final counts = await Future.wait<int>([
+        _safeCount(_db.collection('users')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'student')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'parent')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'mentor')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'sponsor')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'teacher')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'institution_admin')),
+        _safeCount(_db.collection('users').where('role', isEqualTo: 'admin')),
+        _safeCount(_db.collection('institutions')),
+        _safeCount(_db.collection('institutions').where('verificationStatus', isEqualTo: 'verified')),
+        _safeCount(_db.collection('parent_child_links').where('status', isEqualTo: 'active')),
+        _safeCount(_db.collection('subscriptions').where('status', isEqualTo: 'active')),
+        _safeCount(_db.collection('opportunities').where('status', isEqualTo: 'active')),
+        _safeCount(_db.collection('communityHubs')),
+        _safeCount(_db.collection('mentor_applications').where('status', isEqualTo: 'pending')),
+        _safeCount(_db.collection('question_submissions').where('status', isEqualTo: 'pending')),
+        _safeCount(_db.collection('moderation_reports').where('status', isEqualTo: 'pending')),
+        _safeCount(_db.collection('user_logs').where('type', isEqualTo: 'error')),
+        _safeCount(_db.collection('feedback')),
       ]);
-
-      final usersSnap = results[0];
-      final instSnap = results[1];
-      final linksSnap = results[2];
-
-      final roleCounts = <String, int>{};
-      final edCounts = <String, int>{
-        'Secondary': 0,
-        'Undergraduate': 0,
-        'Graduate': 0,
-        'Unset / Legacy': 0,
-      };
-      int completeV2 = 0;
-      int incomplete = 0;
-
-      for (final doc in usersSnap.docs) {
-        final d = doc.data();
-        final role = (d['role'] ?? 'student').toString().toLowerCase();
-        roleCounts[role] = (roleCounts[role] ?? 0) + 1;
-
-        if (role == 'student') {
-          final norm = _normalizeLevel(d['educationLevel']?.toString());
-          edCounts[norm] = (edCounts[norm] ?? 0) + 1;
-          if (_isStudentProfileComplete(d)) {
-            completeV2++;
-          } else {
-            incomplete++;
-          }
-        }
-      }
-
-      int pilotInst = 0;
-      int verifiedInst = 0;
-      int totalSeats = 0;
-      for (final doc in instSnap.docs) {
-        final d = doc.data();
-        if (d['verificationStatus'] == 'verified') {
-          verifiedInst++;
-        } else {
-          pilotInst++;
-        }
-        totalSeats += (d['seatLimit'] is num) ? (d['seatLimit'] as num).toInt() : 25;
-      }
-
-      int activeLinks = 0;
-      int managedLinks = 0;
-      for (final doc in linksSnap.docs) {
-        final d = doc.data();
-        if (d['status'] == 'active') {
-          activeLinks++;
-          if (d['linkType'] == 'managed') managedLinks++;
-        }
-      }
 
       if (!mounted) return;
       setState(() {
-        _totalUsers = usersSnap.size;
-        _roleCounts
-          ..clear()
-          ..addAll(roleCounts);
-        _educationCounts
-          ..clear()
-          ..addAll(edCounts);
-        _studentsCompleteV2 = completeV2;
-        _studentsIncomplete = incomplete;
-        _totalInstitutions = instSnap.size;
-        _pilotInstitutions = pilotInst;
-        _verifiedInstitutions = verifiedInst;
-        _totalSeatCapacity = totalSeats;
-        _activeParentLinks = activeLinks;
-        _managedChildLinks = managedLinks;
+        _totalUsers = counts[0];
+        _studentsCount = counts[1];
+        _parentsCount = counts[2];
+        _mentorsCount = counts[3];
+        _sponsorsCount = counts[4];
+        _teachersCount = counts[5];
+        _instAdminsCount = counts[6];
+        _adminsCount = counts[7];
+        _totalInstitutions = counts[8];
+        _verifiedInstitutions = counts[9];
+        _activeParentLinks = counts[10];
+        _activeSubscriptions = counts[11];
+        _activeOpportunities = counts[12];
+        _studyGroupsCount = counts[13];
+        _pendingMentors = counts[14];
+        _pendingSubmissions = counts[15];
+        _openReports = counts[16];
+        _recentErrors = counts[17];
+        _feedbackCount = counts[18];
+        _lastSyncedAt = DateTime.now();
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load metrics: $e';
+        _error = 'Failed to load executive metrics: $e';
         _loading = false;
       });
     }
   }
 
+  void _go(AdminSection section) => widget.onNavigateSection?.call(section);
+
   @override
   Widget build(BuildContext context) {
-    final totalStudents = _studentsCompleteV2 + _studentsIncomplete;
-    final completionPct = totalStudents > 0
-        ? ((_studentsCompleteV2 / totalStudents) * 100).round()
-        : 0;
+    final pilotInstitutions = (_totalInstitutions - _verifiedInstitutions).clamp(0, _totalInstitutions);
+    final totalActionItems = _pendingMentors + _pendingSubmissions + _openReports + pilotInstitutions;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F6FA),
-      body: RefreshIndicator(
-        onRefresh: _loadMetrics,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Column(
+      children: [
+        AdminPageHeader(
+          title: 'Executive Overview',
+          subtitle: _lastSyncedAt != null
+              ? 'Server-aggregated ecosystem KPIs across Web & Mobile · Synced ${_lastSyncedAt!.hour.toString().padLeft(2, '0')}:${_lastSyncedAt!.minute.toString().padLeft(2, '0')}'
+              : 'Server-aggregated ecosystem KPIs across Web & Mobile',
+          actions: [
+            FilledButton.icon(
+              onPressed: _loading ? null : _loadMetrics,
+              icon: const Icon(Icons.refresh, size: 17),
+              label: const Text('Refresh Metrics'),
+            ),
+          ],
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadMetrics,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Multi-Persona Ecosystem Overview',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Live metrics across Secondary, Higher Education, Graduate, Parent & School accounts',
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                      ),
+                  if (_error != null) ...[
+                    AdminErrorBanner(message: _error!, onRetry: _loadMetrics),
+                    const SizedBox(height: 16),
+                  ],
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 80),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else ...[
+                    // 1. Needs Attention Queue Strip
+                    if (totalActionItems > 0) ...[
+                      _buildAttentionStrip(context, pilotInstitutions),
+                      const SizedBox(height: 24),
                     ],
-                  ),
-                  FilledButton.icon(
-                    onPressed: _loading ? null : _loadMetrics,
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Refresh Metrics'),
-                    style: FilledButton.styleFrom(backgroundColor: Colors.deepPurple),
-                  ),
+
+                    // 2. Primary KPI Grid (Responsive LayoutBuilder)
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = constraints.maxWidth >= 1120
+                            ? 4
+                            : constraints.maxWidth >= 700
+                                ? 2
+                                : 1;
+                        const spacing = 16.0;
+                        final cardWidth = (constraints.maxWidth - (spacing * (cols - 1))) / cols;
+                        return Wrap(
+                          spacing: spacing,
+                          runSpacing: spacing,
+                          children: [
+                            SizedBox(
+                              width: cardWidth,
+                              child: AdminKpiCard(
+                                title: 'Total Platform Users',
+                                value: '$_totalUsers',
+                                subtitle: '$_studentsCount students · $_parentsCount parents · $_mentorsCount mentors',
+                                icon: Icons.people_outline,
+                                onTap: () => _go(AdminSection.users),
+                              ),
+                            ),
+                            SizedBox(
+                              width: cardWidth,
+                              child: AdminKpiCard(
+                                title: 'Schools & Sponsors',
+                                value: '$_totalInstitutions / $_sponsorsCount',
+                                subtitle: '$_verifiedInstitutions verified schools · $pilotInstitutions pilot · $_sponsorsCount sponsors',
+                                icon: Icons.apartment_outlined,
+                                tone: AdminBadgeTone.positive,
+                                onTap: () => _go(AdminSection.organizations),
+                              ),
+                            ),
+                            SizedBox(
+                              width: cardWidth,
+                              child: AdminKpiCard(
+                                title: 'Active Subscriptions',
+                                value: '$_activeSubscriptions',
+                                subtitle: '$_activeParentLinks active family links',
+                                icon: Icons.monetization_on_outlined,
+                                tone: AdminBadgeTone.info,
+                                onTap: () => _go(AdminSection.monetization),
+                              ),
+                            ),
+                            SizedBox(
+                              width: cardWidth,
+                              child: AdminKpiCard(
+                                title: 'Community & Opportunities',
+                                value: '$_studyGroupsCount / $_activeOpportunities',
+                                subtitle: '$_studyGroupsCount study hubs · $_activeOpportunities active opportunities',
+                                icon: Icons.forum_outlined,
+                                tone: AdminBadgeTone.positive,
+                                onTap: () => _go(AdminSection.community),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 24),
+
+                    // 3. Responsive 2-Column Breakdown: Role Distribution + Operational Health
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final wide = constraints.maxWidth >= 900;
+                        final personaCard = _buildPersonaCard(context);
+                        final opsCard = _buildOperationsCard(context, pilotInstitutions);
+                        if (!wide) {
+                          return Column(
+                            children: [
+                              personaCard,
+                              const SizedBox(height: 16),
+                              opsCard,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: personaCard),
+                            const SizedBox(width: 20),
+                            Expanded(child: opsCard),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 20),
-              if (_error != null)
-                Card(
-                  color: Colors.red.shade50,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(_error!, style: TextStyle(color: Colors.red.shade900)),
-                  ),
-                ),
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 80),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else ...[
-                // Top 4 KPI Cards
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    _kpiCard(
-                      title: 'Total Platform Users',
-                      value: '$_totalUsers',
-                      subtitle:
-                          'Students: ${_roleCounts['student'] ?? 0} • Mentors: ${_roleCounts['mentor'] ?? 0}',
-                      icon: Icons.people,
-                      color: Colors.deepPurple,
-                    ),
-                    _kpiCard(
-                      title: 'Registration v2 Completion',
-                      value: '$completionPct%',
-                      subtitle:
-                          '$_studentsCompleteV2 complete • $_studentsIncomplete pending dialog',
-                      icon: Icons.verified_outlined,
-                      color: completionPct >= 70 ? Colors.green : Colors.orange,
-                    ),
-                    _kpiCard(
-                      title: 'Schools & Institutions',
-                      value: '$_totalInstitutions',
-                      subtitle:
-                          '$_verifiedInstitutions verified • $_pilotInstitutions pilot ($_totalSeatCapacity seats)',
-                      icon: Icons.apartment,
-                      color: Colors.indigo,
-                    ),
-                    _kpiCard(
-                      title: 'Active Parent-Child Links',
-                      value: '$_activeParentLinks',
-                      subtitle:
-                          '$_managedChildLinks managed PIN • ${_activeParentLinks - _managedChildLinks} linked',
-                      icon: Icons.family_restroom,
-                      color: Colors.teal,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // Two-column Breakdown: Education Tracks + Role Distribution
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Card(
-                        elevation: 1,
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Student Education Track Breakdown',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Powers adaptive dashboards, CBT exams, CGPA forecaster & career tools',
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                              ),
-                              const SizedBox(height: 16),
-                              ..._educationCounts.entries.map((entry) {
-                                final pct = totalStudents > 0
-                                    ? entry.value / totalStudents
-                                    : 0.0;
-                                final color = entry.key == 'Secondary'
-                                    ? Colors.purple
-                                    : entry.key == 'Undergraduate'
-                                        ? Colors.blue
-                                        : entry.key == 'Graduate'
-                                            ? Colors.teal
-                                            : Colors.amber.shade700;
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 14),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Text(entry.key,
-                                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                                          Text(
-                                            '${entry.value} (${(pct * 100).round()}%)',
-                                            style: TextStyle(color: Colors.grey.shade700),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(6),
-                                        child: LinearProgressIndicator(
-                                          value: pct,
-                                          minHeight: 8,
-                                          backgroundColor: Colors.grey.shade200,
-                                          valueColor: AlwaysStoppedAnimation(color),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: Card(
-                        elevation: 1,
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'User Roles Distribution',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'All personas active across Web & Mobile platforms',
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                              ),
-                              const SizedBox(height: 16),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                children: [
-                                  'student',
-                                  'parent',
-                                  'institution_admin',
-                                  'teacher',
-                                  'mentor',
-                                  'admin',
-                                ].map((role) {
-                                  final count = _roleCounts[role] ?? 0;
-                                  return Chip(
-                                    avatar: CircleAvatar(
-                                      backgroundColor: Colors.deepPurple.shade100,
-                                      child: Text(
-                                        '$count',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.deepPurple,
-                                        ),
-                                      ),
-                                    ),
-                                    label: Text(role.replaceAll('_', ' ').toUpperCase()),
-                                  );
-                                }).toList(),
-                              ),
-                              const SizedBox(height: 20),
-                              const Divider(),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Quick Admin Actions',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                children: [
-                                  if (widget.onNavigateTab != null) ...[
-                                    OutlinedButton.icon(
-                                      onPressed: () => widget.onNavigateTab!(2),
-                                      icon: const Icon(Icons.people, size: 16),
-                                      label: const Text('Inspect Users'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: () => widget.onNavigateTab!(3),
-                                      icon: const Icon(Icons.apartment, size: 16),
-                                      label: Text('Verify Schools ($_pilotInstitutions)'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: () => widget.onNavigateTab!(4),
-                                      icon: const Icon(Icons.family_restroom, size: 16),
-                                      label: const Text('Manage Families'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: () => widget.onNavigateTab!(8),
-                                      icon: const Icon(Icons.notifications_active, size: 16),
-                                      label: const Text('Targeted Broadcast'),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
+            ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildAttentionStrip(BuildContext context, int pilotInstitutions) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: AdminTheme.cardDecoration(
+        context,
+        borderColor: cs.primary.withValues(alpha: 0.35),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.notifications_active_outlined, size: 18, color: cs.primary),
+              const SizedBox(width: 8),
+              Text(
+                'Needs Admin Review',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (_pendingMentors > 0)
+                OutlinedButton.icon(
+                  onPressed: () => _go(AdminSection.mentorship),
+                  icon: const Icon(Icons.verified_user_outlined, size: 16),
+                  label: Text('$_pendingMentors Pending Mentor Apps'),
+                ),
+              if (_pendingSubmissions > 0)
+                OutlinedButton.icon(
+                  onPressed: () => _go(AdminSection.examBank),
+                  icon: const Icon(Icons.library_add_check_outlined, size: 16),
+                  label: Text('$_pendingSubmissions Question Pack Submissions'),
+                ),
+              if (_openReports > 0)
+                OutlinedButton.icon(
+                  onPressed: () => _go(AdminSection.community),
+                  icon: const Icon(Icons.flag_outlined, size: 16),
+                  label: Text('$_openReports Open Moderation Reports'),
+                ),
+              if (pilotInstitutions > 0)
+                OutlinedButton.icon(
+                  onPressed: () => _go(AdminSection.organizations),
+                  icon: const Icon(Icons.apartment_outlined, size: 16),
+                  label: Text('$pilotInstitutions Pilot Schools to Verify'),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  Widget _kpiCard({
-    required String title,
-    required String value,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-  }) {
-    return SizedBox(
-      width: 265,
-      child: Card(
-        elevation: 1,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildPersonaCard(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final rows = <(String, int, IconData)>[
+      ('Students', _studentsCount, Icons.school_outlined),
+      ('Parents / Guardians', _parentsCount, Icons.family_restroom_outlined),
+      ('Verified Mentors', _mentorsCount, Icons.verified_user_outlined),
+      ('Sponsors & Foundations', _sponsorsCount, Icons.volunteer_activism_outlined),
+      ('Institution Admins', _instAdminsCount, Icons.apartment_outlined),
+      ('Teachers', _teachersCount, Icons.cast_for_education_outlined),
+      ('Platform Admins', _adminsCount, Icons.admin_panel_settings_outlined),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: AdminTheme.cardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Persona Distribution',
+            style: AdminTheme.headingStyle(context, fontSize: 18),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Live server counts across all registered Akeko+ roles.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          ...rows.map((row) {
+            final pct = _totalUsers > 0 ? (row.$2 / _totalUsers).clamp(0.0, 1.0) : 0.0;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
-                    ),
+                  Row(
+                    children: [
+                      Icon(row.$3, size: 16, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          row.$1,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                        ),
+                      ),
+                      Text(
+                        '${row.$2} (${(pct * 100).toStringAsFixed(0)}%)',
+                        style: AdminTheme.monoStyle(
+                          context,
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
-                  CircleAvatar(
-                    radius: 16,
-                    backgroundColor: color.withValues(alpha: 0.12),
-                    child: Icon(icon, size: 18, color: color),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: pct,
+                      minHeight: 6,
+                      backgroundColor: cs.surfaceContainerHighest,
+                      valueColor: AlwaysStoppedAnimation(cs.primary),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                value,
-                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOperationsCard(BuildContext context, int pilotInstitutions) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: AdminTheme.cardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Operational Health & Quick Jump',
+            style: AdminTheme.headingStyle(context, fontSize: 18),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Direct shortcuts into daily operations and triage queues.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          _opsRow(
+            context,
+            label: 'Client Error Logs',
+            value: '$_recentErrors',
+            tone: _recentErrors > 0 ? AdminBadgeTone.danger : AdminBadgeTone.positive,
+            onTap: () => _go(AdminSection.operations),
+          ),
+          const Divider(height: 20),
+          _opsRow(
+            context,
+            label: 'User Feedback Submissions',
+            value: '$_feedbackCount',
+            tone: AdminBadgeTone.info,
+            onTap: () => _go(AdminSection.operations),
+          ),
+          const Divider(height: 20),
+          _opsRow(
+            context,
+            label: 'Pending Mentor Applications',
+            value: '$_pendingMentors',
+            tone: _pendingMentors > 0 ? AdminBadgeTone.warning : AdminBadgeTone.positive,
+            onTap: () => _go(AdminSection.mentorship),
+          ),
+          const Divider(height: 20),
+          _opsRow(
+            context,
+            label: 'Pending Question Packs',
+            value: '$_pendingSubmissions',
+            tone: _pendingSubmissions > 0 ? AdminBadgeTone.warning : AdminBadgeTone.positive,
+            onTap: () => _go(AdminSection.examBank),
+          ),
+          const Divider(height: 20),
+          _opsRow(
+            context,
+            label: 'Open Moderation Reports',
+            value: '$_openReports',
+            tone: _openReports > 0 ? AdminBadgeTone.danger : AdminBadgeTone.positive,
+            onTap: () => _go(AdminSection.community),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: () => _go(AdminSection.aiControl),
+                icon: const Icon(Icons.tune_outlined, size: 16),
+                label: const Text('AI Control Center'),
               ),
-              const SizedBox(height: 6),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              OutlinedButton.icon(
+                onPressed: () => _go(AdminSection.growthComms),
+                icon: const Icon(Icons.campaign_outlined, size: 16),
+                label: const Text('Send Broadcast'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _go(AdminSection.curriculum),
+                icon: const Icon(Icons.menu_book_outlined, size: 16),
+                label: const Text('Curriculum Builder'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _go(AdminSection.challenges),
+                icon: const Icon(Icons.emoji_events_outlined, size: 16),
+                label: const Text('Live Challenges'),
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _opsRow(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required AdminBadgeTone tone,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+              ),
+            ),
+            AdminStatusPill(label: value, tone: tone),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ],
         ),
       ),
     );

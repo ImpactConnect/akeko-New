@@ -141,7 +141,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
       rateColor = Colors.blue;
     } else if (completionRate >= 40) {
       emoji = '💪';
-      rateColor = Colors.orange;
+      rateColor = Color(0xFF005A9C);
     } else {
       emoji = '📈';
       rateColor = Colors.red;
@@ -248,7 +248,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.auto_awesome, size: 18, color: primaryColor),
+                      Icon(Icons.menu_book_rounded, size: 18, color: primaryColor),
                       const SizedBox(width: 8),
                       Text(
                         'AI Analysis',

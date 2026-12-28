@@ -220,7 +220,7 @@ class _CreateGoalScreenState extends State<CreateGoalScreen> {
                           if (selected) _selectedExamType = null;
                         });
                       },
-                      selectedColor: Colors.orange.withOpacity(0.3),
+                      selectedColor: Color(0xFF005A9C).withOpacity(0.3),
                     ),
                   ],
                 ),
@@ -338,7 +338,7 @@ class _CreateGoalScreenState extends State<CreateGoalScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.lightbulb_outline, color: Colors.orange[300]),
+                      Icon(Icons.lightbulb_outline, color: Color(0xFF005A9C)),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(

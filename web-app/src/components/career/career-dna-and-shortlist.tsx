@@ -6,7 +6,7 @@ import {
   CheckCircle2,
   Compass,
   GitCompare,
-  Sparkles,
+  Layers,
   Star,
   TrendingUp,
   Users,
@@ -44,11 +44,11 @@ export function CareerDnaAndShortlist({
       {/* 1. Career DNA Executive Card + JSS Stream / SS Alignment + Dream Reality Check */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Career DNA */}
-        <div className="rounded-3xl border bg-card p-6 lg:col-span-7 space-y-4">
+        <div className="rounded-xl border bg-card p-6 lg:col-span-7 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-[11px] font-extrabold text-brand">
-                <Sparkles className="h-3.5 w-3.5" /> Career DNA Archetype
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-xs font-extrabold text-brand">
+                <Layers className="h-3.5 w-3.5" /> Career DNA Archetype
               </span>
               <h2 className="mt-2 font-heading text-2xl font-extrabold">
                 {careerDna.archetype}
@@ -68,13 +68,13 @@ export function CareerDnaAndShortlist({
                 const pct = Math.max(10, Math.min(100, Number(dim.score || 70)));
                 return (
                   <div key={dim.label} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
+                    <div className="flex items-center justify-between text-xs font-bold">
                       <span>{dim.label}</span>
                       <span className="text-brand">{pct}%</span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-brand to-cyan-500 transition-all"
+                        className="h-full rounded-full bg-card transition-colors"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -87,7 +87,7 @@ export function CareerDnaAndShortlist({
           {/* Strengths & Growth Edges */}
           <div className="grid gap-3 sm:grid-cols-2 pt-2">
             <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+              <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                 Top Verified Strengths
               </p>
               <ul className="mt-1.5 space-y-1 text-xs">
@@ -99,14 +99,14 @@ export function CareerDnaAndShortlist({
                 ))}
               </ul>
             </div>
-            <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+            <div className="rounded-2xl border border-brand/20 bg-brand-light p-3.5">
+              <p className="text-xs font-extrabold text-brand">
                 Key Growth Edges
               </p>
               <ul className="mt-1.5 space-y-1 text-xs">
                 {(careerDna.growthEdges || []).map((g) => (
                   <li key={g} className="flex items-start gap-1.5">
-                    <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
                     <span>{g}</span>
                   </li>
                 ))}
@@ -133,12 +133,12 @@ export function CareerDnaAndShortlist({
         <div className="space-y-4 lg:col-span-5">
           {/* JSS 4-Stream Recommendation */}
           {stage === "jss" && streamRecommendation && (
-            <div className="rounded-3xl border border-brand/30 bg-card p-5 space-y-3.5">
+            <div className="rounded-xl border border-brand/30 bg-card p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand">
                   <Compass className="h-4 w-4" /> Recommended Senior Secondary Stream
                 </span>
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                   {streamRecommendation.primaryScore}% Fit
                 </span>
               </div>
@@ -150,7 +150,7 @@ export function CareerDnaAndShortlist({
                 <p className="mt-1 text-xs text-foreground/90">
                   {streamRecommendation.primaryReason}
                 </p>
-                <p className="mt-2 text-[11px] font-bold text-muted-foreground">
+                <p className="mt-2 text-xs font-bold text-muted-foreground">
                   Smart Backup: <span className="text-foreground">{streamRecommendation.backupStream} ({streamRecommendation.backupScore}%)</span> — {streamRecommendation.backupReason}
                 </p>
               </div>
@@ -159,7 +159,7 @@ export function CareerDnaAndShortlist({
                 <div className="space-y-2">
                   {streamRecommendation.streamScores.map((st) => (
                     <div key={st.stream} className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-bold">
+                      <div className="flex items-center justify-between text-xs font-bold">
                         <span>{st.stream}</span>
                         <span>{st.score}%</span>
                       </div>
@@ -180,14 +180,14 @@ export function CareerDnaAndShortlist({
 
               {streamRecommendation.ssSubjectsToPrepare?.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-bold text-muted-foreground">
+                  <p className="text-xs font-bold text-muted-foreground">
                     Key SS1 Subjects to Prepare For:
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {streamRecommendation.ssSubjectsToPrepare.map((s) => (
                       <span
                         key={s}
-                        className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold"
+                        className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold"
                       >
                         {s}
                       </span>
@@ -200,16 +200,16 @@ export function CareerDnaAndShortlist({
 
           {/* SS Stream Alignment Check */}
           {stage === "ss" && streamAlignmentCheck && (
-            <div className="rounded-3xl border bg-card p-5 space-y-2.5">
+            <div className="rounded-xl border bg-card p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold">
                   Stream &amp; Subject Alignment ({streamAlignmentCheck.currentStream})
                 </span>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
                     streamAlignmentCheck.alignmentStatus.toLowerCase().includes("well")
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      : "bg-brand-light text-brand"
                   }`}
                 >
                   {streamAlignmentCheck.alignmentStatus}
@@ -226,7 +226,7 @@ export function CareerDnaAndShortlist({
                       {streamAlignmentCheck.missingCriticalSubjects.map((ms) => (
                         <span
                           key={ms}
-                          className="rounded-md bg-rose-500/20 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:text-rose-200"
+                          className="rounded-md bg-rose-500/20 px-2 py-0.5 text-xs font-bold text-rose-800 dark:text-rose-200"
                         >
                           {ms}
                         </span>
@@ -239,12 +239,12 @@ export function CareerDnaAndShortlist({
 
           {/* Dream vs. Reality Check (JSS & SS) */}
           {dreamRealityCheck && (
-            <div className="rounded-3xl border bg-card p-5 space-y-2.5">
+            <div className="rounded-xl border bg-card p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-amber-600 dark:text-amber-400">
+                <span className="text-xs font-extrabold text-brand">
                   Dream vs. Reality Check
                 </span>
-                <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                <span className="rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-bold text-brand">
                   {dreamRealityCheck.alignmentLevel}
                 </span>
               </div>
@@ -261,7 +261,7 @@ export function CareerDnaAndShortlist({
 
           {/* Parent Guidance Note (JSS/SS) */}
           {careerDna.parentNote && (
-            <div className="rounded-3xl border border-indigo-500/20 bg-indigo-500/5 p-5 space-y-1.5">
+            <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-5 space-y-1.5">
               <p className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
                 <Users className="h-4 w-4" /> Note for Parents &amp; Guardians
               </p>
@@ -300,7 +300,7 @@ export function CareerDnaAndShortlist({
             return (
               <div
                 key={m.slug}
-                className={`flex flex-col rounded-3xl border bg-card p-5 transition ${
+                className={`flex flex-col rounded-xl border bg-card p-5 transition ${
                   m.isRecommended
                     ? "border-brand/60 ring-1 ring-brand/40 shadow-sm"
                     : "hover:border-brand/40"
@@ -308,7 +308,7 @@ export function CareerDnaAndShortlist({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-extrabold ${
                       m.isRecommended
                         ? "bg-brand text-white"
                         : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
@@ -321,7 +321,7 @@ export function CareerDnaAndShortlist({
                     )}
                     {m.badge || `#${m.rank} Match`}
                   </span>
-                  <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-extrabold">
+                  <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-extrabold">
                     {m.matchScore}% Fit
                   </span>
                 </div>
@@ -329,7 +329,7 @@ export function CareerDnaAndShortlist({
                 <h4 className="mt-3 font-heading text-base font-extrabold leading-snug">
                   {m.title}
                 </h4>
-                <p className="text-[11px] font-semibold text-muted-foreground">
+                <p className="text-xs font-semibold text-muted-foreground">
                   {m.universityCourse || m.category}
                   {m.streamRequired ? ` · ${m.streamRequired} Stream` : ""}
                 </p>
@@ -339,7 +339,7 @@ export function CareerDnaAndShortlist({
                 </p>
 
                 {/* Compact Metrics Strip */}
-                <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-background p-2.5 text-[10px]">
+                <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-background p-2.5 text-xs">
                   <div>
                     <span className="text-muted-foreground block">5-Yr Relevance</span>
                     <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
@@ -365,14 +365,14 @@ export function CareerDnaAndShortlist({
                 {/* Stage-Specific Preview Chips */}
                 {stage === "jss" && m.ssSubjectCombo && m.ssSubjectCombo.length > 0 && (
                   <div className="mt-2.5">
-                    <span className="text-[10px] font-bold text-muted-foreground">
+                    <span className="text-xs font-bold text-muted-foreground">
                       SS Subjects Needed:
                     </span>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {m.ssSubjectCombo.slice(0, 5).map((s) => (
                         <span
                           key={s}
-                          className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold"
+                          className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold"
                         >
                           {s}
                         </span>
@@ -383,14 +383,14 @@ export function CareerDnaAndShortlist({
 
                 {stage === "ss" && m.jambSubjects && m.jambSubjects.length > 0 && (
                   <div className="mt-2.5">
-                    <span className="text-[10px] font-bold text-muted-foreground">
+                    <span className="text-xs font-bold text-muted-foreground">
                       JAMB Combo {m.recommendedJambScore ? `(Target ${m.recommendedJambScore}+)` : ""}:
                     </span>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {m.jambSubjects.slice(0, 4).map((s) => (
                         <span
                           key={s}
-                          className="rounded-md bg-brand-light/70 px-1.5 py-0.5 text-[10px] font-bold text-brand"
+                          className="rounded-md bg-brand-light/70 px-1.5 py-0.5 text-xs font-bold text-brand"
                         >
                           {s}
                         </span>
@@ -400,13 +400,13 @@ export function CareerDnaAndShortlist({
                 )}
 
                 {stage === "graduate" && m.ventureIdeaPreview && (
-                  <p className="mt-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                  <p className="mt-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
                     <span className="font-extrabold">Venture angle:</span> {m.ventureIdeaPreview}
                   </p>
                 )}
 
                 {stage === "undergraduate" && m.signatureProject && (
-                  <p className="mt-2.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-2.5 py-1.5 text-[10px] text-cyan-700 dark:text-cyan-300">
+                  <p className="mt-2.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-2.5 py-1.5 text-xs text-cyan-700 dark:text-cyan-300">
                     <span className="font-extrabold">Portfolio idea:</span> {m.signatureProject}
                   </p>
                 )}
@@ -431,7 +431,7 @@ export function CareerDnaAndShortlist({
                     type="button"
                     onClick={() => onToggleCompare(m.slug)}
                     title="Toggle side-by-side comparison"
-                    className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-[11px] font-bold transition ${
+                    className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition ${
                       isCompared
                         ? "border-brand bg-brand-light text-brand"
                         : "bg-background text-muted-foreground hover:border-brand/50"

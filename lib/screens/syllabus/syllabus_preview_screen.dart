@@ -181,7 +181,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                         const Spacer(),
                         Text(
                           'Uncheck topics you already know',
-                          style: TextStyle(fontSize: 11, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+                          style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
                         ),
                       ],
                     ),
@@ -203,11 +203,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0A66C2), Color(0xFF004182)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: Color(0xFF0A66C2),
         borderRadius: BorderRadius.circular(16),
         boxShadow: const [
           BoxShadow(color: Color(0x200A66C2), blurRadius: 10, offset: Offset(0, 4)),
@@ -226,7 +222,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                 ),
                 child: Text(
                   _syllabus.examType.toUpperCase(),
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                 ),
               ),
               const SizedBox(width: 8),
@@ -238,7 +234,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                 ),
                 child: Text(
                   _syllabus.level,
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
               ),
               const Spacer(),
@@ -246,12 +242,12 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.orange.withAlpha(200),
+                    color: Color(0xFF005A9C).withAlpha(200),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     '${_syllabus.remainingDaysToExam} days left',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ),
             ],
@@ -287,7 +283,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
       ),
       child: Text(
         label,
-        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -353,7 +349,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
           ),
           subtitle: Text(
             '${module.topics.length} topics • ~${module.estimatedHours} hrs',
-            style: TextStyle(fontSize: 11, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+            style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
           ),
           children: module.topics.map((topic) => _buildTopicTile(topic, isDark)).toList(),
         ),
@@ -406,18 +402,18 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.orange.withAlpha(25),
+                              color: Color(0xFF005A9C).withAlpha(25),
                               borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.orange.shade300),
+                              border: Border.all(color: Color(0xFF005A9C)),
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('🔥 ', style: TextStyle(fontSize: 9)),
+                                Text('🔥 ', style: TextStyle(fontSize: 12)),
                                 Text(
                                   'High-Yield',
                                   style: TextStyle(
-                                    fontSize: 9,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.deepOrange,
                                   ),
@@ -431,7 +427,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                     Text(
                       '~${topic.estimatedHours} hrs study • ${topic.objectives.length} objectives',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                       ),
                     ),
@@ -456,7 +452,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
                           child: Text(
                             obj,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                             ),
                           ),
@@ -498,7 +494,7 @@ class _SyllabusPreviewScreenState extends State<SyllabusPreviewScreen> {
               ),
               Text(
                 'Est. $_selectedEstimatedHours Study Hours',
-                style: TextStyle(fontSize: 11, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+                style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
               ),
             ],
           ),

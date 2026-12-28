@@ -266,7 +266,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget>
             label,
             style: theme.textTheme.bodySmall?.copyWith(
               color: Colors.grey,
-              fontSize: 10,
+              fontSize: 12,
             ),
             textAlign: TextAlign.center,
           ),
@@ -348,7 +348,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget>
                   '${task.activityType.displayName} • ${DateFormat('MMM d').format(task.date)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: Colors.grey,
-                    fontSize: 11,
+                    fontSize: 12,
                   ),
                 ),
               ],
@@ -365,7 +365,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget>
                 'Today',
                 style: TextStyle(
                   color: primaryColor,
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -373,7 +373,7 @@ class _StudyGoalsSummaryWidgetState extends State<StudyGoalsSummaryWidget>
           else
             Text(
               task.displayTime,
-              style: TextStyle(color: Colors.grey[500], fontSize: 11),
+              style: TextStyle(color: Colors.grey[500], fontSize: 12),
             ),
         ],
       ),

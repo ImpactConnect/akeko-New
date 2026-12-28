@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import {
@@ -14,11 +14,12 @@ import {
   LogOut,
   MapPin,
   Plus,
-  Sparkles,
+  Layers,
   X,
   Building2,
 } from "lucide-react";
 import { getFirebaseDb } from "@/lib/firebase/client";
+import { RoleProfileOnboarding } from "@/components/onboarding/role-profile-onboarding";
 import { joinSchoolByCode } from "@/services/institution-web-service";
 import { redeemFamilyCode } from "@/services/parent-web-service";
 import type {
@@ -44,7 +45,20 @@ import {
   TERTIARY_LOOKING_FOR,
 } from "@/config/experience-tracks";
 
-const EXEMPT_PATH_PREFIXES = ["/sign-in", "/sign-up", "/onboarding", "/p/"];
+const EXEMPT_PATH_PREFIXES = [
+  "/sign-in",
+  "/sign-up",
+  "/onboarding",
+  "/p/",
+  "/career/share/",
+  "/community/join/",
+  "/about",
+  "/contact",
+  "/privacy",
+  "/pricing",
+  "/opportunities",
+  "/mentors",
+];
 
 const LANGUAGES: Array<{ code: PreferredLanguage; label: string }> = [
   { code: "en", label: "English" },
@@ -66,67 +80,59 @@ export function CompleteRegistrationDialog({
   const pathname = usePathname() || "";
   const completeness = useMemo(() => getRegistrationCompleteness(profile), [profile]);
 
-  const isExemptRoute = EXEMPT_PATH_PREFIXES.some((prefix) =>
-    pathname.startsWith(prefix)
-  );
+  const isExemptRoute =
+    !pathname ||
+    pathname === "/" ||
+    EXEMPT_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
-  // Core state
+  // Core state (start empty — zero pre-filled values)
   const [educationLevel, setEducationLevel] = useState<EducationLevel>(
     completeness.normalizedLevel
   );
-  const [country, setCountry] = useState("Nigeria");
+  const [country, setCountry] = useState("");
   const [stateName, setStateName] = useState("");
   const [city, setCity] = useState("");
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>("en");
 
   // Secondary
-  const [currentClass, setCurrentClass] = useState("SS3");
-  const [academicStream, setAcademicStream] = useState<AcademicStream>("Science");
-  const [currentSubjects, setCurrentSubjects] = useState<string[]>([
-    "English",
-    "Mathematics",
-    "Physics",
-    "Chemistry",
-  ]);
+  const [currentClass, setCurrentClass] = useState("");
+  const [academicStream, setAcademicStream] = useState<AcademicStream>("" as AcademicStream);
+  const [currentSubjects, setCurrentSubjects] = useState<string[]>([]);
   const [customSubject, setCustomSubject] = useState("");
   const [careerPathChoice, setCareerPathChoice] = useState("");
-  const [targetExams, setTargetExams] = useState<string[]>(["JAMB", "WAEC"]);
+  const [targetExams, setTargetExams] = useState<string[]>([]);
 
   // Undergraduate / Tertiary
   const [institution, setInstitution] = useState("");
-  const [institutionType, setInstitutionType] = useState("University");
+  const [institutionType, setInstitutionType] = useState("");
   const [discipline, setDiscipline] = useState("");
-  const [currentLevel, setCurrentLevel] = useState("200 Level");
+  const [currentLevel, setCurrentLevel] = useState("");
   const [currentCourses, setCurrentCourses] = useState<string[]>([]);
   const [courseInput, setCourseInput] = useState("");
   const [specialization, setSpecialization] = useState("");
-  const [lookingFor, setLookingFor] = useState<string[]>([
-    "Internships / SIWES",
-    "Undergraduate Scholarships",
-  ]);
+  const [lookingFor, setLookingFor] = useState<string[]>([]);
 
   // Graduate
-  const [highestQualification, setHighestQualification] = useState(
-    "B.Sc / B.A / B.Eng / B.Tech"
-  );
-  const [primaryGoal, setPrimaryGoal] = useState("Land a High-Growth Job");
+  const [highestQualification, setHighestQualification] = useState("");
+  const [primaryGoal, setPrimaryGoal] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState("");
-  const [employmentStatus, setEmploymentStatus] = useState("Actively Job Seeking");
+  const [employmentStatus, setEmploymentStatus] = useState("");
   const [currentJobTitle, setCurrentJobTitle] = useState("");
   const [currentCompany, setCurrentCompany] = useState("");
-  const [yearsOfExperience, setYearsOfExperience] = useState(
-    "0 years (Fresh Graduate / NYSC)"
-  );
+  const [yearsOfExperience, setYearsOfExperience] = useState("");
   const [targetRole, setTargetRole] = useState("");
 
   const [dailyStudyGoalMins, setDailyStudyGoalMins] = useState(60);
   const [inviteCode, setInviteCode] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hydratedUidRef = useRef<string | null>(null);
 
-  // Sync any pre-existing values from Firestore profile
+  // Sync any pre-existing values from Firestore profile once per user
   useEffect(() => {
+    if (hydratedUidRef.current === profile.uid) return;
+    hydratedUidRef.current = profile.uid;
     setEducationLevel(completeness.normalizedLevel);
     if (profile.country) setCountry(profile.country);
     if (profile.state) setStateName(profile.state);
@@ -171,6 +177,25 @@ export function CompleteRegistrationDialog({
     return null;
   }
 
+  // If this user chose Sponsor/Parent/School/Mentor (or has not selected an account role yet),
+  // render the role-tailored profile completion flow instead of the student form.
+  if (profile.role !== "student" || profile.roleSelectedAtSignup === false) {
+    return (
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-background">
+        <RoleProfileOnboarding
+          uid={uid}
+          email={profile.email}
+          profile={profile}
+          initialRole={profile.roleSelectedAtSignup ? profile.role : null}
+          allowRoleChange={profile.roleSelectedAtSignup === false}
+          onSelectStudentRole={() => {
+            window.location.href = "/onboarding";
+          }}
+        />
+      </div>
+    );
+  }
+
   const isSS = isSeniorSecondary(currentClass);
   const suggestedSubjects = isSS
     ? STREAM_SUBJECT_SUGGESTIONS[academicStream] || STREAM_SUBJECT_SUGGESTIONS.Science
@@ -208,6 +233,10 @@ export function CompleteRegistrationDialog({
         setError("Please select your current class.");
         return;
       }
+      if (isSS && !academicStream) {
+        setError("Please select your Senior Secondary academic stream.");
+        return;
+      }
       if (currentSubjects.length === 0) {
         setError("Please choose at least one subject you are currently taking.");
         return;
@@ -221,6 +250,10 @@ export function CompleteRegistrationDialog({
         setError("Please enter your discipline / department.");
         return;
       }
+      if (!currentLevel) {
+        setError("Please select your current academic level (e.g. 100 Level, ND1).");
+        return;
+      }
       if (currentCourses.length === 0) {
         setError("Please add at least one course you are currently taking (e.g. CSC 201).");
         return;
@@ -228,6 +261,14 @@ export function CompleteRegistrationDialog({
     } else {
       if (!discipline.trim()) {
         setError("Please enter your degree discipline.");
+        return;
+      }
+      if (!highestQualification) {
+        setError("Please select your highest qualification.");
+        return;
+      }
+      if (!primaryGoal) {
+        setError("Please choose your primary post-graduation goal.");
         return;
       }
       if (skills.length === 0) {
@@ -287,8 +328,6 @@ export function CompleteRegistrationDialog({
         });
       }
 
-      await setDoc(doc(db, "users", uid), payload, { merge: true });
-
       const cleanInvite = inviteCode.trim().toUpperCase();
       if (cleanInvite) {
         if (cleanInvite.startsWith("FAM-")) {
@@ -297,6 +336,8 @@ export function CompleteRegistrationDialog({
           await joinSchoolByCode(cleanInvite);
         }
       }
+
+      await setDoc(doc(db, "users", uid), payload, { merge: true });
     } catch (err) {
       setError(
         err instanceof Error
@@ -313,43 +354,42 @@ export function CompleteRegistrationDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="complete-reg-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#09101a]/65 p-4 backdrop-blur-md"
     >
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border bg-card shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] border border-[#DCE2EA] bg-white shadow-[0_28px_70px_-24px_rgba(17,24,39,0.45)] dark:border-slate-800 dark:bg-[#111b29]">
         {/* Top Enforcement Banner */}
-        <div className="border-b bg-gradient-to-r from-brand/15 via-cyan-500/10 to-emerald-500/10 px-6 py-5">
+        <div className="border-b border-[#E6ECF5] bg-[linear-gradient(135deg,#F2F7FF_0%,#EEF4FF_60%,#F5F3FF_100%)] px-6 py-5 dark:border-slate-800 dark:bg-[linear-gradient(135deg,#0f1a2b_0%,#132138_60%,#161d34_100%)]">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-extrabold text-amber-800 dark:text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5" /> Action Required · Updated Akeko+ Experience
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0966A6]/25 bg-white/90 px-3 py-1 text-xs font-bold text-[#0966A6] dark:border-sky-500/30 dark:bg-slate-900/90 dark:text-[#58b4ff]">
+                <AlertTriangle className="h-3.5 w-3.5" /> Action Required · Complete Profile
               </span>
               <h2
                 id="complete-reg-title"
-                className="mt-2 font-heading text-xl font-extrabold text-foreground"
+                className="mt-2 font-heading text-2xl font-bold text-[#111827] dark:text-white"
               >
                 Complete Your Registration Before Proceeding
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                We upgraded Akeko+ so your AI Tutor, CBT exams, opportunities, and study tools
-                adapt strictly to your education stage. Complete the missing details below to
-                unlock your tailored workspace.
+              <p className="mt-1 text-xs leading-relaxed text-[#586273] dark:text-slate-300">
+                Complete the missing profile details below so your AI Tutor, exam preparation,
+                opportunities, and study tools adapt to your stage.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void onSignOut()}
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl border bg-background px-3 py-1.5 text-[11px] font-semibold text-muted-foreground hover:text-red-500"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#DCE2EA] bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-[#586273] transition-colors hover:border-red-400 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             >
               <LogOut className="h-3.5 w-3.5" /> Sign out
             </button>
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-foreground">Missing details:</span>
+            <span className="text-xs font-bold text-[#111827] dark:text-slate-200">Missing details:</span>
             {completeness.missingLabels.map((lbl) => (
               <span
                 key={lbl}
-                className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300"
+                className="rounded-full border border-[#0966A6]/25 bg-white/90 px-2.5 py-0.5 text-xs font-semibold text-[#0966A6] dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-[#58b4ff]"
               >
                 {lbl}
               </span>
@@ -411,7 +451,7 @@ export function CompleteRegistrationDialog({
                       className={`h-4 w-4 ${active ? "text-brand" : "text-muted-foreground"}`}
                     />
                     <p className="mt-1.5 text-xs font-extrabold">{opt.label}</p>
-                    <p className="text-[10px] text-muted-foreground">{opt.sub}</p>
+                    <p className="text-xs text-muted-foreground">{opt.sub}</p>
                   </button>
                 );
               })}
@@ -425,12 +465,14 @@ export function CompleteRegistrationDialog({
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="text-[11px] font-semibold">Country *</label>
+                <label className="text-xs font-semibold">Country *</label>
                 <select
+                  required
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
-                  className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none focus:border-brand"
                 >
+                  <option value="">Select country</option>
                   {COUNTRIES.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -439,13 +481,13 @@ export function CompleteRegistrationDialog({
                 </select>
               </div>
               <div>
-                <label className="text-[11px] font-semibold">State / Region *</label>
-                {country === "Nigeria" ? (
+                <label className="text-xs font-semibold">State / Region *</label>
+                {!country || country === "Nigeria" ? (
                   <select
                     required
                     value={stateName}
                     onChange={(e) => setStateName(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     <option value="">Select state...</option>
                     {NIGERIA_STATES.map((st) => (
@@ -460,23 +502,23 @@ export function CompleteRegistrationDialog({
                     value={stateName}
                     onChange={(e) => setStateName(e.target.value)}
                     placeholder="State / Province"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
               <div>
-                <label className="text-[11px] font-semibold">City / Town *</label>
+                <label className="text-xs font-semibold">City / Town *</label>
                 <input
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="e.g. Ikeja, Abuja, Zaria"
-                  className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-[11px] font-semibold text-muted-foreground">
+              <span className="text-xs font-semibold text-muted-foreground">
                 AI Tutor Language:
               </span>
               {LANGUAGES.map((l) => (
@@ -484,7 +526,7 @@ export function CompleteRegistrationDialog({
                   key={l.code}
                   type="button"
                   onClick={() => setPreferredLanguage(l.code)}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                     preferredLanguage === l.code
                       ? "border-brand bg-brand text-white"
                       : "bg-card text-foreground"
@@ -502,12 +544,14 @@ export function CompleteRegistrationDialog({
               <p className="text-xs font-bold">3. Secondary School Details *</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-semibold">Current Class *</label>
+                  <label className="text-xs font-semibold">Current Class *</label>
                   <select
+                    required
                     value={currentClass}
                     onChange={(e) => setCurrentClass(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select class</option>
                     {SECONDARY_CLASSES.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -516,11 +560,11 @@ export function CompleteRegistrationDialog({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Daily Study Goal</label>
+                  <label className="text-xs font-semibold">Daily Study Goal</label>
                   <select
                     value={dailyStudyGoalMins}
                     onChange={(e) => setDailyStudyGoalMins(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none"
                   >
                     <option value={30}>30 mins / day</option>
                     <option value={60}>60 mins / day</option>
@@ -532,10 +576,10 @@ export function CompleteRegistrationDialog({
 
               {isSS && (
                 <div>
-                  <label className="text-[11px] font-semibold">
+                  <label className="text-xs font-semibold">
                     Senior Secondary Stream *
                   </label>
-                  <div className="mt-1.5 grid grid-cols-4 gap-2">
+                  <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {ACADEMIC_STREAMS.map((st) => (
                       <button
                         key={st}
@@ -560,7 +604,7 @@ export function CompleteRegistrationDialog({
               )}
 
               <div>
-                <label className="text-[11px] font-semibold">
+                <label className="text-xs font-semibold">
                   Subjects Currently Taking ({currentSubjects.length} selected) *
                 </label>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -571,7 +615,7 @@ export function CompleteRegistrationDialog({
                         key={sub}
                         type="button"
                         onClick={() => toggleList(currentSubjects, setCurrentSubjects, sub)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                           active
                             ? "border-brand bg-brand text-white"
                             : "bg-card text-foreground"
@@ -595,7 +639,7 @@ export function CompleteRegistrationDialog({
                       }
                     }}
                     placeholder="Add another subject (e.g. Data Processing)..."
-                    className="flex-1 rounded-xl border bg-card px-3 py-1.5 text-xs outline-none focus:border-brand"
+                    className="flex-1 rounded-xl border bg-card px-3 py-1.5 text-xs focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
@@ -613,16 +657,16 @@ export function CompleteRegistrationDialog({
 
               {isSS && (
                 <div>
-                  <label className="text-[11px] font-semibold">
+                  <label className="text-xs font-semibold">
                     Intended Career Path (optional)
                   </label>
                   <input
                     value={careerPathChoice}
                     onChange={(e) => setCareerPathChoice(e.target.value)}
                     placeholder="Leave blank if undecided — we'll notify you to run the Career Advisor"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
-                  <p className="mt-1 flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300">
+                  <p className="mt-1 flex items-center gap-1 text-xs text-brand">
                     <Compass className="h-3 w-3 shrink-0" />
                     Not sure yet? Leave blank and Akeko+ will guide you with the AI Career Advisor.
                   </p>
@@ -637,7 +681,7 @@ export function CompleteRegistrationDialog({
               <p className="text-xs font-bold">3. Higher Education Details *</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-semibold">
+                  <label className="text-xs font-semibold">
                     University / Polytechnic / College Name *
                   </label>
                   <input
@@ -645,16 +689,17 @@ export function CompleteRegistrationDialog({
                     value={institution}
                     onChange={(e) => setInstitution(e.target.value)}
                     placeholder="e.g. University of Lagos"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Institution Type</label>
+                  <label className="text-xs font-semibold">Institution Type</label>
                   <select
                     value={institutionType}
                     onChange={(e) => setInstitutionType(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none"
                   >
+                    <option value="">Select type</option>
                     {TERTIARY_INSTITUTION_TYPES.map((t) => (
                       <option key={t} value={t}>
                         {t}
@@ -666,7 +711,7 @@ export function CompleteRegistrationDialog({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-semibold">
+                  <label className="text-xs font-semibold">
                     Discipline / Department *
                   </label>
                   <input
@@ -674,16 +719,17 @@ export function CompleteRegistrationDialog({
                     value={discipline}
                     onChange={(e) => setDiscipline(e.target.value)}
                     placeholder="e.g. Computer Science, Mechanical Eng, Law"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Current Level *</label>
+                  <label className="text-xs font-semibold">Current Level *</label>
                   <select
                     value={currentLevel}
                     onChange={(e) => setCurrentLevel(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none"
                   >
+                    <option value="">Select level</option>
                     {TERTIARY_LEVELS.map((lvl) => (
                       <option key={lvl} value={lvl}>
                         {lvl}
@@ -694,7 +740,7 @@ export function CompleteRegistrationDialog({
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold">
+                <label className="text-xs font-semibold">
                   Courses Currently Taking This Semester * ({currentCourses.length} added)
                 </label>
                 <div className="mt-1 flex gap-2">
@@ -710,7 +756,7 @@ export function CompleteRegistrationDialog({
                       }
                     }}
                     placeholder="Type course & press Add (e.g. CSC 301 Data Structures)"
-                    className="flex-1 rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="flex-1 rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
@@ -729,7 +775,7 @@ export function CompleteRegistrationDialog({
                     {currentCourses.map((c) => (
                       <span
                         key={c}
-                        className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-1 text-[11px] font-bold text-brand"
+                        className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-1 text-xs font-bold text-brand"
                       >
                         {c}
                         <button
@@ -747,19 +793,19 @@ export function CompleteRegistrationDialog({
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold">
+                <label className="text-xs font-semibold">
                   Area of Specialization (optional)
                 </label>
                 <input
                   value={specialization}
                   onChange={(e) => setSpecialization(e.target.value)}
                   placeholder="Leave blank if exploring — we'll notify you to run Career Advisor"
-                  className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold">Priority Goals</label>
+                <label className="text-xs font-semibold">Priority Goals</label>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {TERTIARY_LOOKING_FOR.map((item) => {
                     const active = lookingFor.includes(item);
@@ -768,7 +814,7 @@ export function CompleteRegistrationDialog({
                         key={item}
                         type="button"
                         onClick={() => toggleList(lookingFor, setLookingFor, item)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                           active
                             ? "border-brand bg-brand text-white"
                             : "bg-card text-foreground"
@@ -789,22 +835,23 @@ export function CompleteRegistrationDialog({
               <p className="text-xs font-bold">3. Graduate &amp; Career Details *</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-semibold">Degree Discipline *</label>
+                  <label className="text-xs font-semibold">Degree Discipline *</label>
                   <input
                     required
                     value={discipline}
                     onChange={(e) => setDiscipline(e.target.value)}
                     placeholder="e.g. Electrical Engineering, Economics"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Highest Qualification *</label>
+                  <label className="text-xs font-semibold">Highest Qualification *</label>
                   <select
                     value={highestQualification}
                     onChange={(e) => setHighestQualification(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none"
                   >
+                    <option value="">Select qualification</option>
                     {GRADUATE_QUALIFICATIONS.map((q) => (
                       <option key={q} value={q}>
                         {q}
@@ -816,12 +863,13 @@ export function CompleteRegistrationDialog({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-semibold">Primary Goal *</label>
+                  <label className="text-xs font-semibold">Primary Goal *</label>
                   <select
                     value={primaryGoal}
                     onChange={(e) => setPrimaryGoal(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none"
                   >
+                    <option value="">Select goal</option>
                     {GRADUATE_GOALS.map((g) => (
                       <option key={g} value={g}>
                         {g}
@@ -830,20 +878,20 @@ export function CompleteRegistrationDialog({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">
+                  <label className="text-xs font-semibold">
                     Area of Specialization
                   </label>
                   <input
                     value={specialization}
                     onChange={(e) => setSpecialization(e.target.value)}
                     placeholder="e.g. Data Analytics, Public Health"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold">
+                <label className="text-xs font-semibold">
                   Key Skills * ({skills.length} added)
                 </label>
                 <div className="mt-1 flex gap-2">
@@ -857,7 +905,7 @@ export function CompleteRegistrationDialog({
                       }
                     }}
                     placeholder="Add skill & press Add (e.g. Python, Financial Modeling)"
-                    className="flex-1 rounded-xl border bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="flex-1 rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
@@ -874,7 +922,7 @@ export function CompleteRegistrationDialog({
                     {skills.map((s) => (
                       <span
                         key={s}
-                        className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-1 text-[11px] font-bold text-brand"
+                        className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-1 text-xs font-bold text-brand"
                       >
                         {s}
                         <button
@@ -891,12 +939,13 @@ export function CompleteRegistrationDialog({
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="text-[11px] font-semibold">Employment Status</label>
+                  <label className="text-xs font-semibold">Employment Status</label>
                   <select
                     value={employmentStatus}
                     onChange={(e) => setEmploymentStatus(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-2.5 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-2.5 py-2 text-xs font-semibold focus:outline-none"
                   >
+                    <option value="">Select status</option>
                     {GRADUATE_STATUSES.map((st) => (
                       <option key={st} value={st}>
                         {st}
@@ -905,33 +954,34 @@ export function CompleteRegistrationDialog({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Current Role (if any)</label>
+                  <label className="text-xs font-semibold">Current Role (if any)</label>
                   <input
                     value={currentJobTitle}
                     onChange={(e) => setCurrentJobTitle(e.target.value)}
                     placeholder="e.g. Intern / Analyst"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Target Next Role</label>
+                  <label className="text-xs font-semibold">Target Next Role</label>
                   <input
                     value={targetRole}
                     onChange={(e) => setTargetRole(e.target.value)}
                     placeholder="e.g. MSc Scholar / SWE"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-semibold">Experience Level</label>
+                  <label className="text-xs font-semibold">Experience Level</label>
                   <select
                     value={yearsOfExperience}
                     onChange={(e) => setYearsOfExperience(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs font-semibold focus:outline-none"
                   >
+                    <option value="">Select experience</option>
                     {GRADUATE_EXPERIENCE_BANDS.map((b) => (
                       <option key={b} value={b}>
                         {b}
@@ -940,12 +990,12 @@ export function CompleteRegistrationDialog({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold">Current Organization</label>
+                  <label className="text-xs font-semibold">Current Organization</label>
                   <input
                     value={currentCompany}
                     onChange={(e) => setCurrentCompany(e.target.value)}
                     placeholder="Optional"
-                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs outline-none"
+                    className="mt-1 w-full rounded-xl border bg-card px-3 py-2 text-xs focus:outline-none"
                   />
                 </div>
               </div>
@@ -962,31 +1012,31 @@ export function CompleteRegistrationDialog({
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
               placeholder="e.g. QAC-SS3A (School Class) or FAM-7K9Q2 (Parent)"
-              className="w-full rounded-xl border bg-card px-3.5 py-2 font-mono text-xs uppercase outline-none focus:border-brand"
+              className="w-full rounded-xl border bg-card px-3.5 py-2 font-mono text-xs uppercase focus:outline-none focus:border-brand"
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Have a school class invite code or parent family code? Enter it here to connect
               instantly.
             </p>
           </div>
 
           {/* Submit Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <Sparkles className="h-3.5 w-3.5 text-brand" /> Saves immediately to your Akeko+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6ECF5] pt-4 dark:border-slate-800">
+            <span className="inline-flex items-center gap-1.5 text-xs text-[#586273] dark:text-slate-400">
+              <Layers className="h-3.5 w-3.5 text-[#0966A6] dark:text-[#58b4ff]" /> Saves immediately to your Akeko+
               profile
             </span>
             <button
               type="submit"
               disabled={saving}
-              className="ai-gradient-bg inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-bold text-white shadow-md disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#0966A6] px-6 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#075286] disabled:opacity-50"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <CheckCircle2 className="h-4 w-4" />
               )}
-              {saving ? "Saving Details..." : "Save & Proceed to Updated App"}
+              {saving ? "Saving Details..." : "Save & Continue"}
             </button>
           </div>
         </form>

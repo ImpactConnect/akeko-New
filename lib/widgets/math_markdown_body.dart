@@ -2,14 +2,43 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
-/// A widget that renders markdown content with LaTeX math equation support.
-/// 
-/// Detects math expressions in explicit delimiters:
-/// - Inline: $...$ or \(...\)
-/// - Block: $$...$$ or \[...\]
-/// 
-/// For inline math, uses Wrap to maintain text flow.
-/// For block math, renders centered on its own line.
+/// Protects prose currency amounts like `$200 on groceries, $150 on utilities, and $100`
+/// from being misinterpreted as inline `$...$` LaTeX math while preserving genuine
+/// mathematical expressions like `$x^2 + 3x = 0$` or `$\frac{1}{2}$`.
+String escapeCurrencyDollars(String raw) {
+  if (!raw.contains(r'$')) return raw;
+
+  // Preserve block math ($$...$$) untouched by temporarily masking it
+  final blockTokens = <String>[];
+  String working = raw.replaceAllMapped(
+    RegExp(r'\$\$[\s\S]+?\$\$'),
+    (m) {
+      final idx = blockTokens.length;
+      blockTokens.add(m.group(0)!);
+      return '@@AKEKO_BLOCK_MATH_$idx@@';
+    },
+  );
+
+  // Replace currency amounts like `$200`, `$1,500.50`, `$200 on groceries` where
+  // `$` precedes digits that are followed by prose/comma/whitespace/end (not math operators)
+  working = working.replaceAllMapped(
+    RegExp(r'\$(\d[\d,]*(?:\.\d+)?)(?=\s*(?:[,.;:!?)\]]|\s+[A-Za-z]|$))'),
+    (m) => 'USD_CURRENCY_TOKEN${m.group(1)}',
+  );
+
+  // Restore block math tokens
+  for (int i = 0; i < blockTokens.length; i++) {
+    working = working.replaceAll('@@AKEKO_BLOCK_MATH_$i@@', blockTokens[i]);
+  }
+  return working;
+}
+
+String _restoreCurrencyTokens(String text) {
+  return text.replaceAll('USD_CURRENCY_TOKEN', r'$');
+}
+
+/// A widget that renders markdown content with LaTeX math equation support
+/// and currency `$` protection.
 class MathMarkdownBody extends StatelessWidget {
   final String data;
   final MarkdownStyleSheet? styleSheet;
@@ -24,166 +53,182 @@ class MathMarkdownBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Check if content has any math at all
-    if (!_containsMath(data)) {
-      // No math detected, use regular markdown (fast path)
+    final safeData = escapeCurrencyDollars(data);
+
+    if (!_containsMath(safeData)) {
       return MarkdownBody(
-        data: data,
+        data: _restoreCurrencyTokens(safeData),
         styleSheet: styleSheet,
         selectable: selectable,
       );
     }
-    
+
     final theme = Theme.of(context);
-    
-    // Split by BLOCK math first ($$...$$ or \[...\])
-    // Block math gets its own line, inline math flows with text
     final blockPattern = RegExp(
       r'(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\])',
       multiLine: true,
     );
-    
-    final blockParts = data.split(blockPattern);
-    final blockMatches = blockPattern.allMatches(data).toList();
-    
+
+    final blockParts = safeData.split(blockPattern);
+    final blockMatches = blockPattern.allMatches(safeData).toList();
     final widgets = <Widget>[];
-    
+
     for (int i = 0; i < blockParts.length; i++) {
-      // Add the text/inline-math part
       if (blockParts[i].trim().isNotEmpty) {
         widgets.add(_buildInlineContent(blockParts[i], theme));
       }
-      
-      // Add block math if there's a match at this position
       if (i < blockMatches.length) {
         widgets.add(_buildBlockMath(blockMatches[i].group(0)!, theme));
       }
     }
-    
+
     if (widgets.isEmpty) {
       return MarkdownBody(
-        data: data,
+        data: _restoreCurrencyTokens(safeData),
         styleSheet: styleSheet,
         selectable: selectable,
       );
     }
-    
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widgets,
     );
   }
-  
-  /// Check if content contains any math delimiters
+
   bool _containsMath(String content) {
-    return content.contains(r'$$') || 
-           content.contains(r'\[') || 
-           content.contains(r'\(') ||
-           (content.contains(r'$') && RegExp(r'\$[^\$\n]+\$').hasMatch(content)) ||
-           content.contains(r'\frac{') ||
-           content.contains(r'\sqrt{');
+    return content.contains(r'$$') ||
+        content.contains(r'\[') ||
+        content.contains(r'\(') ||
+        (content.contains(r'$') && RegExp(r'\$[^\$\n]+\$').hasMatch(content)) ||
+        content.contains(r'\frac{') ||
+        content.contains(r'\sqrt{');
   }
-  
-  /// Build content that may contain inline math - renders as markdown
-  /// For inline math like $x^2$, we let markdown handle it OR render as-is
+
   Widget _buildInlineContent(String content, ThemeData theme) {
-    // Check for inline math patterns - ONLY match actual math expressions
-    // Must contain operators like ^, _, +, -, *, /, =, or TeX commands
-    // This avoids matching simple $X$ or $8$ which break layout
     final inlinePattern = RegExp(
-      r'(\$[^\$\n]*[\^_\\+\-*/=<>][^\$\n]*\$|'  // $...$ with math operators
-      r'\\\([^\)]*[\^_\\+\-*/=<>][^\)]*\\\)|'   // \(...\) with math operators
-      r'\\frac\s*\{[^}]+\}\s*\{[^}]+\}|'        // \frac{}{}
-      r'\\sqrt\s*(?:\[[^\]]*\])?\s*\{[^}]+\})', // \sqrt{} or \sqrt[]{}
+      r'(\$[^\$\n]*[\^_\\+\-*/=<>][^\$\n]*\$|'
+      r'\\\([^\)]*[\^_\\+\-*/=<>][^\)]*\\\)|'
+      r'\\frac\s*\{[^}]+\}\s*\{[^}]+\}|'
+      r'\\sqrt\s*(?:\[[^\]]*\])?\s*\{[^}]+\})',
     );
-    
+
     if (!inlinePattern.hasMatch(content)) {
-      // No inline math, just render as markdown
       return MarkdownBody(
-        data: content,
+        data: _restoreCurrencyTokens(content),
         styleSheet: styleSheet,
         selectable: selectable,
       );
     }
-    
-    // Has inline math - split and render with Wrap for flow
-    final parts = <_InlinePart>[];
-    int lastEnd = 0;
-    
-    for (final match in inlinePattern.allMatches(content)) {
-      if (match.start > lastEnd) {
-        parts.add(_InlinePart(content.substring(lastEnd, match.start), isMath: false));
-      }
-      
-      String mathContent = match.group(0)!;
-      // Remove delimiters
-      if (mathContent.startsWith(r'$') && mathContent.endsWith(r'$') && !mathContent.startsWith(r'$$')) {
-        mathContent = mathContent.substring(1, mathContent.length - 1);
-      } else if (mathContent.startsWith(r'\(') && mathContent.endsWith(r'\)')) {
-        mathContent = mathContent.substring(2, mathContent.length - 2);
-      }
-      parts.add(_InlinePart(mathContent, isMath: true));
-      lastEnd = match.end;
-    }
-    
-    if (lastEnd < content.length) {
-      parts.add(_InlinePart(content.substring(lastEnd), isMath: false));
-    }
-    
-    // Build inline widgets
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: parts.map((part) {
-        if (part.isMath) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Math.tex(
-              part.content,
-              textStyle: theme.textTheme.bodyMedium?.copyWith(
-                fontSize: (theme.textTheme.bodyMedium?.fontSize ?? 14) * 1.1,
-              ),
-              onErrorFallback: (error) => Text(
-                '\$${part.content}\$',
-                style: const TextStyle(fontFamily: 'monospace'),
-              ),
-            ),
-          );
-        } else {
-          // Render text part as markdown
-          return MarkdownBody(
-            data: part.content,
+
+    final lines = content.split('\n');
+    final lineWidgets = <Widget>[];
+    final baseStyle = styleSheet?.p ??
+        theme.textTheme.bodyMedium ??
+        const TextStyle(fontSize: 15);
+
+    for (final line in lines) {
+      if (line.trim().isEmpty) continue;
+      if (!inlinePattern.hasMatch(line)) {
+        lineWidgets.add(
+          MarkdownBody(
+            data: _restoreCurrencyTokens(line),
             styleSheet: styleSheet,
             selectable: selectable,
             shrinkWrap: true,
+          ),
+        );
+        continue;
+      }
+
+      final spans = <InlineSpan>[];
+      int lastEnd = 0;
+
+      for (final match in inlinePattern.allMatches(line)) {
+        if (match.start > lastEnd) {
+          spans.add(
+            TextSpan(
+              text: _restoreCurrencyTokens(
+                line.substring(lastEnd, match.start),
+              ),
+              style: baseStyle,
+            ),
           );
         }
-      }).toList(),
+
+        String mathContent = match.group(0)!;
+        if (mathContent.startsWith(r'$') &&
+            mathContent.endsWith(r'$') &&
+            !mathContent.startsWith(r'$$')) {
+          mathContent = mathContent.substring(1, mathContent.length - 1);
+        } else if (mathContent.startsWith(r'\(') &&
+            mathContent.endsWith(r'\)')) {
+          mathContent = mathContent.substring(2, mathContent.length - 2);
+        }
+
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Math.tex(
+                mathContent,
+                textStyle: baseStyle.copyWith(
+                  fontSize: (baseStyle.fontSize ?? 15) * 1.05,
+                ),
+                onErrorFallback: (_) => Text(
+                  mathContent,
+                  style: baseStyle.copyWith(fontFamily: 'IBMPlexMono'),
+                ),
+              ),
+            ),
+          ),
+        );
+        lastEnd = match.end;
+      }
+
+      if (lastEnd < line.length) {
+        spans.add(
+          TextSpan(
+            text: _restoreCurrencyTokens(line.substring(lastEnd)),
+            style: baseStyle,
+          ),
+        );
+      }
+
+      lineWidgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text.rich(TextSpan(children: spans)),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: lineWidgets,
     );
   }
-  
-  /// Build block math (centered, on its own line)
+
   Widget _buildBlockMath(String mathContent, ThemeData theme) {
-    // Remove delimiters
     if (mathContent.startsWith(r'$$') && mathContent.endsWith(r'$$')) {
       mathContent = mathContent.substring(2, mathContent.length - 2).trim();
     } else if (mathContent.startsWith(r'\[') && mathContent.endsWith(r'\]')) {
       mathContent = mathContent.substring(2, mathContent.length - 2).trim();
     }
-    
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Center(
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Math.tex(
             mathContent,
-            textStyle: theme.textTheme.bodyLarge?.copyWith(
-              fontSize: 18,
-            ),
-            onErrorFallback: (error) => Text(
+            textStyle: theme.textTheme.bodyLarge?.copyWith(fontSize: 18),
+            onErrorFallback: (_) => Text(
               mathContent,
               style: TextStyle(
-                fontFamily: 'monospace',
+                fontFamily: 'IBMPlexMono',
                 color: theme.colorScheme.error,
               ),
             ),
@@ -192,11 +237,4 @@ class MathMarkdownBody extends StatelessWidget {
       ),
     );
   }
-}
-
-class _InlinePart {
-  final String content;
-  final bool isMath;
-  
-  _InlinePart(this.content, {this.isMath = false});
 }

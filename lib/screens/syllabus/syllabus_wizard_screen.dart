@@ -11,6 +11,7 @@ import 'dart:convert';
 import '../../models/syllabus/syllabus_config.dart';
 import '../../services/syllabus_service.dart';
 import '../../theme/app_colors.dart';
+import '../../services/authenticated_http.dart';
 import '../../utils/constants.dart';
 import 'syllabus_preview_screen.dart';
 
@@ -159,14 +160,14 @@ class _SyllabusWizardScreenState extends State<SyllabusWizardScreen> {
 
       // 2. Call OCR function
       final ocrEndpoint = '${Constants.functionsBaseUrl}${Constants.processImageForOcrEndpoint}';
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         Uri.parse(ocrEndpoint),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'uid': uid,
           'image_url': downloadUrl,
-        }),
-      ).timeout(const Duration(seconds: 45));
+        },
+        timeout: const Duration(seconds: 45),
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -528,7 +529,7 @@ class _SyllabusWizardScreenState extends State<SyllabusWizardScreen> {
           runSpacing: 6,
           children: _popularSubjects.map((s) {
             return ActionChip(
-              label: Text(s, style: const TextStyle(fontSize: 11)),
+              label: Text(s, style: const TextStyle(fontSize: 12)),
               backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               onPressed: () {
@@ -729,7 +730,7 @@ class _SyllabusWizardScreenState extends State<SyllabusWizardScreen> {
                           _isExtractingOcr
                               ? 'Extracting curriculum text...'
                               : (_documentText != null ? 'Text extracted successfully' : 'Attached'),
-                          style: TextStyle(fontSize: 11, color: _isExtractingOcr ? Colors.orange : Colors.green),
+                          style: TextStyle(fontSize: 12, color: _isExtractingOcr ? Color(0xFF005A9C) : Colors.green),
                         ),
                       ],
                     ),
@@ -859,7 +860,7 @@ class _SyllabusWizardScreenState extends State<SyllabusWizardScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.bolt, color: Colors.orange, size: 18),
+                  const Icon(Icons.bolt, color: Color(0xFF005A9C), size: 18),
                   const SizedBox(width: 8),
                   Text(
                     'Subject: ${_subjectCtrl.text.trim()} • ${_weeklyHours.round()} hrs/week',

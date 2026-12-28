@@ -1,6 +1,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getResumeProviderConfig, callLLMGeneric } = require('./utils/aiHandler');
+const { verifyBearerToken, isAdminUser } = require('./utils/httpAuthGuard');
 
 // Strategic Audit Logic
 function analyzeResumeForStrategy(resumeData) {
@@ -130,9 +131,12 @@ exports.resumeChat = functions.https.onRequest(async (req, res) => {
             return res.status(405).json({ error: 'Method not allowed' });
         }
 
+        const decoded = await verifyBearerToken(req, res);
+        if (!decoded) return;
+
         const { resumeId, message } = req.body || {};
 
-        if (!resumeId || !message) {
+        if (!resumeId || typeof resumeId !== 'string' || !message) {
             return res.status(400).json({ error: 'resumeId and message are required' });
         }
 
@@ -145,6 +149,10 @@ exports.resumeChat = functions.https.onRequest(async (req, res) => {
         }
 
         const resumeData = resumeDoc.data() || {};
+        const ownerUid = resumeData.userId || resumeData.uid || null;
+        if (ownerUid !== decoded.uid && !(await isAdminUser(decoded, db))) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
 
         // Handle special init message
         if (message === '__init__') {

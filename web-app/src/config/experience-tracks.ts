@@ -482,12 +482,33 @@ export function getStudyPlannerTrack(
 export function getRegistrationCompleteness(
   profile: AkekoUser | null
 ): RegistrationCompletenessResult {
-  if (!profile || profile.role !== "student") {
+  if (!profile) {
     return {
       complete: true,
       hasEducationLevel: true,
       normalizedLevel: "Secondary",
       missingLabels: [],
+    };
+  }
+
+  const normalizedRole = String(profile.role || "").toLowerCase();
+  if (["admin", "super_admin", "superadmin", "owner"].includes(normalizedRole)) {
+    return {
+      complete: true,
+      hasEducationLevel: true,
+      normalizedLevel: "Secondary",
+      missingLabels: [],
+    };
+  }
+
+  if (normalizedRole !== "student") {
+    const needsRoleOnboarding =
+      profile.onboardingCompleted === false || profile.roleSelectedAtSignup === false;
+    return {
+      complete: !needsRoleOnboarding,
+      hasEducationLevel: true,
+      normalizedLevel: "Secondary",
+      missingLabels: needsRoleOnboarding ? ["Complete Profile Setup"] : [],
     };
   }
 
@@ -577,14 +598,14 @@ export function getExperienceTrack(profile: AkekoUser | null): ExperienceTrackMe
     : "Secondary";
 
   if (level === "Secondary") {
-    const cls = profile?.currentClass || "Secondary";
+    const cls = profile?.currentClass || "High School";
     const isJunior = cls.startsWith("JSS");
     const stream = profile?.academicStream ? ` · ${profile.academicStream}` : "";
 
     if (isJunior) {
       return {
         level: "Secondary",
-        subStage: "Junior Secondary Foundation",
+        subStage: "Junior Foundation",
         badge: `${cls} · Foundation Track`,
         subtitle:
           profile?.currentSubjects && profile.currentSubjects.length > 0
@@ -602,10 +623,11 @@ export function getExperienceTrack(profile: AkekoUser | null): ExperienceTrackMe
           "/tutor",
           "/learning",
           "/exam-prep",
-          "/community",
+          "/weaknesses",
+          "/arcade",
           "/career",
           "/opportunities",
-          "/mentorship",
+          "/community",
           "/messages",
         ],
         quickActionOrder: ["/tutor", "/learning", "/exam-prep", "/career"],
@@ -614,7 +636,7 @@ export function getExperienceTrack(profile: AkekoUser | null): ExperienceTrackMe
 
     return {
       level: "Secondary",
-      subStage: "Senior Secondary / UTME",
+      subStage: "High School / UTME",
       badge: `${cls}${stream}`,
       subtitle:
         profile?.currentSubjects && profile.currentSubjects.length > 0
@@ -630,16 +652,16 @@ export function getExperienceTrack(profile: AkekoUser | null): ExperienceTrackMe
       secondaryCta: { label: "Study with AI Tutor", href: "/tutor" },
       sidebarPriorityHrefs: [
         "/dashboard",
-        "/exam-prep",
-        "/learning",
         "/tutor",
+        "/learning",
+        "/exam-prep",
+        "/weaknesses",
+        "/arcade",
         "/career",
         "/opportunities",
-        "/community",
-        "/mentorship",
-        "/messages",
-        "/applications",
         "/resume",
+        "/community",
+        "/messages",
       ],
       quickActionOrder: ["/exam-prep", "/tutor", "/learning", "/career"],
     };
@@ -679,36 +701,36 @@ export function getExperienceTrack(profile: AkekoUser | null): ExperienceTrackMe
       sidebarPriorityHrefs: isFinalYear
         ? [
             "/dashboard",
-            "/resume",
-            "/applications",
-            "/interview",
-            "/opportunities",
-            "/cgpa",
             "/tutor",
-            "/career",
-            "/mentorship",
             "/learning",
+            "/exam-prep",
+            "/weaknesses",
+          "/arcade",
+            "/cgpa",
+            "/career",
+            "/opportunities",
+            "/resume",
+            "/interview",
             "/community",
             "/messages",
-            "/exam-prep",
           ]
         : [
             "/dashboard",
             "/tutor",
-            "/cgpa",
             "/learning",
-            "/opportunities",
-            "/applications",
-            "/resume",
+            "/exam-prep",
+            "/weaknesses",
+          "/arcade",
+            "/cgpa",
             "/career",
+            "/opportunities",
+            "/resume",
             "/interview",
-            "/mentorship",
             "/community",
             "/messages",
-            "/exam-prep",
           ],
       quickActionOrder: isFinalYear
-        ? ["/resume", "/applications", "/interview", "/opportunities"]
+        ? ["/resume", "/interview", "/opportunities", "/cgpa"]
         : isMidLevel
           ? ["/opportunities", "/cgpa", "/resume", "/tutor"]
           : ["/tutor", "/cgpa", "/learning", "/opportunities"],
@@ -735,45 +757,45 @@ export function getExperienceTrack(profile: AkekoUser | null): ExperienceTrackMe
       ? `Target countries: ${(profile?.targetCountries || ["Global"]).join(", ")} — pair Scholarship Opportunities with App Tracker & Panel Prep.`
       : `Tailored for ${profile?.targetRole || spec} — optimize your ATS match score and drill realistic panel interviews.`,
     primaryCta: isScholarshipFocus
-      ? { label: "Track Scholarships", href: "/applications" }
+      ? { label: "Browse Fellowships", href: "/opportunities" }
       : { label: "Open ATS Resume Studio", href: "/resume" },
     secondaryCta: isScholarshipFocus
-      ? { label: "Browse Fellowships", href: "/opportunities" }
+      ? { label: "AI Mock Interview", href: "/interview" }
       : { label: "AI Mock Interview", href: "/interview" },
     sidebarPriorityHrefs: isScholarshipFocus
       ? [
           "/dashboard",
           "/opportunities",
-          "/applications",
-          "/interview",
-          "/resume",
           "/career",
-          "/mentorship",
+          "/resume",
+          "/interview",
           "/tutor",
-          "/community",
-          "/messages",
-          "/cgpa",
           "/learning",
           "/exam-prep",
+          "/weaknesses",
+          "/arcade",
+          "/cgpa",
+          "/community",
+          "/messages",
         ]
       : [
           "/dashboard",
+          "/career",
           "/resume",
           "/interview",
-          "/applications",
-          "/career",
           "/opportunities",
-          "/mentorship",
           "/tutor",
-          "/community",
-          "/messages",
-          "/cgpa",
           "/learning",
           "/exam-prep",
+          "/weaknesses",
+          "/arcade",
+          "/cgpa",
+          "/community",
+          "/messages",
         ],
     quickActionOrder: isJobFocus
-      ? ["/resume", "/interview", "/applications", "/mentors"]
-      : ["/opportunities", "/applications", "/interview", "/resume"],
+      ? ["/resume", "/interview", "/career", "/opportunities"]
+      : ["/opportunities", "/interview", "/resume", "/career"],
   };
 }
 
@@ -932,7 +954,7 @@ export function getCareerTrackProfile(profile: AkekoUser | null): CareerTrackPro
     if (!isSeniorSecondary(profile?.currentClass)) {
       return {
         stage: "jss",
-        badge: `${profile?.currentClass || "Junior Secondary"} · Stream & Career Discovery`,
+        badge: `${profile?.currentClass || "JSS"} · Stream & Career Discovery`,
         heroTitle: "Discover Your Best Stream & Future Career Pool",
         heroSubtitle:
           "Find out whether Science, Commercial, Art, or Humanities fits how you think — explore 6 exciting careers, required SS1–SS3 subjects, and what it takes.",
@@ -953,7 +975,7 @@ export function getCareerTrackProfile(profile: AkekoUser | null): CareerTrackPro
 
     return {
       stage: "ss",
-      badge: `${profile?.currentClass || "Senior Secondary"}${
+      badge: `${profile?.currentClass || "High School"}${
         profile?.academicStream ? ` · ${profile.academicStream}` : ""
       } · Career & Admissions Blueprint`,
       heroTitle: "Map Your Career Path, Subject Combos & Universities",

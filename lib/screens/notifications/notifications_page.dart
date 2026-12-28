@@ -49,17 +49,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
       case 'chat_message':
         return Colors.purple;
       case 'session_scheduled':
-        return Colors.orange;
+        return Color(0xFF005A9C);
       case 'session_reminder':
         return Colors.red;
       case 'new_review':
-        return Colors.amber;
+        return Color(0xFF005A9C);
       case 'opportunity_match':
         return Colors.deepPurple;
       case 'credit_warning':
-        return Colors.orange;
+        return Color(0xFF005A9C);
       case 'achievement':
-        return Colors.amber;
+        return Color(0xFF005A9C);
       case 'weakness_nudge':
         return Colors.teal;
       default:

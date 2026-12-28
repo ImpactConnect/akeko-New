@@ -2,6 +2,20 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const cors = require('cors')({ origin: true });
 const { getResumeProviderConfig, callLLMGeneric } = require('./utils/aiHandler');
+const { verifyBearerToken, isAdminUser } = require('./utils/httpAuthGuard');
+
+const SAFE_RESUME_SECTIONS = new Set([
+    'summary',
+    'headline',
+    'experience',
+    'education',
+    'skills',
+    'projects',
+    'certifications',
+    'achievements',
+    'languages',
+    'awards',
+]);
 
 /**
  * Analyze resume against job requirements
@@ -13,6 +27,9 @@ exports.analyzeResumeVsJob = functions.https.onRequest((req, res) => {
             if (req.method !== 'POST') {
                 return res.status(405).json({ error: 'Method not allowed' });
             }
+
+            const decoded = await verifyBearerToken(req, res);
+            if (!decoded) return;
 
             const { resumeId } = req.body || {};
             if (!resumeId) {
@@ -27,24 +44,32 @@ exports.analyzeResumeVsJob = functions.https.onRequest((req, res) => {
             }
 
             const resumeData = resumeDoc.data() || {};
-
-            // AI Token System: Deduct 5 Credits for Resume Audit
-            const userId = resumeData.userId || resumeData.uid;
-            if (userId) {
-                const { checkAndDeductCredits } = require('./utils/creditHandler');
-                try {
-                    await checkAndDeductCredits(userId, 5);
-                } catch (creditErr) {
-                    if (creditErr.code === 'resource-exhausted') {
-                        return res.status(402).json({ error: creditErr.message, code: 'resource-exhausted' });
-                    }
-                    // Don't block if user lookup fails unexpectedly, or do?
-                    // Better to be strict for revenue protection.
-                    return res.status(500).json({ error: 'Credit check failed', details: creditErr.message });
-                }
+            const ownerId = resumeData.userId || resumeData.uid;
+            if (ownerId && ownerId !== decoded.uid && !(await isAdminUser(decoded, db))) {
+                return res.status(403).json({ error: 'You do not have permission to audit this resume.' });
             }
 
-            const analysis = await analyzeResume(resumeData);
+            // AI Token System: Deduct 5 Credits from the authenticated owner (with refund on failure)
+            const { checkAndDeductCredits, refundCredits } = require('./utils/creditHandler');
+            const billUid = decoded.uid;
+            let deducted = false;
+            try {
+                await checkAndDeductCredits(billUid, 5);
+                deducted = true;
+            } catch (creditErr) {
+                if (creditErr.code === 'resource-exhausted') {
+                    return res.status(402).json({ error: creditErr.message, code: 'resource-exhausted' });
+                }
+                return res.status(500).json({ error: 'Credit check failed', details: creditErr.message });
+            }
+
+            let analysis;
+            try {
+                analysis = await analyzeResume(resumeData);
+            } catch (err) {
+                if (deducted) await refundCredits(billUid, 5).catch(() => {});
+                throw err;
+            }
 
             return res.status(200).json(analysis);
         } catch (error) {
@@ -67,6 +92,9 @@ exports.optimizeResumeSection = functions.https.onRequest((req, res) => {
                 return res.status(405).json({ error: 'Method not allowed' });
             }
 
+            const decoded = await verifyBearerToken(req, res);
+            if (!decoded) return;
+
             const { resumeId, section, feedbackId } = req.body || {};
 
             if (!resumeId || !section || !feedbackId) {
@@ -81,6 +109,10 @@ exports.optimizeResumeSection = functions.https.onRequest((req, res) => {
             }
 
             const resumeData = resumeDoc.data() || {};
+            const ownerId = resumeData.userId || resumeData.uid;
+            if (ownerId && ownerId !== decoded.uid && !(await isAdminUser(decoded, db))) {
+                return res.status(403).json({ error: 'You do not have permission to optimize this resume.' });
+            }
             const optimized = await generateOptimization(resumeData, section, feedbackId);
 
             return res.status(200).json(optimized);
@@ -104,10 +136,16 @@ exports.applyOptimization = functions.https.onRequest((req, res) => {
                 return res.status(405).json({ error: 'Method not allowed' });
             }
 
+            const decoded = await verifyBearerToken(req, res);
+            if (!decoded) return;
+
             const { resumeId, section, newContent } = req.body || {};
 
             if (!resumeId || !section || newContent === undefined) {
                 return res.status(400).json({ error: 'resumeId, section, and newContent are required' });
+            }
+            if (!SAFE_RESUME_SECTIONS.has(String(section))) {
+                return res.status(400).json({ error: 'Unsupported resume section.' });
             }
 
             const db = admin.firestore();
@@ -116,6 +154,10 @@ exports.applyOptimization = functions.https.onRequest((req, res) => {
 
             if (!resumeDoc.exists) {
                 return res.status(404).json({ error: 'Resume not found' });
+            }
+            const ownerId = resumeDoc.data()?.userId || resumeDoc.data()?.uid;
+            if (ownerId && ownerId !== decoded.uid && !(await isAdminUser(decoded, db))) {
+                return res.status(403).json({ error: 'You do not have permission to modify this resume.' });
             }
 
             // Update the resume
@@ -144,22 +186,28 @@ exports.applyOptimization = functions.https.onRequest((req, res) => {
 });
 
 // Helper: Analyze resume and generate score + feedback
-// Helper: Analyze resume and generate score + feedback
 async function analyzeResume(resumeData) {
     let score = 100;
     const feedback = [];
     const target = resumeData.target || {};
-    const targetRole = (target.titles || [])[0] || 'your target role';
+    const targetRole =
+        resumeData.targetJobTitle ||
+        (target.titles || [])[0] ||
+        resumeData.headline ||
+        'your target role';
 
-    // --- Hardcoded Basic Checks (Fast & Deterministic) ---
+    // --- Hardcoded Basic Checks (Fast & Deterministic; supports both Web & Mobile schemas) ---
 
-    // 1. Check Skills
-    const skills = resumeData.skills || {};
-    const allSkills = [
-        ...(skills.technical || []),
-        ...(skills.soft || []),
-        ...(skills.languages || [])
-    ];
+    // 1. Check Skills (supports flat string[] OR { technical, soft, languages })
+    const rawSkills = resumeData.skills;
+    const allSkills = Array.isArray(rawSkills)
+        ? rawSkills.filter(Boolean).map(String)
+        : [
+            ...((rawSkills && rawSkills.technical) || []),
+            ...((rawSkills && rawSkills.soft) || []),
+            ...((rawSkills && rawSkills.languages) || []),
+            ...(Array.isArray(resumeData.softSkills) ? resumeData.softSkills : []),
+        ].filter(Boolean).map(String);
 
     if (allSkills.length < 5) {
         score -= 15;
@@ -167,52 +215,59 @@ async function analyzeResume(resumeData) {
             id: 'missing_skills',
             category: 'Skills',
             title: 'Limited skill set',
-            description: `For ${targetRole} roles, consider adding more relevant skills. Aim for at least 8-10 key skills including both technical and soft skills.`,
+            description: `For ${targetRole} roles, consider adding more relevant skills. Aim for at least 6-10 key technical and transferable skills.`,
             priority: 'high',
             section: 'skills'
         });
     }
 
-    // 2. Check Experience
-    const experience = resumeData.experience || [];
-    if (experience.length === 0) {
+    // 2. Check Experience & Projects
+    const experience = Array.isArray(resumeData.experience) ? resumeData.experience : [];
+    const projects = Array.isArray(resumeData.projects) ? resumeData.projects : [];
+    const extractItemText = (e) => {
+        const bullets = Array.isArray(e.bullets)
+            ? e.bullets.join(' ')
+            : (e.bullets || '');
+        const ach = Array.isArray(e.achievements)
+            ? e.achievements.join(' ')
+            : (e.achievements || '');
+        return `${e.responsibilities || ''} ${ach} ${e.metrics || ''} ${bullets} ${e.description || ''}`;
+    };
+
+    if (experience.length === 0 && projects.length === 0) {
         score -= 20;
         feedback.push({
             id: 'no_experience',
             category: 'Experience',
-            title: 'No work experience listed',
-            description: 'Add your work history including job titles, companies, dates, and key achievements.',
+            title: 'No experience or projects listed',
+            description: 'Add work history, internships, campus leadership, or portfolio projects with clear outcomes.',
             priority: 'high',
             section: 'experience'
         });
     } else {
-        // Check for metrics
-        const expText = experience.map(e =>
-            (e.responsibilities || '') + (e.achievements || '') + (e.metrics || '')
-        ).join(' ');
+        const expText = [...experience, ...projects].map(extractItemText).join(' ');
 
-        const hasMetrics = /\d+%|\$\d+|\d+x|increased|reduced|improved/i.test(expText);
+        const hasMetrics = /\d+%|\$\d+|₦\d+|\d+\+|\d+x|\d+\s*(users|students|clients|hours|days|projects|screens|teams)|increased|reduced|improved|grew|saved/i.test(expText);
         if (!hasMetrics) {
             score -= 15;
             feedback.push({
                 id: 'weak_metrics',
                 category: 'Experience',
                 title: 'Missing quantifiable achievements',
-                description: 'Your experience needs to include measurable results. Add specific numbers, percentages, or metrics (e.g., "Increased user engagement by 40%", "Reduced load time by 2 seconds").',
+                description: 'Include measurable results with concrete numbers, percentages, or scope (e.g., "Served 2,500+ learners", "Reduced load time by 38%").',
                 priority: 'high',
                 section: 'experience'
             });
         }
 
-        // Check for action verbs
-        const hasActionVerbs = /led|managed|developed|designed|implemented|architected|spearheaded/i.test(expText);
+        const hasActionVerbs = /led|managed|developed|designed|implemented|architected|spearheaded|engineered|built|created|launched|optimized|collaborated|analyzed|organized|coordinated/i.test(expText);
         if (!hasActionVerbs) {
             score -= 10;
             feedback.push({
                 id: 'weak_verbs',
                 category: 'Experience',
                 title: 'Weak action verbs',
-                description: 'Use stronger action verbs like "Led", "Architected", "Spearheaded", "Implemented" to demonstrate impact and ownership.',
+                description: 'Start bullets with strong action verbs like "Engineered", "Led", "Architected", "Optimized", or "Spearheaded" to show ownership.',
                 priority: 'medium',
                 section: 'experience'
             });
@@ -220,28 +275,28 @@ async function analyzeResume(resumeData) {
     }
 
     // 3. Check Summary
-    const summary = resumeData.summary || '';
-    if (!summary || summary.length < 100) {
+    const summary = String(resumeData.summary || '').trim();
+    if (!summary || summary.length < 80) {
         score -= 10;
         feedback.push({
             id: 'weak_summary',
             category: 'Summary',
             title: 'Professional summary too brief',
-            description: 'Your summary should be 3-4 sentences highlighting your expertise, years of experience, and career goals tailored to your target role.',
+            description: 'Write 2-4 crisp sentences highlighting your focus area, top strengths, and target opportunity.',
             priority: 'medium',
             section: 'summary'
         });
     }
 
     // 4. Check Education
-    const education = resumeData.education || [];
+    const education = Array.isArray(resumeData.education) ? resumeData.education : [];
     if (education.length === 0) {
         score -= 10;
         feedback.push({
             id: 'no_education',
             category: 'Education',
             title: 'No education listed',
-            description: 'Add your educational background including degree, school, and graduation year.',
+            description: 'Add your school, degree/class level, graduation year, and honours/CGPA if strong.',
             priority: 'medium',
             section: 'education'
         });
@@ -254,17 +309,25 @@ async function analyzeResume(resumeData) {
 
     try {
         const providerCfg = await getResumeProviderConfig();
-        const prompt = `Analyze this resume for the role of "${targetRole}".
-        
-        Resume Data:
-        ${JSON.stringify({ skills: allSkills, experience: experience.map(e => e.title + ' at ' + e.company), summary }, null, 2)}
+        const jdSnippet = String(resumeData.targetJobDescription || resumeData.jobDescription || '').slice(0, 2200);
+        const prompt = `Analyze this resume for the role/opportunity of "${targetRole}".
+${jdSnippet ? `\nTarget Job/Opportunity Description:\n${jdSnippet}\n` : ''}
+Resume Data:
+${JSON.stringify({
+            headline: resumeData.headline || '',
+            skills: allSkills,
+            experience: experience.map(e => `${e.title || ''} at ${e.company || ''}: ${extractItemText(e).slice(0, 250)}`),
+            projects: projects.map(p => `${p.name || p.title || ''}: ${p.description || ''}`),
+            education: education.map(ed => `${ed.degree || ''} at ${ed.institution || ed.school || ''}`),
+            summary,
+        }, null, 2)}
 
-        Provide a JSON response with:
-        1. "atsScore" (0-100 integer): Estimate ATS compatibility based on structure and keyword relevance.
-        2. "keywords": { "found": ["list of 3-5 detected relevant keywords"], "missing": ["list of 3-5 critical missing keywords for this role"] }
-        3. "recommendations": List of objects { "category": "ATS"|"Content"|"Skills"|"Format", "items": ["actionable tip 1", "actionable tip 2"] }
-        
-        Return ONLY valid JSON.`;
+Provide a JSON response with:
+1. "atsScore" (0-100 integer): Estimate ATS compatibility and role-fit based on structure, quantified impact, and keyword relevance.
+2. "keywords": { "found": ["list of 4-8 detected relevant keywords"], "missing": ["list of 4-8 critical missing keywords for this role"] }
+3. "recommendations": List of objects { "category": "ATS"|"Content"|"Skills"|"Format", "items": ["actionable tip 1", "actionable tip 2"] }
+
+Return ONLY valid JSON.`;
 
         const aiResponse = await callLLMGeneric({
             providerId: providerCfg.providerId,
@@ -314,13 +377,15 @@ async function analyzeResume(resumeData) {
         });
     }
 
+    const finalScore = Math.max(0, Math.min(100, Math.round(score * 0.5 + atsScore * 0.5)));
     return {
-        score: Math.max(0, score),
+        score: finalScore,
+        overallScore: finalScore,
         atsScore: Math.max(0, Math.min(100, atsScore)),
         feedback,
         keywords,
         recommendations,
-        summary: `Your resume scored ${Math.max(0, score)}/100. ${feedback.length > 0 ? 'Focus on the areas below to improve your chances.' : 'Great job!'}`
+        summary: `Your resume scored ${finalScore}/100. ${feedback.length > 0 ? 'Focus on the areas below to improve your chances.' : 'Strong structure and keyword alignment!'}`
     };
 }
 
@@ -328,7 +393,11 @@ async function analyzeResume(resumeData) {
 async function generateOptimization(resumeData, section, feedbackId) {
     const providerCfg = await getResumeProviderConfig();
     const target = resumeData.target || {};
-    const targetRole = (target.titles || [])[0] || 'the target role';
+    const targetRole =
+        resumeData.targetJobTitle ||
+        (target.titles || [])[0] ||
+        resumeData.headline ||
+        'the target role';
 
     let prompt = '';
     let currentContent = '';

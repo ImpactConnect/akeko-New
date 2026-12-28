@@ -240,8 +240,8 @@ class _PostDetailPageState extends State<PostDetailPage> {
         label = 'MENTOR';
         break;
       case 'tutor':
-        backgroundColor = Colors.orange.shade50;
-        textColor = Colors.orange.shade700;
+        backgroundColor = Color(0xFF005A9C);
+        textColor = Color(0xFF005A9C);
         label = 'TUTOR';
         break;
       case 'student':
@@ -262,7 +262,7 @@ class _PostDetailPageState extends State<PostDetailPage> {
         label,
         style: TextStyle(
           color: textColor,
-          fontSize: 9,
+          fontSize: 12,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -895,7 +895,7 @@ class _PostDetailPageState extends State<PostDetailPage> {
                                                                   )
                                                                 : '',
                                                             style: TextStyle(
-                                                              fontSize: 11,
+                                                              fontSize: 12,
                                                               color: Colors
                                                                   .grey[500],
                                                             ),
@@ -1116,8 +1116,8 @@ class _UserProfileSheet extends StatelessWidget {
         label = 'MENTOR';
         break;
       case 'tutor':
-        backgroundColor = Colors.orange.shade50;
-        textColor = Colors.orange.shade700;
+        backgroundColor = Color(0xFF005A9C);
+        textColor = Color(0xFF005A9C);
         label = 'TUTOR';
         break;
       case 'student':
@@ -1138,7 +1138,7 @@ class _UserProfileSheet extends StatelessWidget {
         label,
         style: TextStyle(
           color: textColor,
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: FontWeight.bold,
         ),
       ),

@@ -76,27 +76,21 @@ class _ProfileIncompleteBannerState extends State<ProfileIncompleteBanner> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    // Theme-aware colors
-    final bgColor = isDark
-        ? const Color(0xFF1A237E).withOpacity(
-            0.3,
-          ) // Dark blue with transparency
-        : Colors.blue.shade50;
-    final iconColor = isDark ? Colors.blue.shade300 : Colors.blue.shade700;
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final buttonBg = isDark ? Colors.blue.shade600 : Colors.blue.shade700;
-    final laterColor = isDark ? Colors.blue.shade200 : Colors.blue.shade700;
+    final bgColor = theme.colorScheme.primary.withAlpha(isDark ? 36 : 16);
+    final iconColor = theme.colorScheme.primary;
+    final textColor = theme.colorScheme.onSurface;
+    final buttonBg = theme.colorScheme.primary;
+    final buttonFg = theme.colorScheme.onPrimary;
+    final laterColor = theme.colorScheme.primary;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isDark
-              ? Colors.blue.shade700.withOpacity(0.5)
-              : Colors.blue.shade100,
+          color: theme.colorScheme.primary.withAlpha(isDark ? 90 : 45),
           width: 1,
         ),
       ),
@@ -129,9 +123,9 @@ class _ProfileIncompleteBannerState extends State<ProfileIncompleteBanner> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Unlock all features and connect with mentors!',
+                  'Complete your profile to connect with mentors and track progress.',
                   style: TextStyle(
-                    color: textColor.withOpacity(0.7),
+                    color: theme.colorScheme.onSurfaceVariant,
                     fontSize: 13,
                   ),
                 ),
@@ -146,13 +140,14 @@ class _ProfileIncompleteBannerState extends State<ProfileIncompleteBanner> {
                 onPressed: _navigateToProfile,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: buttonBg,
-                  foregroundColor: Colors.white,
+                  foregroundColor: buttonFg,
+                  minimumSize: const Size(88, 44),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 8,
+                    vertical: 10,
                   ),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 child: const Text('Complete'),

@@ -27,7 +27,7 @@ import {
   ShieldCheck,
   Shuffle,
   SlidersHorizontal,
-  Sparkles,
+  Layers,
   Swords,
   Trophy,
   UserPlus,
@@ -41,14 +41,12 @@ import type {
 } from "@/services/institution-web-service";
 import {
   callCreatePeerChallenge,
-  callFetchAdminChallengeTargets,
   callGenerateCustomExam,
   callManagePeerChallenge,
   fetchCoordinatorChallenges,
   fetchExamConfigMap,
   loadRealExamQuestions,
   normalizeChallengeDoc,
-  type AdminChallengeTargetData,
   type ExamConfigMap,
   type PeerChallengeItem,
   type ScopedExamBank,
@@ -56,7 +54,7 @@ import {
 import type { ChallengeRules, ExamQuestionItem } from "@/stores/use-exam-session-store";
 
 interface ChallengeCommandStudioProps {
-  mode: "institution" | "admin";
+  mode: "institution";
   uid: string;
   institutionId?: string;
   institutionName?: string;
@@ -87,10 +85,6 @@ export function ChallengeCommandStudio({
   banks = [],
 }: ChallengeCommandStudioProps) {
   const [examConfig, setExamConfig] = useState<ExamConfigMap>({});
-  const [adminTargets, setAdminTargets] = useState<AdminChallengeTargetData>({
-    institutions: [],
-    students: [],
-  });
   const [challenges, setChallenges] = useState<PeerChallengeItem[]>([]);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [liveChallenge, setLiveChallenge] = useState<PeerChallengeItem | null>(null);
@@ -100,13 +94,13 @@ export function ChallengeCommandStudio({
   const [title, setTitle] = useState("");
   const [customInstructions, setCustomInstructions] = useState("");
   const [qSource, setQSource] = useState<"bank" | "national" | "ai">(
-    mode === "institution" && banks.length > 0 ? "bank" : "national"
+    banks.length > 0 ? "bank" : "national"
   );
   const [selectedBankId, setSelectedBankId] = useState(banks[0]?.id || "");
   const [board, setBoard] = useState("JAMB");
-  const [subject, setSubject] = useState("Mathematics");
+  const [subject, setSubject] = useState("");
   const [topicInput, setTopicInput] = useState("");
-  const [aiLevel, setAiLevel] = useState("SS3");
+  const [aiLevel, setAiLevel] = useState("");
   const [qType, setQType] = useState<"MCQ" | "Theory" | "all">("MCQ");
   const [qCount, setQCount] = useState(15);
 
@@ -131,16 +125,9 @@ export function ChallengeCommandStudio({
   // Audience Targeting
   const [instScope, setInstScope] = useState<"all" | "class" | "selected">("all");
   const [targetClassId, setTargetClassId] = useState(classes[0]?.id || "all");
-  const [adminScope, setAdminScope] = useState<
-    "segment" | "institution" | "selected" | "public_code"
-  >("segment");
-  const [eduFilter, setEduFilter] = useState("all");
-  const [classLevelFilter, setClassLevelFilter] = useState("all");
-  const [streamFilter, setStreamFilter] = useState("all");
-  const [targetInstId, setTargetInstId] = useState("");
   const [selectedStudentUids, setSelectedStudentUids] = useState<string[]>([]);
   const [studentPickerQuery, setStudentPickerQuery] = useState("");
-  const [allowPublicCodeJoin, setAllowPublicCodeJoin] = useState(mode === "admin");
+  const [allowPublicCodeJoin, setAllowPublicCodeJoin] = useState(false);
 
   const [creating, setCreating] = useState(false);
   const [createMsg, setCreateMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -176,17 +163,7 @@ export function ChallengeCommandStudio({
     fetchExamConfigMap()
       .then((m) => setExamConfig(m))
       .catch(() => {});
-    if (mode === "admin") {
-      callFetchAdminChallengeTargets()
-        .then((res) => {
-          setAdminTargets(res);
-          if (res.institutions.length > 0) {
-            setTargetInstId(res.institutions[0].id);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [loadChallenges, mode]);
+  }, [loadChallenges]);
 
   // Real-time Firestore listener for the currently monitored challenge!
   useEffect(() => {
@@ -218,23 +195,15 @@ export function ChallengeCommandStudio({
 
   // Student directory lookup map for Participant Monitor Table
   const directoryStudents = useMemo(() => {
-    if (mode === "institution") {
-      return students
-        .filter((s) => s.status !== "removed")
-        .map((s) => ({
-          uid: s.uid,
-          fullName: s.fullName,
-          email: s.email,
-          sublabel: s.className || s.educationLevel || "Student",
-        }));
-    }
-    return adminTargets.students.map((s) => ({
-      uid: s.uid,
-      fullName: s.fullName,
-      email: s.email,
-      sublabel: [s.currentClass || s.educationLevel, s.academicStream].filter(Boolean).join(" · "),
-    }));
-  }, [mode, students, adminTargets.students]);
+    return students
+      .filter((s) => s.status !== "removed")
+      .map((s) => ({
+        uid: s.uid,
+        fullName: s.fullName,
+        email: s.email,
+        sublabel: s.className || s.educationLevel || "Student",
+      }));
+  }, [students]);
 
   const studentNameByUid = useMemo(() => {
     const map = new Map<string, string>();
@@ -280,50 +249,11 @@ export function ChallengeCommandStudio({
   }, [qSource, boardSubjects, subject]);
 
   const estimatedAudienceCount = useMemo(() => {
-    if (mode === "institution") {
-      const active = students.filter((s) => s.status !== "removed");
-      if (instScope === "all") return active.length;
-      if (instScope === "class") return active.filter((s) => s.classId === targetClassId).length;
-      return selectedStudentUids.length;
-    }
-    if (adminScope === "selected") return selectedStudentUids.length;
-    if (adminScope === "public_code") return 0;
-    if (adminScope === "institution") {
-      return adminTargets.students.filter((s) => s.institutionId === targetInstId).length;
-    }
-    return adminTargets.students.filter((u) => {
-      if (eduFilter !== "all") {
-        const uEdu = (u.educationLevel || "").toLowerCase();
-        if (eduFilter === "jss") {
-          if (!u.currentClass.toLowerCase().startsWith("jss")) return false;
-        } else if (eduFilter === "ss") {
-          if (!uEdu.includes("second") || u.currentClass.toLowerCase().startsWith("jss"))
-            return false;
-        } else if (!uEdu.includes(eduFilter)) {
-          return false;
-        }
-      }
-      if (classLevelFilter !== "all" && u.currentClass.toLowerCase() !== classLevelFilter.toLowerCase()) {
-        return false;
-      }
-      if (streamFilter !== "all" && u.academicStream.toLowerCase() !== streamFilter.toLowerCase()) {
-        return false;
-      }
-      return true;
-    }).length;
-  }, [
-    mode,
-    students,
-    instScope,
-    targetClassId,
-    selectedStudentUids.length,
-    adminScope,
-    adminTargets.students,
-    targetInstId,
-    eduFilter,
-    classLevelFilter,
-    streamFilter,
-  ]);
+    const active = students.filter((s) => s.status !== "removed");
+    if (instScope === "all") return active.length;
+    if (instScope === "class") return active.filter((s) => s.classId === targetClassId).length;
+    return selectedStudentUids.length;
+  }, [students, instScope, targetClassId, selectedStudentUids.length]);
 
   const handleCreateChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,11 +265,7 @@ export function ChallengeCommandStudio({
       setCreateMsg({ type: "err", text: "Provide a Challenge Title and Subject." });
       return;
     }
-    if (
-      ((mode === "institution" && instScope === "selected") ||
-        (mode === "admin" && adminScope === "selected")) &&
-      selectedStudentUids.length === 0
-    ) {
+    if (instScope === "selected" && selectedStudentUids.length === 0) {
       setCreateMsg({ type: "err", text: "Select at least one target student to invite." });
       return;
     }
@@ -374,7 +300,7 @@ export function ChallengeCommandStudio({
           questions = aiRes.questions;
         }
       } else {
-        examTypeLabel = mode === "admin" ? "AKEKO CHALLENGE" : "SCHOOL CHALLENGE";
+        examTypeLabel = "SCHOOL CHALLENGE";
         const res = await callGenerateCustomExam({
           drillKind: "custom",
           subject: finalSubject,
@@ -412,29 +338,17 @@ export function ChallengeCommandStudio({
       };
 
       const res = await callCreatePeerChallenge({
-        sourceType: mode,
-        institutionId:
-          mode === "institution"
-            ? institutionId
-            : adminScope === "institution"
-              ? targetInstId
-              : undefined,
+        sourceType: "institution",
+        institutionId,
         bankId: chosenBank?.id || null,
         title: title.trim(),
         subject: finalSubject,
         examType: examTypeLabel,
         durationMinutes,
         questions,
-        targetScope: mode === "institution" ? instScope : adminScope,
-        targetClassId: mode === "institution" && instScope === "class" ? targetClassId : null,
-        targetUids:
-          (mode === "institution" && instScope === "selected") ||
-          (mode === "admin" && adminScope === "selected")
-            ? selectedStudentUids
-            : undefined,
-        educationLevel: mode === "admin" && adminScope === "segment" ? eduFilter : undefined,
-        currentClass: mode === "admin" && adminScope === "segment" ? classLevelFilter : undefined,
-        academicStream: mode === "admin" && adminScope === "segment" ? streamFilter : undefined,
+        targetScope: instScope,
+        targetClassId: instScope === "class" ? targetClassId : null,
+        targetUids: instScope === "selected" ? selectedStudentUids : undefined,
         availableFromIso: new Date(fromLocal).toISOString(),
         availableUntilIso: new Date(untilLocal).toISOString(),
         allowPublicCodeJoin,
@@ -665,18 +579,18 @@ export function ChallengeCommandStudio({
       {/* ==================== LEFT (6 COLS): CREATE & DICTATE CHALLENGE RULES ==================== */}
       <form
         onSubmit={handleCreateChallenge}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6"
+        className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-6"
       >
         <div className="flex items-start justify-between gap-2">
           <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10.5px] font-bold text-indigo-700">
+            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
               <Swords className="h-3 w-3" />
-              {mode === "admin" ? "Platform-Wide Admin Challenge" : "School Class Challenge"}
+              School Class Challenge
             </span>
-            <h2 className="mt-1.5 text-base font-bold text-slate-900">
+            <h2 className="mt-1.5 text-base font-bold text-foreground">
               Create &amp; Dictate Peer / Class Challenge
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-muted-foreground">
               Set exam flow, anti-cheat rules, target audience, and notify students immediately.
             </p>
           </div>
@@ -686,8 +600,8 @@ export function ChallengeCommandStudio({
           <div
             className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
               createMsg.type === "ok"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-rose-200 bg-rose-50 text-rose-700"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
             }`}
           >
             {createMsg.type === "ok" ? (
@@ -702,21 +616,17 @@ export function ChallengeCommandStudio({
         {/* 1. Title & Instructions */}
         <div className="space-y-2.5 text-xs">
           <div>
-            <label className="font-semibold text-slate-700">Challenge Title *</label>
+            <label className="font-semibold text-foreground/85">Challenge Title *</label>
             <input
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                mode === "admin"
-                  ? "e.g. National Friday SS3 Physics Showdown"
-                  : "e.g. SS3 Science Week 6 Biology Challenge"
-              }
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900"
+              placeholder="e.g. SS3 Science Week 6 Biology Challenge"
+              className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-foreground"
             />
           </div>
           <div>
-            <label className="font-semibold text-slate-700">
+            <label className="font-semibold text-foreground/85">
               Rules / Instructions for Students (Optional)
             </label>
             <textarea
@@ -724,14 +634,14 @@ export function ChallengeCommandStudio({
               value={customInstructions}
               onChange={(e) => setCustomInstructions(e.target.value)}
               placeholder="e.g. Single attempt only. Do not leave the exam tab once the countdown starts."
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900"
+              className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-foreground"
             />
           </div>
         </div>
 
         {/* 2. Question Source */}
-        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
-          <p className="font-bold text-slate-800">1. Question Bank &amp; Content</p>
+        <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-xs">
+          <p className="font-bold text-foreground">1. Question Bank &amp; Content</p>
           <div className="flex flex-wrap gap-1.5">
             {mode === "institution" && banks.length > 0 && (
               <button
@@ -740,7 +650,7 @@ export function ChallengeCommandStudio({
                 className={`rounded-lg border px-2.5 py-1.5 font-bold ${
                   qSource === "bank"
                     ? "border-indigo-600 bg-indigo-600 text-white"
-                    : "border-slate-200 bg-white text-slate-700"
+                    : "border-border bg-card text-foreground/85"
                 }`}
               >
                 School Exam Bank ({banks.length})
@@ -752,7 +662,7 @@ export function ChallengeCommandStudio({
               className={`rounded-lg border px-2.5 py-1.5 font-bold ${
                 qSource === "national"
                   ? "border-indigo-600 bg-indigo-600 text-white"
-                  : "border-slate-200 bg-white text-slate-700"
+                  : "border-border bg-card text-foreground/85"
               }`}
             >
               National Past Questions
@@ -763,7 +673,7 @@ export function ChallengeCommandStudio({
               className={`rounded-lg border px-2.5 py-1.5 font-bold ${
                 qSource === "ai"
                   ? "border-indigo-600 bg-indigo-600 text-white"
-                  : "border-slate-200 bg-white text-slate-700"
+                  : "border-border bg-card text-foreground/85"
               }`}
             >
               AI Generated Mock
@@ -772,11 +682,11 @@ export function ChallengeCommandStudio({
 
           {qSource === "bank" && banks.length > 0 ? (
             <div>
-              <label className="font-semibold text-slate-700">Select School Paper *</label>
+              <label className="font-semibold text-foreground/85">Select School Paper *</label>
               <select
                 value={selectedBankId}
                 onChange={(e) => setSelectedBankId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-foreground"
               >
                 {banks.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -788,11 +698,11 @@ export function ChallengeCommandStudio({
           ) : qSource === "national" ? (
             <div className="grid gap-2.5 sm:grid-cols-3">
               <div>
-                <label className="font-semibold text-slate-700">Board</label>
+                <label className="font-semibold text-foreground/85">Board</label>
                 <select
                   value={board}
                   onChange={(e) => setBoard(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-2 text-foreground"
                 >
                   {(boardNames.length > 0 ? boardNames : ["JAMB", "WAEC", "NECO"]).map((b) => (
                     <option key={b} value={b}>
@@ -802,11 +712,11 @@ export function ChallengeCommandStudio({
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Subject</label>
+                <label className="font-semibold text-foreground/85">Subject</label>
                 <select
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-2 text-foreground"
                 >
                   {(boardSubjects.length > 0
                     ? boardSubjects
@@ -819,11 +729,11 @@ export function ChallengeCommandStudio({
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700">Questions</label>
+                <label className="font-semibold text-foreground/85">Questions</label>
                 <select
                   value={qCount}
                   onChange={(e) => setQCount(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-2 text-foreground"
                 >
                   {[5, 10, 15, 20, 30, 40].map((c) => (
                     <option key={c} value={c}>
@@ -837,30 +747,30 @@ export function ChallengeCommandStudio({
             <div className="space-y-2.5">
               <div className="grid gap-2.5 sm:grid-cols-3">
                 <div>
-                  <label className="font-semibold text-slate-700">Subject *</label>
+                  <label className="font-semibold text-foreground/85">Subject *</label>
                   <input
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     placeholder="e.g. Chemistry"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-2 text-foreground"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700">Level</label>
+                  <label className="font-semibold text-foreground/85">Level</label>
                   <input
                     value={aiLevel}
                     onChange={(e) => setAiLevel(e.target.value)}
                     placeholder="e.g. SS3 / JSS3"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-2 text-foreground"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700">Count / Type</label>
+                  <label className="font-semibold text-foreground/85">Count / Type</label>
                   <div className="mt-1 flex gap-1">
                     <select
                       value={qCount}
                       onChange={(e) => setQCount(Number(e.target.value))}
-                      className="w-1/2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-slate-900"
+                      className="w-1/2 rounded-xl border border-border bg-card px-2 py-2 text-foreground"
                     >
                       {[5, 10, 15, 20, 30].map((c) => (
                         <option key={c} value={c}>
@@ -871,7 +781,7 @@ export function ChallengeCommandStudio({
                     <select
                       value={qType}
                       onChange={(e) => setQType(e.target.value as "MCQ" | "Theory" | "all")}
-                      className="w-1/2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-slate-900"
+                      className="w-1/2 rounded-xl border border-border bg-card px-2 py-2 text-foreground"
                     >
                       <option value="MCQ">MCQ</option>
                       <option value="Theory">Theory</option>
@@ -884,15 +794,15 @@ export function ChallengeCommandStudio({
                 value={topicInput}
                 onChange={(e) => setTopicInput(e.target.value)}
                 placeholder="Focus topics (comma-separated, optional) e.g. Electrolysis, Stoichiometry"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900"
+                className="w-full rounded-xl border border-border bg-card px-3 py-2 text-foreground"
               />
             </div>
           )}
         </div>
 
         {/* 3. Dictate Rules & Exam Flow */}
-        <div className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-indigo-950">
+        <div className="space-y-3 rounded-xl border border-indigo-500/20 bg-indigo-500/10 p-3.5 text-xs">
+          <div className="flex items-center gap-1.5 font-bold text-indigo-600 dark:text-indigo-300">
             <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
             <span>2. Dictate Exam Flow &amp; Competition Rules</span>
           </div>
@@ -906,12 +816,12 @@ export function ChallengeCommandStudio({
               }}
               className={`rounded-xl border p-2.5 text-left transition ${
                 pacingMode === "timed_cbt"
-                  ? "border-amber-500 bg-amber-50"
-                  : "border-slate-200 bg-white"
+                  ? "border-brand bg-brand-light"
+                  : "border-border bg-card"
               }`}
             >
-              <p className="font-bold text-slate-900">Timed Competition (CBT)</p>
-              <p className="text-[10.5px] text-slate-500">
+              <p className="font-bold text-foreground">Timed Competition (CBT)</p>
+              <p className="text-xs text-muted-foreground">
                 Strict countdown + tie-breaker speed ranking.
               </p>
             </button>
@@ -920,12 +830,12 @@ export function ChallengeCommandStudio({
               onClick={() => setPacingMode("practice")}
               className={`rounded-xl border p-2.5 text-left transition ${
                 pacingMode === "practice"
-                  ? "border-emerald-600 bg-emerald-50"
-                  : "border-slate-200 bg-white"
+                  ? "border-emerald-600 bg-emerald-500/10"
+                  : "border-border bg-card"
               }`}
             >
-              <p className="font-bold text-slate-900">Guided Practice Challenge</p>
-              <p className="text-[10.5px] text-slate-500">
+              <p className="font-bold text-foreground">Guided Practice Challenge</p>
+              <p className="text-xs text-muted-foreground">
                 Untimed / flexible pace with coaching options.
               </p>
             </button>
@@ -933,22 +843,22 @@ export function ChallengeCommandStudio({
 
           <div className="grid gap-2.5 sm:grid-cols-3">
             <div>
-              <label className="font-semibold text-slate-700">Duration (mins)</label>
+              <label className="font-semibold text-foreground/85">Duration (mins)</label>
               <input
                 type="number"
                 min={5}
                 max={180}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-foreground"
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700">Attempts Allowed</label>
+              <label className="font-semibold text-foreground/85">Attempts Allowed</label>
               <select
                 value={maxAttempts}
                 onChange={(e) => setMaxAttempts(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-foreground"
               >
                 <option value={1}>1 Attempt (Strict)</option>
                 <option value={2}>Up to 2 Attempts</option>
@@ -956,7 +866,7 @@ export function ChallengeCommandStudio({
               </select>
             </div>
             <div>
-              <label className="font-semibold text-slate-700">Leaderboard</label>
+              <label className="font-semibold text-foreground/85">Leaderboard</label>
               <select
                 value={leaderboardVis}
                 onChange={(e) =>
@@ -964,7 +874,7 @@ export function ChallengeCommandStudio({
                     e.target.value as "live" | "after_window" | "coordinator_only"
                   )
                 }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-foreground"
               >
                 <option value="live">Live Ranking</option>
                 <option value="after_window">After Deadline</option>
@@ -1013,7 +923,7 @@ export function ChallengeCommandStudio({
             ].map((item) => (
               <label
                 key={item.label}
-                className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700"
+                className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 font-semibold text-foreground/85"
               >
                 <input
                   type="checkbox"
@@ -1029,92 +939,64 @@ export function ChallengeCommandStudio({
           {/* Active Window */}
           <div className="grid gap-2.5 sm:grid-cols-2">
             <div>
-              <label className="font-semibold text-slate-700">Available From</label>
+              <label className="font-semibold text-foreground/85">Available From</label>
               <input
                 type="datetime-local"
                 value={fromLocal}
                 onChange={(e) => setFromLocal(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-foreground"
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700">Available Until</label>
+              <label className="font-semibold text-foreground/85">Available Until</label>
               <input
                 type="datetime-local"
                 value={untilLocal}
                 onChange={(e) => setUntilLocal(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-foreground"
               />
             </div>
           </div>
         </div>
 
         {/* 4. Target Audience & Invite List */}
-        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+        <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-800">
+            <span className="font-bold text-foreground">
               3. Target Audience &amp; Auto-Notifications
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-300">
               <Bell className="h-3 w-3" /> {estimatedAudienceCount} student
               {estimatedAudienceCount === 1 ? "" : "s"} notified
             </span>
           </div>
 
-          {mode === "institution" ? (
-            <div className="grid gap-2 sm:grid-cols-3">
-              {[
-                { id: "all", label: "All School Students" },
-                { id: "class", label: "Specific Class" },
-                { id: "selected", label: "Pick Students" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setInstScope(opt.id as "all" | "class" | "selected")}
-                  className={`rounded-lg border py-1.5 font-bold ${
-                    instScope === opt.id
-                      ? "border-emerald-600 bg-emerald-700 text-white"
-                      : "border-slate-200 bg-white text-slate-700"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {[
-                { id: "segment", label: "Segment (Stage / Class / Stream)" },
-                { id: "institution", label: "Specific School" },
-                { id: "selected", label: "Pick Specific Students" },
-                { id: "public_code", label: "Code-Only (Open Invite)" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() =>
-                    setAdminScope(
-                      opt.id as "segment" | "institution" | "selected" | "public_code"
-                    )
-                  }
-                  className={`rounded-lg border px-2.5 py-1.5 font-bold ${
-                    adminScope === opt.id
-                      ? "border-indigo-600 bg-indigo-600 text-white"
-                      : "border-slate-200 bg-white text-slate-700"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="grid gap-2 sm:grid-cols-3">
+            {[
+              { id: "all", label: "All School Students" },
+              { id: "class", label: "Specific Class" },
+              { id: "selected", label: "Pick Students" },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setInstScope(opt.id as "all" | "class" | "selected")}
+                className={`rounded-lg border py-1.5 font-bold ${
+                  instScope === opt.id
+                    ? "border-emerald-600 bg-emerald-700 text-white"
+                    : "border-border bg-card text-foreground/85"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
-          {mode === "institution" && instScope === "class" && (
+          {instScope === "class" && (
             <select
               value={targetClassId}
               onChange={(e) => setTargetClassId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-foreground"
             >
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -1124,74 +1006,15 @@ export function ChallengeCommandStudio({
             </select>
           )}
 
-          {mode === "admin" && adminScope === "segment" && (
-            <div className="grid gap-2 sm:grid-cols-3">
-              <select
-                value={eduFilter}
-                onChange={(e) => setEduFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
-              >
-                <option value="all">All Stages</option>
-                <option value="jss">Junior Sec (JSS1-3)</option>
-                <option value="ss">Senior Sec (SS1-3)</option>
-                <option value="undergrad">Undergraduate</option>
-                <option value="grad">Graduate</option>
-              </select>
-              <select
-                value={classLevelFilter}
-                onChange={(e) => setClassLevelFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
-              >
-                <option value="all">All Classes/Levels</option>
-                <option value="JSS1">JSS1</option>
-                <option value="JSS2">JSS2</option>
-                <option value="JSS3">JSS3</option>
-                <option value="SS1">SS1</option>
-                <option value="SS2">SS2</option>
-                <option value="SS3">SS3</option>
-                <option value="100 Level">100 Level</option>
-                <option value="200 Level">200 Level</option>
-                <option value="300 Level">300 Level</option>
-                <option value="400 Level">400 Level</option>
-              </select>
-              <select
-                value={streamFilter}
-                onChange={(e) => setStreamFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
-              >
-                <option value="all">All Streams</option>
-                <option value="Science">Science</option>
-                <option value="Commercial">Commercial</option>
-                <option value="Art">Art</option>
-                <option value="Humanities">Humanities</option>
-              </select>
-            </div>
-          )}
-
-          {mode === "admin" && adminScope === "institution" && (
-            <select
-              value={targetInstId}
-              onChange={(e) => setTargetInstId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900"
-            >
-              {adminTargets.institutions.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.name} ({inst.institutionType})
-                </option>
-              ))}
-            </select>
-          )}
-
-          {((mode === "institution" && instScope === "selected") ||
-            (mode === "admin" && adminScope === "selected")) && (
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5">
+          {instScope === "selected" && (
+            <div className="space-y-2 rounded-xl border border-border bg-card p-2.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   value={studentPickerQuery}
                   onChange={(e) => setStudentPickerQuery(e.target.value)}
                   placeholder="Search students by name, email or class..."
-                  className="w-full rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-border py-1.5 pl-8 pr-3 text-xs text-foreground"
                 />
               </div>
               <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
@@ -1200,7 +1023,7 @@ export function ChallengeCommandStudio({
                   return (
                     <label
                       key={st.uid}
-                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-slate-50"
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-muted/40"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <input
@@ -1215,9 +1038,9 @@ export function ChallengeCommandStudio({
                           }
                           className="accent-indigo-600"
                         />
-                        <span className="truncate font-semibold text-slate-800">{st.fullName}</span>
+                        <span className="truncate font-semibold text-foreground">{st.fullName}</span>
                       </div>
-                      <span className="shrink-0 text-[10px] text-slate-500">{st.sublabel}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{st.sublabel}</span>
                     </label>
                   );
                 })}
@@ -1225,7 +1048,7 @@ export function ChallengeCommandStudio({
             </div>
           )}
 
-          <label className="flex cursor-pointer items-center gap-2 pt-1 font-semibold text-slate-700">
+          <label className="flex cursor-pointer items-center gap-2 pt-1 font-semibold text-foreground/85">
             <input
               type="checkbox"
               checked={allowPublicCodeJoin}
@@ -1257,27 +1080,27 @@ export function ChallengeCommandStudio({
       {/* ==================== RIGHT (6 COLS): LIVE MONITOR & COORDINATOR CONTROLS ==================== */}
       <div className="space-y-4 lg:col-span-6">
         {/* Created Challenges Selector List */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-foreground">
                 Active &amp; Past Challenges ({challenges.length})
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Select any challenge to monitor live submissions, rules, and integrity alerts.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void loadChallenges()}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-muted/40"
             >
               <RefreshCw className={`h-3 w-3 ${loadingList ? "animate-spin" : ""}`} /> Refresh
             </button>
           </div>
 
           {challenges.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-500">
+            <p className="rounded-xl bg-muted/40 p-5 text-center text-xs text-muted-foreground">
               No challenges created yet. Launch your first challenge on the left!
             </p>
           ) : (
@@ -1291,27 +1114,27 @@ export function ChallengeCommandStudio({
                     onClick={() => setSelectedCode(ch.code)}
                     className={`flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-xs transition ${
                       selected
-                        ? "border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-200"
-                        : "border-slate-200 bg-slate-50 hover:border-indigo-300"
+                        ? "border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-200"
+                        : "border-border bg-muted/40 hover:border-indigo-300"
                     }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono font-extrabold text-indigo-700">{ch.code}</span>
-                        <span className="truncate font-bold text-slate-900">{ch.title}</span>
+                        <span className="truncate font-bold text-foreground">{ch.title}</span>
                       </div>
-                      <p className="mt-0.5 text-[10.5px] text-slate-500">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {ch.subject} · {ch.targetLabel} · {ch.entries.length} submitted /{" "}
                         {ch.invitedCount} invited
                       </p>
                     </div>
                     <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-extrabold uppercase ${
                         ch.status === "active"
-                          ? "bg-emerald-100 text-emerald-800"
+                          ? "bg-emerald-100 text-emerald-600 dark:text-emerald-300"
                           : ch.status === "paused"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-slate-200 text-slate-700"
+                            ? "bg-brand-light text-brand"
+                            : "bg-muted text-foreground/85"
                       }`}
                     >
                       {ch.status}
@@ -1325,16 +1148,16 @@ export function ChallengeCommandStudio({
 
         {/* Selected Challenge Live Monitor Console */}
         {activeMonitored && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 pb-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-lg bg-indigo-600 px-2 py-0.5 font-mono text-xs font-extrabold text-white">
                     {activeMonitored.code}
                   </span>
-                  <h3 className="text-sm font-bold text-slate-900">{activeMonitored.title}</h3>
+                  <h3 className="text-sm font-bold text-foreground">{activeMonitored.title}</h3>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {activeMonitored.subject} · {activeMonitored.questionCount} Qs ·{" "}
                   {activeMonitored.rules.pacingMode === "practice"
                     ? "Practice"
@@ -1347,7 +1170,7 @@ export function ChallengeCommandStudio({
                 <button
                   type="button"
                   onClick={() => handleCopy("code", activeMonitored.code)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-bold text-foreground/85 hover:bg-muted/40"
                 >
                   {copiedCode === "code" ? (
                     <Check className="h-3 w-3 text-emerald-600" />
@@ -1365,7 +1188,7 @@ export function ChallengeCommandStudio({
                         : activeMonitored.code;
                     handleCopy("link", url);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-bold text-foreground/85 hover:bg-muted/40"
                 >
                   {copiedCode === "link" ? (
                     <Check className="h-3 w-3 text-emerald-600" />
@@ -1378,57 +1201,57 @@ export function ChallengeCommandStudio({
             </div>
 
             {monitorMsg && (
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900">
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
                 {monitorMsg}
               </div>
             )}
 
             {/* Live KPI Strip */}
-            <div className="grid grid-cols-4 gap-2 text-center text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-                <p className="text-[10px] font-bold uppercase text-slate-500">Invited</p>
-                <p className="mt-0.5 text-base font-extrabold text-slate-900">
+            <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
+              <div className="rounded-xl border border-border bg-muted/40 p-2.5">
+                <p className="text-xs font-bold uppercase text-muted-foreground">Invited</p>
+                <p className="mt-0.5 text-base font-extrabold text-foreground">
                   {activeMonitored.invitedCount}
                 </p>
               </div>
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5">
-                <p className="text-[10px] font-bold uppercase text-amber-700">Taking Now</p>
-                <p className="mt-0.5 text-base font-extrabold text-amber-800">
+              <div className="rounded-xl border border-brand/30 bg-brand-light p-2.5">
+                <p className="text-xs font-bold uppercase text-brand">Taking Now</p>
+                <p className="mt-0.5 text-base font-extrabold text-brand">
                   {monitorStats.inProgressCount}
                 </p>
               </div>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5">
-                <p className="text-[10px] font-bold uppercase text-emerald-700">Submitted</p>
-                <p className="mt-0.5 text-base font-extrabold text-emerald-800">
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5">
+                <p className="text-xs font-bold uppercase text-emerald-700">Submitted</p>
+                <p className="mt-0.5 text-base font-extrabold text-emerald-600 dark:text-emerald-300">
                   {monitorStats.submittedCount}
                 </p>
               </div>
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-2.5">
-                <p className="text-[10px] font-bold uppercase text-indigo-700">Cohort Avg</p>
-                <p className="mt-0.5 text-base font-extrabold text-indigo-900">
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-2.5">
+                <p className="text-xs font-bold uppercase text-indigo-700">Cohort Avg</p>
+                <p className="mt-0.5 text-base font-extrabold text-indigo-600 dark:text-indigo-300">
                   {monitorStats.avgPercent !== null ? `${monitorStats.avgPercent}%` : "—"}
                 </p>
               </div>
             </div>
 
             {/* Active Rules Badges */}
-            <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+            <div className="flex flex-wrap gap-1.5 text-xs">
               {activeMonitored.rules.shuffleQuestions && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-semibold text-foreground/85">
                   <Shuffle className="h-3 w-3" /> Shuffled Qs
                 </span>
               )}
               {activeMonitored.rules.lockNavigation && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                <span className="inline-flex items-center gap-1 rounded-md bg-brand-light px-2 py-0.5 font-semibold text-brand">
                   <Lock className="h-3 w-3" /> Forward-Only
                 </span>
               )}
               {activeMonitored.rules.enforceFocusMode && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-800">
+                <span className="inline-flex items-center gap-1 rounded-md bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-600 dark:text-indigo-300">
                   <ShieldCheck className="h-3 w-3" /> Proctored Focus
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-semibold text-foreground/85">
                 <Eye className="h-3 w-3" /> Board: {activeMonitored.rules.leaderboardVisibility}
               </span>
             </div>
@@ -1440,7 +1263,7 @@ export function ChallengeCommandStudio({
                   type="button"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void handleStatusChange("paused")}
-                  className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                  className="inline-flex items-center gap-1 rounded-xl border border-brand bg-brand-light px-3 py-1.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                 >
                   <PauseCircle className="h-3.5 w-3.5" /> Pause
                 </button>
@@ -1449,7 +1272,7 @@ export function ChallengeCommandStudio({
                   type="button"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void handleStatusChange("active")}
-                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-100"
                 >
                   <PlayCircle className="h-3.5 w-3.5" /> Resume
                 </button>
@@ -1460,7 +1283,7 @@ export function ChallengeCommandStudio({
                   type="button"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void handleStatusChange("closed")}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-100"
                 >
                   <XCircle className="h-3.5 w-3.5" /> Close Early
                 </button>
@@ -1469,7 +1292,7 @@ export function ChallengeCommandStudio({
               <button
                 type="button"
                 onClick={() => setEditRulesOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-bold text-foreground/85 hover:bg-muted/40"
               >
                 <Settings2 className="h-3.5 w-3.5" /> Dictate / Edit Rules
               </button>
@@ -1477,7 +1300,7 @@ export function ChallengeCommandStudio({
               <button
                 type="button"
                 onClick={() => setInviteMoreOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                className="inline-flex items-center gap-1 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100"
               >
                 <UserPlus className="h-3.5 w-3.5" /> Invite More
               </button>
@@ -1487,7 +1310,7 @@ export function ChallengeCommandStudio({
                   type="button"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void handleRemindPending()}
-                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
                 >
                   <Bell className="h-3.5 w-3.5" /> Remind Pending ({monitorStats.pendingCount})
                 </button>
@@ -1496,7 +1319,7 @@ export function ChallengeCommandStudio({
               <button
                 type="button"
                 onClick={handleExportChallengeCsv}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-bold text-foreground/85 hover:bg-muted/40"
               >
                 <Download className="h-3.5 w-3.5" /> CSV
               </button>
@@ -1504,8 +1327,8 @@ export function ChallengeCommandStudio({
 
             {/* Live Rule Editor Drawer */}
             {editRulesOpen && (
-              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                <p className="font-bold text-slate-800">Update Challenge Rules Live</p>
+              <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3 text-xs">
+                <p className="font-bold text-foreground">Update Challenge Rules Live</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <button
                     type="button"
@@ -1514,7 +1337,7 @@ export function ChallengeCommandStudio({
                         lockNavigation: !activeMonitored.rules.lockNavigation,
                       })
                     }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left font-semibold text-slate-700"
+                    className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-left font-semibold text-foreground/85"
                   >
                     Forward-Only Flow:{" "}
                     <strong>{activeMonitored.rules.lockNavigation ? "ON" : "OFF"}</strong>
@@ -1526,7 +1349,7 @@ export function ChallengeCommandStudio({
                         allowAiTools: !activeMonitored.rules.allowAiTools,
                       })
                     }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left font-semibold text-slate-700"
+                    className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-left font-semibold text-foreground/85"
                   >
                     AI Helpers:{" "}
                     <strong>{activeMonitored.rules.allowAiTools ? "ALLOWED" : "LOCKED"}</strong>
@@ -1541,7 +1364,7 @@ export function ChallengeCommandStudio({
                           | "coordinator_only",
                       })
                     }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700"
+                    className="rounded-lg border border-border bg-card px-2.5 py-1.5 font-semibold text-foreground/85"
                   >
                     <option value="live">Leaderboard: Live</option>
                     <option value="after_window">Leaderboard: After Window</option>
@@ -1558,7 +1381,7 @@ export function ChallengeCommandStudio({
                       });
                       setActionBusy(null);
                     }}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left font-semibold text-slate-700"
+                    className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-left font-semibold text-foreground/85"
                   >
                     Access:{" "}
                     <strong>
@@ -1571,22 +1394,22 @@ export function ChallengeCommandStudio({
 
             {/* Invite Additional Students Drawer */}
             {inviteMoreOpen && (
-              <div className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
-                <p className="font-bold text-indigo-950">Invite Additional Students &amp; Notify</p>
+              <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs">
+                <p className="font-bold text-indigo-600 dark:text-indigo-300">Invite Additional Students &amp; Notify</p>
                 <input
                   value={extraSearch}
                   onChange={(e) => setExtraSearch(e.target.value)}
                   placeholder="Search uninvited students..."
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-900"
+                  className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-foreground"
                 />
-                <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+                <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-border bg-card p-2">
                   {filteredExtraInviteList.length === 0 ? (
-                    <p className="text-center text-[11px] text-slate-500">
+                    <p className="text-center text-xs text-muted-foreground">
                       No additional uninvited students match your filter.
                     </p>
                   ) : (
                     filteredExtraInviteList.map((st) => (
-                      <label key={st.uid} className="flex items-center gap-2 text-[11px]">
+                      <label key={st.uid} className="flex items-center gap-2 text-xs">
                         <input
                           type="checkbox"
                           checked={extraInviteUids.includes(st.uid)}
@@ -1599,8 +1422,8 @@ export function ChallengeCommandStudio({
                           }
                           className="accent-indigo-600"
                         />
-                        <span className="font-semibold text-slate-800">{st.fullName}</span>
-                        <span className="text-slate-400">({st.sublabel})</span>
+                        <span className="font-semibold text-foreground">{st.fullName}</span>
+                        <span className="text-muted-foreground">({st.sublabel})</span>
                       </label>
                     ))
                   )}
@@ -1609,7 +1432,7 @@ export function ChallengeCommandStudio({
                   <button
                     type="button"
                     onClick={() => setInviteMoreOpen(false)}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-600"
+                    className="rounded-lg border border-border bg-card px-3 py-1 font-bold text-muted-foreground"
                   >
                     Cancel
                   </button>
@@ -1626,12 +1449,12 @@ export function ChallengeCommandStudio({
             )}
 
             {/* Live Participant Leaderboard & Proctoring Monitor Table */}
-            <div className="overflow-hidden rounded-xl border border-slate-200">
-              <div className="bg-slate-50 px-3.5 py-2 text-[11px] font-bold text-slate-700">
+            <div className="overflow-hidden rounded-xl border border-border">
+              <div className="bg-muted/40 px-3.5 py-2 text-xs font-bold text-foreground/85">
                 Live Participant Monitor ({monitorStats.rows.length})
               </div>
               {monitorStats.rows.length === 0 ? (
-                <p className="p-5 text-center text-xs text-slate-500">
+                <p className="p-5 text-center text-xs text-muted-foreground">
                   Waiting for students to accept code{" "}
                   <span className="font-mono font-bold">{activeMonitored.code}</span>.
                 </p>
@@ -1643,19 +1466,19 @@ export function ChallengeCommandStudio({
                       className="flex items-center justify-between gap-2 px-3.5 py-2.5"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[10px] font-extrabold text-slate-700">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-extrabold text-foreground/85">
                           {r.rank ? `#${r.rank}` : "·"}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-slate-900">{r.name}</p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <p className="truncate font-semibold text-foreground">{r.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span
                               className={`font-bold ${
                                 r.status === "submitted"
                                   ? "text-emerald-700"
                                   : r.status === "in_progress"
-                                    ? "text-amber-700"
-                                    : "text-slate-500"
+                                    ? "text-brand"
+                                    : "text-muted-foreground"
                               }`}
                             >
                               {r.status === "submitted"
@@ -1665,7 +1488,7 @@ export function ChallengeCommandStudio({
                                   : "Invited (Pending)"}
                             </span>
                             {r.tabSwitches > 0 && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-700">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-600 dark:text-rose-400">
                                 <ShieldAlert className="h-2.5 w-2.5" /> {r.tabSwitches} tab switch
                                 {r.tabSwitches === 1 ? "" : "es"}
                               </span>
@@ -1675,10 +1498,10 @@ export function ChallengeCommandStudio({
                       </div>
 
                       <div className="shrink-0 text-right">
-                        <p className="font-extrabold text-slate-900">
+                        <p className="font-extrabold text-foreground">
                           {r.percent !== null ? `${r.percent}%` : r.scoreText}
                         </p>
-                        <p className="text-[10px] text-slate-500">
+                        <p className="text-xs text-muted-foreground">
                           {r.percent !== null ? `${r.scoreText} · ${r.elapsedText}` : ""}
                         </p>
                       </div>

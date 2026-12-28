@@ -6,10 +6,12 @@ import '../../widgets/common/bottom_nav_global.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../services/exam_prep_service.dart';
 import '../../utils/exam_constants.dart';
+import 'exam_hub_extensions_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class ExamPrepIntroPage extends StatefulWidget {
-  const ExamPrepIntroPage({super.key});
+  final bool embeddedInShell;
+  const ExamPrepIntroPage({super.key, this.embeddedInShell = false});
 
   @override
   State<ExamPrepIntroPage> createState() => _ExamPrepIntroPageState();
@@ -42,28 +44,8 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
   Future<void> _loadRecent({bool isMore = false}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
-      // Fallback sample when not signed in
       setState(() {
-        recentSessions = [
-          {
-            'exam': 'WAEC',
-            'subject': 'Mathematics',
-            'progress': '40%',
-            'date': 'Nov 2, 2025',
-          },
-          {
-            'exam': 'JAMB',
-            'subject': 'English',
-            'progress': '25%',
-            'date': 'Oct 29, 2025',
-          },
-          {
-            'exam': 'Custom',
-            'subject': 'Biology – Cells',
-            'progress': '53%',
-            'date': 'Oct 25, 2025',
-          },
-        ];
+        recentSessions = [];
         _loadingSessions = false;
         _hasMoreSessions = false;
       });
@@ -114,11 +96,7 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.indigo, Colors.blue.shade600],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: Colors.indigo,
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
@@ -171,6 +149,121 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
             ),
 
             const SizedBox(height: 12),
+            // Resume Unfinished Exam Banner (when a paused / in-progress session exists)
+            ...(() {
+              final unfinished = recentSessions.cast<Map<String, String>?>().firstWhere(
+                (s) {
+                  final st = (s?['status'] ?? '').toLowerCase();
+                  return st == 'paused' || st == 'in_progress';
+                },
+                orElse: () => null,
+              );
+              if (unfinished == null) return const <Widget>[];
+              return [
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.play_circle_outline_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 28,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Unfinished Exam Ready to Resume',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                            Text(
+                              '${unfinished['exam'] ?? 'Exam'} • ${unfinished['subject'] ?? 'Subject'} (${_progressPercent(unfinished['progress'] ?? '0%')})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton(
+                        onPressed: () {
+                          final sid = unfinished['id'] ?? '';
+                          if (sid.isNotEmpty) {
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.examPrepQuestion,
+                              arguments: {
+                                'sessionId': sid,
+                                'exam': unfinished['exam'] ?? 'Exam',
+                                'subject': unfinished['subject'] ?? 'General',
+                                'mode': unfinished['mode'] ?? 'Practice',
+                                'questionCount':
+                                    int.tryParse(unfinished['questionCount'] ?? '10') ?? 10,
+                              },
+                            );
+                          }
+                        },
+                        child: const Text('Resume'),
+                      ),
+                    ],
+                  ),
+                ),
+              ];
+            })(),
+            // Quick Parity Access: Assigned Exams, CBT Challenges, Mistake Vault
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ActionChip(
+                  avatar: Icon(Icons.assignment_turned_in_outlined, size: 16, color: theme.colorScheme.primary),
+                  label: const Text('Assigned Exams'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ExamHubExtensionsScreen(initialTab: 0),
+                    ),
+                  ),
+                ),
+                ActionChip(
+                  avatar: Icon(Icons.emoji_events_outlined, size: 16, color: theme.colorScheme.primary),
+                  label: const Text('CBT Challenges'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ExamHubExtensionsScreen(initialTab: 1),
+                    ),
+                  ),
+                ),
+                ActionChip(
+                  avatar: Icon(Icons.auto_fix_high_outlined, size: 16, color: theme.colorScheme.error),
+                  label: const Text('Mistake Vault'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ExamHubExtensionsScreen(initialTab: 2),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 14),
             // What you can do — compact horizontal cards
             Text('What you can do', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
@@ -247,7 +340,7 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
                                           : Icons.pause_circle_filled,
                                       color: isCompleted
                                           ? Colors.green
-                                          : Colors.amber,
+                                          : Color(0xFF005A9C),
                                     ),
                                     title: Text(
                                       '${s['exam']} • ${s['subject']}',
@@ -575,7 +668,9 @@ class _ExamPrepIntroPageState extends State<ExamPrepIntroPage> {
           ],
         ),
       ),
-      bottomNavigationBar: const BottomNavGlobal(currentIndex: 3),
+      bottomNavigationBar: widget.embeddedInShell
+          ? null
+          : const BottomNavGlobal(currentIndex: 3),
       bottomSheet: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),

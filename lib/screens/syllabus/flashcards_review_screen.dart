@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../services/syllabus_service.dart';
@@ -20,9 +21,16 @@ class _FlashcardsReviewScreenState extends State<FlashcardsReviewScreen> {
   bool _saving = false;
 
   bool _isDue(Map<String, dynamic> deck) {
-    final raw = deck['nextReviewAt']?.toString();
-    if (raw == null || raw.isEmpty) return true;
-    final parsed = DateTime.tryParse(raw);
+    final raw = deck['nextReviewAt'];
+    if (raw == null) return true;
+    DateTime? parsed;
+    if (raw is Timestamp) {
+      parsed = raw.toDate();
+    } else if (raw is DateTime) {
+      parsed = raw;
+    } else {
+      parsed = DateTime.tryParse(raw.toString());
+    }
     if (parsed == null) return true;
     return !parsed.isAfter(DateTime.now());
   }
@@ -155,14 +163,14 @@ class _FlashcardsReviewScreenState extends State<FlashcardsReviewScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                               decoration: BoxDecoration(
-                                color: Colors.amber.shade700,
+                                color: Color(0xFF005A9C),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: const Text(
                                 'Due',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 9,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -232,7 +240,7 @@ class _FlashcardsReviewScreenState extends State<FlashcardsReviewScreen> {
                                         ? 'ANSWER & EXPLANATION'
                                         : 'QUESTION — TAP TO FLIP',
                                     style: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.bold,
                                       color: Color(0xFF0A66C2),
                                     ),
@@ -304,7 +312,7 @@ class _FlashcardsReviewScreenState extends State<FlashcardsReviewScreen> {
                               child: ElevatedButton(
                                 onPressed: _saving ? null : () => _rateDeck(uid, activeDeck, 'good'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.amber.shade700,
+                                  backgroundColor: Color(0xFF005A9C),
                                   foregroundColor: Colors.white,
                                 ),
                                 child: const Text('Good (3d)'),

@@ -12,8 +12,9 @@ import {
 } from "lucide-react";
 import { MathMarkdown } from "@/components/ui/math-markdown";
 import {
+  computeSm2CardNextState,
   deleteFlashcardDeck,
-  updateFlashcardDeckSchedule,
+  rateFlashcardItemSm2,
   type FlashcardDeck,
 } from "@/services/syllabus-tutor-web-service";
 
@@ -56,20 +57,35 @@ export function FlashcardReviewModal({
     setDoneBanner(null);
   };
 
-  const handleRateDeck = async (rating: "again" | "good" | "easy") => {
-    if (!activeDeck) return;
+  const handleRateCard = async (rating: "again" | "good" | "easy") => {
+    if (!activeDeck || !currentCard) return;
     setSavingRating(true);
     try {
-      await updateFlashcardDeckSchedule(uid, activeDeck.id, rating);
-      const nextDays = rating === "easy" ? 7 : rating === "good" ? 3 : 1;
+      const res = await rateFlashcardItemSm2({
+        uid,
+        deckId: activeDeck.id,
+        cardIndex: cardIdx,
+        rating,
+      });
       setDoneBanner(
-        `Scheduled "${activeDeck.topicTitle}" for spaced review in ${nextDays} day${nextDays === 1 ? "" : "s"}.`
+        `Card scheduled in ${res.nextIntervalDays} day${res.nextIntervalDays === 1 ? "" : "s"} (SM-2 memory curve).`
       );
+      if (cardIdx + 1 < cards.length) {
+        setCardIdx((i) => i + 1);
+        setFlipped(false);
+      }
       await onDecksChanged();
     } finally {
       setSavingRating(false);
     }
   };
+
+  const goodPreviewDays = currentCard
+    ? computeSm2CardNextState(currentCard, "good").intervalDays
+    : 3;
+  const easyPreviewDays = currentCard
+    ? computeSm2CardNextState(currentCard, "easy").intervalDays
+    : 4;
 
   const handleDeleteDeck = async (deckId: string) => {
     await deleteFlashcardDeck(uid, deckId);
@@ -80,7 +96,7 @@ export function FlashcardReviewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b px-5 py-3.5">
           <div className="flex items-center gap-2">
@@ -89,7 +105,7 @@ export function FlashcardReviewModal({
               <h3 className="font-heading text-sm font-extrabold">
                 Spaced-Repetition Flashcard Vault ({decks.length})
               </h3>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Auto-built from your Syllabus Mastery Checkpoints — flip &amp; rate recall to lock
                 concepts in memory.
               </p>
@@ -134,12 +150,12 @@ export function FlashcardReviewModal({
                       <div className="flex items-center gap-1.5">
                         <span>{d.topicTitle}</span>
                         {d.isDue && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                          <span className="rounded bg-brand-light px-1.5 py-0.5 text-xs font-bold text-brand">
                             Due
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {d.subject} · {d.cards.length} cards
                       </div>
                     </button>
@@ -164,7 +180,7 @@ export function FlashcardReviewModal({
                     <button
                       type="button"
                       onClick={() => handleDeleteDeck(activeDeck.id)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline"
                     >
                       <Trash2 className="h-3 w-3" /> Delete Deck
                     </button>
@@ -176,7 +192,7 @@ export function FlashcardReviewModal({
                     onClick={() => setFlipped((f) => !f)}
                     className="flex min-h-[220px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand/30 bg-background p-6 text-left transition hover:border-brand"
                   >
-                    <span className="mb-2 rounded-full bg-brand/10 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-brand">
+                    <span className="mb-2 rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-extrabold text-brand">
                       {flipped ? "Answer & Explanation" : "Question — Click to Reveal"}
                     </span>
                     <div className="w-full text-sm">
@@ -219,35 +235,41 @@ export function FlashcardReviewModal({
                     </button>
                   </div>
 
-                  {/* Spaced-Repetition Confidence Rating */}
+                  {/* Spaced-Repetition SM-2 Confidence Rating (Per-Card) */}
                   <div className="rounded-xl border bg-background p-3.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      How well did you remember this deck?
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-muted-foreground">
+                        Rate this card to adjust its adaptive memory interval:
+                      </p>
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        Ease {(currentCard.easeFactor ?? 2.5).toFixed(2)}× · Streak{" "}
+                        {currentCard.reps ?? 0}
+                      </span>
+                    </div>
                     <div className="mt-2 grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         disabled={savingRating}
-                        onClick={() => handleRateDeck("again")}
+                        onClick={() => handleRateCard("again")}
                         className="rounded-xl border border-rose-500/30 bg-rose-500/10 py-2 text-xs font-bold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
                       >
-                        Again (1 day)
+                        Again (1d)
                       </button>
                       <button
                         type="button"
                         disabled={savingRating}
-                        onClick={() => handleRateDeck("good")}
-                        className="rounded-xl border border-amber-500/30 bg-amber-500/10 py-2 text-xs font-bold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                        onClick={() => handleRateCard("good")}
+                        className="rounded-xl border border-brand/30 bg-brand-light py-2 text-xs font-bold text-brand hover:bg-brand-light"
                       >
-                        Good (3 days)
+                        Good ({goodPreviewDays}d)
                       </button>
                       <button
                         type="button"
                         disabled={savingRating}
-                        onClick={() => handleRateDeck("easy")}
+                        onClick={() => handleRateCard("easy")}
                         className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
                       >
-                        Easy (7 days)
+                        Easy ({easyPreviewDays}d)
                       </button>
                     </div>
                   </div>

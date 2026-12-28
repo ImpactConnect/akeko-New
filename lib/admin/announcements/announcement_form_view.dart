@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import '../../models/announcement_model.dart';
+import '../shared/admin_components.dart';
 
 class AnnouncementFormView extends StatefulWidget {
   final AnnouncementModel? announcement;
@@ -73,14 +74,15 @@ class _AnnouncementFormViewState extends State<AnnouncementFormView> {
     );
 
     if (picked != null) {
-      // Logic to handle time picking (optional, simplifying to start of day or keeping current time)
       setState(() {
         if (isFrom) {
-          _validFrom = picked;
-          if (_validTo.isBefore(_validFrom))
-            _validTo = _validFrom.add(const Duration(days: 7));
+          _validFrom = DateTime(picked.year, picked.month, picked.day, 0, 0, 0);
+          if (_validTo.isBefore(_validFrom)) {
+            final end = _validFrom.add(const Duration(days: 7));
+            _validTo = DateTime(end.year, end.month, end.day, 23, 59, 59);
+          }
         } else {
-          _validTo = picked;
+          _validTo = DateTime(picked.year, picked.month, picked.day, 23, 59, 59);
         }
       });
     }
@@ -92,6 +94,17 @@ class _AnnouncementFormViewState extends State<AnnouncementFormView> {
     if (_validTo.isBefore(_validFrom)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('End date must be after Start date')),
+      );
+      return;
+    }
+
+    if (_actionType != AnnouncementActionType.none &&
+        (_actionTextController.text.trim().isEmpty ||
+            _actionUrlController.text.trim().isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Button Text and Action URL / Route are required when Action Type is set.'),
+        ),
       );
       return;
     }
@@ -338,6 +351,24 @@ class _AnnouncementFormViewState extends State<AnnouncementFormView> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                if (_actionType == AnnouncementActionType.route) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: AdminAppRoutes.destinations
+                        .where((d) => d.$1.isNotEmpty)
+                        .take(8)
+                        .map((d) => ActionChip(
+                              label: Text(d.$2, style: const TextStyle(fontSize: 11)),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => setState(
+                                () => _actionUrlController.text = d.$1,
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ],
               ]),
 
               const SizedBox(height: 32),

@@ -1,0 +1,36 @@
+# Akeko+ — Full Platform Guide for AI Search & Assistants
+
+Canonical URL: https://akekoapp.web.app
+Developer: ImpactTech Solutions
+Primary Audience: Secondary school students (JSS1–SS3 preparing for BECE, WAEC, NECO, JAMB UTME), Undergraduate & Graduate learners, Parents/Guardians, Schools/Institutions, and Scholarship Sponsors across Nigeria, West Africa, and the global African diaspora.
+Compliance: Nigeria Data Protection Regulation (NDPR) and Nigeria Data Protection Act (NDPA 2023).
+
+## 1. Exam Preparation CBT Engine
+- Supports JAMB UTME (4-subject timed simulation scored out of 400), WAEC SSCE, NECO, BECE, and custom university/course exams generated from uploaded lecture PDFs or notes.
+- Context-aware AI grading understands shared comprehension passages, tables, diagrams, and multi-question chains in Physics, Chemistry, Biology, Mathematics, Economics, English, and Literature.
+- Every MCQ answer key passes programmatic verification and explanation-alignment checks, with a built-in student flag workflow for continuous quality assurance.
+- Theory exam mode marks structured essays against rubric criteria and returns actionable step-by-step feedback.
+- Automatically updates each learner's Weakness & Strengths profile and Mistake Vault after every completed session.
+
+## 2. Five-Language Adaptive AI Tutor
+- Supports English, Yoruba, Igbo, Hausa, and Nigerian Pidgin across both written chat and live voice tutoring sessions.
+- Includes Curriculum Syllabus Study Paths (official Nigerian syllabuses, school-assigned terms, and custom uploaded outlines), Open Tutor sessions, and Upload-a-Note study rooms.
+- Supports textbook visual illustrations and labeled educational diagrams that are cached and exportable to PDF study sheets.
+
+## 3. Career, Scholarships & Mentorship
+- **Scholarships Directory (https://akekoapp.web.app/opportunities):** Curated undergraduate, Master's, PhD scholarships, fellowships, and internships for Nigerian and African students.
+- **Verified Mentors (https://akekoapp.web.app/mentors):** Verified engineers, scholars, and career coaches offering 1-on-1 guidance, scholarship essay/CV reviews, and live audio sessions.
+- **Resume Studio & Interview Coach:** ATS CV builder, job-description tailoring, cover letter generator, and rubric-scored AI mock interviews.
+
+## 4. Portals for Families, Schools & Sponsors
+- **Parent Portal:** Link existing student accounts or create managed child accounts, set weekly AI credit allowances, monitor exam readiness, and assign study targets.
+- **Institution / School Portal:** Bulk-enroll student rosters, create classes and join codes, assign curriculum syllabuses and scheduled timed CBT exams, and track honor rolls and class analytics.
+- **Sponsor Portal:** Fund and distribute cohort seat codes, monitor beneficiary engagement and weakness improvement, and assign sponsor study paths.
+
+## 5. Pricing & Free Starter Access
+- Every new learner starts free with starter AI credits and access to timed CBT practice.
+- Paid plans and one-time credit/voice/image boost packs are published live at https://akekoapp.web.app/pricing for Students, Parents, Schools, and Sponsors.
+
+## 6. Contact & Support
+- Website: https://akekoapp.web.app/contact
+- Privacy & Data Protection Officer inquiries: https://akekoapp.web.app/privacy

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:async';
 
 class FeaturedCarousel extends StatefulWidget {
@@ -17,6 +18,9 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
 
   // Cached data - no longer using StreamBuilder in build()
   List<DocumentSnapshot> _items = [];
+  List<DocumentSnapshot> _rawItems = [];
+  String? _userRole;
+  String? _userEducationLevel;
   late final Stream<QuerySnapshot> _stream;
   StreamSubscription<QuerySnapshot>? _subscription;
 
@@ -26,24 +30,66 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void initState() {
     super.initState();
+    _loadUserTargeting();
     _stream = FirebaseFirestore.instance
         .collection('featured_content')
         .where('isActive', isEqualTo: true)
         .orderBy('priority')
-        .limit(5)
+        .limit(12)
         .snapshots();
     _subscription = _stream.listen((snapshot) {
       if (!mounted) return;
-      final newItems = snapshot.docs;
-      if (newItems.length != _items.length) {
-        setState(() => _items = newItems);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _startAutoScroll();
-        });
-      } else {
-        setState(() => _items = newItems);
-      }
+      _rawItems = snapshot.docs;
+      _applyTargetingFilter();
     });
+  }
+
+  Future<void> _loadUserTargeting() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
+      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (!mounted || !doc.exists) return;
+      final d = doc.data() ?? {};
+      _userRole = (d['role'] ?? 'student').toString().toLowerCase();
+      _userEducationLevel = (d['educationLevel'] ?? d['education_level'] ?? '').toString().toLowerCase();
+      _applyTargetingFilter();
+    } catch (_) {}
+  }
+
+  void _applyTargetingFilter() {
+    final filtered = _rawItems.where((doc) {
+      final data = doc.data() as Map<String, dynamic>? ?? {};
+      final roles = (data['targetRoles'] as List?)
+          ?.map((e) => e.toString().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (roles != null && roles.isNotEmpty && _userRole != null && _userRole!.isNotEmpty) {
+        if (!roles.contains(_userRole)) return false;
+      }
+      final levels = (data['targetEducationLevels'] as List?)
+          ?.map((e) => e.toString().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (levels != null &&
+          levels.isNotEmpty &&
+          (_userRole == null || _userRole == 'student') &&
+          _userEducationLevel != null &&
+          _userEducationLevel!.isNotEmpty) {
+        final matched = levels.any((l) =>
+            _userEducationLevel!.contains(l) || l.contains(_userEducationLevel!));
+        if (!matched) return false;
+      }
+      return true;
+    }).take(5).toList();
+
+    final lengthChanged = filtered.length != _items.length;
+    setState(() => _items = filtered);
+    if (lengthChanged) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _startAutoScroll();
+      });
+    }
   }
 
   @override
@@ -57,6 +103,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   void _startAutoScroll() {
     _autoScrollTimer?.cancel();
     if (_items.length <= 1) return; // No need to scroll if only 1 item
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
 
     _autoScrollTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (!mounted) {
@@ -160,27 +207,10 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
               width: _currentPage == index ? 28 : 8,
               height: 8,
               decoration: BoxDecoration(
-                gradient: _currentPage == index
-                    ? LinearGradient(
-                        colors: [
-                          theme.colorScheme.primary,
-                          theme.colorScheme.secondary,
-                        ],
-                      )
-                    : null,
                 color: _currentPage == index
-                    ? null
-                    : (isDark ? Colors.grey[700] : Colors.grey[300]),
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.outlineVariant,
                 borderRadius: BorderRadius.circular(4),
-                boxShadow: _currentPage == index
-                    ? [
-                        BoxShadow(
-                          color: theme.colorScheme.primary.withAlpha(60),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : null,
               ),
             ),
           ),
@@ -291,11 +321,7 @@ class _PlaceholderImage extends StatelessWidget {
       width: double.infinity,
       height: double.infinity,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [theme.colorScheme.primary, theme.colorScheme.secondary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: theme.colorScheme.primary,
       ),
       child: Icon(
         Icons.image_rounded,

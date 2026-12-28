@@ -21,6 +21,15 @@ import 'screens/profile/profile_completion_student.dart';
 import 'screens/profile/profile_completion_tutor.dart';
 import 'screens/profile/profile_completion_mentor.dart';
 import 'widgets/common/bottom_nav_global.dart';
+import 'widgets/common/offline_status_banner.dart';
+import 'screens/home/more_hub_screen.dart';
+import 'screens/arcade/study_arcade_screen.dart';
+import 'screens/career/mock_interview_screen.dart';
+import 'screens/career/cgpa_tracker_screen.dart';
+import 'screens/career/applications_tracker_screen.dart';
+import 'screens/resume/resume_studio_v2_screen.dart';
+import 'screens/parent/parent_portal_screen.dart';
+import 'screens/exam_prep/exam_hub_extensions_screen.dart';
 import 'screens/profile/profile_view_page.dart';
 import 'screens/scholarship/opportunities_list.dart';
 import 'screens/scholarship/opportunity_detail.dart';
@@ -178,6 +187,9 @@ class MyApp extends StatelessWidget {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: context.watch<ThemeProvider>().mode,
+          builder: (context, child) => OfflineStatusBanner(
+            child: child ?? const SizedBox.shrink(),
+          ),
           initialRoute: AppRoutes.splash,
           routes: {
             AppRoutes.splash: (_) => const SplashScreen(),
@@ -261,6 +273,15 @@ class MyApp extends StatelessWidget {
             // Legal
             AppRoutes.privacyPolicy: (_) => const PrivacyPolicyPage(),
             AppRoutes.termsOfService: (_) => const TermsOfServicePage(),
+            // Akeko+ 2.0 Web Parity Modules
+            AppRoutes.moreHub: (_) => const MoreHubScreen(),
+            AppRoutes.studyArcade: (_) => const StudyArcadeScreen(),
+            AppRoutes.mockInterview: (_) => const MockInterviewScreen(),
+            AppRoutes.cgpaTracker: (_) => const CgpaTrackerScreen(),
+            AppRoutes.applicationsTracker: (_) => const ApplicationsTrackerScreen(),
+            AppRoutes.resumeStudioV2: (_) => const ResumeStudioV2Screen(),
+            AppRoutes.parentPortal: (_) => const ParentPortalScreen(),
+            AppRoutes.examHubExtensions: (_) => const ExamHubExtensionsScreen(),
           },
           onGenerateRoute: (settings) {
             // Handle task notification navigation
@@ -630,6 +651,58 @@ class MyApp extends StatelessWidget {
             }
             return null;
           },
+          onUnknownRoute: (settings) {
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (ctx) {
+                final theme = Theme.of(ctx);
+                return Scaffold(
+                  appBar: AppBar(title: const Text('Page Not Found')),
+                  body: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '404',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'This page could not be found.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'The route "${settings.name ?? ''}" does not exist or may have moved.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            ElevatedButton(
+                              onPressed: () => Navigator.of(ctx).pushNamedAndRemoveUntil(
+                                AppRoutes.home,
+                                (route) => false,
+                              ),
+                              child: const Text('Return to Home'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
     );
@@ -655,6 +728,8 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
+  int _selectedTab = 0;
+
   @override
   void initState() {
     super.initState();
@@ -678,18 +753,29 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  void _onSelectTab(int index) {
+    if (index == _selectedTab) return;
+    setState(() => _selectedTab = index);
+  }
+
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
     return Scaffold(
-      appBar: const AppbarGlobal(),
-      body: const HomePageBody(),
-      bottomNavigationBar: const BottomNavGlobal(currentIndex: 0),
+      appBar: _selectedTab == 0 ? const AppbarGlobal() : null,
+      body: IndexedStack(
+        index: _selectedTab,
+        children: const [
+          HomePageBody(),
+          AITutorHomePage(embeddedInShell: true),
+          GoalsHomeScreen(),
+          ExamPrepIntroPage(embeddedInShell: true),
+          MoreHubScreen(),
+        ],
+      ),
+      bottomNavigationBar: BottomNavGlobal(
+        currentIndex: _selectedTab,
+        onTabSelected: _onSelectTab,
+      ),
     );
   }
 }

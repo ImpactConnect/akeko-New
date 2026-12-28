@@ -98,7 +98,7 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
               Expanded(child: Text('Please accept the privacy policy to continue')),
             ],
           ),
-          backgroundColor: Colors.orange[700],
+          backgroundColor: Color(0xFF005A9C),
           behavior: SnackBarBehavior.floating,
           action: SnackBarAction(
             label: 'Read Policy',
@@ -150,10 +150,10 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
               ),
               const SizedBox(height: 12),
               _OptionCard(
-                icon: Icons.auto_awesome_rounded,
+                icon: Icons.menu_book_rounded,
                 title: 'Create from Scratch',
                 subtitle: 'Build a new resume with our AI-guided wizard',
-                color: Colors.orange,
+                color: Color(0xFF005A9C),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.pushNamed(context, AppRoutes.resumeGuided);
@@ -218,11 +218,7 @@ class _ResumeHomePageState extends State<ResumeHomePage> {
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [colors.primary, colors.primary.withAlpha(180)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: colors.primary,
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
@@ -608,7 +604,7 @@ class _ResumeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = status == 'complete' ? Colors.green : Colors.orange;
+    final statusColor = status == 'complete' ? Colors.green : Color(0xFF005A9C);
 
     return Material(
       color: isDark ? const Color(0xFF252540) : const Color(0xFFF8F9FC),
@@ -650,12 +646,12 @@ class _ResumeCard extends StatelessWidget {
                           ),
                           child: Text(
                             status.toUpperCase(),
-                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: statusColor),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: statusColor),
                           ),
                         ),
                         if (updatedAt != null) ...[
                           const SizedBox(width: 8),
-                          Text(_formatDate(updatedAt!), style: TextStyle(fontSize: 10, color: Colors.grey[500])),
+                          Text(_formatDate(updatedAt!), style: TextStyle(fontSize: 12, color: Colors.grey[500])),
                         ],
                       ],
                     ),

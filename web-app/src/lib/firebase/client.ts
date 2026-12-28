@@ -9,9 +9,19 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from "firebase/firestore";
-import { getFunctions, httpsCallable, type Functions } from "firebase/functions";
+import {
+  getFunctions,
+  httpsCallable,
+  type Functions,
+  type HttpsCallableOptions,
+} from "firebase/functions";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import {
+  getToken as getAppCheckToken,
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+  type AppCheck,
+} from "firebase/app-check";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -25,6 +35,7 @@ const firebaseConfig = {
 
 let appInstance: FirebaseApp | undefined;
 let dbInstance: Firestore | undefined;
+let appCheckInstance: AppCheck | undefined;
 let appCheckInitialized = false;
 
 export function getFirebaseApp(): FirebaseApp {
@@ -37,7 +48,7 @@ export function getFirebaseApp(): FirebaseApp {
     process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY
   ) {
     try {
-      initializeAppCheck(appInstance, {
+      appCheckInstance = initializeAppCheck(appInstance, {
         provider: new ReCaptchaEnterpriseProvider(
           process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY
         ),
@@ -49,6 +60,16 @@ export function getFirebaseApp(): FirebaseApp {
     }
   }
   return appInstance;
+}
+
+export async function getAppCheckTokenHeader(): Promise<string | null> {
+  if (!appCheckInstance) return null;
+  try {
+    const res = await getAppCheckToken(appCheckInstance, false);
+    return res?.token || null;
+  } catch {
+    return null;
+  }
 }
 
 export function getFirebaseAuth(): Auth {
@@ -87,7 +108,8 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
 export function callCloudFunction<TReq = Record<string, unknown>, TRes = unknown>(
-  name: string
+  name: string,
+  options?: HttpsCallableOptions
 ) {
-  return httpsCallable<TReq, TRes>(getFirebaseFunctions(), name);
+  return httpsCallable<TReq, TRes>(getFirebaseFunctions(), name, options);
 }

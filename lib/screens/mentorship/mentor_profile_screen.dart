@@ -214,8 +214,8 @@ debugPrint('Error loading status: $e');
         onTap = _requestMentorship;
         break;
       case 'pending':
-        bgColor = Colors.orange.shade100;
-        textColor = Colors.orange.shade900;
+        bgColor = Color(0xFF005A9C);
+        textColor = Color(0xFF005A9C);
         icon = Icons.hourglass_empty;
         label = 'Request Pending';
         onTap = null;
@@ -525,10 +525,10 @@ debugPrint('Error loading status: $e');
         builder: (_) => const Center(child: CircularProgressIndicator()),
       );
 
-      // Upload to Firebase Storage
+      // Upload to Firebase Storage using UID-scoped path matching storage.rules
       final File imageFile = File(pickedFile.path);
-      final String fileName = 'mentor_${widget.mentorId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final Reference storageRef = FirebaseStorage.instance.ref().child('profile_pictures/$fileName');
+      final String fileName = 'avatar_${widget.mentorId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final Reference storageRef = FirebaseStorage.instance.ref().child('user_avatars/$fileName');
       
       final UploadTask uploadTask = storageRef.putFile(imageFile);
       final TaskSnapshot snapshot = await uploadTask;
@@ -832,7 +832,7 @@ debugPrint('Error loading status: $e');
                           content: Row(
                             children: [
                               Expanded(
-                                child: _buildStatCard('Rating', rating.toStringAsFixed(1), Icons.star, Colors.amber),
+                                child: _buildStatCard('Rating', rating.toStringAsFixed(1), Icons.star, Color(0xFF005A9C)),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1023,7 +1023,7 @@ debugPrint('Error loading status: $e');
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(color: Colors.green.shade200),
                               ),
-                              child: Text(day, style: TextStyle(fontSize: 11, color: Colors.green.shade700)),
+                              child: Text(day, style: TextStyle(fontSize: 12, color: Colors.green.shade700)),
                             )).toList(),
                           ),
                           const SizedBox(height: 12),
@@ -1178,7 +1178,7 @@ debugPrint('Error loading status: $e');
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
           ),
           const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontSize: 10, color: Colors.grey[600])),
+          Text(label, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
         ],
       ),
     );
@@ -1258,7 +1258,7 @@ debugPrint('Error loading status: $e');
                               if (createdAt != null)
                                 Text(
                                   _formatDate(createdAt),
-                                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                                 ),
                             ],
                           ),
@@ -1267,7 +1267,7 @@ debugPrint('Error loading status: $e');
                           children: List.generate(5, (index) {
                             return Icon(
                               index < rating.round() ? Icons.star : Icons.star_border,
-                              color: Colors.amber,
+                              color: Color(0xFF005A9C),
                               size: 16,
                             );
                           }),
@@ -1501,7 +1501,7 @@ debugPrint('Error loading status: $e');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(status == 'approved' ? 'Request accepted!' : 'Request declined'),
-            backgroundColor: status == 'approved' ? Colors.green : Colors.orange,
+            backgroundColor: status == 'approved' ? Colors.green : Color(0xFF005A9C),
           ),
         );
       }
@@ -1807,7 +1807,7 @@ debugPrint('Error loading status: $e');
                           if (createdAt != null)
                             Text(
                               _formatDate(createdAt),
-                              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                             ),
                         ],
                       ),
@@ -1914,7 +1914,7 @@ Widget _buildActivitiesTab() {
             case 'quiz':
               typeIcon = Icons.quiz;
               typeLabel = 'Quiz';
-              typeColor = Colors.orange;
+              typeColor = Color(0xFF005A9C);
               break;
             default:
               typeIcon = Icons.article;
@@ -2050,7 +2050,7 @@ Widget _buildActivitiesTab() {
                     if (createdAt != null)
                       Text(
                         _formatDate(createdAt),
-                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                        style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                       ),
                   ],
                 ),

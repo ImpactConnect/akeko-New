@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:http/http.dart' as http;
+import 'package:cloud_functions/cloud_functions.dart';
 import '../utils/constants.dart';
 import '../utils/app_logger.dart';
+import 'authenticated_http.dart';
 
 class ResumeService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -23,11 +24,7 @@ class ResumeService {
     final url = Uri.parse(
       Constants.functionsBaseUrl + Constants.generateResumeEndpoint,
     );
-    final res = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'resumeId': resumeId}),
-    );
+    final res = await AuthenticatedHttp.postJson(url, {'resumeId': resumeId});
     if (res.statusCode == 200) {
       return jsonDecode(res.body) as Map<String, dynamic>;
     }
@@ -38,10 +35,9 @@ class ResumeService {
     final url = Uri.parse(
       Constants.functionsBaseUrl + Constants.exportResumeEndpoint,
     );
-    final res = await http.post(
+    final res = await AuthenticatedHttp.postJson(
       url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'resumeId': resumeId, 'format': format}),
+      {'resumeId': resumeId, 'format': format},
     );
     return res.statusCode == 200;
   }
@@ -50,11 +46,7 @@ class ResumeService {
     final url = Uri.parse(
       Constants.functionsBaseUrl + Constants.calculateAtsScoreEndpoint,
     );
-    final res = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'resumeId': resumeId}),
-    );
+    final res = await AuthenticatedHttp.postJson(url, {'resumeId': resumeId});
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       return data['score'] as num?;
@@ -71,27 +63,22 @@ class ResumeService {
       Constants.functionsBaseUrl + Constants.optimizeExistingResumeEndpoint,
     );
     try {
-      final res = await http
-          .post(
-            url,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'existingText': existingText,
-              'target': target,
-              'template': template,
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
+      final res = await AuthenticatedHttp.postJson(
+        url,
+        {
+          'existingText': existingText,
+          'target': target,
+          'template': template,
+        },
+        timeout: const Duration(seconds: 30),
+      );
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        // The backend returns { text: "..." } or structured JSON.
-        // For simple rewrite, we expect 'text' or 'rewritten' or just the body if it's a string.
         if (data is Map && data.containsKey('text')) {
           return data['text'] as String?;
         } else if (data is Map && data.containsKey('rewritten')) {
           return data['rewritten'] as String?;
         }
-        // Fallback: try to stringify
         return data.toString();
       }
     } catch (e) {
@@ -108,23 +95,14 @@ class ResumeService {
       Constants.functionsBaseUrl + Constants.optimizeResumeOnSubmitEndpoint,
     );
     try {
-      AppLogger.d('Calling optimizeResumeOnSubmit: $url', tag: 'Resume');
-      final res = await http
-          .post(
-            url,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'resumeData': resumeData,
-              'targetJob': targetJob,
-            }),
-          )
-          .timeout(
-            const Duration(seconds: 60),
-          ); // Longer timeout for full optimization
-
-      AppLogger.d('Response status: ${res.statusCode}', tag: 'Resume');
-      AppLogger.d('Response body: ${res.body}', tag: 'Resume');
-
+      final res = await AuthenticatedHttp.postJson(
+        url,
+        {
+          'resumeData': resumeData,
+          'targetJob': targetJob,
+        },
+        timeout: const Duration(seconds: 60),
+      );
       if (res.statusCode == 200) {
         return jsonDecode(res.body) as Map<String, dynamic>;
       } else {
@@ -140,29 +118,115 @@ class ResumeService {
     final url = Uri.parse(
       Constants.functionsBaseUrl + Constants.resumeChatEndpoint,
     );
-    AppLogger.d('Sending to: $url', tag: 'Resume');
-    AppLogger.d('Payload: resumeId=$resumeId, message=$message', tag: 'Resume');
-
-    // Optimistic local write could be added here if needed
-    final response = await http.post(
+    await AuthenticatedHttp.postJson(
       url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'resumeId': resumeId, 'message': message}),
+      {'resumeId': resumeId, 'message': message},
     );
-
-    AppLogger.d('Response status: ${response.statusCode}', tag: 'Resume');
-    AppLogger.d('Response body: ${response.body}', tag: 'Resume');
   }
 
   Future<void> initializeResumeChat(String resumeId) async {
     final url = Uri.parse(
       Constants.functionsBaseUrl + Constants.resumeChatEndpoint,
     );
-    await http.post(
+    await AuthenticatedHttp.postJson(
       url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'resumeId': resumeId, 'message': '__init__'}),
+      {'resumeId': resumeId, 'message': '__init__'},
     );
+  }
+
+  // ===== Resume Studio V2 (2nd Gen Callables — full parity with Web App) =====
+
+  Future<Map<String, dynamic>> generateAiResumeFromScratch({
+    required String targetRole,
+    required String experienceLevel,
+    String industry = '',
+    String skillsSummary = '',
+    String educationSummary = '',
+    String jobDescription = '',
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable(
+      'generateAiResumeFromScratch',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await fn.call({
+      'targetRole': targetRole,
+      'experienceLevel': experienceLevel,
+      'industry': industry,
+      'skillsSummary': skillsSummary,
+      'educationSummary': educationSummary,
+      'jobDescription': jobDescription,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  Future<Map<String, dynamic>> parseAndOptimizeUploadedResume({
+    required String rawResumeText,
+    String targetRole = '',
+    String jobDescription = '',
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable(
+      'parseAndOptimizeUploadedResume',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await fn.call({
+      'rawResumeText': rawResumeText,
+      'targetRole': targetRole,
+      'jobDescription': jobDescription,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  Future<Map<String, dynamic>> generateCandidatePositioningKit({
+    required Map<String, dynamic> resumeData,
+    required String targetRole,
+    String jobDescription = '',
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable(
+      'generateCandidatePositioningKit',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await fn.call({
+      'resumeData': resumeData,
+      'targetRole': targetRole,
+      'jobDescription': jobDescription,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  Future<Map<String, dynamic>> finetuneEntireResumeDraft({
+    required Map<String, dynamic> resumeData,
+    required String instruction,
+    String targetRole = '',
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable(
+      'finetuneEntireResumeDraft',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+    );
+    final res = await fn.call({
+      'resumeData': resumeData,
+      'instruction': instruction,
+      'targetRole': targetRole,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  Future<Map<String, dynamic>> chatResumeCoachV2({
+    required Map<String, dynamic> resumeData,
+    required String message,
+    List<Map<String, dynamic>> history = const [],
+    String targetRole = '',
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable(
+      'chatResumeCoachV2',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+    );
+    final res = await fn.call({
+      'resumeData': resumeData,
+      'message': message,
+      'history': history,
+      'targetRole': targetRole,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> messagesStream(String resumeId) {

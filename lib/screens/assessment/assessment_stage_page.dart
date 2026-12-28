@@ -156,11 +156,7 @@ class _AssessmentStagePageState extends State<AssessmentStagePage> {
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.indigo.shade700, Colors.blue.shade500],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: Colors.indigo.shade700,
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(

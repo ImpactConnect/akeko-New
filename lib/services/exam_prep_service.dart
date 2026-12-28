@@ -391,34 +391,129 @@ class ExamPrepService {
 
   // ============= Subject & Exam Config Management =============
 
-  /// Get all configured exam types (e.g., JAMB, WAEC, NECO)
-  Future<List<String>> getExamTypes() async {
+  static List<String> inferTargetSegmentsForBoard(String examType) {
+    final up = examType.trim().toUpperCase();
+    const jss = ['BECE', 'JSCE', 'JUNIOR'];
+    const higher = [
+      'UNIVERSITY',
+      'POSTGRADUATE',
+      'IELTS',
+      'GRE',
+      'GMAT',
+      'ICAN',
+      'PROFESSIONAL',
+    ];
+    const ss = ['JAMB', 'WAEC', 'NECO', 'POST-UTME', 'GCE', 'NABTEB', 'IJMB', 'JUPEB'];
+    if (jss.any((b) => up == b || up.contains(b))) return ['jss'];
+    if (higher.any((b) => up == b || up.contains(b))) return ['higher_ed'];
+    if (ss.any((b) => up == b || up.contains(b))) return ['ss'];
+    return ['jss', 'ss', 'higher_ed'];
+  }
+
+  /// Fetch raw `exam_config` document map including `subjects`, `subjectMeta`, `targetSegments`, and `isActive`
+  Future<Map<String, Map<String, dynamic>>> getExamConfigDetails() async {
     try {
       final snapshot = await _db.collection('exam_config').get();
-      final types = snapshot.docs.map((doc) => doc.id).toList()..sort();
-      debugPrint(
-        '[ExamPrepService] Fetched ${types.length} exam types: $types',
-      );
+      final result = <String, Map<String, dynamic>>{};
+      for (final doc in snapshot.docs) {
+        result[doc.id] = doc.data();
+      }
+      return result;
+    } catch (e) {
+      debugPrint('[ExamPrepService] Error fetching exam_config details: $e');
+      return {};
+    }
+  }
+
+  /// Get all configured exam types (e.g., JAMB, WAEC, NECO)
+  Future<List<String>> getExamTypes({String? forSegment, bool onlyActiveWithQuestions = false}) async {
+    try {
+      final snapshot = await _db.collection('exam_config').get();
+      final types = <String>[];
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        if (onlyActiveWithQuestions && data['isActive'] == false) continue;
+
+        if (forSegment != null && forSegment.isNotEmpty) {
+          final rawSegs = data['targetSegments'];
+          final segs = rawSegs is List && rawSegs.isNotEmpty
+              ? rawSegs.map((s) => s.toString().toLowerCase()).toList()
+              : inferTargetSegmentsForBoard(doc.id);
+          if (!segs.contains('all') && !segs.contains(forSegment.toLowerCase())) {
+            continue;
+          }
+        }
+
+        if (onlyActiveWithQuestions) {
+          final subs = (data['subjects'] is List)
+              ? (data['subjects'] as List).map((e) => e.toString()).toList()
+              : <String>[];
+          if (subs.isEmpty) continue;
+        }
+
+        types.add(doc.id);
+      }
+      types.sort();
       return types;
     } catch (e) {
       debugPrint('[ExamPrepService] Error fetching exam types: $e');
-      // Return defaults if no config exists yet
       return ['JAMB', 'WAEC', 'NECO', 'POST-UTME'];
     }
   }
 
-  /// Get subjects for a specific exam type
-  Future<List<String>> getSubjectsForExam(String examType) async {
+  /// Get per-subject metadata map (`subjectMeta`) for an exam type
+  Future<Map<String, Map<String, dynamic>>> getSubjectMetadataForExam(String examType) async {
+    try {
+      final doc = await _db.collection('exam_config').doc(examType).get();
+      if (!doc.exists) return {};
+      final rawMeta = doc.data()?['subjectMeta'];
+      if (rawMeta is! Map) return {};
+      final out = <String, Map<String, dynamic>>{};
+      rawMeta.forEach((key, value) {
+        if (value is Map) {
+          out[key.toString()] = Map<String, dynamic>.from(value);
+        }
+      });
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Get subjects for a specific exam type.
+  /// When [hideEmptyForStudents] is true, subjects explicitly recorded in `subjectMeta` with `totalCount == 0` are hidden.
+  Future<List<String>> getSubjectsForExam(
+    String examType, {
+    bool hideEmptyForStudents = false,
+  }) async {
     try {
       final doc = await _db.collection('exam_config').doc(examType).get();
       if (!doc.exists) return [];
       final data = doc.data();
       if (data == null || data['subjects'] == null) return [];
       final subjects = data['subjects'];
-      if (subjects is List) {
-        return subjects.map((s) => s.toString()).toList()..sort();
-      }
-      return [];
+      if (subjects is! List) return [];
+
+      final rawMeta = data['subjectMeta'] is Map
+          ? Map<String, dynamic>.from(data['subjectMeta'] as Map)
+          : <String, dynamic>{};
+
+      final list = subjects
+          .map((s) => s.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .where((s) {
+            if (!hideEmptyForStudents) return true;
+            final m = rawMeta[s];
+            if (m is Map && m.containsKey('totalCount')) {
+              final total = (m['totalCount'] as num?)?.toInt() ?? 0;
+              return total > 0;
+            }
+            // If subjectMeta hasn't been synced yet for this subject, keep visible for backward compatibility
+            return true;
+          })
+          .toList()
+        ..sort();
+      return list;
     } catch (e) {
       return [];
     }
@@ -449,76 +544,381 @@ class ExamPrepService {
     }, SetOptions(merge: true));
   }
 
-  /// Delete a subject from an exam type
+  /// Delete a subject from an exam type (cleanly removes questions, passages, stimuli, and subjectMeta)
   Future<void> deleteSubject(String examType, String subject) async {
+    // 1. Prefer server-side cascade deletion via manageExamBankAdmin
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('manageExamBankAdmin');
+      await callable.call({
+        'action': 'delete_subject_clean',
+        'exam_type': examType,
+        'subject': subject,
+      });
+      return;
+    } catch (e) {
+      debugPrint('[ExamPrepService] Server cascade delete fallback to client batch: $e');
+    }
+
+    // 2. Resilient client fallback with properly re-instantiated WriteBatches
     final docRef = _db.collection('exam_config').doc(examType);
     final doc = await docRef.get();
-
     if (!doc.exists || doc.data() == null) return;
 
-    final existing = doc.data()!['subjects'];
-    if (existing is! List) return;
-
-    final subjects = existing.map((s) => s.toString()).toList();
+    final data = doc.data()!;
+    final existing = data['subjects'];
+    final subjects = existing is List
+        ? existing.map((s) => s.toString()).toList()
+        : <String>[];
     subjects.remove(subject);
 
-    // CASCADE DELETE: Delete all questions for this subject
-    try {
-      final questionsSnapshot = await _db
-          .collection('past_questions')
-          .doc(examType)
-          .collection(subject)
-          .get();
-
-      // Delete all question documents in batches
-      final batch = _db.batch();
-      int count = 0;
-      for (final doc in questionsSnapshot.docs) {
-        batch.delete(doc.reference);
-        count++;
-        
-        // Firestore batch limit is 500 operations
-        if (count >= 500) {
+    Future<void> deleteColInBatches(CollectionReference<Map<String, dynamic>> col) async {
+      final snap = await col.get();
+      var batch = _db.batch();
+      int ops = 0;
+      for (final d in snap.docs) {
+        batch.delete(d.reference);
+        ops++;
+        if (ops >= 400) {
           await batch.commit();
-          count = 0;
+          batch = _db.batch();
+          ops = 0;
         }
       }
-      
-      // Commit remaining deletions
-      if (count > 0) {
+      if (ops > 0) {
         await batch.commit();
       }
-
-      debugPrint('[ExamPrepService] Deleted ${questionsSnapshot.docs.length} questions for $examType/$subject');
-    } catch (e) {
-      debugPrint('[ExamPrepService] Error deleting questions: $e');
-      // Continue with subject deletion even if question deletion fails
     }
+
+    try {
+      final subjectCol = _db.collection('past_questions').doc(examType).collection(subject);
+      await deleteColInBatches(subjectCol.doc('passages').collection('all_passages'));
+      await deleteColInBatches(subjectCol.doc('stimuli').collection('items'));
+      await deleteColInBatches(subjectCol);
+    } catch (e) {
+      debugPrint('[ExamPrepService] Error deleting subject subcollections: $e');
+    }
+
+    final nextMeta = data['subjectMeta'] is Map
+        ? Map<String, dynamic>.from(data['subjectMeta'] as Map)
+        : <String, dynamic>{};
+    nextMeta.remove(subject);
 
     await docRef.update({
       'subjects': subjects,
+      'subjectMeta': nextMeta,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
-  /// Create a new exam type
-  Future<void> createExamType(String examType) async {
+  /// Create a new exam type with optional segment targeting (`['jss']`, `['ss']`, `['higher_ed']`)
+  Future<void> createExamType(String examType, {List<String>? targetSegments}) async {
     final docRef = _db.collection('exam_config').doc(examType);
     final doc = await docRef.get();
-    if (doc.exists) return; // Already exists
+    final segments = (targetSegments != null && targetSegments.isNotEmpty)
+        ? targetSegments
+        : inferTargetSegmentsForBoard(examType);
+    if (doc.exists) {
+      await docRef.set({
+        'targetSegments': segments,
+        'isActive': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      return;
+    }
 
     await docRef.set({
       'subjects': [],
+      'subjectMeta': {},
+      'targetSegments': segments,
+      'isActive': true,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
-  /// Get available years for a subject/exam type
+  /// Update an exam board's target student stages and visibility (`isActive`).
+  Future<void> updateExamBoardSettings(
+    String examType, {
+    required List<String> targetSegments,
+    required bool isActive,
+  }) async {
+    await _db.collection('exam_config').doc(examType).set({
+      'targetSegments': targetSegments,
+      'isActive': isActive,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Delete an entire exam board from exam_config (and all its subjects/questions via manageExamBankAdmin).
+  Future<void> deleteExamBoard(String examType) async {
+    final subjects = await getSubjectsForExam(examType);
+    for (final sub in subjects) {
+      await deleteSubject(examType, sub);
+    }
+    await _db.collection('exam_config').doc(examType).delete();
+  }
+
+  /// Rename a subject (migrates questions, stimuli, passages, and exam_config metadata).
+  Future<int> renameSubject(
+    String examType,
+    String oldSubject,
+    String newSubject,
+  ) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable(
+          'manageExamBankAdmin',
+          options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
+        )
+        .call({
+      'action': 'rename_subject',
+      'exam_type': examType,
+      'old_subject': oldSubject,
+      'new_subject': newSubject,
+    });
+    return ((res.data as Map?)?['movedQuestions'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Save or update a single question on the server (computes hashes, maintains stimuli & subjectMeta).
+  Future<Map<String, dynamic>> saveQuestionViaServer({
+    required String examType,
+    required String subject,
+    String? docId,
+    required Map<String, dynamic> question,
+    bool allowDuplicateNumber = false,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'save_question',
+      'exam_type': examType,
+      'subject': subject,
+      if (docId != null) 'doc_id': docId,
+      'question': question,
+      'allow_duplicate_number': allowDuplicateNumber,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Delete one or more questions on the server (maintains stimuli links & subjectMeta).
+  Future<int> deleteQuestionsViaServer({
+    required String examType,
+    required String subject,
+    required List<String> docIds,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'delete_questions',
+      'exam_type': examType,
+      'subject': subject,
+      'doc_ids': docIds,
+    });
+    return ((res.data as Map?)?['deletedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Bulk update year, topic, or difficulty on selected questions via server.
+  Future<int> bulkUpdateQuestionsViaServer({
+    required String examType,
+    required String subject,
+    required List<String> docIds,
+    required Map<String, dynamic> patch,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'bulk_update_questions',
+      'exam_type': examType,
+      'subject': subject,
+      'doc_ids': docIds,
+      'patch': patch,
+    });
+    return ((res.data as Map?)?['updatedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Link selected questions into an existing or newly created Shared Exhibit chain.
+  Future<Map<String, dynamic>> linkChainViaServer({
+    required String examType,
+    required String subject,
+    required List<String> docIds,
+    String? stimulusId,
+    Map<String, dynamic>? newStimulus,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'link_chain',
+      'exam_type': examType,
+      'subject': subject,
+      'doc_ids': docIds,
+      if (stimulusId != null && stimulusId.isNotEmpty) 'stimulus_id': stimulusId,
+      if (newStimulus != null) 'stimulus': newStimulus,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Unlink selected questions from their Shared Exhibit chain.
+  Future<int> unlinkChainViaServer({
+    required String examType,
+    required String subject,
+    required List<String> docIds,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'unlink_chain',
+      'exam_type': examType,
+      'subject': subject,
+      'doc_ids': docIds,
+    });
+    return ((res.data as Map?)?['unlinkedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Reorder questions within a Shared Exhibit chain.
+  Future<int> reorderChainViaServer({
+    required String examType,
+    required String subject,
+    required String stimulusId,
+    required List<String> orderedDocIds,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'reorder_chain',
+      'exam_type': examType,
+      'subject': subject,
+      'stimulus_id': stimulusId,
+      'ordered_doc_ids': orderedDocIds,
+    });
+    return ((res.data as Map?)?['reorderedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Compact (1..N) or shift (+/- delta) question numbers for a year/type while keeping stimuli synced.
+  Future<int> renumberQuestionsViaServer({
+    required String examType,
+    required String subject,
+    required String year,
+    required String questionType,
+    String mode = 'compact',
+    int delta = 0,
+    List<String>? docIds,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'renumber_questions',
+      'exam_type': examType,
+      'subject': subject,
+      'year': year,
+      'question_type': questionType,
+      'mode': mode,
+      'delta': delta,
+      if (docIds != null && docIds.isNotEmpty) 'doc_ids': docIds,
+    });
+    return ((res.data as Map?)?['updatedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Move selected questions (and referenced stimuli) to another Exam Board / Subject.
+  Future<int> moveQuestionsSubjectViaServer({
+    required String examType,
+    required String subject,
+    required String targetExamType,
+    required String targetSubject,
+    required List<String> docIds,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable(
+          'manageExamBankAdmin',
+          options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
+        )
+        .call({
+      'action': 'move_questions_subject',
+      'exam_type': examType,
+      'subject': subject,
+      'target_exam_type': targetExamType,
+      'target_subject': targetSubject,
+      'doc_ids': docIds,
+    });
+    return ((res.data as Map?)?['movedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Batch AI Pre-Resolve & Verify up to 25 selected MCQs with full chain/diagram context.
+  Future<Map<String, dynamic>> batchAiVerifyViaServer({
+    required String examType,
+    required String subject,
+    required List<String> docIds,
+    bool forceRefresh = false,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable(
+          'manageExamBankAdmin',
+          options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
+        )
+        .call({
+      'action': 'batch_ai_verify',
+      'exam_type': examType,
+      'subject': subject,
+      'doc_ids': docIds,
+      'force_refresh': forceRefresh,
+    });
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Clear cached AI answers (and optionally pinned answers) on selected questions.
+  Future<int> clearAiCacheViaServer({
+    required String examType,
+    required String subject,
+    required List<String> docIds,
+    bool clearPinned = false,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'clear_ai_cache',
+      'exam_type': examType,
+      'subject': subject,
+      'doc_ids': docIds,
+      'clear_pinned': clearPinned,
+    });
+    return ((res.data as Map?)?['clearedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Export questions & referenced stimuli as canonical Akeko+ Exam Pack JSON v2.0.
+  Future<Map<String, dynamic>> exportPackV2ViaServer({
+    required String examType,
+    required String subject,
+    String? year,
+    List<String>? docIds,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('manageExamBankAdmin')
+        .call({
+      'action': 'export_pack_v2',
+      'exam_type': examType,
+      'subject': subject,
+      if (year != null && year.isNotEmpty) 'year': year,
+      if (docIds != null && docIds.isNotEmpty) 'doc_ids': docIds,
+    });
+    return Map<String, dynamic>.from((res.data as Map)['pack'] as Map);
+  }
+
+  /// Get available years for a subject/exam type in O(1) via exam_config.subjectMeta or getAvailableYears CF
   Future<List<String>> getAvailableYears(
     String examType,
     String subject,
   ) async {
+    try {
+      final cfgDoc = await _db.collection('exam_config').doc(examType).get();
+      if (cfgDoc.exists) {
+        final meta = cfgDoc.data()?['subjectMeta'];
+        if (meta is Map && meta[subject] is Map) {
+          final yearsRaw = (meta[subject] as Map)['years'];
+          if (yearsRaw is List) {
+            return yearsRaw.map((e) => e.toString()).toList();
+          }
+        }
+      }
+    } catch (_) {}
+
     try {
       final func = FirebaseFunctions.instance.httpsCallable(
         'getAvailableYears',
@@ -534,10 +934,8 @@ class ExamPrepService {
       }
       return [];
     } catch (e) {
-      print('Error fetching years: $e');
-      // Fallback to recent years if fetch fails
-      final currentYear = DateTime.now().year;
-      return List.generate(5, (i) => (currentYear - i).toString());
+      debugPrint('Error fetching years: $e');
+      return [];
     }
   }
 }

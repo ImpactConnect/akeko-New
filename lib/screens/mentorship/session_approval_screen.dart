@@ -175,7 +175,7 @@ class _SessionApprovalScreenState extends State<SessionApprovalScreen> {
               Navigator.pop(context);
               _requestChanges();
             },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+            style: ElevatedButton.styleFrom(backgroundColor: Color(0xFF005A9C)),
             child: const Text('Request Changes'),
           ),
         ],
@@ -399,7 +399,7 @@ class _SessionApprovalScreenState extends State<SessionApprovalScreen> {
                           icon: const Icon(Icons.edit),
                           label: const Text('Request Changes'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.orange,
+                            foregroundColor: Color(0xFF005A9C),
                             minimumSize: const Size(0, 48),
                           ),
                         ),

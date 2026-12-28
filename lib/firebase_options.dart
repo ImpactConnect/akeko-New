@@ -52,8 +52,8 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyC6V8PA_l-V86aF-DcaHRsvBG3Xfkm914s',
-    appId: '1:989002226977:android:placeholder',
+    apiKey: 'AIzaSyBO4Z_Wd6zz2V6F3TXEz2EtIUXgGhbTz8A',
+    appId: '1:989002226977:android:2045b2ca4ba3f5cba9b260',
     messagingSenderId: '989002226977',
     projectId: 'akeko-b7b96',
     storageBucket: 'akeko-b7b96.firebasestorage.app',

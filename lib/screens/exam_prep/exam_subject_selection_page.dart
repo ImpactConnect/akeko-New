@@ -29,7 +29,10 @@ class _ExamPrepSubjectSelectionPageState
   Future<void> _loadSubjects() async {
     setState(() => _loading = true);
     try {
-      final subjects = await _service.getSubjectsForExam(widget.exam);
+      final subjects = await _service.getSubjectsForExam(
+        widget.exam,
+        hideEmptyForStudents: true,
+      );
       setState(() {
         _subjects = subjects;
         _loading = false;

@@ -1,5 +1,6 @@
 const { onRequest } = require('firebase-functions/v2/https');
 const https = require('https');
+const { verifyBearerToken } = require('./utils/httpAuthGuard');
 
 // Free Google Translate using the unofficial public endpoint
 // Supports Yoruba (yo), Hausa (ha), Igbo (ig) and many more languages
@@ -13,15 +14,29 @@ exports.translateText = onRequest(
   },
   async (req, res) => {
     try {
+      if (req.method !== 'POST') {
+        return res.status(405).json({ error: 'Method Not Allowed' });
+      }
+      const decoded = await verifyBearerToken(req, res);
+      if (!decoded) return;
+
       const data = req.body || {};
       const { uid, sessionId, text, target } = data;
-      if (!uid || !sessionId || !text || !target) {
-        return res.status(400).json({ error: 'uid, sessionId, text, target are required' });
+      if (!sessionId || !text || !target) {
+        return res.status(400).json({ error: 'sessionId, text, and target are required' });
       }
+      if (uid && uid !== decoded.uid) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      const cleanTarget = String(target).trim();
+      if (!/^[a-z]{2,5}(?:-[a-zA-Z]{2,4})?$/.test(cleanTarget)) {
+        return res.status(400).json({ error: 'Invalid target language code' });
+      }
+      const cleanText = String(text).slice(0, 12000);
 
       // Use the free Google Translate endpoint (no API key needed)
-      const encodedText = encodeURIComponent(text);
-      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${target}&dt=t&q=${encodedText}`;
+      const encodedText = encodeURIComponent(cleanText);
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(cleanTarget)}&dt=t&q=${encodedText}`;
 
       // Use https module for Node.js compatibility
       const translated = await new Promise((resolve, reject) => {

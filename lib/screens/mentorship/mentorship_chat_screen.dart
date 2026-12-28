@@ -215,7 +215,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                     ? const Chip(
                                         label: Text(
                                           'Done',
-                                          style: TextStyle(fontSize: 10),
+                                          style: TextStyle(fontSize: 12),
                                         ),
                                         backgroundColor: Colors.green,
                                         labelStyle: TextStyle(
@@ -325,7 +325,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(complete ? 'Goal completed! 🎉' : 'Goal reopened'),
-        backgroundColor: complete ? Colors.green : Colors.orange,
+        backgroundColor: complete ? Colors.green : Color(0xFF005A9C),
       ),
     );
   }
@@ -957,7 +957,7 @@ class _MentorshipChatScreenState extends State<MentorshipChatScreen> {
                                 DateFormat('HH:mm').format(time.toDate()),
                                 style: TextStyle(
                                   color: isMe ? Colors.white70 : Colors.black54,
-                                  fontSize: 10,
+                                  fontSize: 12,
                                 ),
                               ),
                             ],

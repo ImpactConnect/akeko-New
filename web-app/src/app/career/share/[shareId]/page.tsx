@@ -57,7 +57,7 @@ export default function SharedCareerReportPage() {
   if (error || !report || !report.result) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-        <div className="max-w-md rounded-3xl border bg-white p-8 text-center space-y-4 shadow-sm">
+        <div className="max-w-md rounded-xl border bg-white p-8 text-center space-y-4">
           <AlertCircle className="mx-auto h-10 w-10 text-rose-500" />
           <h1 className="text-lg font-extrabold text-slate-900">Report Unavailable</h1>
           <p className="text-xs text-slate-600">{error || "Report not found."}</p>

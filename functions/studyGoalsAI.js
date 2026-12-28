@@ -6,10 +6,14 @@
  */
 
 const { onCall } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const admin = require('firebase-admin');
 const { callLLMProvider, loadTutorProviderConfig } = require('./utils/aiHandler');
+
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 // Initialize if not already initialized
 if (!admin.apps.length) {
@@ -27,6 +31,7 @@ exports.analyzeStudyGoal = onCall(
     {
         region: 'us-central1',
         memory: '512MiB',
+        secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
     },
     async (request) => {
         const { goalId } = request.data;
@@ -194,6 +199,7 @@ exports.generateWeeklyGoalReport = onSchedule(
         schedule: '0 20 * * 0', // 8 PM every Sunday
         timeZone: 'Africa/Lagos',
         retryCount: 1,
+        secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
     },
     async (event) => {
         console.log('=== generateWeeklyGoalReport TRIGGERED ===');
@@ -567,6 +573,7 @@ exports.getStudyGoalsCoachInsight = onCall(
     {
         region: 'us-central1',
         memory: '512MiB',
+        secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
     },
     async (request) => {
         if (!request.auth) {
@@ -743,6 +750,7 @@ exports.getGoalDetailCoachInsight = onCall(
     {
         region: 'us-central1',
         memory: '512MiB',
+        secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
     },
     async (request) => {
         const { goalId } = request.data;

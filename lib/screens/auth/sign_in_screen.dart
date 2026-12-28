@@ -98,29 +98,16 @@ class _SignInScreenState extends State<SignInScreen> {
       final UserCredential? cred = await auth.signInWithGoogle();
 
       if (cred != null) {
+        final nextRoute = await AuthService.resolvePostAuthRoute(cred);
         if (!mounted) return;
-
-        // Check email verification for Google sign-in
-        if (cred.user?.emailVerified == false) {
-          Navigator.pushReplacementNamed(context, AppRoutes.emailVerification);
-          return;
-        }
-
-        Navigator.pushReplacementNamed(context, AppRoutes.home);
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Google sign-in failed'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        Navigator.pushReplacementNamed(context, nextRoute);
       }
+      // cred == null means the user cancelled the Google account chooser.
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Google sign-in error: ${e.toString()}'),
+          content: Text(e.toString()),
           backgroundColor: Colors.red,
         ),
       );

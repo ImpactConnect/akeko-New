@@ -130,6 +130,29 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
   Future<void> _sendNotification() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final audienceLabel = _audienceOptions
+        .firstWhere((o) => o['value'] == _selectedAudience, orElse: () => {'label': _selectedAudience})['label'];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Broadcast Notification'),
+        content: Text(
+          'Send "${_titleController.text.trim()}" to $audienceLabel'
+          '${_selectedAudience == 'students' && _selectedEducationLevel != 'All' ? ' ($_selectedEducationLevel)' : ''}'
+          '${_stateFilterController.text.trim().isNotEmpty ? ' in ${_stateFilterController.text.trim()}' : ''}?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.send, size: 16),
+            label: const Text('Send Broadcast'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
     setState(() => _isSending = true);
 
     // Debug: Log current user
@@ -176,9 +199,9 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
     try {
       final callable = FirebaseFunctions.instance.httpsCallable(
         'sendAdminNotification',
-        options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
+        options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
       );
-      debugPrint('[AdminNotification] Calling Cloud Function with 30s timeout...');
+      debugPrint('[AdminNotification] Calling Cloud Function with 5m timeout...');
       final result = await callable.call(payload);
       debugPrint('[AdminNotification] Result: ${result.data}');
 
@@ -241,20 +264,26 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6FA),
-      body: Row(
-        children: [
-          // Compose Form (Left)
-          Expanded(
-            flex: 2,
-            child: _buildComposeForm(),
-          ),
-          // History (Right)
-          Expanded(
-            flex: 1,
-            child: _buildHistoryPanel(),
-          ),
-        ],
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 900) {
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  _buildComposeForm(),
+                  SizedBox(height: 500, child: _buildHistoryPanel()),
+                ],
+              ),
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 2, child: _buildComposeForm()),
+              Expanded(flex: 1, child: _buildHistoryPanel()),
+            ],
+          );
+        },
       ),
     );
   }
@@ -437,6 +466,7 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
               const SizedBox(height: 8),
               TextFormField(
                 controller: _titleController,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   hintText: 'Enter notification title',
                   border: OutlineInputBorder(),
@@ -451,6 +481,7 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
               const SizedBox(height: 8),
               TextFormField(
                 controller: _bodyController,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   hintText: 'Enter notification message',
                   border: OutlineInputBorder(),
@@ -655,6 +686,14 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
                   .limit(20)
                   .snapshots(),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Failed to load history: ${snapshot.error}',
+                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    ),
+                  );
+                }
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }
@@ -705,23 +744,66 @@ class _NotificationsManagementViewState extends State<NotificationsManagementVie
                             style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                           ),
                           const SizedBox(height: 4),
-                          Row(
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Icon(Icons.people, size: 12, color: Colors.grey[400]),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${data['recipientCount'] ?? 0} recipients',
-                                style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.people, size: 12, color: Colors.grey[500]),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${data['recipientCount'] ?? 0} users',
+                                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 12),
-                              Icon(Icons.access_time, size: 12, color: Colors.grey[400]),
-                              const SizedBox(width: 4),
-                              Text(
-                                sentAt != null ? DateFormat('MMM d, HH:mm').format(sentAt) : 'Unknown',
-                                style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                              if (data['successCount'] != null || data['failureCount'] != null)
+                                Text(
+                                  'FCM: ${data['successCount'] ?? 0} ok / ${data['failureCount'] ?? 0} fail',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: ((data['failureCount'] as num?) ?? 0) > 0
+                                        ? Colors.orange.shade800
+                                        : Colors.green.shade700,
+                                  ),
+                                ),
+                              if (data['status'] != null)
+                                Text(
+                                  data['status'].toString().toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: data['status'] == 'failed'
+                                        ? Colors.red.shade700
+                                        : Colors.blueGrey,
+                                  ),
+                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.access_time, size: 12, color: Colors.grey[400]),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    sentAt != null ? DateFormat('MMM d, HH:mm').format(sentAt) : 'Unknown',
+                                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
+                          if (data['error'] != null && data['error'].toString().isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Error: ${data['error']}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: Colors.red.shade700),
+                              ),
+                            ),
                         ],
                       ),
                     );

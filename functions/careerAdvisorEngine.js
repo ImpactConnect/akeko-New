@@ -10,8 +10,12 @@
  */
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
+
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const {
   loadExamProviderConfig,
   loadTutorProviderConfig,
@@ -722,7 +726,7 @@ function buildDossierPrompts(stage, assessment, careerTitle, matchCard) {
 // 1. runCareerAssessmentV2
 // =========================================================================
 exports.runCareerAssessmentV2 = onCall(
-  { region: 'us-central1', timeoutSeconds: 120, memory: '512MiB' },
+  { region: 'us-central1', timeoutSeconds: 120, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to run a Career Assessment.');
@@ -845,7 +849,7 @@ exports.runCareerAssessmentV2 = onCall(
 // 2. generateCareerDossierV2
 // =========================================================================
 exports.generateCareerDossierV2 = onCall(
-  { region: 'us-central1', timeoutSeconds: 120, memory: '512MiB' },
+  { region: 'us-central1', timeoutSeconds: 120, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to generate a Career Dossier.');
@@ -934,7 +938,7 @@ exports.generateCareerDossierV2 = onCall(
 // 3. chatCareerCoachV2 (Full Assessment + All Matches + Dossier Context)
 // =========================================================================
 exports.chatCareerCoachV2 = onCall(
-  { region: 'us-central1', timeoutSeconds: 90, memory: '512MiB' },
+  { region: 'us-central1', timeoutSeconds: 90, memory: '512MiB', secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to chat with your AI Career Coach.');

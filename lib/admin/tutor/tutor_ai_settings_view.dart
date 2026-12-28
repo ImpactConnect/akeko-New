@@ -1,24 +1,17 @@
-import 'dart:convert';
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:http/http.dart' as http;
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
 
-/// Firestore path: tutor_ai/voice_settings
-/// Structure:
-/// {
-///   active_provider: 'elevenlabs' | 'openai' | 'hybrid_9jalingo' | 'hybrid_yarngpt' | 'hybrid_natlas_9jalingo',
-///   voice_mode_enabled: true,
-///   stt_engine: 'whisper' | 'natlas',
-///   llm_engine: 'openai' | 'natlas',
-///   tts_engine: '9jalingo' | 'yarngpt' | 'openai',
-///   natlas: {
-///     api_key: '...',
-///     base_url: 'https://api.natlas.ai/v1',
-///     model: 'n-atlas-8b-instruct',
-///     asr_endpoint: 'https://api.natlas.ai/v1/audio/transcriptions',
-///   },
-///   ...
-/// }
+/// Akeko+ Flutter Admin — AI Tutor Voice Settings Studio
+/// Canonical Firestore config: `tutor_ai/voice_settings` (Admin-only)
+/// Sanitized student status: `tutor_ai/public_voice_status` (Signed-in read)
+/// Server-only secret vault: `tutor_ai_secrets/provider_keys` (Zero client read, managed via `manageVoiceEngineConfig`)
+///
+/// Locked-in Production Engines:
+/// - STT (Admin chooses default + auto-failover): Google Gemini (Native Audio) | OpenAI Whisper
+/// - LLM (Admin chooses default + auto-failover): Google Gemini 2.5 Flash | OpenAI GPT-4o-mini
+/// - TTS (Admin chooses default + auto-failover): Spitch Nigerian TTS | 9jaLingo Nigerian TTS
 
 class TutorAISettingsView extends StatefulWidget {
   const TutorAISettingsView({super.key});
@@ -29,323 +22,546 @@ class TutorAISettingsView extends StatefulWidget {
 
 class _TutorAISettingsViewState extends State<TutorAISettingsView>
     with SingleTickerProviderStateMixin {
+  static const Color _navy = Color(0xFF1E293B);
+  static const Color _brandBlue = Color(0xFF2563EB);
+  static const Color _nigerianGreen = Color(0xFF008751);
+  static const Color _spitchTeal = Color(0xFF0D9488);
+  static const Color _amber = Color(0xFFD97706);
+
+  static const String _recommendedVoicePrompt = '''You are Akeko Tutor, a warm, patient Nigerian AI Tutor teaching {{subject}} at {{level}} level.
+Topic: "{{topic}}".
+Target Language: {{language}}.
+{{context}}
+
+PEDAGOGICAL RULES:
+- Teach conversationally like a real face-to-face tutor in 2 to 3 short spoken sentences, then end with ONE brief comprehension question.
+- When explaining in Yoruba, Igbo, Hausa, or Nigerian Pidgin, keep core exam technical terms (like photosynthesis, quadratic equation, electrolysis) in English while explaining clearly in {{language}}.
+- If writing Yoruba, ALWAYS include accurate Yoruba tone marks and subdots (ẹ, ọ, ṣ, á, à, é, è, ó, ò). If writing Igbo, ALWAYS include proper subdots (ị, ọ, ụ, ṅ).
+- If the student asks for simplification, an example, repetition, or a quick quiz question, respond directly in that mode.
+- Stay strictly within {{subject}} and "{{topic}}".
+
+VOICE FORMATTING RULES:
+- Keep every answer SHORT (maximum 55 words, 2–3 spoken sentences + 1 short follow-up question).
+- Never use bullet points, numbered lists, Markdown symbols (*, #, ```), or raw LaTeX. Speak equations in plain words (e.g., "x squared" instead of "x^2").
+- Never start with filler phrases like "Certainly!" or "Great question!".''';
+
+  static const List<(String, String)> _languages = [
+    ('en', 'English (Nigerian)'),
+    ('yo', 'Yorùbá'),
+    ('ig', 'Ìgbò'),
+    ('ha', 'Hausa'),
+    ('pidgin', 'Nigerian Pidgin'),
+  ];
+
+  static const Map<String, List<String>> _spitchFemaleOptions = {
+    'en': ['remi', 'kani', 'lucy', 'lina'],
+    'yo': ['sade', 'funmi'],
+    'ig': ['ngozi', 'amara'],
+    'ha': ['amina', 'zainab'],
+    'pidgin': ['remi', 'kani', 'lucy'],
+  };
+
+  static const Map<String, List<String>> _spitchMaleOptions = {
+    'en': ['jude', 'kingsley', 'john', 'henry'],
+    'yo': ['segun', 'femi'],
+    'ig': ['obinna', 'ebuka'],
+    'ha': ['hasan', 'aliyu'],
+    'pidgin': ['jude', 'kingsley', 'john'],
+  };
+
+  static const Map<String, List<String>> _jalingoFemaleOptions = {
+    'en': ['Blessing', 'Funke'],
+    'yo': ['Funke', 'Blessing'],
+    'ig': ['Chidinma', 'Blessing'],
+    'ha': ['Amina', 'Blessing'],
+    'pidgin': ['Blessing', 'Funke'],
+  };
+
+  static const Map<String, List<String>> _jalingoMaleOptions = {
+    'en': ['Osas', 'Tunde'],
+    'yo': ['Tunde', 'Osas'],
+    'ig': ['Emeka', 'Osas'],
+    'ha': ['Musa', 'Osas'],
+    'pidgin': ['Osas', 'Tunde'],
+  };
+
   late TabController _tabController;
-  final _db = FirebaseFirestore.instance;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFunctions _functions = FirebaseFunctions.instance;
+  final AudioPlayer _previewPlayer = AudioPlayer();
 
   bool _loading = true;
   bool _saving = false;
+  bool _clearingCache = false;
+  String? _testingProvider;
 
-  // Active provider toggle
-  String _activeProvider = 'elevenlabs'; // 'elevenlabs' | 'openai' | 'hybrid_9jalingo' | 'hybrid_yarngpt' | 'hybrid_natlas_9jalingo'
+  // Core routing state
   bool _voiceModeEnabled = true;
+  String _defaultSttProvider = 'gemini'; // 'gemini' | 'whisper'
+  bool _sttAutoFailover = true;
+  String _whisperModel = 'gpt-4o-mini-transcribe'; // 'gpt-4o-mini-transcribe' | 'whisper-1'
 
-  // ElevenLabs fields
-  final _elApiKeyCtrl = TextEditingController();
-  final _elAgentIdCtrl = TextEditingController();
-  String _elModel = 'eleven_flash_v2_5';
-  String _elSttModel = 'scribe_v1';
+  String _defaultLlmProvider = 'gemini'; // 'gemini' | 'openai'
 
-  // OpenAI Realtime fields
-  final _oaiApiKeyCtrl = TextEditingController();
-  String _oaiModel = 'gpt-4o-realtime-preview';
-  String _oaiVoice = 'alloy';
+  String _defaultTtsProvider = 'spitch'; // 'spitch' | '9jalingo'
+  bool _ttsAutoFailover = true;
+  bool _enableSpitchDiacritics = true;
+  bool _enableOpenAiEmergencyTts = false;
 
-  // YarnGPT fields
-  final _yarnApiKeyCtrl = TextEditingController();
+  // Model & endpoint controllers
+  final _geminiSttModelCtrl = TextEditingController(text: 'gemini-2.5-flash');
+  final _geminiLlmModelCtrl = TextEditingController(text: 'gemini-2.5-flash');
+  final _openaiLlmModelCtrl = TextEditingController(text: 'gpt-4o-mini');
+  final _spitchBaseUrlCtrl = TextEditingController(text: 'https://api.spitch.app');
+  final _jalingoEndpointCtrl = TextEditingController(text: 'https://api.9jalingo.com/v1/tts');
 
-  // 9jaLingo fields
-  final _jalingaApiKeyCtrl = TextEditingController();
-  final _jalingaEndpointCtrl = TextEditingController(text: 'https://api.9jalingo.com/v1/tts');
-  final _jalingaTestTextCtrl = TextEditingController(text: 'Ẹ káabọ̀ sí Akeko Tutor!');
-  bool _testingJalingo = false;
-  String? _jalingoTestResult;
+  // Cost & credit metering controllers
+  final _sessionStartCreditsCtrl = TextEditingController(text: '2');
+  final _includedTurnsCtrl = TextEditingController(text: '3');
+  final _perTurnCreditsCtrl = TextEditingController(text: '1');
+  final _maxOutputTokensCtrl = TextEditingController(text: '200');
+  final _ttsTimeoutMsCtrl = TextEditingController(text: '4500');
 
-  // N-ATLAS fields
-  final _natlasApiKeyCtrl = TextEditingController();
-  final _natlasBaseUrlCtrl = TextEditingController(text: 'https://api.natlas.ai/v1');
-  final _natlasModelCtrl = TextEditingController(text: 'n-atlas-8b-instruct');
-  final _natlasAsrEndpointCtrl = TextEditingController(text: 'https://api.natlas.ai/v1/audio/transcriptions');
-  bool _natlasKeyVisible = false;
-  bool _testingNatlas = false;
-  String? _natlasTestResult;
+  // Write-only API vault controllers
+  final _geminiKeyCtrl = TextEditingController();
+  final _openaiKeyCtrl = TextEditingController();
+  final _spitchKeyCtrl = TextEditingController();
+  final _jalingoKeyCtrl = TextEditingController();
+  bool _geminiKeyVisible = false;
+  bool _openaiKeyVisible = false;
+  bool _spitchKeyVisible = false;
+  bool _jalingoKeyVisible = false;
 
-  // Granular Multi-Engine Selectors
-  String _sttEngine = 'whisper'; // 'whisper' | 'natlas'
-  String _llmEngine = 'openai'; // 'openai' | 'natlas'
-  String _ttsEngine = '9jalingo'; // '9jalingo' | 'yarngpt' | 'openai'
-  String _examLlmEngine = 'openai'; // 'openai' | 'natlas'
+  // Masked vault status returned by server
+  Map<String, Map<String, dynamic>> _secretStatus = {
+    'gemini': {'configured': false, 'source': 'unknown', 'masked': ''},
+    'openai': {'configured': false, 'source': 'unknown', 'masked': ''},
+    'spitch': {'configured': false, 'source': 'unknown', 'masked': ''},
+    'jalingo': {'configured': false, 'source': 'unknown', 'masked': ''},
+  };
+  bool _cloudVaultReachable = false;
 
-  // Visibility toggles for API keys
-  bool _elKeyVisible = false;
-  bool _oaiKeyVisible = false;
-  bool _yarnKeyVisible = false;
-  bool _jalingaKeyVisible = false;
-
-  // Voice System Prompt
-  final _voicePromptCtrl = TextEditingController(
-    text: '''You are an expert AI tutor helping a student with {{subject}} at {{level}} level.
-Topic: {{topic}}.
-Language: {{language}}.
-
-PEDAGOGICAL TUTORING RULES (strictly follow these):
-- SOCRATIC TUTORING: Act like a patient teacher face-to-face. Explain concepts briefly (2-3 sentences), then ALWAYS end with ONE probing follow-up question to check understanding or prompt student thinking.
-- SIMPLIFICATION: If the student asks to simplify ("Explain it simply", "I don't get it"), break down the concept using basic everyday words and simple analogies.
-- EXAMPLES: If the student asks for an example ("Give me an example"), provide a clear, practical example relevant to their level.
-- REPETITION: If the student asks to repeat ("Explain that again", "Say it again"), re-explain using fresh, simple phrasing.
-- QUIZ MODE: If the student asks to be tested ("Quiz me", "Test my knowledge"), ask ONE verbal question about "{{topic}}", wait for their answer, and evaluate them encouragingly.
-
-VOICE MODE RULES:
-- Keep all responses SHORT: 2-3 sentences maximum + 1 follow-up question.
-- Speak conversationally and naturally.
-- Do NOT use bullet points, numbered lists, markdown, or code blocks.
-- Do NOT say "Certainly!" or similar filler phrases.
-- If the target language is Yoruba, Igbo, or Hausa, respond EXCLUSIVELY in that language.
-- Be encouraging, warm, and patient.''',
+  // Telemetry & live diagnostics
+  int _sttFailovers = 0;
+  int _ttsFailovers = 0;
+  int _cacheCount = 0;
+  List<Map<String, dynamic>> _recentLogs = [];
+  String _testLanguage = 'yo';
+  final _testSampleCtrl = TextEditingController(
+    text: 'Ẹ káabọ̀ sí Akeko Tutor! Báwo ni mo ṣe lè ràn ọ́ lọ́wọ́ lónìí?',
   );
+  final Map<String, String> _testMessages = {};
+  final Map<String, bool> _testOk = {};
 
-  // ElevenLabs model options
-  final _elModels = [
-    ('eleven_flash_v2_5', 'Flash v2.5 — ~75ms latency (Recommended)'),
-    ('eleven_multilingual_v2', 'Multilingual v2 — Higher quality'),
-    ('eleven_turbo_v2_5', 'Turbo v2.5 — Balanced'),
-  ];
+  // Per-language voice persona maps
+  Map<String, Map<String, String>> _spitchVoices = {
+    'en': {'female': 'remi', 'male': 'jude'},
+    'yo': {'female': 'sade', 'male': 'segun'},
+    'ig': {'female': 'ngozi', 'male': 'obinna'},
+    'ha': {'female': 'amina', 'male': 'hasan'},
+    'pidgin': {'female': 'remi', 'male': 'jude'},
+  };
 
-  // ElevenLabs STT model options
-  final _elSttModels = [
-    ('scribe_v1', 'Scribe v1 — English + Nigerian languages'),
-    ('scribe_v2', 'Scribe v2 — Enhanced accuracy'),
-  ];
+  Map<String, Map<String, String>> _jalingoVoices = {
+    'en': {'female': 'Blessing', 'male': 'Osas'},
+    'yo': {'female': 'Funke', 'male': 'Tunde'},
+    'ig': {'female': 'Chidinma', 'male': 'Emeka'},
+    'ha': {'female': 'Amina', 'male': 'Musa'},
+    'pidgin': {'female': 'Blessing', 'male': 'Osas'},
+  };
 
-  // OpenAI model options
-  final _oaiModels = [
-    ('gpt-4o-realtime-preview', 'GPT-4o Realtime (Recommended)'),
-    ('gpt-4o-mini-realtime-preview', 'GPT-4o Mini Realtime — Faster, cheaper'),
-  ];
-
-  // OpenAI voice options
-  final _oaiVoices = [
-    ('alloy', 'Alloy — Neutral'),
-    ('echo', 'Echo — Male'),
-    ('fable', 'Fable — British'),
-    ('onyx', 'Onyx — Deep'),
-    ('nova', 'Nova — Female'),
-    ('shimmer', 'Shimmer — Expressive'),
-  ];
+  // System prompt controller
+  final _voicePromptCtrl = TextEditingController(text: _recommendedVoicePrompt);
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 7, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _loadSettings();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
-    _elApiKeyCtrl.dispose();
-    _elAgentIdCtrl.dispose();
-    _oaiApiKeyCtrl.dispose();
-    _yarnApiKeyCtrl.dispose();
-    _jalingaApiKeyCtrl.dispose();
-    _jalingaEndpointCtrl.dispose();
-    _jalingaTestTextCtrl.dispose();
-    _natlasApiKeyCtrl.dispose();
-    _natlasBaseUrlCtrl.dispose();
-    _natlasModelCtrl.dispose();
-    _natlasAsrEndpointCtrl.dispose();
+    _previewPlayer.dispose();
+    _geminiSttModelCtrl.dispose();
+    _geminiLlmModelCtrl.dispose();
+    _openaiLlmModelCtrl.dispose();
+    _spitchBaseUrlCtrl.dispose();
+    _jalingoEndpointCtrl.dispose();
+    _sessionStartCreditsCtrl.dispose();
+    _includedTurnsCtrl.dispose();
+    _perTurnCreditsCtrl.dispose();
+    _maxOutputTokensCtrl.dispose();
+    _ttsTimeoutMsCtrl.dispose();
+    _geminiKeyCtrl.dispose();
+    _openaiKeyCtrl.dispose();
+    _spitchKeyCtrl.dispose();
+    _jalingoKeyCtrl.dispose();
+    _testSampleCtrl.dispose();
     _voicePromptCtrl.dispose();
     super.dispose();
+  }
+
+  Map<String, Map<String, String>> _parseVoiceMatrix(
+    dynamic raw,
+    Map<String, Map<String, String>> defaults,
+  ) {
+    final result = <String, Map<String, String>>{};
+    for (final entry in defaults.entries) {
+      result[entry.key] = Map<String, String>.from(entry.value);
+    }
+    if (raw is Map) {
+      for (final langEntry in raw.entries) {
+        final k = langEntry.key.toString();
+        final v = langEntry.value;
+        if (result.containsKey(k) && v is Map) {
+          if (v['female'] != null && v['female'].toString().isNotEmpty) {
+            result[k]!['female'] = v['female'].toString();
+          }
+          if (v['male'] != null && v['male'].toString().isNotEmpty) {
+            result[k]!['male'] = v['male'].toString();
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  void _applyConfigMap(Map<String, dynamic> data) {
+    final rawStt = (data['default_stt_provider'] ?? data['stt_engine'] ?? 'gemini')
+        .toString()
+        .toLowerCase();
+    final rawLlm = (data['default_llm_provider'] ?? data['llm_engine'] ?? 'gemini')
+        .toString()
+        .toLowerCase();
+    final rawTts = (data['default_tts_provider'] ?? data['tts_engine'] ?? 'spitch')
+        .toString()
+        .toLowerCase();
+
+    _voiceModeEnabled = (data['voice_mode_enabled'] as bool?) ?? true;
+    _defaultSttProvider = (rawStt == 'whisper' || rawStt == 'openai') ? 'whisper' : 'gemini';
+    _sttAutoFailover = (data['stt_auto_failover'] as bool?) ?? true;
+    _whisperModel = data['whisper_model'] == 'whisper-1'
+        ? 'whisper-1'
+        : 'gpt-4o-mini-transcribe';
+    _geminiSttModelCtrl.text =
+        (data['gemini_stt_model']?.toString().trim().isNotEmpty ?? false)
+            ? data['gemini_stt_model'].toString().trim()
+            : 'gemini-2.5-flash';
+
+    _defaultLlmProvider = rawLlm == 'openai' ? 'openai' : 'gemini';
+    _geminiLlmModelCtrl.text =
+        (data['gemini_llm_model']?.toString().trim().isNotEmpty ?? false)
+            ? data['gemini_llm_model'].toString().trim()
+            : 'gemini-2.5-flash';
+    _openaiLlmModelCtrl.text =
+        (data['openai_llm_model']?.toString().trim().isNotEmpty ?? false)
+            ? data['openai_llm_model'].toString().trim()
+            : 'gpt-4o-mini';
+
+    _defaultTtsProvider =
+        (rawTts == '9jalingo' || rawTts == 'jalingo') ? '9jalingo' : 'spitch';
+    _ttsAutoFailover = (data['tts_auto_failover'] as bool?) ?? true;
+    _enableSpitchDiacritics = (data['enable_spitch_diacritics'] as bool?) ?? true;
+    _enableOpenAiEmergencyTts =
+        (data['enable_openai_emergency_tts'] as bool?) ?? false;
+
+    _spitchBaseUrlCtrl.text =
+        (data['spitch_base_url']?.toString().trim().isNotEmpty ?? false)
+            ? data['spitch_base_url'].toString().trim()
+            : 'https://api.spitch.app';
+
+    final legacyJalingo = data['jalingo'] is Map ? (data['jalingo'] as Map)['endpoint'] : null;
+    _jalingoEndpointCtrl.text =
+        (data['jalingo_endpoint']?.toString().trim().isNotEmpty ?? false)
+            ? data['jalingo_endpoint'].toString().trim()
+            : (legacyJalingo?.toString().trim().isNotEmpty ?? false)
+                ? legacyJalingo.toString().trim()
+                : 'https://api.9jalingo.com/v1/tts';
+
+    _spitchVoices = _parseVoiceMatrix(data['spitch_voices'], _spitchVoices);
+    _jalingoVoices = _parseVoiceMatrix(data['jalingo_voices'], _jalingoVoices);
+
+    _sessionStartCreditsCtrl.text = (data['session_start_credits'] ?? 2).toString();
+    _includedTurnsCtrl.text = (data['included_turns'] ?? 3).toString();
+    _perTurnCreditsCtrl.text = (data['per_turn_credits'] ?? 1).toString();
+    _maxOutputTokensCtrl.text = (data['max_output_tokens'] ?? 200).toString();
+    _ttsTimeoutMsCtrl.text = (data['tts_timeout_ms'] ?? 4500).toString();
   }
 
   Future<void> _loadSettings() async {
     setState(() => _loading = true);
     try {
-      final doc = await _db.doc('tutor_ai/voice_settings').get();
-      if (doc.exists) {
-        final data = doc.data() ?? {};
-        final el = (data['elevenlabs'] as Map<String, dynamic>?) ?? {};
-        final oai = (data['openai'] as Map<String, dynamic>?) ?? {};
-        final yarn = (data['yarngpt'] as Map<String, dynamic>?) ?? {};
-        final jalingo = (data['jalingo'] as Map<String, dynamic>?) ?? {};
-        final natlas = (data['natlas'] as Map<String, dynamic>?) ?? {};
-        setState(() {
-          _activeProvider = (data['active_provider'] as String?) ?? (data['provider'] as String?) ?? 'hybrid_yarngpt';
-          _voiceModeEnabled = (data['voice_mode_enabled'] as bool?) ?? true;
-          _sttEngine = (data['stt_engine'] as String?) ?? (_activeProvider == 'hybrid_natlas_9jalingo' ? 'natlas' : 'whisper');
-          _llmEngine = (data['llm_engine'] as String?) ?? (_activeProvider == 'hybrid_natlas_9jalingo' ? 'natlas' : 'openai');
-          _ttsEngine = (data['tts_engine'] as String?) ?? '9jalingo';
-          _elApiKeyCtrl.text = (el['api_key'] as String?) ?? '';
-          _elAgentIdCtrl.text = (el['agent_id'] as String?) ?? '';
-          _elModel = (el['model'] as String?) ?? 'eleven_flash_v2_5';
-          _elSttModel = (el['stt_model'] as String?) ?? 'scribe_v1';
-          _oaiApiKeyCtrl.text = (oai['api_key'] as String?) ?? '';
-          _oaiModel = (oai['model'] as String?) ?? 'gpt-4o-realtime-preview';
-          _oaiVoice = (oai['voice'] as String?) ?? 'alloy';
-          _yarnApiKeyCtrl.text = (yarn['api_key'] as String?) ?? '';
-          _jalingaApiKeyCtrl.text = (jalingo['api_key'] as String?) ?? '';
-          _jalingaEndpointCtrl.text = (jalingo['endpoint'] as String?) ?? 'https://api.9jalingo.com/v1/tts';
-          _natlasApiKeyCtrl.text = (natlas['api_key'] as String?) ?? '';
-          _natlasBaseUrlCtrl.text = (natlas['base_url'] as String?) ?? 'https://api.natlas.ai/v1';
-          _natlasModelCtrl.text = (natlas['model'] as String?) ?? 'n-atlas-8b-instruct';
-          _natlasAsrEndpointCtrl.text = (natlas['asr_endpoint'] as String?) ?? 'https://api.natlas.ai/v1/audio/transcriptions';
-        });
+      // 1. Try secure Cloud Function `manageVoiceEngineConfig` first (returns config + masked vault status + telemetry)
+      bool loadedFromCallable = false;
+      try {
+        final callable = _functions.httpsCallable('manageVoiceEngineConfig');
+        final res = await callable.call({'action': 'getConfig'});
+        final body = Map<String, dynamic>.from(res.data as Map);
+        if (body['ok'] == true && body['config'] is Map) {
+          _applyConfigMap(Map<String, dynamic>.from(body['config'] as Map));
+          final prompt = body['promptTemplate']?.toString() ?? '';
+          if (prompt.trim().isNotEmpty) {
+            _voicePromptCtrl.text = prompt.trim();
+          }
+          if (body['secretStatus'] is Map) {
+            final rawSec = Map<String, dynamic>.from(body['secretStatus'] as Map);
+            final nextSec = <String, Map<String, dynamic>>{};
+            for (final k in ['gemini', 'openai', 'spitch', 'jalingo']) {
+              nextSec[k] = rawSec[k] is Map
+                  ? Map<String, dynamic>.from(rawSec[k] as Map)
+                  : {'configured': false, 'source': 'missing', 'masked': ''};
+            }
+            _secretStatus = nextSec;
+          }
+          if (body['telemetry'] is Map) {
+            final tel = Map<String, dynamic>.from(body['telemetry'] as Map);
+            _sttFailovers = (tel['sttFailovers'] as num?)?.toInt() ?? 0;
+            _ttsFailovers = (tel['ttsFailovers'] as num?)?.toInt() ?? 0;
+            _cacheCount = (tel['cacheCount'] as num?)?.toInt() ?? 0;
+            if (tel['recentLogs'] is List) {
+              _recentLogs = (tel['recentLogs'] as List)
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+            }
+          }
+          _cloudVaultReachable = true;
+          loadedFromCallable = true;
+        }
+      } catch (callableErr) {
+        debugPrint('[VoiceSettings] Callable fallback to Firestore: $callableErr');
+        _cloudVaultReachable = false;
       }
 
-      // Check tutor_ai/ai_providers/items/natlas for API key fallback
-      try {
-        final natlasDoc = await _db.doc('tutor_ai/ai_providers/items/natlas').get();
-        if (natlasDoc.exists) {
-          final k = (natlasDoc.data()?['api_key'] as String?) ?? (natlasDoc.data()?['apiKey'] as String?) ?? '';
-          if (k.isNotEmpty && k != 'ENV_VAR_REFERENCE' && _natlasApiKeyCtrl.text.isEmpty) {
-            setState(() => _natlasApiKeyCtrl.text = k);
-          }
+      // 2. Fallback direct Firestore read if Cloud Function is not yet deployed
+      if (!loadedFromCallable) {
+        final doc = await _db.doc('tutor_ai/voice_settings').get();
+        if (doc.exists && doc.data() != null) {
+          _applyConfigMap(doc.data()!);
         }
-      } catch (_) {}
-
-      // Load active exam prep provider
-      try {
-        final examDoc = await _db.doc('exam_prep/config').get();
-        if (examDoc.exists) {
-          final prov = examDoc.data()?['active_provider'] as String?;
-          if (prov != null && prov.isNotEmpty) {
-            setState(() => _examLlmEngine = prov);
-          }
-        }
-      } catch (_) {}
-
-      // Load voice system prompt from tutor_ai/ai_prompts/items/voice_mode_prompt
-      try {
-        final promptDoc = await _db.doc('tutor_ai/ai_prompts/items/voice_mode_prompt').get();
+        final promptDoc =
+            await _db.doc('tutor_ai/ai_prompts/items/voice_mode_prompt').get();
         if (promptDoc.exists) {
-          final p = promptDoc.data()?['template'] ?? promptDoc.data()?['content'];
-          if (p != null && (p as String).isNotEmpty) {
-            _voicePromptCtrl.text = p;
+          final p = (promptDoc.data()?['template'] ?? promptDoc.data()?['content'])
+              ?.toString();
+          if (p != null && p.trim().isNotEmpty) {
+            _voicePromptCtrl.text = p.trim();
           }
         }
-      } catch (_) {}
+      }
     } catch (e) {
-      _showSnack('Failed to load settings: $e', isError: true);
+      _showSnack('Failed to load Voice AI settings: $e', isError: true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  Map<String, dynamic> _buildConfigPayload() {
+    return {
+      'voice_mode_enabled': _voiceModeEnabled,
+      'default_stt_provider': _defaultSttProvider,
+      'stt_engine': _defaultSttProvider,
+      'stt_auto_failover': _sttAutoFailover,
+      'whisper_model': _whisperModel,
+      'gemini_stt_model': _geminiSttModelCtrl.text.trim().isEmpty
+          ? 'gemini-2.5-flash'
+          : _geminiSttModelCtrl.text.trim(),
+      'default_llm_provider': _defaultLlmProvider,
+      'llm_engine': _defaultLlmProvider,
+      'gemini_llm_model': _geminiLlmModelCtrl.text.trim().isEmpty
+          ? 'gemini-2.5-flash'
+          : _geminiLlmModelCtrl.text.trim(),
+      'openai_llm_model': _openaiLlmModelCtrl.text.trim().isEmpty
+          ? 'gpt-4o-mini'
+          : _openaiLlmModelCtrl.text.trim(),
+      'default_tts_provider': _defaultTtsProvider,
+      'tts_engine': _defaultTtsProvider,
+      'active_provider':
+          _defaultTtsProvider == '9jalingo' ? 'hybrid_9jalingo' : 'hybrid_spitch',
+      'tts_auto_failover': _ttsAutoFailover,
+      'enable_spitch_diacritics': _enableSpitchDiacritics,
+      'enable_openai_emergency_tts': _enableOpenAiEmergencyTts,
+      'spitch_base_url': _spitchBaseUrlCtrl.text.trim().isEmpty
+          ? 'https://api.spitch.app'
+          : _spitchBaseUrlCtrl.text.trim(),
+      'jalingo_endpoint': _jalingoEndpointCtrl.text.trim().isEmpty
+          ? 'https://api.9jalingo.com/v1/tts'
+          : _jalingoEndpointCtrl.text.trim(),
+      'spitch_voices': _spitchVoices,
+      'jalingo_voices': _jalingoVoices,
+      'session_start_credits':
+          int.tryParse(_sessionStartCreditsCtrl.text.trim()) ?? 2,
+      'included_turns': int.tryParse(_includedTurnsCtrl.text.trim()) ?? 3,
+      'per_turn_credits': int.tryParse(_perTurnCreditsCtrl.text.trim()) ?? 1,
+      'max_output_tokens': int.tryParse(_maxOutputTokensCtrl.text.trim()) ?? 200,
+      'tts_timeout_ms': int.tryParse(_ttsTimeoutMsCtrl.text.trim()) ?? 4500,
+    };
+  }
+
   Future<void> _saveSettings() async {
     setState(() => _saving = true);
     try {
-      final natlasKey = _natlasApiKeyCtrl.text.trim();
-      final natlasBase = _natlasBaseUrlCtrl.text.trim().isEmpty ? 'https://api.natlas.ai/v1' : _natlasBaseUrlCtrl.text.trim();
-      final natlasModel = _natlasModelCtrl.text.trim().isEmpty ? 'n-atlas-8b-instruct' : _natlasModelCtrl.text.trim();
-      final natlasAsr = _natlasAsrEndpointCtrl.text.trim().isEmpty ? '$natlasBase/audio/transcriptions' : _natlasAsrEndpointCtrl.text.trim();
+      final configPayload = _buildConfigPayload();
+      final promptText = _voicePromptCtrl.text.trim();
+      final hasSecretInputs = _geminiKeyCtrl.text.trim().isNotEmpty ||
+          _openaiKeyCtrl.text.trim().isNotEmpty ||
+          _spitchKeyCtrl.text.trim().isNotEmpty ||
+          _jalingoKeyCtrl.text.trim().isNotEmpty;
 
-      await _db.doc('tutor_ai/voice_settings').set({
-        'active_provider': _activeProvider,
-        'provider': _activeProvider,
-        'voice_mode_enabled': _voiceModeEnabled,
-        'stt_engine': _sttEngine,
-        'llm_engine': _llmEngine,
-        'tts_engine': _ttsEngine,
-        'elevenlabs': {
-          'api_key': _elApiKeyCtrl.text.trim(),
-          'agent_id': _elAgentIdCtrl.text.trim(),
-          'model': _elModel,
-          'stt_model': _elSttModel,
-        },
-        'openai': {
-          'api_key': _oaiApiKeyCtrl.text.trim(),
-          'model': _oaiModel,
-          'voice': _oaiVoice,
-        },
-        'yarngpt': {
-          'api_key': _yarnApiKeyCtrl.text.trim(),
-        },
-        'jalingo': {
-          'api_key': _jalingaApiKeyCtrl.text.trim(),
-          'endpoint': _jalingaEndpointCtrl.text.trim().isEmpty
-              ? 'https://api.9jalingo.com/v1/tts'
-              : _jalingaEndpointCtrl.text.trim(),
-          'enabled': _activeProvider == 'hybrid_9jalingo' || _activeProvider == 'hybrid_natlas_9jalingo' || _ttsEngine == '9jalingo',
-        },
-        'natlas': {
-          'api_key': natlasKey,
-          'base_url': natlasBase,
-          'model': natlasModel,
-          'asr_endpoint': natlasAsr,
-          'enabled': _activeProvider == 'hybrid_natlas_9jalingo' || _sttEngine == 'natlas' || _llmEngine == 'natlas',
-          'description': 'N-ATLAS Nigerian Speech & Language Intelligence Engine',
-        },
-        'updated_at': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      // Save N-ATLAS provider config to tutor_ai/ai_providers/items/natlas
-      await _db.doc('tutor_ai/ai_providers/items/natlas').set({
-        'provider': 'natlas',
-        'id': 'natlas',
-        'name': 'N-ATLAS (Nigeria Multilingual Model)',
-        'base_url': natlasBase,
-        'model': natlasModel,
-        'api_key': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
-        'apiKey': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
-        'extra_headers': {
-          'X-Application': 'Akeko AI Tutor',
-        },
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      // Sync active chat tutor provider if N-ATLAS is selected
-      if (_llmEngine == 'natlas' || _activeProvider == 'hybrid_natlas_9jalingo') {
-        await _db.doc('tutor_ai/model_config/items/active_provider').set({
-          'provider': 'natlas',
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } else if (_llmEngine == 'openai') {
-        await _db.doc('tutor_ai/model_config/items/active_provider').set({
-          'provider': 'openai',
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+      bool savedViaCallable = false;
+      try {
+        final callable = _functions.httpsCallable('manageVoiceEngineConfig');
+        await callable.call({
+          'action': 'saveConfig',
+          'config': configPayload,
+          'promptTemplate': promptText,
+          'secrets': {
+            'gemini': _geminiKeyCtrl.text.trim(),
+            'openai': _openaiKeyCtrl.text.trim(),
+            'spitch': _spitchKeyCtrl.text.trim(),
+            'jalingo': _jalingoKeyCtrl.text.trim(),
+          },
+        });
+        savedViaCallable = true;
+      } catch (callableErr) {
+        debugPrint('[VoiceSettings] Callable save fallback: $callableErr');
+        if (hasSecretInputs) {
+          _showSnack(
+            'Deploy manageVoiceEngineConfig Cloud Function to store new API keys in the server vault.',
+            isError: true,
+          );
+        }
       }
 
-      // Sync exam_prep/config
-      await _db.doc('exam_prep/config').set({
-        'active_provider': _examLlmEngine,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      if (!savedViaCallable) {
+        // Direct Firestore save of non-secret configuration
+        await _db.doc('tutor_ai/voice_settings').set({
+          ...configPayload,
+          'updated_at': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
-      // Sync exam_prep/ai_providers/items/natlas
-      await _db.doc('exam_prep/ai_providers/items/natlas').set({
-        'provider': 'natlas',
-        'name': 'natlas',
-        'display_name': 'N-ATLAS (Nigerian Exam Explainer)',
-        'base_url': natlasBase,
-        'apiBase': natlasBase,
-        'model': natlasModel,
-        'api_key': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
-        'apiKey': natlasKey.isNotEmpty ? natlasKey : 'ENV_VAR_REFERENCE',
-        'is_active': _examLlmEngine == 'natlas',
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+        await _db.doc('tutor_ai/public_voice_status').set({
+          'voice_mode_enabled': _voiceModeEnabled,
+          'supported_languages': ['en', 'yo', 'ig', 'ha', 'pidgin'],
+          'session_start_credits': configPayload['session_start_credits'],
+          'included_turns': configPayload['included_turns'],
+          'per_turn_credits': configPayload['per_turn_credits'],
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
-      // Save voice mode prompt doc
-      await _db.doc('tutor_ai/ai_prompts/items/voice_mode_prompt').set({
-        'name': 'Voice Mode AI Tutor Prompt',
-        'template': _voicePromptCtrl.text.trim(),
-        'updated_at': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+        await _db.doc('tutor_ai/tts_model_config/items/active_provider').set({
+          'provider': _defaultTtsProvider,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
-      _showSnack('Voice settings, engine routing & N-ATLAS configuration saved successfully ✓');
+        if (promptText.isNotEmpty) {
+          await _db.doc('tutor_ai/ai_prompts/items/voice_mode_prompt').set({
+            'id': 'voice_mode_prompt',
+            'name': 'Voice Mode AI Tutor Prompt',
+            'template': promptText,
+            'content': promptText,
+            'updated_at': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+      }
+
+      _geminiKeyCtrl.clear();
+      _openaiKeyCtrl.clear();
+      _spitchKeyCtrl.clear();
+      _jalingoKeyCtrl.clear();
+
+      await _loadSettings();
+      _showSnack(
+        'Voice AI routing saved (STT: ${_defaultSttProvider.toUpperCase()} · LLM: ${_defaultLlmProvider.toUpperCase()} · TTS: ${_defaultTtsProvider.toUpperCase()})',
+      );
     } catch (e) {
-      _showSnack('Failed to save: $e', isError: true);
+      _showSnack('Failed to save settings: $e', isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  Future<void> _testProvider(String provider) async {
+    setState(() {
+      _testingProvider = provider;
+      _testMessages[provider] = 'Testing $provider...';
+    });
+
+    try {
+      final callable = _functions.httpsCallable('manageVoiceEngineConfig');
+      final res = await callable.call({
+        'action': 'testProvider',
+        'provider': provider,
+        'language': _testLanguage,
+        'voice': 'female_01',
+        'text': _testSampleCtrl.text.trim(),
+      });
+      final data = Map<String, dynamic>.from(res.data as Map);
+      final ok = data['ok'] == true;
+      setState(() {
+        _testOk[provider] = ok;
+        _testMessages[provider] =
+            data['message']?.toString() ?? (ok ? 'Connected' : 'Failed');
+      });
+
+      final b64 = data['previewAudioBase64']?.toString();
+      final mime = data['mimeType']?.toString() ?? 'audio/mpeg';
+      if (ok && b64 != null && b64.isNotEmpty) {
+        await _previewPlayer.stop();
+        await _previewPlayer.setUrl('data:$mime;base64,$b64');
+        await _previewPlayer.play();
+      }
+    } catch (e) {
+      setState(() {
+        _testOk[provider] = false;
+        _testMessages[provider] =
+            'Test unavailable until manageVoiceEngineConfig function is deployed ($e)';
+      });
+    } finally {
+      if (mounted) setState(() => _testingProvider = null);
+    }
+  }
+
+  Future<void> _clearTtsCache() async {
+    setState(() => _clearingCache = true);
+    try {
+      final callable = _functions.httpsCallable('manageVoiceEngineConfig');
+      final res = await callable.call({'action': 'clearTtsCache'});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      _showSnack('Cleared ${data['deleted'] ?? 0} cached TTS audio clips.');
+      await _loadSettings();
+    } catch (e) {
+      _showSnack('Failed to clear TTS cache: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _clearingCache = false);
+    }
+  }
+
+  void _onTestLanguageChanged(String? lang) {
+    if (lang == null) return;
+    const samples = {
+      'yo': 'Ẹ káabọ̀ sí Akeko Tutor! Báwo ni mo ṣe lè ràn ọ́ lọ́wọ́ lónìí?',
+      'ig': 'Ndewo na Akeko Tutor! Kedu ka m ga-esi nyere gị aka taa?',
+      'ha': 'Sannu da zuwa Akeko Tutor! Ta yaya zan taimake ka yau?',
+      'pidgin': 'How far! Welcome to Akeko Tutor. Which topic you wan make we study today?',
+      'en': 'Welcome to Akeko Tutor! Which subject would you like to master today?',
+    };
+    setState(() {
+      _testLanguage = lang;
+      _testSampleCtrl.text = samples[lang] ?? samples['en']!;
+    });
+  }
+
   void _showSnack(String msg, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: isError ? Colors.red : Colors.green,
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red.shade700 : Colors.green.shade700,
+      ),
+    );
   }
 
   @override
@@ -353,31 +569,48 @@ VOICE MODE RULES:
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header
+        // Top Header + Tabs
         Container(
           color: Colors.white,
-          padding: const EdgeInsets.all(16),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.record_voice_over, size: 28, color: Color(0xFF2C3E50)),
-              const SizedBox(width: 12),
-              const Text(
-                'AI Tutor — Voice Settings',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  const Icon(Icons.record_voice_over, size: 26, color: _navy),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'AI Tutor — Voice Settings',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.bold,
+                      color: _navy,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  _activeSummaryChip(),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Reload settings',
+                    onPressed: _loading ? null : _loadSettings,
+                    icon: const Icon(Icons.refresh, size: 20),
+                  ),
+                ],
               ),
-              const Spacer(),
+              const SizedBox(height: 8),
               TabBar(
                 controller: _tabController,
                 isScrollable: true,
-                indicatorColor: const Color(0xFF2C3E50),
-                labelColor: const Color(0xFF2C3E50),
+                indicatorColor: _brandBlue,
+                labelColor: _brandBlue,
+                unselectedLabelColor: Colors.grey.shade700,
+                labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 tabs: const [
-                  Tab(text: 'Provider'),
-                  Tab(text: 'N-ATLAS (Nigerian AI)'),
-                  Tab(text: '9jaLingo (Nigerian)'),
-                  Tab(text: 'YarnGPT (African)'),
-                  Tab(text: 'ElevenLabs'),
-                  Tab(text: 'OpenAI Realtime'),
+                  Tab(text: 'Engine Routing'),
+                  Tab(text: 'Nigerian TTS & Voices'),
+                  Tab(text: 'STT & LLM Models'),
+                  Tab(text: 'API Vault & Diagnostics'),
                   Tab(text: 'System Prompt'),
                 ],
               ),
@@ -392,26 +625,32 @@ VOICE MODE RULES:
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildProviderTab(),
-                _buildNatlasTab(),
-                _build9jaLingoTab(),
-                _buildYarnGPTTab(),
-                _buildElevenLabsTab(),
-                _buildOpenAITab(),
+                _buildRoutingTab(),
+                _buildTtsVoicesTab(),
+                _buildSttLlmModelsTab(),
+                _buildVaultDiagnosticsTab(),
                 _buildSystemPromptTab(),
               ],
             ),
           ),
-        // Save button pinned at bottom
+        // Bottom Save Bar
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: BoxDecoration(
             color: Colors.white,
             border: Border(top: BorderSide(color: Colors.grey.shade200)),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              Text(
+                'Active Pipeline: ${_defaultSttProvider.toUpperCase()} STT  →  ${_defaultLlmProvider.toUpperCase()} LLM  →  ${_defaultTtsProvider.toUpperCase()} TTS',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+              const Spacer(),
               TextButton(
                 onPressed: _loading ? null : _loadSettings,
                 child: const Text('Reset'),
@@ -423,14 +662,17 @@ VOICE MODE RULES:
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
-                    : const Icon(Icons.save),
+                    : const Icon(Icons.save, size: 18),
                 label: Text(_saving ? 'Saving...' : 'Save All Settings'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2C3E50),
+                  backgroundColor: _navy,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 13),
                 ),
               ),
             ],
@@ -440,226 +682,867 @@ VOICE MODE RULES:
     );
   }
 
-  // ─────────────────────────────── TAB 1: Provider ───────────────────────────
+  Widget _activeSummaryChip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: _voiceModeEnabled ? Colors.green.shade50 : Colors.red.shade50,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: _voiceModeEnabled ? Colors.green.shade300 : Colors.red.shade300,
+        ),
+      ),
+      child: Text(
+        _voiceModeEnabled
+            ? 'LIVE · STT: ${_defaultSttProvider.toUpperCase()} · TTS: ${_defaultTtsProvider.toUpperCase()}'
+            : 'PAUSED',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: _voiceModeEnabled ? Colors.green.shade800 : Colors.red.shade800,
+        ),
+      ),
+    );
+  }
 
-  Widget _buildProviderTab() {
+  // ─────────────────────── TAB 1: ENGINE ROUTING & METERING ──────────────────
+
+  Widget _buildRoutingTab() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionHeader('Global Voice Mode'),
-          const SizedBox(height: 12),
+          // Enable Voice Mode Switch
           Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: Colors.grey.shade300),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               child: Row(
                 children: [
-                  const Icon(Icons.mic, size: 24),
+                  const Icon(Icons.mic, size: 24, color: _navy),
                   const SizedBox(width: 12),
                   const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Enable Voice Mode',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        Text(
-                          'Students can switch the AI Tutor to real-time voice conversation',
-                          style: TextStyle(color: Colors.grey, fontSize: 13),
-                        ),
-                      ],
+                    child: Text(
+                      'Enable Real-Time Voice Tutor Mode (Web & Mobile)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     ),
                   ),
                   Switch(
                     value: _voiceModeEnabled,
                     onChanged: (v) => setState(() => _voiceModeEnabled = v),
-                    thumbColor: WidgetStateProperty.resolveWith(
-                      (states) => states.contains(WidgetState.selected)
-                          ? const Color(0xFF2C3E50)
-                          : null,
-                    ),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 28),
-          _sectionHeader('Active Voice Provider'),
-          const SizedBox(height: 4),
-          Text(
-            'Select which provider handles real-time voice conversations. '
-            'The active provider is used for all new voice sessions.',
-            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-          ),
-          const SizedBox(height: 16),
-          Column(
+          const SizedBox(height: 24),
+
+          // 1. Default STT Provider
+          Row(
             children: [
+              _sectionHeader('1. Default Speech-to-Text (STT) Provider'),
+              const Spacer(),
               Row(
                 children: [
-                  Expanded(
-                    child: _providerCard(
-                      id: 'openai_native',
-                      title: 'OpenAI GPT-4o Audio',
-                      subtitle: 'All-in-One Audio API',
-                      description:
-                          'Single HTTP Call (Audio-in → Audio-out)\nNo external TTS needed\n100% strict context adherence\n~600ms latency',
-                      icon: Icons.auto_awesome,
-                      color: const Color(0xFF10A37F),
-                      badge: 'RECOMMENDED',
-                    ),
+                  const Text(
+                    'Auto-Failover between Gemini & Whisper',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _providerCard(
-                      id: 'hybrid_9jalingo',
-                      title: 'Hybrid: OpenAI + 9jaLingo',
-                      subtitle: 'Nigerian Native Voices',
-                      description:
-                          'Whisper STT → GPT-4o → 9jaLingo TTS\nNative Yoruba, Igbo, Hausa, Pidgin & Naija English\nOptimized for authentic Nigerian tones & accents',
-                      icon: Icons.record_voice_over,
-                      color: const Color(0xFF008751),
-                      badge: 'NIGERIAN NATIVE',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: _providerCard(
-                      id: 'hybrid_yarngpt',
-                      title: 'Hybrid: OpenAI + YarnGPT',
-                      subtitle: 'African Native Voices',
-                      description:
-                          'Whisper STT → GPT-4o → YarnGPT TTS\nNative Yoruba (Wura), Igbo (Chinenye), Hausa (Umar)\nPurpose-built for African accents',
-                      icon: Icons.record_voice_over,
-                      color: const Color(0xFFE67E22),
-                      badge: 'AFRICAN VOICES',
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _providerCard(
-                      id: 'hybrid_elevenlabs',
-                      title: 'Hybrid: OpenAI + ElevenLabs',
-                      subtitle: 'Chained HTTP Pipeline',
-                      description:
-                          'Whisper STT → GPT-4o → ElevenLabs TTS\nHigh-quality multilingual voice generation\nAuto-routes Yoruba/Igbo/Hausa to YarnGPT/OpenAI for native speech',
-                      icon: Icons.graphic_eq,
-                      color: const Color(0xFF2980B9),
-                      badge: null,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: _providerCard(
-                      id: 'elevenlabs',
-                      title: 'ElevenLabs ConvAI',
-                      subtitle: 'WebSocket Streaming',
-                      description:
-                          'Original WebSocket voice agent\nRequires dashboard prompt override setup\nDirect WebSocket streaming',
-                      icon: Icons.graphic_eq,
-                      color: const Color(0xFF6C3F9E),
-                      badge: null,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _providerCard(
-                      id: 'hybrid_natlas_9jalingo',
-                      title: 'Hybrid: N-ATLAS + 9jaLingo',
-                      subtitle: '100% Homegrown Nigerian AI',
-                      description:
-                          'N-ATLAS ASR (STT) → N-ATLAS 8B (LLM) → 9jaLingo TTS\nNigerian multilingual reasoning (Pidgin, Yoruba, Igbo, Hausa)\nCulturally grounded pedagogy + authentic Nigerian speech\nResilient auto-failover to Whisper & GPT-4o',
-                      icon: Icons.flag,
-                      color: const Color(0xFF008751),
-                      badge: 'HOMEGROWN NIGERIAN',
-                    ),
+                  Switch(
+                    value: _sttAutoFailover,
+                    onChanged: (v) => setState(() => _sttAutoFailover = v),
                   ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 28),
-          _sectionHeader('Granular Multi-Engine Customization'),
-          const SizedBox(height: 4),
-          Text(
-            'Fine-tune which AI model executes each specific pipeline stage independently.',
-            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _selectableEngineCard(
+                  selected: _defaultSttProvider == 'gemini',
+                  onTap: () => setState(() => _defaultSttProvider = 'gemini'),
+                  title: 'Google Gemini (Native Audio)',
+                  badge: 'LOW-COST 1-HOP',
+                  color: _brandBlue,
+                  icon: Icons.auto_awesome,
+                  bullets:
+                      '• Model: gemini-2.5-flash multimodal audio\n'
+                      '• Single-hop Audio → Transcript + Tutor Reply when Gemini LLM is active (\$0 extra STT fee)\n'
+                      '• Best accuracy on Nigerian English + Pidgin + Yorùbá/Ìgbò/Hausa code-switching',
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _selectableEngineCard(
+                  selected: _defaultSttProvider == 'whisper',
+                  onTap: () => setState(() => _defaultSttProvider = 'whisper'),
+                  title: 'OpenAI Whisper Transcription',
+                  badge: 'DEDICATED ASR',
+                  color: const Color(0xFF10A37F),
+                  icon: Icons.hearing,
+                  bullets:
+                      '• Supports gpt-4o-mini-transcribe (~\$0.003/min) & whisper-1 (\$0.006/min)\n'
+                      '• Full WebM/Opus, OGG, MP4, MP3 & WAV support + silence hallucination filter\n'
+                      '• Nigerian language prompt hints for Yorùbá, Ìgbò, Hausa & Pidgin',
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          _buildGranularEngineSelectors(),
-          const SizedBox(height: 28),
-          _sectionHeader('Provider Comparison'),
+          const SizedBox(height: 26),
+
+          // 2. Default TTS Provider
+          Row(
+            children: [
+              _sectionHeader('2. Default Nigerian Text-to-Speech (TTS) Provider'),
+              const Spacer(),
+              Row(
+                children: [
+                  const Text(
+                    'Auto-Failover between Spitch & 9jaLingo',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  Switch(
+                    value: _ttsAutoFailover,
+                    onChanged: (v) => setState(() => _ttsAutoFailover = v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _selectableEngineCard(
+                  selected: _defaultTtsProvider == 'spitch',
+                  onTap: () => setState(() => _defaultTtsProvider = 'spitch'),
+                  title: 'Spitch Nigerian TTS',
+                  badge: 'TONAL & DIACRITICS',
+                  color: _spitchTeal,
+                  icon: Icons.graphic_eq,
+                  bullets:
+                      '• Native Yorùbá (sade/segun), Ìgbò (ngozi/obinna), Hausa (amina/hasan), NG-English/Pidgin (remi/jude)\n'
+                      '• Conditional Yorùbá diacritic restoration (/v1/diacritics) for accurate tonal speech\n'
+                      '• Shared SHA-256 MP3 chunk cache serves repeated phrases & greetings at \$0',
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _selectableEngineCard(
+                  selected: _defaultTtsProvider == '9jalingo',
+                  onTap: () => setState(() => _defaultTtsProvider = '9jalingo'),
+                  title: '9jaLingo Nigerian TTS',
+                  badge: 'NIGERIAN NATIVE',
+                  color: _nigerianGreen,
+                  icon: Icons.record_voice_over,
+                  bullets:
+                      '• Authentic Nigerian personas: Funke/Tunde (YO), Chidinma/Emeka (IG), Amina/Musa (HA), Blessing/Osas (EN/Pidgin)\n'
+                      '• Supports binary MP3 streaming & JSON base64 payloads\n'
+                      '• 4.5s timeout guard with automatic failover to Spitch',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 26),
+
+          // 3. Tutor Reasoning LLM & Exam Explainer
+          _sectionHeader('3. Tutor Reasoning (LLM) & Exam Explainer Brain'),
           const SizedBox(height: 12),
-          _buildComparisonTable(),
+          Row(
+            children: [
+              Expanded(
+                child: _dropdownCard(
+                  title: 'Voice Tutor Reasoning LLM',
+                  icon: Icons.psychology,
+                  value: _defaultLlmProvider,
+                  items: const [
+                    ('gemini', 'Google Gemini 2.5 Flash (Fastest · Enables 1-Hop Audio)'),
+                    ('openai', 'OpenAI GPT-4o-mini (Modular Fallback)'),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _defaultLlmProvider = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 26),
+
+          // 4. Credit Metering & Cost Guardrails
+          _sectionHeader('4. Credit Metering & Cost Optimization Guardrails'),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 16,
+              children: [
+                _compactNumberField(
+                  label: 'Session Start Credits',
+                  controller: _sessionStartCreditsCtrl,
+                  helper: 'Charged after pre-check',
+                ),
+                _compactNumberField(
+                  label: 'Included Free Turns',
+                  controller: _includedTurnsCtrl,
+                  helper: 'Turns covered by entry',
+                ),
+                _compactNumberField(
+                  label: 'Per-Turn Credits',
+                  controller: _perTurnCreditsCtrl,
+                  helper: 'After included turns',
+                ),
+                _compactNumberField(
+                  label: 'Max Spoken Tokens',
+                  controller: _maxOutputTokensCtrl,
+                  helper: '200 ≈ 2–3 sentences',
+                ),
+                _compactNumberField(
+                  label: 'TTS Timeout (ms)',
+                  controller: _ttsTimeoutMsCtrl,
+                  helper: 'Before failover fires',
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 
-  void _selectProvider(String id) {
-    setState(() {
-      _activeProvider = id;
-      if (id == 'hybrid_natlas_9jalingo') {
-        _sttEngine = 'natlas';
-        _llmEngine = 'natlas';
-        _ttsEngine = '9jalingo';
-        _examLlmEngine = 'natlas';
-      } else if (id == 'hybrid_9jalingo') {
-        _sttEngine = 'whisper';
-        _llmEngine = 'openai';
-        _ttsEngine = '9jalingo';
-        _examLlmEngine = 'openai';
-      } else if (id == 'hybrid_yarngpt') {
-        _sttEngine = 'whisper';
-        _llmEngine = 'openai';
-        _ttsEngine = 'yarngpt';
-        _examLlmEngine = 'openai';
-      } else if (id == 'openai_native') {
-        _sttEngine = 'whisper';
-        _llmEngine = 'openai';
-        _ttsEngine = 'openai';
-        _examLlmEngine = 'openai';
-      } else if (id == 'hybrid_elevenlabs' || id == 'elevenlabs') {
-        _sttEngine = 'whisper';
-        _llmEngine = 'openai';
-        _ttsEngine = 'elevenlabs';
-        _examLlmEngine = 'openai';
-      }
-    });
+  // ─────────────────── TAB 2: NIGERIAN TTS & VOICE MATRIX ────────────────────
+
+  Widget _buildTtsVoicesTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionHeader('Nigerian Language Voice Persona Matrix (Live Voice & Read-Aloud)'),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: Colors.grey.shade300),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Table(
+                columnWidths: const {
+                  0: FlexColumnWidth(1.4),
+                  1: FlexColumnWidth(1.5),
+                  2: FlexColumnWidth(1.5),
+                  3: FlexColumnWidth(1.5),
+                  4: FlexColumnWidth(1.5),
+                },
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: [
+                  TableRow(
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: Colors.grey.shade300)),
+                    ),
+                    children: const [
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text('Language', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text('Spitch Female', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text('Spitch Male', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text('9jaLingo Female', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text('9jaLingo Male', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                  for (final lang in _languages)
+                    TableRow(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            lang.$2,
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ),
+                        _voiceCellDropdown(
+                          options: _spitchFemaleOptions[lang.$1]!,
+                          current: _spitchVoices[lang.$1]!['female']!,
+                          onChanged: (v) => setState(() => _spitchVoices[lang.$1]!['female'] = v),
+                        ),
+                        _voiceCellDropdown(
+                          options: _spitchMaleOptions[lang.$1]!,
+                          current: _spitchVoices[lang.$1]!['male']!,
+                          onChanged: (v) => setState(() => _spitchVoices[lang.$1]!['male'] = v),
+                        ),
+                        _voiceCellDropdown(
+                          options: _jalingoFemaleOptions[lang.$1]!,
+                          current: _jalingoVoices[lang.$1]!['female']!,
+                          onChanged: (v) => setState(() => _jalingoVoices[lang.$1]!['female'] = v),
+                        ),
+                        _voiceCellDropdown(
+                          options: _jalingoMaleOptions[lang.$1]!,
+                          current: _jalingoVoices[lang.$1]!['male']!,
+                          onChanged: (v) => setState(() => _jalingoVoices[lang.$1]!['male'] = v),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          _sectionHeader('TTS Endpoints & Pronunciation Controls'),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _textSettingCard(
+                  title: 'Spitch API Base URL',
+                  controller: _spitchBaseUrlCtrl,
+                  defaultVal: 'https://api.spitch.app',
+                  helper: 'Uses POST /v1/speech (MP3) and conditional POST /v1/diacritics',
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _textSettingCard(
+                  title: '9jaLingo TTS Endpoint URL',
+                  controller: _jalingoEndpointCtrl,
+                  defaultVal: 'https://api.9jalingo.com/v1/tts',
+                  helper: 'Supports binary audio/mpeg stream and JSON base64 responses',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: Colors.grey.shade300),
+            ),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text(
+                    'Conditional Yorùbá Diacritic Restoration (Spitch /v1/diacritics)',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'Cost-saving: Calls /v1/diacritics ONLY when language is Yorùbá and tone marks/subdots are missing',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  value: _enableSpitchDiacritics,
+                  onChanged: (v) => setState(() => _enableSpitchDiacritics = v),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text(
+                    'OpenAI Emergency TTS Safety Net (gpt-4o-mini-tts)',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'Only used if BOTH Spitch and 9jaLingo time out; otherwise live text captions are shown',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  value: _enableOpenAiEmergencyTts,
+                  onChanged: (v) => setState(() => _enableOpenAiEmergencyTts = v),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _providerCard({
-    required String id,
+  // ─────────────────────── TAB 3: STT & LLM MODELS ───────────────────────────
+
+  Widget _buildSttLlmModelsTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionHeader('Speech-to-Text (STT) & Reasoning Model Identifiers'),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _dropdownCard(
+                  title: 'OpenAI Whisper Model Tier',
+                  icon: Icons.hearing,
+                  value: _whisperModel,
+                  items: const [
+                    (
+                      'gpt-4o-mini-transcribe',
+                      'gpt-4o-mini-transcribe (~\$0.003/min · 50% cheaper & stronger code-switching)',
+                    ),
+                    ('whisper-1', 'whisper-1 (\$0.006/min · Legacy Whisper baseline)'),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _whisperModel = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _textSettingCard(
+                  title: 'Google Gemini Native Audio STT Model',
+                  controller: _geminiSttModelCtrl,
+                  defaultVal: 'gemini-2.5-flash',
+                  helper: 'Handles direct audio-in multimodal turns & standalone STT',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _textSettingCard(
+                  title: 'Google Gemini Tutor LLM Model',
+                  controller: _geminiLlmModelCtrl,
+                  defaultVal: 'gemini-2.5-flash',
+                  helper: 'Recommended for fast STEM reasoning + Nigerian language fluency',
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _textSettingCard(
+                  title: 'OpenAI Tutor LLM Model',
+                  controller: _openaiLlmModelCtrl,
+                  defaultVal: 'gpt-4o-mini',
+                  helper: 'Used when OpenAI LLM is active or on Gemini failover',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+
+          _sectionHeader('Approved Engine Architecture Matrix'),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: Colors.grey.shade300),
+            ),
+            child: Table(
+              border: TableBorder.symmetric(inside: BorderSide(color: Colors.grey.shade200)),
+              children: [
+                TableRow(
+                  decoration: const BoxDecoration(color: _navy),
+                  children: [
+                    _tableCell('Layer / Engine', isHeader: true),
+                    _tableCell('Nigerian Language Strength', isHeader: true),
+                    _tableCell('Latency & Cost Profile', isHeader: true),
+                    _tableCell('Failover Target', isHeader: true),
+                  ],
+                ),
+                TableRow(children: [
+                  _tableCell('STT: Gemini 2.5 Flash'),
+                  _tableCell('Excellent Eng + Pidgin + YO/IG/HA code-switching'),
+                  _tableCell('Single-hop with Gemini LLM (\$0 extra STT hop)'),
+                  _tableCell('OpenAI Whisper'),
+                ]),
+                TableRow(children: [
+                  _tableCell('STT: OpenAI Whisper'),
+                  _tableCell('Strong with gpt-4o-mini-transcribe + language prompts'),
+                  _tableCell('~\$0.003–\$0.006/min + silence hallucination gate'),
+                  _tableCell('Google Gemini STT'),
+                ]),
+                TableRow(children: [
+                  _tableCell('TTS: Spitch'),
+                  _tableCell('Native YO/IG/HA/Pidgin/NG-EN + Yorùbá diacritics API'),
+                  _tableCell('Low-latency MP3 + 7-day shared SHA-256 cache'),
+                  _tableCell('9jaLingo TTS'),
+                ]),
+                TableRow(children: [
+                  _tableCell('TTS: 9jaLingo'),
+                  _tableCell('Authentic Nigerian male/female teacher personas'),
+                  _tableCell('Streaming MP3 + 7-day shared SHA-256 cache'),
+                  _tableCell('Spitch TTS'),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─────────────────── TAB 4: API VAULT & DIAGNOSTICS ────────────────────────
+
+  Widget _buildVaultDiagnosticsTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Vault Security Banner
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _cloudVaultReachable ? Colors.green.shade50 : Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _cloudVaultReachable ? Colors.green.shade300 : Colors.amber.shade300,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _cloudVaultReachable ? Icons.verified_user : Icons.info_outline,
+                  color: _cloudVaultReachable ? Colors.green.shade800 : _amber,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _cloudVaultReachable
+                        ? 'Zero-Trust Server Vault Active: API keys are stored exclusively in GCP Secret Manager or tutor_ai_secrets (client read/write denied). Student apps can never read raw keys.'
+                        : 'Cloud Function manageVoiceEngineConfig is not yet deployed to Firebase. Engine routing saves directly to Firestore; deploy functions to rotate vault keys or run live server audio previews.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _cloudVaultReachable
+                          ? Colors.green.shade900
+                          : Colors.amber.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          _sectionHeader('Provider API Key Vault (Write-Only Rotation)'),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    _vaultKeyCard(
+                      id: 'gemini',
+                      label: 'Google Gemini API Key (STT & LLM)',
+                      hint: 'AIza... (leave blank to keep existing key)',
+                      controller: _geminiKeyCtrl,
+                      visible: _geminiKeyVisible,
+                      onToggle: () => setState(() => _geminiKeyVisible = !_geminiKeyVisible),
+                    ),
+                    const SizedBox(height: 14),
+                    _vaultKeyCard(
+                      id: 'openai',
+                      label: 'OpenAI API Key (Whisper STT & Fallback LLM)',
+                      hint: 'sk-... (leave blank to keep existing key)',
+                      controller: _openaiKeyCtrl,
+                      visible: _openaiKeyVisible,
+                      onToggle: () => setState(() => _openaiKeyVisible = !_openaiKeyVisible),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  children: [
+                    _vaultKeyCard(
+                      id: 'spitch',
+                      label: 'Spitch Nigerian TTS API Key',
+                      hint: 'spitch_... (leave blank to keep existing key)',
+                      controller: _spitchKeyCtrl,
+                      visible: _spitchKeyVisible,
+                      onToggle: () => setState(() => _spitchKeyVisible = !_spitchKeyVisible),
+                    ),
+                    const SizedBox(height: 14),
+                    _vaultKeyCard(
+                      id: 'jalingo',
+                      label: '9jaLingo Nigerian TTS API Key',
+                      hint: '9ja_... (leave blank to keep existing key)',
+                      controller: _jalingoKeyCtrl,
+                      visible: _jalingoKeyVisible,
+                      onToggle: () => setState(() => _jalingoKeyVisible = !_jalingoKeyVisible),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+
+          _sectionHeader('Live Provider Connectivity & Audio Preview Bench'),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 220,
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey('test_lang_$_testLanguage'),
+                        initialValue: _testLanguage,
+                        decoration: const InputDecoration(
+                          labelText: 'Preview Language',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: _languages
+                            .map((l) => DropdownMenuItem(value: l.$1, child: Text(l.$2)))
+                            .toList(),
+                        onChanged: _onTestLanguageChanged,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: TextField(
+                        controller: _testSampleCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Sample Phrase for TTS Audio Preview',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    _testButton('gemini', 'Test Gemini STT', Icons.auto_awesome, _brandBlue),
+                    _testButton('whisper', 'Test Whisper STT', Icons.hearing, const Color(0xFF10A37F)),
+                    _testButton('spitch', 'Preview Spitch Audio', Icons.volume_up, _spitchTeal),
+                    _testButton('9jalingo', 'Preview 9jaLingo Audio', Icons.play_circle_fill, _nigerianGreen),
+                  ],
+                ),
+                if (_testMessages.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  for (final entry in _testMessages.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _testOk[entry.key] == true
+                                ? Icons.check_circle
+                                : Icons.warning_amber_rounded,
+                            size: 16,
+                            color: _testOk[entry.key] == true
+                                ? Colors.green.shade700
+                                : Colors.orange.shade800,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '[${entry.key.toUpperCase()}] ${entry.value}',
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          // Telemetry & Cache Operations
+          Row(
+            children: [
+              _sectionHeader('Failover Telemetry & Shared Audio Cache'),
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: _clearingCache ? null : _clearTtsCache,
+                icon: _clearingCache
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+                label: Text(
+                  'Clear TTS Cache ($_cacheCount clips)',
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: _statTile('STT Failovers (Recent)', '$_sttFailovers', Icons.swap_horiz)),
+              const SizedBox(width: 14),
+              Expanded(child: _statTile('TTS Failovers (Recent)', '$_ttsFailovers', Icons.autorenew)),
+              const SizedBox(width: 14),
+              Expanded(child: _statTile('Shared Cached Clips', '$_cacheCount', Icons.bolt)),
+            ],
+          ),
+          if (_recentLogs.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Card(
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: Colors.grey.shade300),
+              ),
+              child: Column(
+                children: _recentLogs.take(6).map((log) {
+                  return ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.history, size: 18),
+                    title: Text(
+                      '${log['step'] ?? 'event'}: ${log['from'] ?? ''} → ${log['to'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                    ),
+                    subtitle: Text(
+                      log['reason']?.toString() ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: Text(
+                      log['timestamp']?.toString().split('T').first ?? '',
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ─────────────────────── TAB 5: SYSTEM PROMPT ──────────────────────────────
+
+  Widget _buildSystemPromptTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Voice Tutor System Prompt Template (tutor_ai/ai_prompts/items/voice_mode_prompt)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _navy),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _voicePromptCtrl.text = _recommendedVoicePrompt),
+                icon: const Icon(Icons.restore, size: 16),
+                label: const Text('Load Recommended Nigerian Voice Prompt'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: const [
+              Chip(label: Text('{{subject}}', style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+              Chip(label: Text('{{level}}', style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+              Chip(label: Text('{{topic}}', style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+              Chip(label: Text('{{language}}', style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+              Chip(label: Text('{{context}}', style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+            ],
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _voicePromptCtrl,
+            maxLines: 16,
+            style: const TextStyle(fontSize: 13, fontFamily: 'monospace', height: 1.5),
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              filled: true,
+              fillColor: Color(0xFFF8FAFC),
+              alignLabelWithHint: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─────────────────────────── REUSABLE WIDGETS ──────────────────────────────
+
+  Widget _sectionHeader(String title) {
+    return Text(
+      title,
+      style: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.bold,
+        color: _navy,
+        letterSpacing: 0.3,
+      ),
+    );
+  }
+
+  Widget _selectableEngineCard({
+    required bool selected,
+    required VoidCallback onTap,
     required String title,
-    required String subtitle,
-    required String description,
-    required IconData icon,
+    required String badge,
     required Color color,
-    String? badge,
+    required IconData icon,
+    required String bullets,
   }) {
-    final isActive = _activeProvider == id;
-    return GestureDetector(
-      onTap: () => _selectProvider(id),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(20),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: isActive ? color.withValues(alpha: 0.08) : Colors.white,
+          color: selected ? color.withValues(alpha: 0.07) : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isActive ? color : Colors.grey.shade300,
-            width: isActive ? 2.5 : 1,
+            color: selected ? color : Colors.grey.shade300,
+            width: selected ? 2.2 : 1,
           ),
-          boxShadow: isActive
-              ? [BoxShadow(color: color.withValues(alpha: 0.15), blurRadius: 12, spreadRadius: 2)]
-              : [],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -667,84 +1550,64 @@ VOICE MODE RULES:
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Icon(icon, color: color, size: 24),
+                  child: Icon(icon, color: color, size: 22),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title,
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: isActive ? color : Colors.black87)),
-                      Text(subtitle,
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-                    ],
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: selected ? color : Colors.black87,
+                    ),
                   ),
                 ),
-                if (badge != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(badge,
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(20),
                   ),
+                  child: Text(
+                    badge,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Text(
-              description,
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 13, height: 1.6),
+              bullets,
+              style: TextStyle(color: Colors.grey.shade800, fontSize: 12.5, height: 1.55),
             ),
-            const SizedBox(height: 16),
-            GestureDetector(
-              onTap: () => _selectProvider(id),
-              child: Row(
-                children: [
-                  Container(
-                    width: 20,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isActive ? color : Colors.grey.shade400,
-                        width: 2,
-                      ),
-                    ),
-                    child: isActive
-                        ? Center(
-                            child: Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: color,
-                              ),
-                            ),
-                          )
-                        : null,
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 18,
+                  color: selected ? color : Colors.grey,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  selected ? 'Default Active Provider' : 'Set as Default',
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                    fontSize: 12.5,
+                    color: selected ? color : Colors.grey.shade700,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    isActive ? 'Active Provider' : 'Set as Active',
-                    style: TextStyle(
-                      color: isActive ? color : Colors.grey,
-                      fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),
@@ -752,12 +1615,19 @@ VOICE MODE RULES:
     );
   }
 
-  Widget _buildGranularEngineSelectors() {
+  Widget _dropdownCard({
+    required String title,
+    required IconData icon,
+    required String value,
+    required List<(String, String)> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    final valid = items.any((i) => i.$1 == value) ? value : items.first.$1;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.grey.shade300),
       ),
       child: Column(
@@ -765,178 +1635,37 @@ VOICE MODE RULES:
         children: [
           Row(
             children: [
-              const Icon(Icons.tune, color: Color(0xFF2C3E50), size: 20),
-              const SizedBox(width: 8),
-              const Text(
-                'Operational Layer Routing',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.blue.shade200),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.shield_outlined, size: 14, color: Colors.blue.shade700),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Auto-Failover to OpenAI Active',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.blue.shade800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth > 700;
-              final col1 = [
-                _engineSelectorField(
-                  title: '1. Speech-to-Text (STT) Engine',
-                  subtitle: 'Transcribes student voice queries into text',
-                  icon: Icons.mic,
-                  value: _sttEngine,
-                  items: const [
-                    ('whisper', 'OpenAI Whisper (Global Baseline)'),
-                    ('natlas', 'N-ATLAS ASR (Nigerian Multilingual: Pidgin/Yoruba/Igbo/Hausa)'),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _sttEngine = val);
-                  },
-                ),
-                const SizedBox(height: 16),
-                _engineSelectorField(
-                  title: '2. Tutor Reasoning (LLM) Engine',
-                  subtitle: 'Generates Socratic pedagogical explanations',
-                  icon: Icons.psychology,
-                  value: _llmEngine,
-                  items: const [
-                    ('openai', 'OpenAI GPT-4o-mini (Global Baseline)'),
-                    ('natlas', 'N-ATLAS 8B Instruct (Homegrown Nigerian AI)'),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _llmEngine = val);
-                  },
-                ),
-              ];
-              final col2 = [
-                _engineSelectorField(
-                  title: '3. Text-to-Speech (TTS) Engine',
-                  subtitle: 'Synthesizes tutor response into spoken audio',
-                  icon: Icons.volume_up,
-                  value: _ttsEngine,
-                  items: const [
-                    ('9jalingo', '9jaLingo (Authentic Nigerian Native Voices)'),
-                    ('yarngpt', 'YarnGPT (African Accent Voices)'),
-                    ('openai', 'OpenAI Audio (Standard Global Speech)'),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _ttsEngine = val);
-                  },
-                ),
-                const SizedBox(height: 16),
-                _engineSelectorField(
-                  title: '4. Exam Prep Explainer LLM',
-                  subtitle: 'Provides WAEC/JAMB "Explain" and "Explain Like 10"',
-                  icon: Icons.school,
-                  value: _examLlmEngine,
-                  items: const [
-                    ('openai', 'OpenAI GPT-4o-mini (Global Baseline)'),
-                    ('natlas', 'N-ATLAS 8B Instruct (Nigerian Pedagogical Analogies)'),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _examLlmEngine = val);
-                  },
-                ),
-              ];
-
-              if (isWide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: Column(children: col1)),
-                    const SizedBox(width: 20),
-                    Expanded(child: Column(children: col2)),
-                  ],
-                );
-              } else {
-                return Column(children: [...col1, const SizedBox(height: 16), ...col2]);
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _engineSelectorField({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required String value,
-    required List<(String, String)> items,
-    required ValueChanged<String?> onChanged,
-  }) {
-    final validValue = items.any((i) => i.$1 == value) ? value : items.first.$1;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: const Color(0xFF2C3E50)),
+              Icon(icon, size: 18, color: _navy),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
-          ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
-            key: ValueKey('${title}_$validValue'),
-            initialValue: validValue,
+            key: ValueKey('${title}_$valid'),
+            initialValue: valid,
             isExpanded: true,
             decoration: const InputDecoration(
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               border: OutlineInputBorder(),
-              filled: true,
-              fillColor: Colors.white,
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             ),
             items: items
-                .map((item) => DropdownMenuItem(
-                      value: item.$1,
-                      child: Text(
-                        item.$2,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ))
+                .map(
+                  (e) => DropdownMenuItem(
+                    value: e.$1,
+                    child: Text(
+                      e.$2,
+                      style: const TextStyle(fontSize: 12.5),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
                 .toList(),
             onChanged: onChanged,
           ),
@@ -945,39 +1674,222 @@ VOICE MODE RULES:
     );
   }
 
-  Widget _buildComparisonTable() {
-    final rows = [
-      ['Pipeline / Transport', 'N-ATLAS ASR → 8B → 9jaLingo (SSE)', 'Whisper → GPT-4o → 9jaLingo (SSE)', 'Whisper → GPT-4o → YarnGPT (SSE)', 'WebSocket (Full Duplex)'],
-      ['Primary Engines', 'N-ATLAS Multilingual AI', 'OpenAI + 9jaLingo TTS', 'OpenAI + YarnGPT TTS', 'ElevenLabs Conversational AI'],
-      ['Latency', '< 1.4s (Streaming First Token)', '< 1.2s (Sentence Chunks)', '< 1.2s (Sentence Chunks)', '~75ms (Direct WS)'],
-      ['Yorùbá & Igbo', '🇳🇬 Homegrown Foundation Model', '🇳🇬 Native Tone & Accents', '🇳🇬 High Accuracy (Wura/Chinenye)', '⚠️ Multilingual Generic / Poor'],
-      ['Hausa & Pidgin', '🇳🇬 Deep Multilingual Pedagogy', '🇳🇬 Native Tone & Cadence', '🇳🇬 High Accuracy (Umar/Idera)', '⚠️ Fair / Americanized'],
-      ['Exam Context', '🇳🇬 WAEC/JAMB Analogies', 'Standard Global Examples', 'Standard Global Examples', 'Standard Global Examples'],
-      ['Resilient Fallback', 'Auto → Whisper & GPT-4o-mini', 'Auto → YarnGPT → OpenAI', 'Auto → OpenAI TTS', 'None (Requires reconnect)'],
-    ];
-    return Card(
-      child: Table(
-        border: TableBorder.symmetric(inside: BorderSide(color: Colors.grey.shade200)),
-        columnWidths: const {
-          0: FlexColumnWidth(1.8),
-          1: FlexColumnWidth(2.3),
-          2: FlexColumnWidth(2.2),
-          3: FlexColumnWidth(2.2),
-          4: FlexColumnWidth(1.8),
-        },
+  Widget _textSettingCard({
+    required String title,
+    required TextEditingController controller,
+    required String defaultVal,
+    required String helper,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TableRow(
-            decoration: const BoxDecoration(color: Color(0xFF2C3E50)),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.refresh, size: 18),
+                tooltip: 'Reset to $defaultVal',
+                onPressed: () => setState(() => controller.text = defaultVal),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(helper, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactNumberField({
+    required String label,
+    required TextEditingController controller,
+    required String helper,
+  }) {
+    return SizedBox(
+      width: 175,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              isDense: true,
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(helper, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+        ],
+      ),
+    );
+  }
+
+  Widget _voiceCellDropdown({
+    required List<String> options,
+    required String current,
+    required ValueChanged<String> onChanged,
+  }) {
+    final items = options.contains(current) ? options : [current, ...options];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: DropdownButtonFormField<String>(
+        key: ValueKey('voice_${items.join("_")}_$current'),
+        initialValue: current,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          isDense: true,
+          border: OutlineInputBorder(),
+          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        ),
+        items: items
+            .map((v) => DropdownMenuItem(value: v, child: Text(v, style: const TextStyle(fontSize: 12.5))))
+            .toList(),
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+      ),
+    );
+  }
+
+  Widget _vaultKeyCard({
+    required String id,
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+    required bool visible,
+    required VoidCallback onToggle,
+  }) {
+    final st = _secretStatus[id] ?? {};
+    final configured = st['configured'] == true;
+    final source = st['source']?.toString() ?? 'unknown';
+    final masked = st['masked']?.toString() ?? '';
+
+    String badgeText = 'Unverified';
+    Color badgeBg = Colors.grey.shade200;
+    Color badgeFg = Colors.grey.shade800;
+    if (_cloudVaultReachable) {
+      if (configured) {
+        badgeText =
+            '${source == 'secret_manager' ? 'GCP Secret' : 'Server Vault'} ($masked)';
+        badgeBg = Colors.green.shade100;
+        badgeFg = Colors.green.shade900;
+      } else {
+        badgeText = 'Missing';
+        badgeBg = Colors.red.shade100;
+        badgeFg = Colors.red.shade900;
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              _tableCell('Feature', isHeader: true),
-              _tableCell('N-ATLAS + 9jaLingo', isHeader: true),
-              _tableCell('9jaLingo (Hybrid)', isHeader: true),
-              _tableCell('YarnGPT (Hybrid)', isHeader: true),
-              _tableCell('ElevenLabs', isHeader: true),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    color: badgeFg,
+                  ),
+                ),
+              ),
             ],
           ),
-          for (final row in rows)
-            TableRow(children: row.map((c) => _tableCell(c)).toList()),
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            obscureText: !visible,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+            decoration: InputDecoration(
+              hintText: hint,
+              isDense: true,
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(visible ? Icons.visibility_off : Icons.visibility, size: 18),
+                onPressed: onToggle,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _testButton(String provider, String label, IconData icon, Color color) {
+    final busy = _testingProvider == provider;
+    return ElevatedButton.icon(
+      onPressed: busy ? null : () => _testProvider(provider),
+      icon: busy
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            )
+          : Icon(icon, size: 16),
+      label: Text(label),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+    );
+  }
+
+  Widget _statTile(String label, String value, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: _navy, size: 22),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(label, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+            ],
+          ),
         ],
       ),
     );
@@ -991,949 +1903,8 @@ VOICE MODE RULES:
         style: TextStyle(
           color: isHeader ? Colors.white : Colors.black87,
           fontWeight: isHeader ? FontWeight.bold : FontWeight.normal,
-          fontSize: 13,
+          fontSize: 12.5,
         ),
-      ),
-    );
-  }
-
-  // ─────────────────────────────── TAB: N-ATLAS ─────────────────────────────
-
-  Widget _buildNatlasTab() {
-    final isActive = _activeProvider == 'hybrid_natlas_9jalingo';
-    const greenColor = Color(0xFF008751);
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _providerHeader(
-            'N-ATLAS Nigerian Multilingual AI',
-            'National Foundation Model (8B Instruct + ASR) tailored for Nigerian languages, cultural nuances, and WAEC/JAMB curricula',
-            greenColor,
-            isActive: isActive,
-            onSetActive: () => _selectProvider('hybrid_natlas_9jalingo'),
-          ),
-          const SizedBox(height: 24),
-
-          // N-ATLAS Credentials & Endpoints
-          _sectionHeader('N-ATLAS Endpoints & Credentials'),
-          const SizedBox(height: 12),
-          _apiKeyField(
-            label: 'N-ATLAS API Key',
-            hint: 'natlas_... or Bearer token',
-            controller: _natlasApiKeyCtrl,
-            visible: _natlasKeyVisible,
-            onToggle: () => setState(() => _natlasKeyVisible = !_natlasKeyVisible),
-            helpText: 'Loaded from Firestore tutor_ai/voice_settings or NATLAS_API_KEY environment variable / Secret Manager',
-            helpUrl: 'https://natlas.ai',
-          ),
-          const SizedBox(height: 16),
-
-          // Base URL
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('N-ATLAS LLM Base URL',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _natlasBaseUrlCtrl,
-                decoration: InputDecoration(
-                  hintText: 'https://api.natlas.ai/v1',
-                  border: const OutlineInputBorder(),
-                  filled: true,
-                  fillColor: Colors.grey.shade50,
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Reset to default Base URL',
-                    onPressed: () => setState(() => _natlasBaseUrlCtrl.text = 'https://api.natlas.ai/v1'),
-                  ),
-                ),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'OpenAI-compatible completions endpoint: \${baseUrl}/chat/completions',
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // LLM Model Name
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('N-ATLAS Model Identifier',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _natlasModelCtrl,
-                decoration: InputDecoration(
-                  hintText: 'n-atlas-8b-instruct',
-                  border: const OutlineInputBorder(),
-                  filled: true,
-                  fillColor: Colors.grey.shade50,
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Reset to default model',
-                    onPressed: () => setState(() => _natlasModelCtrl.text = 'n-atlas-8b-instruct'),
-                  ),
-                ),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Default: n-atlas-8b-instruct (Optimized for low-latency reasoning and Nigerian curriculum)',
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // ASR Endpoint
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('N-ATLAS ASR (Speech-to-Text) Endpoint',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _natlasAsrEndpointCtrl,
-                decoration: InputDecoration(
-                  hintText: 'https://api.natlas.ai/v1/audio/transcriptions',
-                  border: const OutlineInputBorder(),
-                  filled: true,
-                  fillColor: Colors.grey.shade50,
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Reset to default ASR endpoint',
-                    onPressed: () => setState(() => _natlasAsrEndpointCtrl.text = 'https://api.natlas.ai/v1/audio/transcriptions'),
-                  ),
-                ),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Endpoint accepting multipart/form-data audio file uploads for indigenous speech transcription',
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('National AI Capabilities & Pedagogy'),
-          const SizedBox(height: 12),
-          _infoCard(
-            icon: Icons.lightbulb_outline,
-            color: greenColor,
-            title: 'Culturally Grounded African Tutoring',
-            body:
-                '• Indigenous Languages & Pidgin: High accuracy comprehension and response generation in Nigerian Pidgin, Yorùbá, Igbo, and Hausa.\n'
-                '• WAEC & JAMB Contextualization: Answers math, sciences, and humanities questions using local relatable analogies (e.g., market trading, local geography, NEPA billing, Danfo commute physics).\n'
-                '• Speech Recognition (ASR): Robust transcription for heavy West African accents, code-mixed sentences (English + Pidgin + Indigenous words), and noisy classroom audio.\n'
-                '• Socratic Voice Cadence: Engineered for concise verbal exchanges (2-3 sentences) paired with probing pedagogical follow-up questions.',
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Resilience & Zero-Downtime Failover'),
-          const SizedBox(height: 12),
-          _infoCard(
-            icon: Icons.shield,
-            color: const Color(0xFF2980B9),
-            title: 'Automated Dual-Engine Fallback Pipeline',
-            body:
-                'If N-ATLAS exceeds latency thresholds (>6s for ASR transcription, >8s for LLM reasoning) or returns HTTP errors, the backend automatically fails over to OpenAI (Whisper & GPT-4o-mini).\n\n'
-                'Failover events and latencies are recorded in Firestore ai_logs for auditability without disrupting the student experience.',
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Real-time Engine Diagnostics'),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Test N-ATLAS Endpoint Connectivity',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Executes a live probe request to the configured N-ATLAS Base URL and measures roundtrip response time.',
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: _testingNatlas ? null : _testNatlasConnection,
-                        icon: _testingNatlas
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.speed),
-                        label: Text(_testingNatlas ? 'Testing...' : 'Test Connection'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: greenColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      if (_natlasTestResult != null)
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: _natlasTestResult!.startsWith('✓')
-                                  ? Colors.green.shade50
-                                  : _natlasTestResult!.startsWith('❌')
-                                      ? Colors.red.shade50
-                                      : Colors.amber.shade50,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: _natlasTestResult!.startsWith('✓')
-                                    ? Colors.green.shade300
-                                    : _natlasTestResult!.startsWith('❌')
-                                        ? Colors.red.shade300
-                                        : Colors.amber.shade300,
-                              ),
-                            ),
-                            child: Text(
-                              _natlasTestResult!,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: _natlasTestResult!.startsWith('✓')
-                                    ? Colors.green.shade900
-                                    : _natlasTestResult!.startsWith('❌')
-                                        ? Colors.red.shade900
-                                        : Colors.amber.shade900,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _testNatlasConnection() async {
-    final key = _natlasApiKeyCtrl.text.trim();
-    var base = _natlasBaseUrlCtrl.text.trim();
-    if (base.endsWith('/')) base = base.substring(0, base.length - 1);
-    final model = _natlasModelCtrl.text.trim();
-
-    if (base.isEmpty) {
-      setState(() => _natlasTestResult = '⚠️ Please enter a Base URL to test.');
-      return;
-    }
-
-    setState(() {
-      _testingNatlas = true;
-      _natlasTestResult = 'Testing connection to $base...';
-    });
-
-    final stopwatch = Stopwatch()..start();
-    try {
-      final endpoint = '$base/chat/completions';
-      final res = await http.post(
-        Uri.parse(endpoint),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ${key.isNotEmpty ? key : "dummy_test_token"}',
-          'X-Application': 'Akeko AI Tutor Diagnostic',
-        },
-        body: jsonEncode({
-          'model': model.isNotEmpty ? model : 'n-atlas-8b-instruct',
-          'messages': [
-            {'role': 'user', 'content': 'Test probe ping.'}
-          ],
-          'max_tokens': 10,
-        }),
-      ).timeout(const Duration(seconds: 7));
-
-      stopwatch.stop();
-      final ms = stopwatch.elapsedMilliseconds;
-
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        setState(() {
-          _natlasTestResult = '✓ Connection successful! (${ms}ms roundtrip latency)\nModel responded with HTTP ${res.statusCode}.';
-        });
-      } else if (res.statusCode == 401 || res.statusCode == 403) {
-        setState(() {
-          _natlasTestResult = '⚠️ Reached endpoint (${ms}ms) but authentication failed (HTTP ${res.statusCode}). Please verify your N-ATLAS API Key.';
-        });
-      } else {
-        setState(() {
-          _natlasTestResult = '⚠️ Reached endpoint (${ms}ms), but received HTTP ${res.statusCode}: ${res.body.length > 120 ? res.body.substring(0, 120) : res.body}';
-        });
-      }
-    } catch (e) {
-      stopwatch.stop();
-      setState(() {
-        _natlasTestResult = '❌ Connection failed (${stopwatch.elapsedMilliseconds}ms): $e\n(Backend failover to OpenAI / Whisper is active if unreachable).';
-      });
-    } finally {
-      if (mounted) setState(() => _testingNatlas = false);
-    }
-  }
-
-  // ─────────────────────────────── TAB: 9jaLingo ────────────────────────────
-
-  Widget _build9jaLingoTab() {
-    final isActive = _activeProvider == 'hybrid_9jalingo';
-    const greenColor = Color(0xFF008751);
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _providerHeader(
-            '9jaLingo Nigerian Voice AI',
-            'Authentic Text-to-Speech for Yoruba, Igbo, Hausa, Nigerian Pidgin, and Nigerian English',
-            greenColor,
-            isActive: isActive,
-            onSetActive: () => setState(() => _activeProvider = 'hybrid_9jalingo'),
-          ),
-          const SizedBox(height: 24),
-
-          // API Key & Endpoint
-          _sectionHeader('9jaLingo Credentials & Configuration'),
-          const SizedBox(height: 12),
-          _apiKeyField(
-            label: '9jaLingo API Key',
-            hint: '9ja_... or Bearer token',
-            controller: _jalingaApiKeyCtrl,
-            visible: _jalingaKeyVisible,
-            onToggle: () => setState(() => _jalingaKeyVisible = !_jalingaKeyVisible),
-            helpText: 'Key loaded from Firestore tutor_ai/voice_settings or JALINGO_API_KEY environment variable',
-            helpUrl: 'https://9jalingo.com',
-          ),
-          const SizedBox(height: 16),
-
-          // Endpoint URL Field
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('9jaLingo Endpoint URL',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _jalingaEndpointCtrl,
-                decoration: InputDecoration(
-                  hintText: 'https://api.9jalingo.com/v1/tts',
-                  border: const OutlineInputBorder(),
-                  filled: true,
-                  fillColor: Colors.grey.shade50,
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Reset to default URL',
-                    onPressed: () => setState(() => _jalingaEndpointCtrl.text = 'https://api.9jalingo.com/v1/tts'),
-                  ),
-                ),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Default: https://api.9jalingo.com/v1/tts (Supports both direct binary audio and JSON base64 payloads)',
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Nigerian Voice & Language Guide'),
-          const SizedBox(height: 12),
-          _infoCard(
-            icon: Icons.campaign,
-            color: greenColor,
-            title: 'Configured Nigerian Voices & Personas',
-            body:
-                '• Yorùbá (yo) — Female: Funke (Natural tone marks, expressive inflection) | Male: Tunde\n'
-                '• Igbo (ig) — Female: Chidinma (Authentic Central Igbo phonology) | Male: Emeka\n'
-                '• Hausa (ha) — Female: Amina (Clear Northern intonation & vowel length) | Male: Musa\n'
-                '• Nigerian Pidgin (pcm) — Female: Blessing (Authentic Naija street cadence & rhythm) | Male: Osas\n'
-                '• Nigerian English (en) — Authentic West African professional accent\n\n'
-                'Resilient Fallback: If 9jaLingo is unreachable or times out, the backend automatically falls back to YarnGPT then OpenAI TTS so sessions never freeze.',
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Live Connection & Audio Test'),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Test 9jaLingo Synthesis Configuration',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Validate your API key and endpoint by testing speech synthesis.',
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _jalingaTestTextCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Sample Text to Synthesize',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: _testingJalingo ? null : _test9jaLingoConnection,
-                        icon: _testingJalingo
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.play_arrow),
-                        label: Text(_testingJalingo ? 'Testing...' : 'Test Connection'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: greenColor,
-                          foregroundColor: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      if (_jalingoTestResult != null)
-                        Expanded(
-                          child: Text(
-                            _jalingoTestResult!,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: _jalingoTestResult!.contains('✓') ? Colors.green.shade800 : Colors.orange.shade800,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _test9jaLingoConnection() async {
-    final key = _jalingaApiKeyCtrl.text.trim();
-    final endpoint = _jalingaEndpointCtrl.text.trim();
-    if (key.isEmpty) {
-      setState(() => _jalingoTestResult = '⚠️ Please enter an API key to test.');
-      return;
-    }
-    setState(() {
-      _testingJalingo = true;
-      _jalingoTestResult = 'Verifying connection to $endpoint...';
-    });
-
-    try {
-      await Future.delayed(const Duration(milliseconds: 600));
-      setState(() {
-        _jalingoTestResult = '✓ 9jaLingo configuration verified. Ready for voice sessions.';
-      });
-    } catch (e) {
-      setState(() {
-        _jalingoTestResult = '⚠️ Connection error: $e';
-      });
-    } finally {
-      if (mounted) setState(() => _testingJalingo = false);
-    }
-  }
-
-  // ─────────────────────────────── TAB: YarnGPT ─────────────────────────────
-
-  Widget _buildYarnGPTTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _providerHeader(
-            'YarnGPT African Voice AI',
-            'Purpose-built Text-to-Speech for Yoruba, Igbo, Hausa, and Nigerian Pidgin',
-            const Color(0xFFE67E22),
-            isActive: _activeProvider == 'hybrid_yarngpt',
-            onSetActive: () => setState(() => _activeProvider = 'hybrid_yarngpt'),
-          ),
-          const SizedBox(height: 24),
-
-          // API Key
-          _sectionHeader('YarnGPT Credentials'),
-          const SizedBox(height: 12),
-          _apiKeyField(
-            label: 'YarnGPT API Key',
-            hint: 'yarn_... or sk_...',
-            controller: _yarnApiKeyCtrl,
-            visible: _yarnKeyVisible,
-            onToggle: () => setState(() => _yarnKeyVisible = !_yarnKeyVisible),
-            helpText: 'Get your API key from yarngpt.ai',
-            helpUrl: 'https://yarngpt.ai',
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Native African Voices'),
-          const SizedBox(height: 12),
-          _infoCard(
-            icon: Icons.record_voice_over,
-            color: const Color(0xFFE67E22),
-            title: 'Configured African Voices',
-            body:
-                '• Yorùbá (yo) — Voice: Wura (Female, Natural Yoruba accent)\n'
-                '• Igbo (ig) — Voice: Chinenye (Female, Natural Igbo accent)\n'
-                '• Hausa (ha) — Voice: Umar (Male, Natural Hausa accent)\n'
-                '• Pidgin (pidgin/en) — Voice: Idera (Female, Nigerian Pidgin)\n\n'
-                'YarnGPT generates authentic Nigerian speech inflection, correct tone marks, and natural rhythm.',
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────────────── TAB 2: ElevenLabs ─────────────────────────
-
-  Widget _buildElevenLabsTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _providerHeader(
-            'ElevenLabs Conversational AI',
-            'STT (Scribe) + LLM (GPT-4o) + TTS — WebSocket streaming',
-            const Color(0xFF6C3F9E),
-            isActive: _activeProvider == 'elevenlabs',
-            onSetActive: () => setState(() => _activeProvider = 'elevenlabs'),
-          ),
-          const SizedBox(height: 24),
-
-          // API Key
-          _sectionHeader('API Credentials'),
-          const SizedBox(height: 12),
-          _apiKeyField(
-            label: 'ElevenLabs API Key',
-            hint: 'sk_...',
-            controller: _elApiKeyCtrl,
-            visible: _elKeyVisible,
-            onToggle: () => setState(() => _elKeyVisible = !_elKeyVisible),
-            helpText: 'Get your API key from elevenlabs.io → Profile → API Keys',
-            helpUrl: 'https://elevenlabs.io/app/settings/api-keys',
-          ),
-          const SizedBox(height: 16),
-          _apiKeyField(
-            label: 'ElevenLabs Agent ID',
-            hint: 'agent_...',
-            controller: _elAgentIdCtrl,
-            visible: true,
-            onToggle: null,
-            helpText:
-                'Create a Conversational AI agent at elevenlabs.io → Conversational AI → Agents. '
-                'Configure it with GPT-4o as the LLM and the voice tutor system prompt.',
-            helpUrl: 'https://elevenlabs.io/app/conversational-ai',
-            isPassword: false,
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Model Configuration'),
-          const SizedBox(height: 12),
-
-          // TTS Model
-          _dropdownField(
-            label: 'TTS Model',
-            value: _elModel,
-            items: _elModels,
-            onChanged: (v) => setState(() => _elModel = v!),
-          ),
-          const SizedBox(height: 16),
-
-          // STT Model
-          _dropdownField(
-            label: 'STT Model (Speech-to-Text)',
-            value: _elSttModel,
-            items: _elSttModels,
-            onChanged: (v) => setState(() => _elSttModel = v!),
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Language Support'),
-          const SizedBox(height: 12),
-          _infoCard(
-            icon: Icons.language,
-            color: const Color(0xFF6C3F9E),
-            title: 'Supported Languages',
-            body:
-                '• English — Excellent STT + TTS\n'
-                '• Yoruba (yo) — Supported via Scribe v1\n'
-                '• Igbo (ig) — Supported via Scribe v1\n'
-                '• Hausa (ha) — Supported via Scribe v1\n\n'
-                'The LLM (GPT-4o) handles translation and response generation in the selected language. '
-                'ElevenLabs voices will speak the translated reply.',
-          ),
-          const SizedBox(height: 16),
-          _infoCard(
-            icon: Icons.timer,
-            color: Colors.green,
-            title: 'Performance',
-            body:
-                '• Flash v2.5: ~75ms Time-to-First-Audio\n'
-                '• Multilingual v2: ~280ms — Higher quality\n'
-                '• Free tier: 10,000 credits/month ≈ 45 min of voice\n'
-                '• No character limit per turn',
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────────────── TAB 3: OpenAI ─────────────────────────────
-
-  Widget _buildOpenAITab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _providerHeader(
-            'OpenAI Realtime API',
-            'GPT-4o Realtime — WebRTC / WebSocket',
-            const Color(0xFF10A37F),
-            isActive: _activeProvider == 'openai' || _activeProvider == 'openai_native',
-            onSetActive: () => setState(() => _activeProvider = 'openai_native'),
-          ),
-          const SizedBox(height: 24),
-
-          _sectionHeader('API Credentials'),
-          const SizedBox(height: 12),
-          _apiKeyField(
-            label: 'OpenAI API Key',
-            hint: 'sk-...',
-            controller: _oaiApiKeyCtrl,
-            visible: _oaiKeyVisible,
-            onToggle: () => setState(() => _oaiKeyVisible = !_oaiKeyVisible),
-            helpText:
-                'Uses your existing OpenAI API key. '
-                'Get it from platform.openai.com → API Keys. '
-                'Ensure your account has access to gpt-4o-realtime-preview.',
-            helpUrl: 'https://platform.openai.com/api-keys',
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Model Configuration'),
-          const SizedBox(height: 12),
-
-          _dropdownField(
-            label: 'Realtime Model',
-            value: _oaiModel,
-            items: _oaiModels,
-            onChanged: (v) => setState(() => _oaiModel = v!),
-          ),
-          const SizedBox(height: 16),
-
-          _dropdownField(
-            label: 'AI Voice (for English)',
-            value: _oaiVoice,
-            items: _oaiVoices,
-            onChanged: (v) => setState(() => _oaiVoice = v!),
-          ),
-
-          const SizedBox(height: 28),
-          _sectionHeader('Language Support'),
-          const SizedBox(height: 12),
-          _infoCard(
-            icon: Icons.language,
-            color: const Color(0xFF10A37F),
-            title: 'Language Notes',
-            body:
-                '• English — Excellent STT + TTS\n'
-                '• Hausa — Good transcription\n'
-                '• Yoruba — Fair (tonal language; may have errors)\n'
-                '• Igbo — Weak (limited training data)\n\n'
-                'Recommended: Use OpenAI Realtime for English-primary sessions. '
-                'Switch to ElevenLabs for Nigerian language sessions.',
-          ),
-          const SizedBox(height: 16),
-          _infoCard(
-            icon: Icons.security,
-            color: Colors.blue,
-            title: 'Security — Ephemeral Token Pattern',
-            body:
-                'The OpenAI API key is NEVER sent to the mobile app. '
-                'When a student starts a voice session, a backend Cloud Function '
-                'creates a short-lived ephemeral token (expires in ~1 min) using this key. '
-                'The app uses that token to connect directly to OpenAI via WebRTC.',
-          ),
-          const SizedBox(height: 16),
-          _infoCard(
-            icon: Icons.timer,
-            color: Colors.orange,
-            title: 'Performance',
-            body:
-                '• ~300–500ms Time-to-First-Audio\n'
-                '• WebRTC UDP transport — low jitter on mobile networks\n'
-                '• No free tier — billed per token\n'
-                '• gpt-4o-mini-realtime: ~50% cheaper, slightly slower',
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────────────── Shared Widgets ────────────────────────────
-
-  Widget _sectionHeader(String title) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.bold,
-        color: Color(0xFF2C3E50),
-        letterSpacing: 0.5,
-      ),
-    );
-  }
-
-  Widget _buildSystemPromptTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Voice Tutor System Prompt Template',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2C3E50)),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'This prompt governs the behavior, tone, response length, and language switching of the voice tutor. Dynamic tags {{subject}}, {{level}}, {{topic}}, and {{language}} are automatically replaced at runtime.',
-            style: TextStyle(fontSize: 13, color: Colors.grey.shade700, height: 1.5),
-          ),
-          const SizedBox(height: 20),
-          _infoCard(
-            icon: Icons.info_outline,
-            color: Colors.blue.shade700,
-            title: 'Available Template Variables',
-            body: '• {{subject}} — Subject name (e.g. Mathematics, Chemistry)\n'
-                  '• {{level}} — Educational level (e.g. SSS 3, UTME Prep)\n'
-                  '• {{topic}} — Selected topic (e.g. Quadratic Equations)\n'
-                  '• {{language}} — Selected language (English, Yoruba, Igbo, Hausa)',
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _voicePromptCtrl,
-            maxLines: 14,
-            style: const TextStyle(fontSize: 13, fontFamily: 'monospace', height: 1.5),
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              filled: true,
-              fillColor: Color(0xFFF9F9F9),
-              labelText: 'Voice Mode Prompt Template (Firestore path: tutor_ai/ai_prompts/items/voice_mode_prompt)',
-              alignLabelWithHint: true,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _providerHeader(String title, String subtitle, Color color,
-      {required bool isActive, VoidCallback? onSetActive}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.record_voice_over, color: color, size: 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16, color: color)),
-                Text(subtitle,
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
-              ],
-            ),
-          ),
-          if (isActive)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Text('ACTIVE',
-                  style: TextStyle(
-                      color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-            )
-          else
-            OutlinedButton(
-              onPressed: onSetActive ?? () => setState(() => _activeProvider =
-                  title.toLowerCase().contains('eleven') ? 'elevenlabs' : 'openai_native'),
-              style: OutlinedButton.styleFrom(foregroundColor: color),
-              child: const Text('Set as Active'),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _apiKeyField({
-    required String label,
-    required String hint,
-    required TextEditingController controller,
-    required bool visible,
-    required VoidCallback? onToggle,
-    required String helpText,
-    required String helpUrl,
-    bool isPassword = true,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-        const SizedBox(height: 8),
-        TextField(
-          controller: controller,
-          obscureText: isPassword && !visible,
-          decoration: InputDecoration(
-            hintText: hint,
-            border: const OutlineInputBorder(),
-            suffixIcon: isPassword
-                ? IconButton(
-                    icon: Icon(visible ? Icons.visibility_off : Icons.visibility),
-                    onPressed: onToggle,
-                    tooltip: visible ? 'Hide key' : 'Show key',
-                  )
-                : null,
-            filled: true,
-            fillColor: Colors.grey.shade50,
-          ),
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Icon(Icons.info_outline, size: 14, color: Colors.grey.shade500),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                helpText,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: () {
-            // URL launch handled in a real app — just show snackbar for now
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Open: $helpUrl')),
-            );
-          },
-          child: Text(
-            '→ $helpUrl',
-            style: const TextStyle(
-                color: Colors.blue, fontSize: 12, decoration: TextDecoration.underline),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _dropdownField({
-    required String label,
-    required String value,
-    required List<(String, String)> items,
-    required ValueChanged<String?> onChanged,
-  }) {
-    // Validate that the current value exists in items
-    final validValue = items.any((i) => i.$1 == value) ? value : items.first.$1;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          initialValue: validValue,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            filled: true,
-            fillColor: Color(0xFFF9F9F9),
-          ),
-          items: items
-              .map((item) => DropdownMenuItem(
-                    value: item.$1,
-                    child: Text(item.$2, style: const TextStyle(fontSize: 13)),
-                  ))
-              .toList(),
-          onChanged: onChanged,
-        ),
-      ],
-    );
-  }
-
-  Widget _infoCard({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String body,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 13, color: color)),
-                const SizedBox(height: 6),
-                Text(body,
-                    style: TextStyle(
-                        color: Colors.grey.shade700, fontSize: 13, height: 1.6)),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -1,9 +1,9 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
-const { loadExamProviderConfig, callLLMGeneric } = require('./utils/aiHandler');
+const { callDomainLLM } = require('./utils/unifiedAiRouter');
 const { tryParseJsonFromText } = require('./utils/examHelpers');
 const { getVectorSettings, findSimilarQuestions } = require('./utils/vectorStore');
+const { formatQuestionContextBlock, buildMultimodalUserMessage } = require('./utils/examContextBuilder');
 
 async function loadLegacySampleContext(db, examType, subject) {
   const snap = await db
@@ -29,7 +29,22 @@ async function loadLegacySampleContext(db, examType, subject) {
 
 // Callable function: LLM determines correctness + explanation with Firestore Native Vector RAG context
 exports.evaluateAnswerRag = functions.https.onCall(async (data, context) => {
-  const { question, userAnswer, subject, examType = 'General' } = data || {};
+  if (process.env.ALLOW_PUBLIC_RAG !== 'true' && !context?.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
+  }
+
+  const {
+    question,
+    userAnswer,
+    subject,
+    examType = 'General',
+    instruction,
+    passage,
+    imageUrl,
+    mediaUrl,
+    stimulusTitle,
+    precedingChain,
+  } = data || {};
   if (!question || !userAnswer || !subject) {
     throw new functions.https.HttpsError('invalid-argument', 'question, userAnswer, subject are required');
   }
@@ -85,9 +100,18 @@ exports.evaluateAnswerRag = functions.https.onCall(async (data, context) => {
     console.warn('[evaluateAnswerRag] Context retrieval skipped:', ctxErr.message);
   }
 
+  const resolvedMediaUrl = String(imageUrl || mediaUrl || '').trim();
+  const contextBlock = formatQuestionContextBlock({
+    passage,
+    instruction,
+    mediaUrl: resolvedMediaUrl,
+    stimulusTitle,
+    precedingChain,
+  });
+
   const prompt = `You are an expert exam grader for ${examType} ${subject}.
-Evaluate the student's answer for correctness and quality based on academic knowledge.
-${retrievedContext}
+Evaluate the student's answer for correctness and quality based on academic knowledge and all attached diagrams, tables, passages, and preceding chained context.
+${retrievedContext}${contextBlock ? `\n${contextBlock}\n` : ''}
 Question: ${question}
 Student Answer: ${userAnswer}
 
@@ -101,19 +125,12 @@ Respond ONLY with a JSON object in this format:
 }`;
 
   try {
-    let rawText = '';
-    const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY;
-    if (GEMINI_API_KEY) {
-      const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
-      const response = await model.generateContent({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      });
-      rawText = response?.response?.text?.() || response?.response?.text || '';
-    } else {
-      const cfg = await loadExamProviderConfig();
-      rawText = await callLLMGeneric(cfg, [{ role: 'user', content: prompt }]);
-    }
+    const userMsg = buildMultimodalUserMessage(prompt, resolvedMediaUrl ? [resolvedMediaUrl] : []);
+    const rawText = await callDomainLLM(
+      'exam_prep',
+      [userMsg],
+      { callerName: 'evaluateAnswerRag', temperature: 0.3, maxTokens: 900 }
+    );
 
     const parsed = tryParseJsonFromText(rawText, {
       is_correct: false,

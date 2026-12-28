@@ -219,7 +219,7 @@ class _MentorCard extends StatelessWidget {
                         const Icon(
                           Icons.star,
                           size: 14,
-                          color: Colors.amber,
+                          color: Color(0xFF005A9C),
                         ),
                         const SizedBox(width: 4),
                         Text(

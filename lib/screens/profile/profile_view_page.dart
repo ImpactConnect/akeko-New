@@ -145,8 +145,8 @@ class _ProfileViewPageState extends State<ProfileViewPage>
       case 'tutor':
         backgroundColor = light
             ? Colors.white.withOpacity(0.2)
-            : Colors.orange.shade50;
-        textColor = light ? Colors.white : Colors.orange.shade700;
+            : Color(0xFF005A9C);
+        textColor = light ? Colors.white : Color(0xFF005A9C);
         label = 'Tutor';
         icon = Icons.school;
         break;
@@ -957,7 +957,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
               children: [
                 Text(
                   label,
-                  style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                  style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                 ),
                 Text(
                   value,
@@ -1049,7 +1049,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                     'Rating',
                     rating > 0 ? rating.toStringAsFixed(1) : '5.0',
                     Icons.star,
-                    Colors.amber,
+                    Color(0xFF005A9C),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1090,7 +1090,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                 'Students',
                 '$studentsHelped',
                 Icons.school,
-                Colors.orange,
+                Color(0xFF005A9C),
               ),
             ),
             const SizedBox(width: 12),
@@ -1099,7 +1099,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                 'Rating',
                 rating > 0 ? rating.toStringAsFixed(1) : '--',
                 Icons.star,
-                Colors.amber,
+                Color(0xFF005A9C),
               ),
             ),
             const SizedBox(width: 12),
@@ -1466,7 +1466,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                           (m) => Chip(
                             label: Text(
                               m,
-                              style: const TextStyle(fontSize: 11),
+                              style: const TextStyle(fontSize: 12),
                             ),
                             avatar: Icon(_getCommunicationIcon(m), size: 14),
                             visualDensity: VisualDensity.compact,
@@ -1557,7 +1557,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                       return FilterChip(
                         label: Text(
                           day.substring(0, 3),
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         selected: isSelected,
                         onSelected: (s) => setDialogState(
@@ -1581,7 +1581,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                     children: timeSlots.map((time) {
                       final isSelected = selectedTime == time;
                       return ChoiceChip(
-                        label: Text(time, style: const TextStyle(fontSize: 11)),
+                        label: Text(time, style: const TextStyle(fontSize: 12)),
                         selected: isSelected,
                         onSelected: (s) =>
                             setDialogState(() => selectedTime = s ? time : ''),
@@ -1600,7 +1600,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                     children: allModes.map((mode) {
                       final isSelected = selectedModes.contains(mode);
                       return FilterChip(
-                        label: Text(mode, style: const TextStyle(fontSize: 11)),
+                        label: Text(mode, style: const TextStyle(fontSize: 12)),
                         selected: isSelected,
                         onSelected: (s) => setDialogState(
                           () => s
@@ -1824,7 +1824,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
         children: [
           Row(
             children: [
-              Icon(Icons.rate_review, color: Colors.amber.shade600, size: 20),
+              Icon(Icons.rate_review, color: Color(0xFF005A9C), size: 20),
               const SizedBox(width: 8),
               const Text(
                 'Reviews',
@@ -1892,9 +1892,9 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                       decoration: BoxDecoration(
                         color: isDark
                             ? AppColors.darkCardBg
-                            : Colors.amber.shade50,
+                            : Color(0xFF005A9C),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.amber.shade200),
+                        border: Border.all(color: Color(0xFF005A9C)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1906,7 +1906,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                                 (i) => Icon(
                                   i < rating ? Icons.star : Icons.star_border,
                                   size: 16,
-                                  color: Colors.amber.shade600,
+                                  color: Color(0xFF005A9C),
                                 ),
                               ),
                             ],
@@ -1975,7 +1975,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                   (i) => IconButton(
                     icon: Icon(
                       i < rating ? Icons.star : Icons.star_border,
-                      color: Colors.amber,
+                      color: Color(0xFF005A9C),
                       size: 32,
                     ),
                     onPressed: () =>
@@ -2261,7 +2261,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                             Text(
                               cert['date'],
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 12,
                                 color: Colors.grey[500],
                               ),
                             ),
@@ -2404,16 +2404,16 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: isDark
-                            ? Colors.amber.shade900.withOpacity(0.3)
-                            : Colors.amber.shade50,
+                            ? Color(0xFF005A9C).withOpacity(0.3)
+                            : Color(0xFF005A9C),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.amber.shade200),
+                        border: Border.all(color: Color(0xFF005A9C)),
                       ),
                       child: Row(
                         children: [
                           Icon(
                             Icons.star,
-                            color: Colors.amber.shade600,
+                            color: Color(0xFF005A9C),
                             size: 24,
                           ),
                           const SizedBox(width: 12),
@@ -2445,7 +2445,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                             Text(
                               a['date'],
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 12,
                                 color: Colors.grey[500],
                               ),
                             ),
@@ -2764,15 +2764,15 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                             ),
                             decoration: BoxDecoration(
                               color: isDark
-                                  ? Colors.orange.shade900.withOpacity(0.3)
-                                  : Colors.orange.shade50,
+                                  ? Color(0xFF005A9C).withOpacity(0.3)
+                                  : Color(0xFF005A9C),
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: Colors.orange.shade200),
+                              border: Border.all(color: Color(0xFF005A9C)),
                             ),
                             child: Text(
                               l,
                               style: TextStyle(
-                                color: Colors.orange.shade700,
+                                color: Color(0xFF005A9C),
                                 fontSize: 12,
                               ),
                             ),
@@ -2878,7 +2878,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                       return FilterChip(
                         label: Text(
                           option,
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         selected: isSelected,
                         onSelected: (selected) {
@@ -2908,7 +2908,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                         return FilterChip(
                           label: Text(
                             exam,
-                            style: const TextStyle(fontSize: 10),
+                            style: const TextStyle(fontSize: 12),
                           ),
                           selected: isSelected,
                           onSelected: (selected) {
@@ -2919,7 +2919,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                                 selectedExamTypes.remove(exam);
                             });
                           },
-                          selectedColor: Colors.orange.shade100,
+                          selectedColor: Color(0xFF005A9C),
                           visualDensity: VisualDensity.compact,
                         );
                       }).toList(),
@@ -3063,7 +3063,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                       return FilterChip(
                         label: Text(
                           country,
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         selected: selected,
                         onSelected: (sel) {
@@ -3092,7 +3092,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                     children: fundTypeOptions.map((fund) {
                       final selected = selectedFundTypes.contains(fund);
                       return FilterChip(
-                        label: Text(fund, style: const TextStyle(fontSize: 11)),
+                        label: Text(fund, style: const TextStyle(fontSize: 12)),
                         selected: selected,
                         onSelected: (sel) {
                           setDialogState(() {
@@ -3134,7 +3134,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                     children: locationOptions.map((loc) {
                       final selected = selectedLocations.contains(loc);
                       return FilterChip(
-                        label: Text(loc, style: const TextStyle(fontSize: 11)),
+                        label: Text(loc, style: const TextStyle(fontSize: 12)),
                         selected: selected,
                         onSelected: (sel) {
                           setDialogState(() {
@@ -3144,7 +3144,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                               selectedLocations.remove(loc);
                           });
                         },
-                        selectedColor: Colors.orange.shade100,
+                        selectedColor: Color(0xFF005A9C),
                       );
                     }).toList(),
                   ),
@@ -3164,7 +3164,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                       return FilterChip(
                         label: Text(
                           field,
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         selected: selected,
                         onSelected: (sel) {
@@ -3371,7 +3371,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                               Text(
                                 jobTitle.isNotEmpty ? jobTitle : company,
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 12,
                                   color: Colors.grey[600],
                                 ),
                                 maxLines: 1,
@@ -3385,12 +3385,12 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                                   Icon(
                                     Icons.star,
                                     size: 12,
-                                    color: Colors.amber.shade600,
+                                    color: Color(0xFF005A9C),
                                   ),
                                   const SizedBox(width: 2),
                                   Text(
                                     rating.toStringAsFixed(1),
-                                    style: const TextStyle(fontSize: 11),
+                                    style: const TextStyle(fontSize: 12),
                                   ),
                                 ],
                               ),
@@ -3585,7 +3585,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
           _buildPrimaryActionButton(
             'Book Session',
             Icons.calendar_today,
-            Colors.orange,
+            Color(0xFF005A9C),
             () => _bookSession(),
           ),
         );
@@ -3888,7 +3888,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
         roleColor = Colors.blue;
         break;
       case 'tutor':
-        roleColor = Colors.orange;
+        roleColor = Color(0xFF005A9C);
         break;
       default:
         roleColor = Colors.green;
@@ -4169,7 +4169,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                                       'Verified',
                                       style: TextStyle(
                                         color: Colors.green[700],
-                                        fontSize: 11,
+                                        fontSize: 12,
                                       ),
                                     ),
                                   ],
@@ -4514,7 +4514,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
               case 'quiz':
                 typeIcon = Icons.quiz;
                 typeLabel = 'Quiz';
-                typeColor = Colors.orange;
+                typeColor = Color(0xFF005A9C);
                 break;
               default:
                 typeIcon = Icons.article;
@@ -4675,7 +4675,7 @@ class _ProfileViewPageState extends State<ProfileViewPage>
                         Text(
                           _formatPostDate(createdAt.toDate()),
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: Colors.grey[500],
                           ),
                         ),

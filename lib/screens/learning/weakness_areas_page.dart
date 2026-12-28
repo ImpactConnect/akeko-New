@@ -194,7 +194,7 @@ class _WeaknessAreasPageState extends State<WeaknessAreasPage> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                _buildStatCard('Total', _filteredWeaknesses.length.toString(), Colors.orange, isDark),
+                _buildStatCard('Total', _filteredWeaknesses.length.toString(), Color(0xFF005A9C), isDark),
                 const SizedBox(width: 12),
                 _buildStatCard('High Priority', 
                   _filteredWeaknesses.where((w) => w.severity >= 0.7).length.toString(),
@@ -236,7 +236,7 @@ class _WeaknessAreasPageState extends State<WeaknessAreasPage> {
         child: Column(
           children: [
             Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
-            Text(label, style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600)),
+            Text(label, style: TextStyle(fontSize: 12, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600)),
           ],
         ),
       ),
@@ -279,8 +279,8 @@ class _ExpandableGapListItemState extends State<_ExpandableGapListItem> {
     final severityColor = widget.weakness.severity >= 0.7
         ? Colors.red
         : widget.weakness.severity >= 0.4
-            ? Colors.orange
-            : Colors.amber;
+            ? Color(0xFF005A9C)
+            : Color(0xFF005A9C);
 
     final fullText = '${widget.weakness.subject}: ${widget.weakness.topic}';
     
@@ -343,7 +343,7 @@ class _ExpandableGapListItemState extends State<_ExpandableGapListItem> {
                             const SizedBox(width: 4),
                             Text(
                               widget.masteryPrediction,
-                              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
                             ),
                             const SizedBox(width: 10),
                             Container(
@@ -354,7 +354,7 @@ class _ExpandableGapListItemState extends State<_ExpandableGapListItem> {
                               ),
                               child: Text(
                                 '${widget.weakness.occurrences}x',
-                                style: TextStyle(fontSize: 10, color: severityColor, fontWeight: FontWeight.bold),
+                                style: TextStyle(fontSize: 12, color: severityColor, fontWeight: FontWeight.bold),
                               ),
                             ),
                           ],
@@ -385,7 +385,7 @@ class _ExpandableGapListItemState extends State<_ExpandableGapListItem> {
                       Text(
                         _isExpanded ? 'Show less' : 'Show full weakness',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: theme.colorScheme.primary.withOpacity(0.7),
                         ),
                       ),

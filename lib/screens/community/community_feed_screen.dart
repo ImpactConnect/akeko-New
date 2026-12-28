@@ -878,7 +878,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen>
                     _PostActionButton(
                       icon: Icons.article,
                       label: 'Write article',
-                      color: Colors.orange,
+                      color: Color(0xFF005A9C),
                       onTap: _startPost,
                     ),
                   ],

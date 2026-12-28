@@ -18,7 +18,7 @@ import {
   Plus,
   Send,
   ShieldCheck,
-  Sparkles,
+  Layers,
   Swords,
   Trash2,
   UploadCloud,
@@ -664,14 +664,14 @@ export function InstitutionExamManager({
     <div className="space-y-6">
       {/* Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+        <div className="inline-flex rounded-xl border border-border bg-card p-1 shadow-xs">
           <button
             type="button"
             onClick={() => setSubTab("bank")}
             className={`rounded-lg px-4 py-2 text-xs font-bold transition ${
               subTab === "bank"
                 ? "bg-emerald-700 text-white"
-                : "text-slate-600 hover:text-slate-900"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Upload School Exam Bank ({banks.length})
@@ -682,7 +682,7 @@ export function InstitutionExamManager({
             className={`rounded-lg px-4 py-2 text-xs font-bold transition ${
               subTab === "schedule"
                 ? "bg-emerald-700 text-white"
-                : "text-slate-600 hover:text-slate-900"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Schedule Timed / AI-Assisted Exam ({scheduled.length})
@@ -693,13 +693,13 @@ export function InstitutionExamManager({
             className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition ${
               subTab === "challenges"
                 ? "bg-indigo-600 text-white"
-                : "text-slate-600 hover:text-slate-900"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Swords className="h-3.5 w-3.5" /> Peer &amp; Class Challenges
           </button>
         </div>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted-foreground">
           Uploaded banks appear automatically in every enrolled student&apos;s Exam Board selector.
         </span>
       </div>
@@ -709,13 +709,13 @@ export function InstitutionExamManager({
         <div className="grid gap-6 lg:grid-cols-12">
           <form
             onSubmit={handleSaveSchoolBank}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7"
+            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-7"
           >
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-foreground">
                 Upload School Past / Practice / Mock Exam Questions
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Upload a PDF/DOCX/Photo exam paper (max 5 MB), paste text, or add questions
                 manually — tagged by Subject, Term, and Category.
               </p>
@@ -725,8 +725,8 @@ export function InstitutionExamManager({
               <div
                 className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                   bankMsg.type === "ok"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : "border-rose-200 bg-rose-50 text-rose-700"
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
                 }`}
               >
                 {bankMsg.type === "ok" ? (
@@ -740,34 +740,34 @@ export function InstitutionExamManager({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Exam Title *</label>
+                <label className="block text-xs font-semibold text-foreground/85">Exam Title *</label>
                 <input
                   required
                   value={bankTitle}
                   onChange={(e) => setBankTitle(e.target.value)}
                   placeholder="e.g. SS3 1st Term Physics Mock 2026"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Subject *</label>
+                <label className="block text-xs font-semibold text-foreground/85">Subject *</label>
                 <input
                   required
                   value={bankSubject}
                   onChange={(e) => setBankSubject(e.target.value)}
                   placeholder="e.g. Physics"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 />
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Term *</label>
+                <label className="block text-xs font-semibold text-foreground/85">Term *</label>
                 <select
                   value={bankTerm}
                   onChange={(e) => setBankTerm(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 >
                   {TERMS.map((t) => (
                     <option key={t} value={t}>
@@ -777,13 +777,13 @@ export function InstitutionExamManager({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Category *</label>
+                <label className="block text-xs font-semibold text-foreground/85">Category *</label>
                 <select
                   value={bankCategory}
                   onChange={(e) =>
                     setBankCategory(e.target.value as "past" | "practice" | "mock")
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -793,12 +793,12 @@ export function InstitutionExamManager({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Class / Level</label>
+                <label className="block text-xs font-semibold text-foreground/85">Class / Level</label>
                 <input
                   value={bankLevel}
                   onChange={(e) => setBankLevel(e.target.value)}
                   placeholder="e.g. SS3"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 />
               </div>
             </div>
@@ -806,14 +806,14 @@ export function InstitutionExamManager({
             {/* File Upload Dropzone (5 MB) */}
             <div>
               <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-slate-700">
+                <label className="text-xs font-semibold text-foreground/85">
                   Step 1: Ingest Questions (CSV Bulk, PDF/DOCX/Photo, or Paste)
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleDownloadCsvTemplate}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 px-2 py-0.5 text-xs font-bold text-foreground/85 hover:bg-muted"
                   >
                     <Download className="h-3 w-3" /> CSV Template
                   </button>
@@ -830,11 +830,11 @@ export function InstitutionExamManager({
                   <button
                     type="button"
                     onClick={() => csvFileRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-100"
                   >
                     <FileSpreadsheet className="h-3 w-3" /> Import CSV
                   </button>
-                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  <span className="rounded bg-brand-light px-2 py-0.5 text-xs font-bold text-brand">
                     Max: 5 MB
                   </span>
                 </div>
@@ -853,7 +853,7 @@ export function InstitutionExamManager({
                 type="button"
                 disabled={extracting}
                 onClick={() => fileRef.current?.click()}
-                className="flex w-full items-center justify-between gap-2 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 px-3.5 py-2.5 text-left text-xs transition hover:border-emerald-500"
+                className="flex w-full items-center justify-between gap-2 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-500/10 px-3.5 py-2.5 text-left text-xs transition hover:border-emerald-500"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {extracting ? (
@@ -861,7 +861,7 @@ export function InstitutionExamManager({
                   ) : (
                     <UploadCloud className="h-4 w-4 text-emerald-700" />
                   )}
-                  <span className="truncate font-semibold text-slate-800">
+                  <span className="truncate font-semibold text-foreground">
                     {extracting
                       ? `Reading ${uploadedFileName}...`
                       : uploadedFileName
@@ -869,7 +869,7 @@ export function InstitutionExamManager({
                         : "Click to upload exam paper or paste questions below"}
                   </span>
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white">
                   <FileUp className="h-3 w-3" /> Browse
                 </span>
               </button>
@@ -879,19 +879,19 @@ export function InstitutionExamManager({
                 value={bankRawText}
                 onChange={(e) => setBankRawText(e.target.value)}
                 placeholder="Paste raw numbered exam questions with options A-D and answers here, then click Parse into Questions..."
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                className="mt-2 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
               />
               <div className="mt-2 flex justify-end">
                 <button
                   type="button"
                   disabled={parsing || bankRawText.trim().length < 20}
                   onClick={() => void handleParseRawPaper()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-40"
                 >
                   {parsing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Layers className="h-3.5 w-3.5" />
                   )}
                   {parsing ? "Parsing Questions..." : "Parse into Structured Questions"}
                 </button>
@@ -899,38 +899,38 @@ export function InstitutionExamManager({
             </div>
 
             {/* Manual Single Question Adder */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
-              <p className="text-xs font-bold text-slate-800">Or Add a Question Manually</p>
+            <div className="rounded-xl border border-border bg-muted/40 p-3.5 space-y-2.5">
+              <p className="text-xs font-bold text-foreground">Or Add a Question Manually</p>
               <input
                 value={manualQ}
                 onChange={(e) => setManualQ(e.target.value)}
                 placeholder="Question prompt..."
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900"
+                className="w-full rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground"
               />
               <div className="grid gap-2 sm:grid-cols-2">
                 <input
                   value={manualOptA}
                   onChange={(e) => setManualOptA(e.target.value)}
                   placeholder="Option A (leave blank for Theory)"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
                 <input
                   value={manualOptB}
                   onChange={(e) => setManualOptB(e.target.value)}
                   placeholder="Option B"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
                 <input
                   value={manualOptC}
                   onChange={(e) => setManualOptC(e.target.value)}
                   placeholder="Option C"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
                 <input
                   value={manualOptD}
                   onChange={(e) => setManualOptD(e.target.value)}
                   placeholder="Option D"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -938,13 +938,13 @@ export function InstitutionExamManager({
                   value={manualAnswer}
                   onChange={(e) => setManualAnswer(e.target.value)}
                   placeholder="Correct (A/B/C/D or Marking Guide)"
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
                 <input
                   value={manualTopic}
                   onChange={(e) => setManualTopic(e.target.value)}
                   placeholder="Topic tag"
-                  className="w-36 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  className="w-36 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
                 <button
                   type="button"
@@ -958,8 +958,8 @@ export function InstitutionExamManager({
 
             {/* Step 2: Staging Review Table with Quality Badges, AI Verifier & Passage/Diagram Linker */}
             {draftQuestions.length > 0 && (
-              <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-900">
+              <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-300">
                   <div className="flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -981,7 +981,7 @@ export function InstitutionExamManager({
                       type="button"
                       disabled={verifyingBatch}
                       onClick={() => void handleAiVerifyAndTag()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
                     >
                       {verifyingBatch ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -994,7 +994,7 @@ export function InstitutionExamManager({
                       type="button"
                       disabled={selectedDraftIds.length === 0}
                       onClick={() => setLinkerOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-300 bg-cyan-50 px-2.5 py-1 text-[10.5px] font-bold text-cyan-800 hover:bg-cyan-100 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-300 bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-800 hover:bg-cyan-100 disabled:opacity-40"
                     >
                       <Link2 className="h-3 w-3" />
                       Link Passage / Diagram ({selectedDraftIds.length})
@@ -1005,7 +1005,7 @@ export function InstitutionExamManager({
                         setDraftQuestions([]);
                         setSelectedDraftIds([]);
                       }}
-                      className="text-[11px] font-semibold text-rose-600 hover:underline"
+                      className="text-xs font-semibold text-rose-600 hover:underline"
                     >
                       Clear
                     </button>
@@ -1022,8 +1022,8 @@ export function InstitutionExamManager({
                     return (
                       <div
                         key={q.id}
-                        className={`flex items-start gap-2 rounded-lg border bg-white p-2.5 text-[11px] ${
-                          checked ? "border-cyan-500 ring-1 ring-cyan-200" : "border-slate-200"
+                        className={`flex items-start gap-2 rounded-lg border bg-card p-2.5 text-xs ${
+                          checked ? "border-cyan-500 ring-1 ring-cyan-200" : "border-border"
                         }`}
                       >
                         <input
@@ -1039,28 +1039,28 @@ export function InstitutionExamManager({
                           className="mt-0.5 accent-cyan-600"
                         />
                         <div className="min-w-0 flex-1 space-y-1">
-                          <p className="font-semibold text-slate-900">
+                          <p className="font-semibold text-foreground">
                             {idx + 1}. {q.question}
                           </p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold uppercase text-slate-700">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-bold uppercase text-foreground/85">
                               {q.type}
                             </span>
                             {missingKey ? (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-700">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-600 dark:text-rose-400">
                                 <AlertTriangle className="h-2.5 w-2.5" /> Missing Key
                               </span>
                             ) : (
-                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-800">
+                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-600 dark:text-emerald-300">
                                 Key: {q.correctAnswer || "Rubric"}
                               </span>
                             )}
                             {genericTopic ? (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-800">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-brand-light px-1.5 py-0.5 font-bold text-brand">
                                 <AlertTriangle className="h-2.5 w-2.5" /> Needs Topic
                               </span>
                             ) : (
-                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
+                              <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-semibold text-indigo-700">
                                 {q.topic}
                               </span>
                             )}
@@ -1079,7 +1079,7 @@ export function InstitutionExamManager({
                             setDraftQuestions((prev) => prev.filter((item) => item.id !== q.id));
                             setSelectedDraftIds((prev) => prev.filter((id) => id !== q.id));
                           }}
-                          className="text-slate-400 hover:text-rose-600"
+                          className="text-muted-foreground hover:text-rose-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1109,7 +1109,7 @@ export function InstitutionExamManager({
                 <select
                   value={nationalBoardTarget}
                   onChange={(e) => setNationalBoardTarget(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold text-slate-700"
+                  className="rounded-lg border border-border bg-muted/40 px-2 py-2 text-xs font-bold text-foreground/85"
                 >
                   <option value="WAEC">WAEC</option>
                   <option value="JAMB">JAMB</option>
@@ -1120,7 +1120,7 @@ export function InstitutionExamManager({
                   type="button"
                   disabled={submittingNational || draftQuestions.length === 0 || !bankTitle.trim()}
                   onClick={() => void handleSubmitToNationalBank()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 disabled:opacity-40"
                 >
                   {submittingNational ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1134,33 +1134,33 @@ export function InstitutionExamManager({
           </form>
 
           {/* Right Column: Saved School Banks */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-            <h2 className="text-sm font-bold text-slate-900">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-5">
+            <h2 className="text-sm font-bold text-foreground">
               Uploaded School Exam Banks ({banks.length})
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-muted-foreground">
               Available to students under Exam Board &amp; ready to schedule anytime.
             </p>
             <div className="mt-4 max-h-[520px] space-y-2.5 overflow-y-auto pr-1">
               {loading ? (
-                <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
+                <div className="h-24 animate-pulse rounded-xl bg-muted" />
               ) : banks.length === 0 ? (
-                <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-500">
+                <p className="rounded-xl bg-muted/40 p-6 text-center text-xs text-muted-foreground">
                   No school exam banks uploaded yet. Upload your first paper on the left!
                 </p>
               ) : (
                 banks.map((b) => (
                   <div
                     key={b.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-1.5"
+                    className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs space-y-1.5"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-slate-900">{b.title}</span>
-                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                      <span className="font-bold text-foreground">{b.title}</span>
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold uppercase text-emerald-600 dark:text-emerald-300">
                         {b.category}
                       </span>
                     </div>
-                    <p className="text-slate-600">
+                    <p className="text-muted-foreground">
                       {b.subject} · {b.term} · {b.questionCount} Qs ({b.questionFormat})
                     </p>
                     <button
@@ -1171,7 +1171,7 @@ export function InstitutionExamManager({
                         setSchedTitle(b.title);
                         setSubTab("schedule");
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700/10 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-700 hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700/10 px-2.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-700 hover:text-white"
                     >
                       <CalendarClock className="h-3 w-3" /> Schedule This Paper →
                     </button>
@@ -1200,13 +1200,13 @@ export function InstitutionExamManager({
         <div className="grid gap-6 lg:grid-cols-12">
           <form
             onSubmit={handlePublishScheduled}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7"
+            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-7"
           >
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-foreground">
                 Set Time-Framed Exam (Class or Specific Student)
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Choose date duration, Timed CBT vs AI-Assisted mode, and notify students immediately
                 on their Dashboard &amp; Exam Prep page.
               </p>
@@ -1216,8 +1216,8 @@ export function InstitutionExamManager({
               <div
                 className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                   schedMsg.type === "ok"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : "border-rose-200 bg-rose-50 text-rose-700"
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
                 }`}
               >
                 {schedMsg.type === "ok" ? (
@@ -1230,26 +1230,26 @@ export function InstitutionExamManager({
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Exam Title *</label>
+              <label className="block text-xs font-semibold text-foreground/85">Exam Title *</label>
               <input
                 required
                 value={schedTitle}
                 onChange={(e) => setSchedTitle(e.target.value)}
                 placeholder="e.g. Week 5 First Term Chemistry CBT Mock"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
               />
             </div>
 
             {/* Target Scope: All / Class / Individual Student */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Assign To *</label>
+                <label className="block text-xs font-semibold text-foreground/85">Assign To *</label>
                 <select
                   value={schedTargetScope}
                   onChange={(e) =>
                     setSchedTargetScope(e.target.value as "all" | "class" | "student")
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 >
                   <option value="all">All Active Students ({activeStudents.length})</option>
                   <option value="class">Specific Class</option>
@@ -1259,13 +1259,13 @@ export function InstitutionExamManager({
 
               {schedTargetScope === "class" && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-foreground/85">
                     Select Class *
                   </label>
                   <select
                     value={schedClassId}
                     onChange={(e) => setSchedClassId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                   >
                     {classes.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1278,13 +1278,13 @@ export function InstitutionExamManager({
 
               {schedTargetScope === "student" && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-foreground/85">
                     Select Individual Student *
                   </label>
                   <select
                     value={schedStudentUid}
                     onChange={(e) => setSchedStudentUid(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                   >
                     {activeStudents.map((s) => (
                       <option key={s.uid} value={s.uid}>
@@ -1299,7 +1299,7 @@ export function InstitutionExamManager({
             {/* Question Source: School Bank OR National Past Questions */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-foreground/85">
                   Question Source
                 </label>
                 <select
@@ -1310,7 +1310,7 @@ export function InstitutionExamManager({
                     const b = banks.find((item) => item.id === id);
                     if (b) setSchedSubject(b.subject);
                   }}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 >
                   <option value="">National Past Question Bank (JAMB/WAEC/NECO)</option>
                   {banks.map((b) => (
@@ -1322,14 +1322,14 @@ export function InstitutionExamManager({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Subject *</label>
+                <label className="block text-xs font-semibold text-foreground/85">Subject *</label>
                 <input
                   required
                   disabled={Boolean(schedSourceBankId)}
                   value={schedSubject}
                   onChange={(e) => setSchedSubject(e.target.value)}
                   placeholder="e.g. Biology"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 disabled:bg-slate-50"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground disabled:bg-muted/40"
                 />
               </div>
             </div>
@@ -1337,11 +1337,11 @@ export function InstitutionExamManager({
             {!schedSourceBankId && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Exam Board</label>
+                  <label className="block text-xs font-semibold text-foreground/85">Exam Board</label>
                   <select
                     value={schedBoardFallback}
                     onChange={(e) => setSchedBoardFallback(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                   >
                     <option value="JAMB">JAMB</option>
                     <option value="WAEC">WAEC</option>
@@ -1349,7 +1349,7 @@ export function InstitutionExamManager({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-foreground/85">
                     Number of Questions
                   </label>
                   <input
@@ -1358,7 +1358,7 @@ export function InstitutionExamManager({
                     max={60}
                     value={schedQCount}
                     onChange={(e) => setSchedQCount(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                   />
                 </div>
               </div>
@@ -1367,7 +1367,7 @@ export function InstitutionExamManager({
             {/* Date Duration Window */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-foreground/85">
                   Available From *
                 </label>
                 <input
@@ -1375,11 +1375,11 @@ export function InstitutionExamManager({
                   required
                   value={schedFrom}
                   onChange={(e) => setSchedFrom(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-foreground/85">
                   Available Until (Deadline) *
                 </label>
                 <input
@@ -1387,7 +1387,7 @@ export function InstitutionExamManager({
                   required
                   value={schedUntil}
                   onChange={(e) => setSchedUntil(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 />
               </div>
             </div>
@@ -1399,12 +1399,12 @@ export function InstitutionExamManager({
                 onClick={() => setSchedPacing("timed_cbt")}
                 className={`rounded-xl border p-3 text-left text-xs transition ${
                   schedPacing === "timed_cbt"
-                    ? "border-amber-500 bg-amber-50"
-                    : "border-slate-200 bg-white"
+                    ? "border-brand bg-brand-light"
+                    : "border-border bg-card"
                 }`}
               >
-                <p className="font-bold text-slate-900">Timed Exam (Strict CBT)</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="font-bold text-foreground">Timed Exam (Strict CBT)</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Countdown + auto-submit. AI hints stay locked until finished.
                 </p>
               </button>
@@ -1413,12 +1413,12 @@ export function InstitutionExamManager({
                 onClick={() => setSchedPacing("ai_assisted")}
                 className={`rounded-xl border p-3 text-left text-xs transition ${
                   schedPacing === "ai_assisted"
-                    ? "border-emerald-600 bg-emerald-50"
-                    : "border-slate-200 bg-white"
+                    ? "border-emerald-600 bg-emerald-500/10"
+                    : "border-border bg-card"
                 }`}
               >
-                <p className="font-bold text-slate-900">AI-Assisted Exam</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="font-bold text-foreground">AI-Assisted Exam</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Full AI tools unlocked (Socratic Hint popup, instant feedback &amp; AI Tutor).
                 </p>
               </button>
@@ -1426,7 +1426,7 @@ export function InstitutionExamManager({
 
             {schedPacing === "timed_cbt" && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-foreground/85">
                   Exam Duration (Minutes)
                 </label>
                 <input
@@ -1435,7 +1435,7 @@ export function InstitutionExamManager({
                   max={180}
                   value={schedDuration}
                   onChange={(e) => setSchedDuration(Number(e.target.value))}
-                  className="mt-1 w-40 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-40 rounded-xl border border-border px-3 py-2 text-xs text-foreground"
                 />
               </div>
             )}
@@ -1455,15 +1455,15 @@ export function InstitutionExamManager({
           </form>
 
           {/* Right Column: Live Scheduled Exams + Submission Tracker */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-            <h2 className="text-sm font-bold text-slate-900">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-5">
+            <h2 className="text-sm font-bold text-foreground">
               Scheduled School Exams ({scheduled.length})
             </h2>
             <div className="mt-4 max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
               {loading ? (
-                <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
+                <div className="h-24 animate-pulse rounded-xl bg-muted" />
               ) : scheduled.length === 0 ? (
-                <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-500">
+                <p className="rounded-xl bg-muted/40 p-6 text-center text-xs text-muted-foreground">
                   No windowed exams scheduled yet.
                 </p>
               ) : (
@@ -1478,15 +1478,15 @@ export function InstitutionExamManager({
                   return (
                     <div
                       key={ex.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-1.5"
+                      className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs space-y-1.5"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-bold text-slate-900">{ex.title}</span>
+                        <span className="font-bold text-foreground">{ex.title}</span>
                         <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
                             ex.pacingMode === "ai_assisted"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-amber-100 text-amber-800"
+                              ? "bg-emerald-100 text-emerald-600 dark:text-emerald-300"
+                              : "bg-brand-light text-brand"
                           }`}
                         >
                           {ex.pacingMode === "ai_assisted"
@@ -1494,16 +1494,16 @@ export function InstitutionExamManager({
                             : `Timed ${ex.durationMinutes}m`}
                         </span>
                       </div>
-                      <p className="text-slate-600">
+                      <p className="text-muted-foreground">
                         {ex.subject} · {ex.targetClassName || `${ex.targetCount} students`} ·{" "}
                         {ex.questionCount} Qs
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-muted-foreground">
                         Window: {new Date(ex.availableFromMs).toLocaleDateString("en-NG")} →{" "}
                         {new Date(ex.availableUntilMs).toLocaleDateString("en-NG")}
                       </p>
-                      <div className="flex items-center justify-between pt-1 text-[11px]">
-                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                      <div className="flex items-center justify-between pt-1 text-xs">
+                        <span className="inline-flex items-center gap-1 font-semibold text-foreground/85">
                           <Users className="h-3.5 w-3.5 text-emerald-700" />
                           {subList.length}/{ex.targetCount} completed
                         </span>
@@ -1521,21 +1521,21 @@ export function InstitutionExamManager({
       )}
       {/* VISUAL PASSAGE / DIAGRAM GROUP LINKER MODAL */}
       {linkerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-foreground">
                   Link {selectedDraftIds.length} Question(s) to Shared Passage / Diagram
                 </h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Chained questions stay together in the exam room with a sticky split-pane exhibit.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setLinkerOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1543,13 +1543,13 @@ export function InstitutionExamManager({
 
             <div className="grid gap-3 sm:grid-cols-2 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700">Exhibit Type</label>
+                <label className="block font-semibold text-foreground/85">Exhibit Type</label>
                 <select
                   value={linkerType}
                   onChange={(e) =>
                     setLinkerType(e.target.value as "passage" | "diagram" | "case_study")
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-foreground"
                 >
                   <option value="passage">Reading Comprehension Passage</option>
                   <option value="diagram">Biology / Chemistry / Physics Diagram</option>
@@ -1557,18 +1557,18 @@ export function InstitutionExamManager({
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700">Exhibit Heading</label>
+                <label className="block font-semibold text-foreground/85">Exhibit Heading</label>
                 <input
                   value={linkerTitle}
                   onChange={(e) => setLinkerTitle(e.target.value)}
                   placeholder="e.g. Comprehension Passage I or Fig. 2.1"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-foreground"
                 />
               </div>
             </div>
 
             <div className="text-xs">
-              <label className="block font-semibold text-slate-700">
+              <label className="block font-semibold text-foreground/85">
                 Passage / Caption Text
               </label>
               <textarea
@@ -1576,13 +1576,13 @@ export function InstitutionExamManager({
                 value={linkerPassage}
                 onChange={(e) => setLinkerPassage(e.target.value)}
                 placeholder="Paste the reading comprehension passage or diagram description..."
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-foreground"
               />
             </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <label className="font-semibold text-slate-700">
+                <label className="font-semibold text-foreground/85">
                   Shared Diagram Image (Optional)
                 </label>
                 <input
@@ -1599,7 +1599,7 @@ export function InstitutionExamManager({
                   type="button"
                   disabled={uploadingDiagram}
                   onClick={() => diagramFileRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-50 px-2.5 py-1 text-[11px] font-bold text-cyan-800 hover:bg-cyan-100"
+                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-800 hover:bg-cyan-100"
                 >
                   {uploadingDiagram ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -1613,22 +1613,22 @@ export function InstitutionExamManager({
                 value={linkerImageUrl}
                 onChange={(e) => setLinkerImageUrl(e.target.value)}
                 placeholder="Or paste an https:// diagram image URL..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900"
+                className="w-full rounded-xl border border-border px-3 py-2 text-foreground"
               />
               {linkerImageUrl && (
                 <img
                   src={linkerImageUrl}
                   alt="Diagram preview"
-                  className="max-h-36 rounded-xl border border-slate-200 object-contain"
+                  className="max-h-36 rounded-xl border border-border object-contain"
                 />
               )}
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <div className="flex justify-end gap-2 border-t border-border/60 pt-3">
               <button
                 type="button"
                 onClick={() => setLinkerOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
+                className="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground/85"
               >
                 Cancel
               </button>

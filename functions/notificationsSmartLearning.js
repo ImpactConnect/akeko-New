@@ -156,23 +156,26 @@ exports.studyTaskReminder = onSchedule(
         console.log(`Looking for tasks with scheduledTime between ${minTime} and ${maxTime}`);
 
         try {
-            // Query today's pending tasks with scheduled time
-            const tasksSnapshot = await db.collection('studyTasks')
+            // Query today's pending tasks (filter scheduledTime in memory to avoid multi-field inequality errors)
+            const tasksSnapshot = await db.collection('study_tasks')
                 .where('status', '==', 'pending')
                 .where('date', '>=', admin.firestore.Timestamp.fromDate(today))
                 .where('date', '<', admin.firestore.Timestamp.fromDate(new Date(today.getTime() + 24 * 60 * 60 * 1000)))
-                .where('scheduledTime', '>=', minTime)
-                .where('scheduledTime', '<=', maxTime)
                 .get();
 
-            if (tasksSnapshot.empty) {
+            const dueDocs = tasksSnapshot.docs.filter((doc) => {
+                const st = String(doc.data()?.scheduledTime || '');
+                return st >= minTime && st <= maxTime;
+            });
+
+            if (dueDocs.length === 0) {
                 console.log('No tasks found in the time window');
                 return null;
             }
 
-            console.log(`Found ${tasksSnapshot.size} tasks to remind`);
+            console.log(`Found ${dueDocs.length} tasks to remind`);
 
-            for (const doc of tasksSnapshot.docs) {
+            for (const doc of dueDocs) {
                 const task = doc.data();
                 const userId = task.userId;
                 const subject = task.subject || 'Study';
@@ -239,7 +242,7 @@ exports.dailyStudyDigest = onSchedule(
 
         try {
             // Get all active study plans
-            const plansSnapshot = await db.collection('studyPlans')
+            const plansSnapshot = await db.collection('study_plans')
                 .where('status', '==', 'active')
                 .get();
 
@@ -263,7 +266,7 @@ exports.dailyStudyDigest = onSchedule(
             // For each user, get today's tasks and send digest
             for (const [userId, plans] of userPlans) {
                 // Get today's pending tasks for this user
-                const tasksSnapshot = await db.collection('studyTasks')
+                const tasksSnapshot = await db.collection('study_tasks')
                     .where('userId', '==', userId)
                     .where('status', '==', 'pending')
                     .where('date', '>=', admin.firestore.Timestamp.fromDate(today))
@@ -341,7 +344,7 @@ exports.examCountdownReminder = onSchedule(
 
         try {
             // Get all active study plans with exam dates
-            const plansSnapshot = await db.collection('studyPlans')
+            const plansSnapshot = await db.collection('study_plans')
                 .where('status', '==', 'active')
                 .get();
 
@@ -437,7 +440,7 @@ exports.weaknessNudge = onSchedule(
 
         try {
             // Get all users with active study plans
-            const plansSnapshot = await db.collection('studyPlans')
+            const plansSnapshot = await db.collection('study_plans')
                 .where('status', '==', 'active')
                 .get();
 

@@ -1,12 +1,18 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const ai = require('./utils/aiHandler');
+const { verifyBearerToken, isAdminUser } = require('./utils/httpAuthGuard');
 
 exports.generateResume = functions.https.onRequest(async (req, res) => {
   try {
     if (req.method !== 'POST') return res.status(405).send('Method Not Allowed');
+    const decoded = await verifyBearerToken(req, res);
+    if (!decoded) return;
+
     const { resumeId, provider } = req.body || {};
-    if (!resumeId) return res.status(400).json({ error: 'resumeId required' });
+    if (!resumeId || typeof resumeId !== 'string') {
+      return res.status(400).json({ error: 'resumeId required' });
+    }
 
     const db = admin.firestore();
     const resumeRef = db.collection('resumes').doc(resumeId);
@@ -14,6 +20,9 @@ exports.generateResume = functions.https.onRequest(async (req, res) => {
     if (!doc.exists) return res.status(404).json({ error: 'resume not found' });
     const resume = doc.data() || {};
     const uid = resume.userId || resume.uid || null;
+    if (uid !== decoded.uid && !(await isAdminUser(decoded, db))) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
 
     // Load provider and prompt
     const providerCfg = await ai.getResumeProviderConfig(provider);

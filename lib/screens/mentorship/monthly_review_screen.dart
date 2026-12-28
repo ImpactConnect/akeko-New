@@ -190,7 +190,7 @@ class _MonthlyReviewScreenState extends State<MonthlyReviewScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('• ', style: TextStyle(color: Colors.orange)),
+                            const Text('• ', style: TextStyle(color: Color(0xFF005A9C))),
                             Expanded(child: Text(challenge)),
                           ],
                         ),
@@ -244,7 +244,7 @@ class _MonthlyReviewScreenState extends State<MonthlyReviewScreen> {
                                 children: List.generate(5, (index) {
                                   return Icon(
                                     index < review.progressRating! ? Icons.star : Icons.star_border,
-                                    color: Colors.amber,
+                                    color: Color(0xFF005A9C),
                                     size: 20,
                                   );
                                 }),
@@ -263,7 +263,7 @@ class _MonthlyReviewScreenState extends State<MonthlyReviewScreen> {
                                 children: List.generate(5, (index) {
                                   return Icon(
                                     index < review.engagementRating! ? Icons.star : Icons.star_border,
-                                    color: Colors.amber,
+                                    color: Color(0xFF005A9C),
                                     size: 20,
                                   );
                                 }),
@@ -530,7 +530,7 @@ class _MonthlyReviewScreenState extends State<MonthlyReviewScreen> {
             onPressed: () => onRate(index + 1),
             icon: Icon(
               index < (rating ?? 0) ? Icons.star : Icons.star_border,
-              color: Colors.amber,
+              color: Color(0xFF005A9C),
             ),
           );
         }),

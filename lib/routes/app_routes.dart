@@ -98,4 +98,14 @@ class AppRoutes {
   // Legal
   static const String privacyPolicy = '/legal/privacy';
   static const String termsOfService = '/legal/terms';
+
+  // Akeko+ 2.0 Web Parity Modules
+  static const String moreHub = '/more';
+  static const String studyArcade = '/arcade';
+  static const String mockInterview = '/career/interview';
+  static const String cgpaTracker = '/career/cgpa';
+  static const String applicationsTracker = '/career/applications';
+  static const String resumeStudioV2 = '/resume/studio-v2';
+  static const String parentPortal = '/parent/portal';
+  static const String examHubExtensions = '/exam_prep/extensions';
 }

@@ -1,7 +1,11 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const { callLLMProvider, loadTutorProviderConfig } = require("./utils/aiHandler");
+
+const OPENAI_API_KEY = defineSecret("OPENAI_API_KEY");
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -14,7 +18,7 @@ if (!admin.apps.length) {
  * - action: "evaluate" (returns structured 0-100 rubric JSON)
  */
 exports.runMockInterviewTurn = onCall(
-  { region: "us-central1", memory: "512MiB", timeoutSeconds: 60 },
+  { region: "us-central1", memory: "512MiB", timeoutSeconds: 60, secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Sign in required to use the AI Mock Interview Coach.");
@@ -340,5 +344,184 @@ exports.sendScheduledWeeklyParentDigest = onSchedule(
         console.error(`Failed weekly digest for parent ${parentUid}:`, err);
       }
     }
+  }
+);
+
+/**
+ * Generates an executive AI Student Progress Report (Weekly 7d or Monthly 30d)
+ * synthesizing live telemetry across Exam Prep, AI Tutor, Study Planner, Study Groups,
+ * Career Advisor, CGPA, Resume Studio, Mock Interviews, and Applications.
+ */
+exports.generateStudentProgressReport = onCall(
+  { region: "us-central1", memory: "512MiB", timeoutSeconds: 60, secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required to generate your progress report.");
+    }
+
+    const uid = request.auth.uid;
+    const {
+      periodDays = 7,
+      segment = "ss",
+      studentName = "Scholar",
+      stageLabel = "Secondary",
+      metrics = {},
+    } = request.data || {};
+
+    const safePeriod = periodDays === 30 ? 30 : 7;
+    const periodWord = safePeriod === 30 ? "Monthly (30-Day)" : "Weekly (7-Day)";
+    const modelCfg = await loadTutorProviderConfig();
+
+    const m = {
+      studyMinutes: Number(metrics.studyMinutes || 0),
+      dailyStudyGoalMins: Number(metrics.dailyStudyGoalMins || 30),
+      tasksCompleted: Number(metrics.tasksCompleted || 0),
+      overdueTasks: Number(metrics.overdueTasks || 0),
+      activeDays: Number(metrics.activeDays || 0),
+      currentStreak: Number(metrics.currentStreak || 0),
+      examsCompleted: Number(metrics.examsCompleted || 0),
+      examAveragePercent:
+        typeof metrics.examAveragePercent === "number" ? metrics.examAveragePercent : null,
+      examTrendDelta: typeof metrics.examTrendDelta === "number" ? metrics.examTrendDelta : null,
+      tutorSessionsCount: Number(metrics.tutorSessionsCount || 0),
+      syllabusPercent:
+        typeof metrics.syllabusPercent === "number" ? metrics.syllabusPercent : null,
+      mistakeVaultCount: Number(metrics.mistakeVaultCount || 0),
+      groupCbtsCompleted: Number(metrics.groupCbtsCompleted || 0),
+      topStrengths: Array.isArray(metrics.topStrengths)
+        ? metrics.topStrengths.slice(0, 5).map(String)
+        : [],
+      topWeaknesses: Array.isArray(metrics.topWeaknesses)
+        ? metrics.topWeaknesses.slice(0, 5).map(String)
+        : [],
+      careerMatchTitle: metrics.careerMatchTitle ? String(metrics.careerMatchTitle) : null,
+      cgpaSummary: metrics.cgpaSummary ? String(metrics.cgpaSummary) : null,
+      atsScore: typeof metrics.atsScore === "number" ? metrics.atsScore : null,
+      interviewScore: typeof metrics.interviewScore === "number" ? metrics.interviewScore : null,
+      activeApplications: Number(metrics.activeApplications || 0),
+    };
+
+    const prompt = `You are Akeko+'s Lead Academic & Career Success Coach writing an encouraging, data-backed ${periodWord} Progress Report for ${studentName} (${stageLabel}, segment: ${segment}).
+
+LIVE TELEMETRY (use ONLY these exact numbers — never invent scores):
+- Focused Study Minutes: ${m.studyMinutes} mins (Daily goal: ${m.dailyStudyGoalMins} mins, Active days: ${m.activeDays}/${safePeriod}, Current streak: ${m.currentStreak} days)
+- Study Planner Tasks Completed: ${m.tasksCompleted} (Overdue: ${m.overdueTasks})
+- CBT Exams Completed: ${m.examsCompleted}, Average Accuracy: ${m.examAveragePercent !== null ? `${m.examAveragePercent}%` : "No exams yet"}${m.examTrendDelta !== null ? ` (Trend: ${m.examTrendDelta > 0 ? "+" : ""}${m.examTrendDelta}%)` : ""}
+- AI Tutor Sessions: ${m.tutorSessionsCount}, Syllabus Coverage: ${m.syllabusPercent !== null ? `${m.syllabusPercent}%` : "Not started"}
+- Mistake Vault Unreviewed: ${m.mistakeVaultCount}
+- Study Group Timed CBTs Completed: ${m.groupCbtsCompleted}
+- Top Strengths: ${m.topStrengths.join(", ") || "Building baseline"}
+- Priority Weaknesses: ${m.topWeaknesses.join(", ") || "None flagged yet"}
+- Career Match: ${m.careerMatchTitle || "Assessment not yet taken"}
+- Higher-Ed / Career Extras: CGPA=${m.cgpaSummary || "N/A"}, Resume ATS=${m.atsScore !== null ? `${m.atsScore}/100` : "N/A"}, Mock Interview=${m.interviewScore !== null ? `${m.interviewScore}/100` : "N/A"}, Active Applications=${m.activeApplications}
+
+Tone guidelines by segment:
+- jss: Warm, encouraging, curiosity-building, clear for both student and parent.
+- ss: Focused on WAEC/JAMB score growth, weak-topic remediation, and university readiness.
+- undergraduate: Focused on CGPA protection, semester course mastery, specialization, and SIWES/scholarships.
+- graduate: Executive, focused on ATS resume impact, interview sharpness, applications, and certification momentum.
+
+Return ONLY valid JSON (no markdown fences) with this exact shape:
+{
+  "headline": "Short 6-10 word performance headline",
+  "readinessVerdict": "e.g. Strong Upward Momentum / Needs Targeted Focus / Fresh Launch",
+  "executiveSummary": "2-3 crisp sentences summarizing real progress across all tools used.",
+  "keyWins": ["Concrete win 1", "Concrete win 2", "Concrete win 3"],
+  "priorityFocusAreas": ["Specific actionable improvement 1", "Specific actionable improvement 2"],
+  "nextWeekPlan": ["Step 1 for next 7 days", "Step 2 for next 7 days", "Step 3 for next 7 days"],
+  "parentOrMentorNote": "1-2 sentences tailored for a parent, sponsor, or mentor reviewing this report."
+}`;
+
+    let report = null;
+    try {
+      const raw = await callLLMProvider(modelCfg, [
+        { role: "system", content: "You output strict JSON only with no markdown fences." },
+        { role: "user", content: prompt },
+      ]);
+      const cleaned = String(raw || "")
+        .replace(/```json/gi, "")
+        .replace(/```/g, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      report = {
+        headline: String(parsed.headline || `${periodWord} Learning Progress Summary`),
+        readinessVerdict: String(parsed.readinessVerdict || "Active Progress"),
+        executiveSummary: String(parsed.executiveSummary || ""),
+        keyWins: Array.isArray(parsed.keyWins) ? parsed.keyWins.slice(0, 4).map(String) : [],
+        priorityFocusAreas: Array.isArray(parsed.priorityFocusAreas)
+          ? parsed.priorityFocusAreas.slice(0, 4).map(String)
+          : [],
+        nextWeekPlan: Array.isArray(parsed.nextWeekPlan)
+          ? parsed.nextWeekPlan.slice(0, 4).map(String)
+          : [],
+        parentOrMentorNote: String(parsed.parentOrMentorNote || ""),
+        generatedAtIso: new Date().toISOString(),
+      };
+    } catch (err) {
+      console.warn("generateStudentProgressReport LLM fallback:", err?.message || err);
+      report = {
+        headline: `${periodWord} Progress Snapshot for ${studentName}`,
+        readinessVerdict:
+          m.examAveragePercent !== null && m.examAveragePercent >= 70
+            ? "Strong Momentum"
+            : m.activeDays >= 3
+              ? "Building Consistency"
+              : "Ready to Accelerate",
+        executiveSummary: `Over the last ${safePeriod} days, ${studentName} logged ${m.studyMinutes} focused study minutes across ${m.activeDays} active day(s), completed ${m.tasksCompleted} study task(s), and finished ${m.examsCompleted} CBT mock(s)${m.examAveragePercent !== null ? ` with an average accuracy of ${m.examAveragePercent}%` : ""}.`,
+        keyWins: [
+          `Maintained a ${m.currentStreak}-day study streak across Akeko+.`,
+          m.topStrengths.length > 0
+            ? `Demonstrated solid mastery in ${m.topStrengths.slice(0, 2).join(" & ")}.`
+            : `Completed ${m.tutorSessionsCount} interactive AI Tutor session(s).`,
+          m.careerMatchTitle
+            ? `Aligned study effort toward top career match: ${m.careerMatchTitle}.`
+            : `Completed ${m.groupCbtsCompleted} Study Group timed CBT test(s).`,
+        ],
+        priorityFocusAreas: [
+          m.topWeaknesses.length > 0
+            ? `Target weak topics first: ${m.topWeaknesses.slice(0, 2).join(", ")}.`
+            : "Complete at least 2 timed CBT practice mocks to unlock weakness radar insights.",
+          m.overdueTasks > 0
+            ? `Rebalance ${m.overdueTasks} overdue Study Planner task(s) to restore daily rhythm.`
+            : m.mistakeVaultCount > 0
+              ? `Review ${m.mistakeVaultCount} saved Mistake Vault question(s) to convert misses into marks.`
+              : `Aim for ${m.dailyStudyGoalMins} focused study minutes daily.`,
+        ],
+        nextWeekPlan: [
+          `Hit ${m.dailyStudyGoalMins} minutes/day in Study Planner for at least 5 days.`,
+          m.topWeaknesses[0]
+            ? `Run a 15-minute AI Tutor review + weakness drill on ${m.topWeaknesses[0]}.`
+            : "Complete one timed CBT or AI Tutor syllabus topic checkpoint.",
+          m.careerMatchTitle
+            ? `Advance one roadmap milestone under ${m.careerMatchTitle}.`
+            : "Complete your Career Advisor blueprint to lock in subject/skill priorities.",
+        ],
+        parentOrMentorNote: `${studentName} was active ${m.activeDays} out of the last ${safePeriod} days${m.examAveragePercent !== null ? ` with a ${m.examAveragePercent}% CBT average` : ""}. Consistent short daily blocks and reviewing flagged weak topics will yield the fastest gains next week.`,
+        generatedAtIso: new Date().toISOString(),
+      };
+    }
+
+    try {
+      const db = admin.firestore();
+      await db
+        .collection("users")
+        .doc(uid)
+        .collection("progress_reports")
+        .doc(`${safePeriod}d_latest`)
+        .set(
+          {
+            periodDays: safePeriod,
+            segment,
+            metrics: m,
+            report,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+    } catch (persistErr) {
+      console.warn("Could not persist student progress report:", persistErr?.message || persistErr);
+    }
+
+    return { ok: true, report };
   }
 );

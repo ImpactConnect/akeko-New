@@ -1,35 +1,66 @@
 const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const fetch = require('node-fetch');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 const { loadTutorProviderConfig, getTutorAIPrompt, callLLMGeneric, fillTemplateLoose } = require('./utils/aiHandler');
+const { verifyVoiceRequestAuth } = require('./utils/voiceEngineUtils');
 
-// Helper: fetch URL into Buffer
-async function fetchBuffer(url) {
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`Fetch failed ${resp.status}`);
-    const buf = await resp.buffer();
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+
+const MAX_STUDY_DOC_BYTES = 5 * 1024 * 1024;
+
+// Helper: securely download ONLY user-owned Firebase Storage file (prevents SSRF & IDOR)
+async function downloadOwnedStorageFile(fileUrl, authUid) {
+    if (!fileUrl || typeof fileUrl !== 'string' || !fileUrl.includes('/o/')) {
+        const err = new Error('Only user-uploaded Firebase Storage files are supported.');
+        err.status = 400;
+        throw err;
+    }
+    const rawPath = decodeURIComponent(fileUrl.split('/o/')[1].split('?')[0]);
+    if (!rawPath || rawPath.includes('..') || !rawPath.startsWith(`users/${authUid}/`)) {
+        const err = new Error('Permission denied: you may only process your own uploaded documents.');
+        err.status = 403;
+        throw err;
+    }
+    const file = admin.storage().bucket().file(rawPath);
+    const [meta] = await file.getMetadata();
+    if (Number(meta.size || 0) > MAX_STUDY_DOC_BYTES) {
+        const err = new Error('Document exceeds the 5 MB maximum size limit.');
+        err.status = 400;
+        throw err;
+    }
+    const [buf] = await file.download();
     return buf;
 }
 
-exports.processDocumentForStudy = onRequest({ cors: true, invoker: 'public', timeoutSeconds: 300 }, async (req, res) => {
+exports.processDocumentForStudy = onRequest({
+    cors: true,
+    invoker: 'public',
+    timeoutSeconds: 300,
+    secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
+}, async (req, res) => {
     try {
-        // 1. Parse data from body (standard HTTP POST)
+        // 1. Authenticate & parse data from body
         const data = req.body || {};
-        const { uid, sessionId, file_url, file_type } = data;
+        const authInfo = await verifyVoiceRequestAuth(req, data.uid);
+        const uid = authInfo.uid;
+        const { sessionId, file_url, file_type } = data;
 
         if (!uid || !sessionId || !file_url || !file_type) {
             return res.status(400).json({ error: 'Missing required fields: uid, sessionId, file_url, file_type' });
         }
 
-        // 2. Download file
+        // 2. Download user-owned file from Storage
         let fileBuffer;
         try {
-            fileBuffer = await fetchBuffer(file_url);
+            fileBuffer = await downloadOwnedStorageFile(file_url, uid);
         } catch (downloadError) {
             console.error('Error downloading file:', downloadError);
-            return res.status(500).json({ error: 'Failed to download file from URL.' });
+            const status = downloadError.status || 500;
+            return res.status(status).json({ error: downloadError.message || 'Failed to download file.' });
         }
 
         // 3. Extract text

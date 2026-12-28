@@ -1,91 +1,226 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.get('admin', false) == true ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)) ||
+        (firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) && (
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true ||
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'Admin', 'super_admin', 'superadmin', 'owner']
+        ))
+      );
+    }
+
+    // Safe raster images only (explicitly excludes image/svg+xml to prevent stored SVG XSS)
+    function isSafeRasterImage() {
+      return request.resource != null &&
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    function isSafeDocumentOrMedia() {
+      return request.resource != null && (
+        isSafeRasterImage() ||
+        request.resource.contentType.matches('application/pdf|application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document|text/plain|audio/(mpeg|mp4|wav|webm|ogg)')
+      );
+    }
+
     // Default: no access
     match /{allPaths=**} {
       allow read, write: if false;
     }
 
-    // Resume files (authenticated users only)
+    // Resume files (owner-only, bounded 10MB, safe document/image MIME)
     match /resumes/{userId}/{allPaths=**} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create, update: if isSignedIn() && request.auth.uid == userId &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        isSafeDocumentOrMedia();
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
     }
 
-    // Mentorship files (authenticated users)
+    // Mentorship files & voice notes (participant-only, bounded 15MB, safe MIME)
+    function isMentorshipParticipant(mentorshipId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/mentorships/$(mentorshipId)) && (
+          firestore.get(/databases/(default)/documents/mentorships/$(mentorshipId)).data.studentId == request.auth.uid ||
+          firestore.get(/databases/(default)/documents/mentorships/$(mentorshipId)).data.mentorId == request.auth.uid
+        );
+    }
+
     match /mentorships/{mentorshipId}/files/{fileName} {
-      allow read, write: if request.auth != null;
+      allow read: if isMentorshipParticipant(mentorshipId) || isAdmin();
+      allow create: if (isMentorshipParticipant(mentorshipId) || isAdmin()) &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        isSafeDocumentOrMedia();
+      allow update, delete: if isAdmin();
     }
 
-    // Mentorship voice notes (authenticated users)
     match /mentorships/{mentorshipId}/voice/{fileName} {
-      allow read, write: if request.auth != null;
+      allow read: if isMentorshipParticipant(mentorshipId) || isAdmin();
+      allow create: if (isMentorshipParticipant(mentorshipId) || isAdmin()) &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        request.resource.contentType.matches('audio/(mpeg|mp4|wav|webm|ogg)');
+      allow update, delete: if isAdmin();
     }
 
-    // Mentorship session resources (authenticated users, 10MB limit)
     match /mentorships/{mentorshipId}/session_resources/{resourceId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null 
-        && request.resource.size < 10 * 1024 * 1024; // 10MB file size limit
+      allow read: if isMentorshipParticipant(mentorshipId) || isAdmin();
+      allow create: if (isMentorshipParticipant(mentorshipId) || isAdmin()) &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        isSafeDocumentOrMedia();
+      allow update, delete: if isAdmin();
     }
 
-    // Profile pictures (authenticated users can upload, anyone can read)
+    // Profile pictures (UID-scoped immutable raster images <10MB)
     match /profile_pictures/{fileName} {
-      allow read: if true; // Public read for profile pictures
-      allow write: if request.auth != null; // Any authenticated user can upload
+      allow read: if true;
+      allow create: if isSignedIn() &&
+        (fileName.matches('^' + request.auth.uid + '([_.-].*)?$') ||
+         fileName.matches('^resume_' + request.auth.uid + '_.*$')) &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*') &&
+        isSafeRasterImage();
+      allow update, delete: if false;
     }
 
-    // Post images (authenticated users can upload to their own folder, anyone can read)
+    // Post images (owner upload, raster images <15MB, public read)
     match /posts/{userId}/{fileName} {
-      allow read: if true; // Public read for post images
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if true;
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow update: if false;
     }
 
-    // User avatars (same as profile pictures)
+    // User avatars (UID-scoped raster images <10MB)
     match /user_avatars/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create: if isSignedIn() &&
+        (fileName.matches('^' + request.auth.uid + '([_.-].*)?$') ||
+         fileName.matches('^avatar_' + request.auth.uid + '_.*$')) &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow delete: if isSignedIn() && (
+        isAdmin() ||
+        fileName.matches('^' + request.auth.uid + '([_.-].*)?$') ||
+        fileName.matches('^avatar_' + request.auth.uid + '_.*$')
+      );
+      allow update: if false;
     }
 
-    // AI Tutor session files (images, audio, attachments) - authenticated users own folder
+    // AI Tutor session files (owner-only, <20MB, safe MIME)
     match /users/{userId}/tutor_sessions/{sessionId}/{allPaths=**} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null 
-        && request.auth.uid == userId
-        && request.resource.size < 20 * 1024 * 1024; // 20MB limit (increased for images)
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create, update: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.size < 20 * 1024 * 1024 &&
+        isSafeDocumentOrMedia();
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
     }
 
-    // Exam uploads folder - for admin uploaded past question PDFs
-    // Any authenticated user can upload (admin role check is done at app level)
+    // Exam uploads folder (Admin-only past question PDFs / JSON)
     match /exam_uploads/{fileName} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && request.resource.size < 50 * 1024 * 1024; // 50MB limit for PDFs
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        request.resource.size < 50 * 1024 * 1024 &&
+        request.resource.contentType.matches('application/pdf|application/json|text/plain');
+      allow update, delete: if isAdmin();
     }
 
-    // Admin uploads folder - for notification images uploaded by admins
-    match /admin_uploads/{fileName} {
-      allow read: if true; // Public read for notification images
-      allow write: if request.auth != null
-        && request.resource.size < 5 * 1024 * 1024; // 5MB limit for images
-    }
-
-    // Community Hub Icons and Covers
-    match /community_hubs/{hubId}/{fileName} {
+    // Past questions diagrams & shared exhibits (Admin-only upload, public read for apps/AI)
+    match /past_questions_media/{allPaths=**} {
       allow read: if true;
-      allow write: if request.auth != null; // Mentors/Admins need write access
+      allow create: if isAdmin() &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow update, delete: if isAdmin();
     }
-    
-    // Carousel Images (Featured Content)
+
+    // Institution exam stimulus diagrams (Active institution staff upload; active institution member/staff read)
+    match /institution_stimuli/{institutionId}/{allPaths=**} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (firestore.exists(/databases/(default)/documents/institutions/$(institutionId)) &&
+         firestore.get(/databases/(default)/documents/institutions/$(institutionId)).data.adminUid == request.auth.uid) ||
+        (firestore.exists(/databases/(default)/documents/institutions/$(institutionId)/members/$(request.auth.uid)) &&
+         firestore.get(/databases/(default)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.get('status', 'active') == 'active')
+      );
+      allow create: if isSignedIn() && (
+        isAdmin() ||
+        (firestore.exists(/databases/(default)/documents/institutions/$(institutionId)) &&
+         firestore.get(/databases/(default)/documents/institutions/$(institutionId)).data.adminUid == request.auth.uid) ||
+        (firestore.exists(/databases/(default)/documents/institutions/$(institutionId)/members/$(request.auth.uid)) &&
+         firestore.get(/databases/(default)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.get('status', 'active') == 'active' &&
+         firestore.get(/databases/(default)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.get('role', '') in ['institution_admin', 'teacher', 'counselor'])
+      ) &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow update, delete: if isAdmin();
+    }
+
+    // Admin uploads folder (Admin-only upload, public read)
+    match /admin_uploads/{fileName} {
+      allow read: if true;
+      allow create: if isAdmin() &&
+        request.resource.size < 5 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow update, delete: if isAdmin();
+    }
+
+    // Community Hub Icons, Covers, Voice Notes & Study Files (member-checked, immutable create, <12MB)
+    function isHubMember(hubId) {
+      return isSignedIn() && (
+        isAdmin() ||
+        firestore.exists(/databases/(default)/documents/communityHubs/$(hubId)/members/$(request.auth.uid)) ||
+        (firestore.exists(/databases/(default)/documents/communityHubs/$(hubId)) &&
+         firestore.get(/databases/(default)/documents/communityHubs/$(hubId)).data.creatorId == request.auth.uid)
+      );
+    }
+
+    match /community_hubs/{hubId}/{fileName} {
+      allow read: if isHubMember(hubId) || (
+        firestore.exists(/databases/(default)/documents/communityHubs/$(hubId)) &&
+        firestore.get(/databases/(default)/documents/communityHubs/$(hubId)).data.get('isPrivate', false) == false
+      );
+      allow create: if isHubMember(hubId) &&
+        request.resource.size < 12 * 1024 * 1024 &&
+        isSafeDocumentOrMedia();
+      allow update, delete: if isAdmin();
+    }
+    match /community_hubs/{hubId}/{folder}/{fileName} {
+      allow read: if isHubMember(hubId) || (
+        isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/communityHubs/$(hubId)) &&
+        firestore.get(/databases/(default)/documents/communityHubs/$(hubId)).data.get('isPrivate', false) == false
+      );
+      allow create: if isHubMember(hubId) &&
+        request.resource.size < 12 * 1024 * 1024 &&
+        isSafeDocumentOrMedia();
+      allow update, delete: if isAdmin();
+    }
+
+    // Carousel & Featured Content Images (Admin-only upload)
     match /carousel/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null; // Admins need write access
+      allow create: if isAdmin() &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow update, delete: if isAdmin();
     }
 
-    // Carousel Images (Featured Content) - Alternative path just in case
     match /featured_content/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create: if isAdmin() &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        isSafeRasterImage();
+      allow update, delete: if isAdmin();
     }
   }
 }

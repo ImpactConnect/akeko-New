@@ -46,16 +46,16 @@ class _OpportunitiesManagementViewState
           // Header with search and filters
           Container(
             padding: const EdgeInsets.all(16),
-            color: Colors.grey.shade100,
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.school,
-                      size: 28,
-                      color: Colors.deepPurple,
+                    Icon(
+                      Icons.school_outlined,
+                      size: 26,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     const SizedBox(width: 12),
                     Text(
@@ -64,14 +64,10 @@ class _OpportunitiesManagementViewState
                           ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                     const Spacer(),
-                    ElevatedButton.icon(
+                    FilledButton.icon(
                       onPressed: () => _showOpportunityForm(context),
                       icon: const Icon(Icons.add),
                       label: const Text('Add Opportunity'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.deepPurple,
-                        foregroundColor: Colors.white,
-                      ),
                     ),
                   ],
                 ),
@@ -133,6 +129,14 @@ class _OpportunitiesManagementViewState
             child: StreamBuilder<QuerySnapshot>(
               stream: _db.collection('opportunities').snapshots(),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Failed to load opportunities: ${snapshot.error}',
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  );
+                }
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }
@@ -190,22 +194,23 @@ class _OpportunitiesManagementViewState
                   return true;
                 }).toList();
 
-                return SingleChildScrollView(
+                return ListView.builder(
                   padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${docs.length} opportunities',
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
-                      const SizedBox(height: 12),
-                      ...docs.map((doc) {
-                        final data = doc.data() as Map<String, dynamic>;
-                        return _buildOpportunityCard(context, doc.id, data);
-                      }).toList(),
-                    ],
-                  ),
+                  itemCount: docs.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          '${docs.length} opportunities',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      );
+                    }
+                    final doc = docs[index - 1];
+                    final data = doc.data() as Map<String, dynamic>;
+                    return _buildOpportunityCard(context, doc.id, data);
+                  },
                 );
               },
             ),
@@ -242,6 +247,7 @@ class _OpportunitiesManagementViewState
       }
     }
     final thumbnailUrl = data['thumbnailUrl']?.toString();
+    final status = (data['status'] ?? 'active').toString().toLowerCase();
     final isExpired =
         deadlineDate != null && deadlineDate.isBefore(DateTime.now());
 
@@ -295,6 +301,31 @@ class _OpportunitiesManagementViewState
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (status != 'active') ...[
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: status == 'draft'
+                                ? Colors.amber.shade100
+                                : Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            status.toUpperCase(),
+                            style: TextStyle(
+                              color: status == 'draft'
+                                  ? Colors.amber.shade900
+                                  : Colors.grey.shade700,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
                       if (isExpired)
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -319,15 +350,16 @@ class _OpportunitiesManagementViewState
                   const SizedBox(height: 4),
                   Text(org, style: TextStyle(color: Colors.grey.shade700)),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
                       _infoChip(Icons.category, category),
-                      const SizedBox(width: 8),
+                      if (data['type'] != null && data['type'].toString().isNotEmpty)
+                        _infoChip(Icons.work_outline, data['type'].toString()),
                       _infoChip(Icons.calendar_today, deadlineStr),
-                      if (data['amount'] != null) ...[
-                        const SizedBox(width: 8),
+                      if (data['amount'] != null && data['amount'].toString().isNotEmpty)
                         _infoChip(Icons.payments, data['amount'].toString()),
-                      ],
                     ],
                   ),
                 ],
@@ -564,15 +596,36 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
 
   String? _selectedCategory;
   String _opportunityType = 'Scholarship';
+  String _status = 'active';
   final Set<String> _targetLevels = {'Undergraduate', 'Graduate'};
   DateTime? _deadline;
 
   static const List<String> _oppTypes = [
     'Scholarship',
-    'Internship / SIWES',
-    'Job',
+    'Internship',
     'Fellowship',
+    'Job',
     'Competition',
+  ];
+
+  static const List<String> _fundTypePresets = [
+    'Fully Funded',
+    'Partially Funded',
+    'Paid Stipend',
+    'Self-Funded',
+  ];
+
+  static const List<String> _locationPresets = [
+    'Local',
+    'Abroad',
+    'Remote',
+    'Hybrid',
+  ];
+
+  static const List<String> _statusOptions = [
+    'active',
+    'draft',
+    'archived',
   ];
 
   static const List<String> _edLevels = [
@@ -625,8 +678,16 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
     _fieldCtrl = TextEditingController(text: _formatListOrString(d['field']));
     _selectedCategory = d['category']?.toString();
     final rawType = d['type']?.toString();
-    if (rawType != null && _oppTypes.contains(rawType)) {
-      _opportunityType = rawType;
+    if (rawType != null) {
+      if (rawType.toLowerCase().contains('intern')) {
+        _opportunityType = 'Internship';
+      } else if (_oppTypes.contains(rawType)) {
+        _opportunityType = rawType;
+      }
+    }
+    final rawStatus = d['status']?.toString().toLowerCase();
+    if (rawStatus != null && _statusOptions.contains(rawStatus)) {
+      _status = rawStatus;
     }
     final rawTargets = d['targetEducationLevels'];
     if (rawTargets is List && rawTargets.isNotEmpty) {
@@ -704,6 +765,7 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
         'location': _locationCtrl.text.trim(),
         'field': _parseListFromText(_fieldCtrl.text),
         'category': _selectedCategory,
+        'status': _status,
         'deadline': _deadline != null ? Timestamp.fromDate(_deadline!) : null,
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -711,7 +773,6 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
       if (isEditing) {
         await _db.collection('opportunities').doc(widget.id).update(data);
       } else {
-        data['status'] = 'active';
         data['createdAt'] = FieldValue.serverTimestamp();
         data['postedAt'] = FieldValue.serverTimestamp();
         await _db.collection('opportunities').add(data);
@@ -828,9 +889,20 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _textField(
-                        controller: _locationCtrl,
-                        label: 'Location',
+                      child: DropdownButtonFormField<String>(
+                        value: _locationPresets.contains(_locationCtrl.text.trim())
+                            ? _locationCtrl.text.trim()
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Location Scope (Local / Abroad)',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _locationPresets
+                            .map((loc) => DropdownMenuItem(value: loc, child: Text(loc)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _locationCtrl.text = v);
+                        },
                       ),
                     ),
                   ],
@@ -847,10 +919,34 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _textField(
-                        controller: _fundTypeCtrl,
-                        label: 'Fund Type',
-                        hint: 'e.g., Full, Partial',
+                      child: DropdownButtonFormField<String>(
+                        value: _fundTypePresets.contains(_fundTypeCtrl.text.trim())
+                            ? _fundTypeCtrl.text.trim()
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Funding Type',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _fundTypePresets
+                            .map((ft) => DropdownMenuItem(value: ft, child: Text(ft)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _fundTypeCtrl.text = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: _status,
+                        decoration: const InputDecoration(
+                          labelText: 'Status',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _statusOptions
+                            .map((s) => DropdownMenuItem(value: s, child: Text(s.toUpperCase())))
+                            .toList(),
+                        onChanged: (v) => setState(() => _status = v ?? 'active'),
                       ),
                     ),
                   ],
@@ -952,15 +1048,23 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
                     Expanded(
                       child: InkWell(
                         onTap: () async {
+                          final minDate = DateTime(2020);
+                          final maxDate = DateTime.now().add(
+                            const Duration(days: 365 * 5),
+                          );
+                          final rawInitial =
+                              _deadline ??
+                              DateTime.now().add(const Duration(days: 30));
+                          final safeInitial = rawInitial.isBefore(minDate)
+                              ? minDate
+                              : (rawInitial.isAfter(maxDate)
+                                    ? maxDate
+                                    : rawInitial);
                           final picked = await showDatePicker(
                             context: context,
-                            initialDate:
-                                _deadline ??
-                                DateTime.now().add(const Duration(days: 30)),
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(
-                              const Duration(days: 365 * 2),
-                            ),
+                            initialDate: safeInitial,
+                            firstDate: minDate,
+                            lastDate: maxDate,
                           );
                           if (picked != null) {
                             setState(() => _deadline = picked);
@@ -991,10 +1095,18 @@ class _OpportunityFormDialogState extends State<_OpportunityFormDialog> {
 
                 const SizedBox(height: 16),
                 _sectionHeader('Media'),
-                _textField(
+                TextFormField(
                   controller: _thumbnailCtrl,
-                  label: 'Thumbnail Image URL',
-                  hint: 'https://...',
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Thumbnail Image URL',
+                    hintText: 'https://...',
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
                 ),
                 if (_thumbnailCtrl.text.isNotEmpty) ...[
                   const SizedBox(height: 8),

@@ -177,7 +177,7 @@ class _MentorCard extends StatelessWidget {
                           const Icon(
                             Icons.star,
                             size: 14,
-                            color: Colors.amber,
+                            color: Color(0xFF005A9C),
                           ),
                           const SizedBox(width: 2),
                           Text(
@@ -215,7 +215,7 @@ class _MentorCard extends StatelessWidget {
                     Text(
                       primaryFocus,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: Colors.grey[600],
                       ),
                       maxLines: 1,
@@ -239,14 +239,7 @@ class _PlaceholderAvatar extends StatelessWidget {
       height: 120,
       width: double.infinity,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            const Color(0xFF6B46C1),
-            const Color(0xFF6B46C1).withOpacity(0.7),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: const Color(0xFF6B46C1),
       ),
       child: const Icon(
         Icons.person,

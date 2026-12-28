@@ -177,14 +177,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
     return Container(
       padding: const EdgeInsets.all(24), // Increased padding
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            theme.colorScheme.primary, 
-            theme.colorScheme.tertiary, // Use tertiary for more vibrant look
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: theme.colorScheme.primary,
         borderRadius: BorderRadius.circular(20), // More rounded
         boxShadow: [
           BoxShadow(
@@ -322,7 +315,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
         priorityColor = Colors.green;
         break;
       default:
-        priorityColor = Colors.orange;
+        priorityColor = Color(0xFF005A9C);
     }
 
     return Container(
@@ -347,7 +340,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
                   color: priorityColor.withAlpha(50),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(priority.toUpperCase(), style: TextStyle(fontSize: 10, color: priorityColor, fontWeight: FontWeight.bold)),
+                child: Text(priority.toUpperCase(), style: TextStyle(fontSize: 12, color: priorityColor, fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -405,7 +398,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: _buildStatCard(theme, isDark, Icons.access_time, '${_totalHoursStudied}h', 'Studied', Colors.orange),
+          child: _buildStatCard(theme, isDark, Icons.access_time, '${_totalHoursStudied}h', 'Studied', Color(0xFF005A9C)),
         ),
       ],
     );
@@ -550,7 +543,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
                             value.toInt().toString(),
                             style: TextStyle(
                               color: isDark ? Colors.white38 : Colors.black38,
-                              fontSize: 10,
+                              fontSize: 12,
                             ),
                           );
                         }
@@ -568,12 +561,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
                   LineChartBarData(
                     spots: spots,
                     isCurved: true,
-                    gradient: LinearGradient(
-                      colors: [
-                        theme.colorScheme.primary,
-                        theme.colorScheme.tertiary,
-                      ],
-                    ),
+                    color: theme.colorScheme.primary,
                     barWidth: 3,
                     isStrokeCapRound: true,
                     dotData: FlDotData(
@@ -589,14 +577,7 @@ class _SmartLearningHomeState extends State<SmartLearningHome> with AutomaticKee
                     ),
                     belowBarData: BarAreaData(
                       show: true,
-                      gradient: LinearGradient(
-                        colors: [
-                          theme.colorScheme.primary.withOpacity(0.3),
-                          theme.colorScheme.primary.withOpacity(0.0),
-                        ],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
+                      color: theme.colorScheme.primary.withOpacity(0.3),
                     ),
                   ),
                 ],

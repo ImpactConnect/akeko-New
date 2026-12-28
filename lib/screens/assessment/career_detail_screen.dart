@@ -297,7 +297,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
                     pw.Text(
                       'Powered by Akeko+ AI Career Assistant',
                       style: pw.TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontStyle: pw.FontStyle.italic,
                       ),
                     ),
@@ -322,7 +322,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           ),
           child: pw.Text(
             title,
-            style: pw.TextStyle(fontSize: 10, fontStyle: pw.FontStyle.italic),
+            style: pw.TextStyle(fontSize: 12, fontStyle: pw.FontStyle.italic),
           ),
         ),
         footer: (ctx) => pw.Container(
@@ -330,7 +330,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
           margin: const pw.EdgeInsets.only(top: 12),
           child: pw.Text(
             'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
-            style: const pw.TextStyle(fontSize: 10),
+            style: const pw.TextStyle(fontSize: 12),
           ),
         ),
         build: (ctx) {
@@ -715,7 +715,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
             'Experience & Exposure',
             Icons.work_history_outlined,
             _buildKeyValList(data['experience_path']),
-            color: _getThemedColor(context, Colors.amber.shade50),
+            color: _getThemedColor(context, Color(0xFF005A9C)),
           ),
 
         if (data.containsKey('roadmap'))
@@ -742,7 +742,7 @@ class _CareerDetailScreenState extends State<CareerDetailScreen> {
             'Salary & Outlook',
             Icons.attach_money_outlined,
             _buildKeyValList(data['salary_outlook']),
-            color: _getThemedColor(context, Colors.orange.shade50),
+            color: _getThemedColor(context, Color(0xFF005A9C)),
           ),
 
         if (data.containsKey('challenges'))

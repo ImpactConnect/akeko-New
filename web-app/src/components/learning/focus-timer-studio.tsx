@@ -9,7 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
-  Sparkles,
+  Layers,
   Timer,
 } from "lucide-react";
 import type {
@@ -62,7 +62,7 @@ export function FocusTimerStudio({
   const [phase, setPhase] = useState<"focus" | "break">("focus");
   const [elapsedFocusSec, setElapsedFocusSec] = useState(0);
   const [sessionNote, setSessionNote] = useState("");
-  const [freeSubject, setFreeSubject] = useState("General Revision");
+  const [freeSubject, setFreeSubject] = useState("");
   const [logging, setLogging] = useState(false);
   const [loggedBanner, setLoggedBanner] = useState<string | null>(null);
   const lastTargetKey = useRef<string>("");
@@ -176,7 +176,7 @@ export function FocusTimerStudio({
               <h2 className="font-heading text-sm font-extrabold">
                 {phase === "break" ? "Recovery Break" : "Focus Timer Studio"}
               </h2>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Verified Pomodoro sessions sync straight to your Streak &amp; Heatmap.
               </p>
             </div>
@@ -185,7 +185,7 @@ export function FocusTimerStudio({
             <button
               type="button"
               onClick={onClearTarget}
-              className="text-[10.5px] font-bold text-muted-foreground hover:text-foreground"
+              className="text-xs font-bold text-muted-foreground hover:text-foreground"
             >
               Unpin
             </button>
@@ -195,7 +195,7 @@ export function FocusTimerStudio({
         {/* Active Task Banner or Free Subject Input */}
         {activeTarget ? (
           <div className="rounded-xl border border-brand/30 bg-brand/5 px-3.5 py-2.5 text-xs">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-brand">
+            <p className="text-xs font-extrabold text-brand">
               Active Focus Block · {activeTarget.subject}
             </p>
             <p className="mt-0.5 font-bold text-foreground">{activeTarget.title}</p>
@@ -205,7 +205,7 @@ export function FocusTimerStudio({
             value={freeSubject}
             onChange={(e) => setFreeSubject(e.target.value)}
             placeholder="Free focus subject (e.g. Chemistry Past Questions)"
-            className="w-full rounded-xl border bg-background px-3 py-2 text-xs font-semibold outline-none focus:border-brand"
+            className="w-full rounded-xl border bg-background px-3 py-2 text-xs font-semibold focus:outline-none focus:border-brand"
           />
         )}
 
@@ -232,7 +232,7 @@ export function FocusTimerStudio({
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
-                className={`transition-all duration-500 ${
+                className={`transition-colors duration-500 ${
                   phase === "break" ? "text-emerald-500" : "text-brand"
                 }`}
               />
@@ -241,7 +241,7 @@ export function FocusTimerStudio({
               <span className="font-mono text-2xl font-extrabold tracking-tight">
                 {mm}:{ss}
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-bold text-muted-foreground">
                 {phase === "break" ? "Break" : running ? "Focusing" : "Ready"}
               </span>
             </div>
@@ -254,7 +254,7 @@ export function FocusTimerStudio({
                 key={p.label}
                 type="button"
                 onClick={() => applyPreset(p.focus, p.brk)}
-                className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-bold transition ${
+                className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                   focusMins === p.focus && phase === "focus"
                     ? "border-brand bg-brand/15 text-brand"
                     : "bg-background text-muted-foreground hover:border-brand/40"
@@ -270,7 +270,7 @@ export function FocusTimerStudio({
             <button
               type="button"
               onClick={() => setRunning((r) => !r)}
-              className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white shadow-sm"
+              className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white shadow-sm"
             >
               {running ? (
                 <>
@@ -304,7 +304,7 @@ export function FocusTimerStudio({
             value={sessionNote}
             onChange={(e) => setSessionNote(e.target.value)}
             placeholder="Quick takeaway or formula learned (optional)..."
-            className="w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+            className="w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
           />
           <button
             type="button"
@@ -321,8 +321,8 @@ export function FocusTimerStudio({
           </button>
 
           {loggedBanner && (
-            <p className="flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <p className="flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+              <Layers className="h-3.5 w-3.5 shrink-0" />
               <span>{loggedBanner}</span>
             </p>
           )}
@@ -333,13 +333,13 @@ export function FocusTimerStudio({
       <div className="rounded-2xl border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 font-heading text-xs font-extrabold">
-            <Flame className="h-3.5 w-3.5 text-orange-500" /> This Week&apos;s Consistency
+            <Flame className="h-3.5 w-3.5 text-brand" /> This Week&apos;s Consistency
           </span>
-          <span className="text-[11px] font-bold text-brand">
+          <span className="text-xs font-bold text-brand">
             {weekHours > 0 ? `${weekHours}h ${weekRemMins}m` : `${weekRemMins}m`} logged
           </span>
         </div>
-        <div className="grid grid-cols-7 gap-1.5 text-center">
+        <div className="grid grid-cols-7 gap-1 text-center sm:gap-1.5">
           {weekDots.map((dot) => {
             const level =
               dot.minutes >= 45
@@ -355,7 +355,7 @@ export function FocusTimerStudio({
                   dot.isToday ? "ring-2 ring-brand/40" : ""
                 } ${level}`}
               >
-                <span className="text-[10px] font-extrabold">{dot.dayLabel}</span>
+                <span className="text-xs font-extrabold">{dot.dayLabel}</span>
                 <span className="mt-0.5 text-[9.5px] font-bold">
                   {dot.minutes > 0 ? `${dot.minutes}m` : "·"}
                 </span>

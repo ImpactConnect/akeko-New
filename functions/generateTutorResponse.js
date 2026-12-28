@@ -1,6 +1,7 @@
 const functions = require('firebase-functions');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
+const { verifyBearerToken, isAdminUser } = require('./utils/httpAuthGuard');
 const {
   getTutorSettings,
   getTutorTTSSettings,
@@ -28,15 +29,26 @@ exports.generateTutorResponse = functions.https.onRequest({
   minInstances: 1,
 }, async (req, res) => {
   try {
+    if (req.method !== 'POST') {
+      return res.status(405).json({ error: 'Method Not Allowed' });
+    }
+    const decoded = await verifyBearerToken(req, res);
+    if (!decoded) return;
+
     const tStart = Date.now();
     const data = req.body || {};
-    const { uid, sessionId, text, subject, level, topic, stage, selected_area } = data;
+    const { sessionId, text, subject, level, topic, stage, selected_area } = data;
+    const requestedUid = data.uid || decoded.uid;
 
-    if (!uid || !sessionId) {
+    if (!sessionId) {
       return res.status(400).json({ error: 'uid and sessionId are required' });
     }
 
     const db = admin.firestore();
+    if (requestedUid !== decoded.uid && !(await isAdminUser(decoded, db))) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    const uid = requestedUid;
     const sessionRef = db.collection('users').doc(uid).collection('tutor_sessions').doc(sessionId);
     const sessionSnap = await sessionRef.get();
     if (!sessionSnap.exists) {
@@ -170,8 +182,10 @@ exports.generateTutorResponse = functions.https.onRequest({
       if (promptId === 'topic_tutor_prompt') {
         try {
           const cfgDoc = await admin.firestore().doc('syllabus_ai/config').get();
-          if (cfgDoc.exists && cfgDoc.data()?.topic_tutor_prompt) {
-            template = cfgDoc.data().topic_tutor_prompt;
+          const sd = cfgDoc.exists ? (cfgDoc.data() || {}) : {};
+          const resolvedTopicPrompt = sd.prompt_templates?.topic_tutor_prompt || sd.topic_tutor_prompt;
+          if (resolvedTopicPrompt) {
+            template = resolvedTopicPrompt;
           }
         } catch (_) {}
         if (!template) {
@@ -261,9 +275,10 @@ Remember: Simple doesn't mean incomplete. Make it easy to understand while keepi
       });
     } catch (_) { }
 
-    // OPTIMIZATION: Check cache before expensive LLM call (user-scoped key)
+    // OPTIMIZATION: Check cache before expensive LLM call (user-scoped key) if enabled in tutor_ai/settings
+    const responseCacheEnabled = tutorSettings?.enable_response_cache !== false;
     const cacheKey = generateCacheKey(uid, subj, lvl, tpc, (text || '').trim(), currentStage);
-    const cachedResult = await getCachedResponse(cacheKey);
+    const cachedResult = responseCacheEnabled ? await getCachedResponse(cacheKey) : null;
     if (cachedResult) {
       // Cache hit - return immediately
       const tTotal = Date.now() - tStart;
@@ -553,8 +568,12 @@ ${finalPrompt}`;
           });
       } catch (_) { }
     } catch (e) {
-      // Fallback: try next provider if defined from tutor_ai settings
-      const fallbacks = tutorSettings?.fallbackProviderOrder || [];
+      // Fallback: try next provider if defined from tutor_ai settings (supports both fallback_provider & fallbackProviderOrder)
+      const fallbacks = Array.isArray(tutorSettings?.fallbackProviderOrder) && tutorSettings.fallbackProviderOrder.length > 0
+        ? tutorSettings.fallbackProviderOrder
+        : (tutorSettings?.fallback_provider && tutorSettings.fallback_provider !== 'none'
+            ? [String(tutorSettings.fallback_provider)]
+            : []);
       const current = modelCfg.provider || 'openai';
       const nextProviders = fallbacks.filter((p) => p !== current);
       let success = false;

@@ -7,7 +7,7 @@ import {
   CheckCircle2,
   Compass,
   Loader2,
-  Sparkles,
+  Layers,
   TrendingDown,
   TrendingUp,
   X,
@@ -185,7 +185,7 @@ export function AdaptiveDiagnosticModal({
     records.length > 0 ? Math.round((correctCount / records.length) * 100) : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-5 py-3.5">
@@ -197,7 +197,7 @@ export function AdaptiveDiagnosticModal({
               <h3 className="font-heading text-sm font-extrabold">
                 Adaptive Diagnostic Placement
               </h3>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 8-question AI difficulty ladder · Instantly maps your strengths &amp; gaps.
               </p>
             </div>
@@ -238,7 +238,7 @@ export function AdaptiveDiagnosticModal({
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
                   placeholder="e.g. Biology, Mathematics, Basic Science, CSC 201"
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand"
                 />
                 {suggestedSubjects.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -247,7 +247,7 @@ export function AdaptiveDiagnosticModal({
                         key={s}
                         type="button"
                         onClick={() => setSubject(s)}
-                        className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-bold transition ${
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                           subject.toLowerCase() === s.toLowerCase()
                             ? "border-violet-500 bg-violet-500/15 text-violet-600 dark:text-violet-300"
                             : "bg-background text-muted-foreground hover:border-violet-400"
@@ -272,7 +272,7 @@ export function AdaptiveDiagnosticModal({
                   type="button"
                   disabled={loading || !subject.trim()}
                   onClick={handleStart}
-                  className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 font-extrabold text-white disabled:opacity-40"
+                  className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 font-extrabold text-white disabled:opacity-40"
                 >
                   {loading ? (
                     <>
@@ -280,7 +280,7 @@ export function AdaptiveDiagnosticModal({
                     </>
                   ) : (
                     <>
-                      <Sparkles className="h-3.5 w-3.5" /> Start 8-Question Diagnostic
+                      <Layers className="h-3.5 w-3.5" /> Start 8-Question Diagnostic
                     </>
                   )}
                 </button>
@@ -293,7 +293,7 @@ export function AdaptiveDiagnosticModal({
               {/* Progress Bar & Difficulty Pill */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[10.5px] font-extrabold text-violet-600 dark:text-violet-300">
+                  <span className="rounded-md bg-violet-500/15 px-2 py-0.5 text-xs font-extrabold text-violet-600 dark:text-violet-300">
                     {subject.trim()}
                   </span>
                   <span className="font-extrabold text-foreground">
@@ -303,17 +303,17 @@ export function AdaptiveDiagnosticModal({
                 </div>
                 <div className="flex items-center gap-2">
                   {currentQuestion?.topic && (
-                    <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                    <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground">
                       {currentQuestion.topic}
                     </span>
                   )}
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold uppercase ${
                       currentDifficulty === "hard"
                         ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
                         : currentDifficulty === "easy"
                           ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                          : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          : "bg-brand-light text-brand"
                     }`}
                   >
                     {currentDifficulty}
@@ -323,7 +323,7 @@ export function AdaptiveDiagnosticModal({
 
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className="h-full rounded-full bg-violet-500 transition-all"
+                  className="h-full rounded-full bg-violet-500 transition-colors"
                   style={{
                     width: `${Math.round(
                       ((records.length + (pickedLetter ? 0 : 0.35)) / TOTAL_DIAGNOSTIC_QUESTIONS) *
@@ -399,7 +399,7 @@ export function AdaptiveDiagnosticModal({
                           type="button"
                           disabled={loading}
                           onClick={() => void handleAdvance()}
-                          className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+                          className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white disabled:opacity-40"
                         >
                           {loading ? (
                             <>
@@ -429,7 +429,7 @@ export function AdaptiveDiagnosticModal({
           {stage === "summary" && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-violet-500/30 bg-violet-500/10 p-4 text-center">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">
+                <p className="text-xs font-bold text-violet-600 dark:text-violet-300">
                   {subject} Diagnostic Complete
                 </p>
                 <p className="mt-1 font-heading text-3xl font-extrabold">{scorePercent}%</p>
@@ -479,7 +479,7 @@ export function AdaptiveDiagnosticModal({
                 <button
                   type="button"
                   onClick={resetAndClose}
-                  className="ai-gradient-bg rounded-xl px-5 py-2 font-extrabold text-white"
+                  className="bg-brand hover:bg-brand-dark transition-colors rounded-xl px-5 py-2 font-extrabold text-white"
                 >
                   Done · View Updated Hub
                 </button>

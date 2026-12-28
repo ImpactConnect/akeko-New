@@ -87,10 +87,14 @@ exports.seedAppPrompts = functions.https.onRequest(async (req, res) => {
     try {
         const batch = db.batch();
         for (const [id, data] of Object.entries(prompts)) {
-            batch.set(db.doc(`app_prompts/${id}`), {
+            const payload = {
+                id,
                 ...data,
+                content: data.template,
                 updated_at: FieldValue.serverTimestamp(),
-            });
+            };
+            batch.set(db.doc(`exam_prep/system_prompts/items/${id}`), payload, { merge: true });
+            batch.set(db.doc(`app_prompts/${id}`), payload, { merge: true });
         }
         await batch.commit();
         res.status(200).send({ success: true, seeded: Object.keys(prompts) });

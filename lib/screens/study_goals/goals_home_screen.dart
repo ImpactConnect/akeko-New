@@ -22,9 +22,12 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
   bool _isLoading = true;
   String? _userId;
   
-  // AI Coach state
+  // AI Coach & Smart Planner actions state
   String? _aiCoachInsight;
   bool _loadingAIInsight = false;
+  bool _rebalancing = false;
+  bool _generatingAdaptive = false;
+  bool _togglingCrunch = false;
 
   @override
   void initState() {
@@ -79,6 +82,207 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
     }
   }
 
+  Future<void> _rebalanceOverdue() async {
+    if (_rebalancing) return;
+    setState(() => _rebalancing = true);
+    try {
+      final res = await FirebaseFunctions.instance
+          .httpsCallable('rebalanceOverdueStudyTasks')
+          .call();
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      await _loadData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            (data['summary'] ?? 'Overdue study tasks rebalanced.').toString(),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not rebalance schedule: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _rebalancing = false);
+    }
+  }
+
+  Future<void> _toggleExamCrunchMode(StudyGoal goal) async {
+    if (_togglingCrunch) return;
+    setState(() => _togglingCrunch = true);
+    try {
+      final res = await FirebaseFunctions.instance
+          .httpsCallable('activateExamCrunchMode')
+          .call({'goalId': goal.id, 'enabled': true});
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      await _loadData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Exam Crunch Mode enabled (${data['upgradedTasks'] ?? 0} high-yield drill tasks boosted).',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not enable Crunch Mode: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _togglingCrunch = false);
+    }
+  }
+
+  Future<void> _openAdaptiveScheduleDialog() async {
+    final titleCtrl = TextEditingController(text: 'JAMB / WAEC Readiness Sprint');
+    final subjectsCtrl = TextEditingController(text: 'Mathematics, English, Physics');
+    String examType = 'JAMB';
+    int dailyMins = 45;
+    int daysAhead = 30;
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          title: const Text('Adaptive AI Study Schedule'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Goal Title',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: subjectsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Subjects (comma separated)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: examType,
+                  decoration: const InputDecoration(
+                    labelText: 'Target Exam',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: const ['JAMB', 'WAEC', 'NECO', 'BECE', 'University', 'Custom']
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDState(() => examType = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Daily study: $dailyMins min',
+                          style: const TextStyle(fontSize: 12.5)),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        min: 20,
+                        max: 120,
+                        divisions: 10,
+                        value: dailyMins.toDouble(),
+                        onChanged: (v) => setDState(() => dailyMins = v.round()),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Target window: $daysAhead days',
+                          style: const TextStyle(fontSize: 12.5)),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        min: 7,
+                        max: 90,
+                        divisions: 12,
+                        value: daysAhead.toDouble(),
+                        onChanged: (v) => setDState(() => daysAhead = v.round()),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: _generatingAdaptive
+                  ? null
+                  : () async {
+                      final subjects = subjectsCtrl.text
+                          .split(',')
+                          .map((s) => s.trim())
+                          .where((s) => s.isNotEmpty)
+                          .toList();
+                      if (titleCtrl.text.trim().isEmpty || subjects.isEmpty) return;
+                      setDState(() => _generatingAdaptive = true);
+                      try {
+                        final deadline = DateTime.now().add(Duration(days: daysAhead));
+                        await FirebaseFunctions.instance
+                            .httpsCallable(
+                              'generateAdaptiveStudySchedule',
+                              options: HttpsCallableOptions(
+                                timeout: const Duration(seconds: 60),
+                              ),
+                            )
+                            .call({
+                          'title': titleCtrl.text.trim(),
+                          'examType': examType,
+                          'subjects': subjects,
+                          'dailyMinutes': dailyMins,
+                          'deadline': deadline.toIso8601String(),
+                        });
+                        if (dCtx.mounted) Navigator.pop(dCtx, true);
+                      } catch (e) {
+                        setDState(() => _generatingAdaptive = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Schedule error: $e')),
+                          );
+                        }
+                      }
+                    },
+              child: Text(_generatingAdaptive ? 'Building...' : 'Build Schedule'),
+            ),
+          ],
+        ),
+      ),
+    );
+    _generatingAdaptive = false;
+    if (created == true) {
+      await _loadData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Adaptive AI study schedule created!')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -87,8 +291,13 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Study Goals'),
+        title: const Text('Study Planner'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.auto_awesome_outlined),
+            tooltip: 'Build Adaptive AI Schedule',
+            onPressed: _openAdaptiveScheduleDialog,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadData,
@@ -107,6 +316,34 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
                   children: [
                     // Welcome Card
                     _buildWelcomeCard(theme, isDark, primaryColor),
+                    const SizedBox(height: 12),
+
+                    // Unified Study Planner Power Actions (Adaptive Schedule, Rebalance, Crunch Mode)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ActionChip(
+                          avatar: Icon(Icons.auto_awesome_outlined, size: 16, color: primaryColor),
+                          label: const Text('Adaptive AI Schedule'),
+                          onPressed: _openAdaptiveScheduleDialog,
+                        ),
+                        ActionChip(
+                          avatar: Icon(Icons.sync_rounded, size: 16, color: primaryColor),
+                          label: Text(_rebalancing ? 'Rebalancing...' : 'Rebalance Overdue'),
+                          onPressed: _rebalancing ? null : _rebalanceOverdue,
+                        ),
+                        if (_goals.isNotEmpty)
+                          ActionChip(
+                            avatar: Icon(Icons.local_fire_department_outlined,
+                                size: 16, color: theme.colorScheme.error),
+                            label: Text(_togglingCrunch ? 'Boosting...' : 'Exam Crunch Mode'),
+                            onPressed: _togglingCrunch
+                                ? null
+                                : () => _toggleExamCrunchMode(_goals.first),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 16),
 
                     // AI Coach Section
@@ -164,16 +401,10 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [primaryColor.withOpacity(0.3), primaryColor.withOpacity(0.1)]
-              : [primaryColor.withOpacity(0.2), primaryColor.withOpacity(0.05)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: primaryColor.withOpacity(0.3),
+          color: theme.colorScheme.outlineVariant,
         ),
       ),
       child: Column(
@@ -234,7 +465,7 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
                   icon: Icons.local_fire_department,
                   label: 'Best Streak',
                   value: '$bestStreak',
-                  color: Colors.orange,
+                  color: Color(0xFF005A9C),
                   theme: theme,
                 ),
                 _buildStatItem(
@@ -452,7 +683,7 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
       statusColor = Colors.red;
       statusText = 'Overdue';
     } else if (daysLeft <= 3) {
-      statusColor = Colors.orange;
+      statusColor = Color(0xFF005A9C);
       statusText = '$daysLeft day${daysLeft == 1 ? '' : 's'} left';
     } else {
       statusColor = Colors.green;
@@ -581,12 +812,12 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
                 ),
                 const Spacer(),
                 if (goal.currentStreak > 0) ...[
-                  Icon(Icons.local_fire_department, size: 16, color: Colors.orange),
+                  Icon(Icons.local_fire_department, size: 16, color: Color(0xFF005A9C)),
                   const SizedBox(width: 4),
                   Text(
                     '${goal.currentStreak} day streak',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.orange,
+                      color: Color(0xFF005A9C),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -623,14 +854,7 @@ class _GoalsHomeScreenState extends State<GoalsHomeScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Colors.purple.withOpacity(isDark ? 0.3 : 0.15),
-            Colors.blue.withOpacity(isDark ? 0.2 : 0.08),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: Colors.purple.withOpacity(isDark ? 0.3 : 0.15),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: Colors.purple.withOpacity(0.3),

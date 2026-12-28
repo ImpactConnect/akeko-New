@@ -1,8 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../routes/app_routes.dart';
 import '../../widgets/common/gradient_scaffold.dart';
+import '../../widgets/exam/adaptive_diagnostic_sheet.dart';
+import '../../widgets/exam/syllabus_self_test_sheet.dart';
 import '../../services/exam_prep_service.dart';
 import 'jamb_marathon_screen.dart';
 
@@ -91,9 +94,12 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
       }
 
       _stageSegment = segment;
-      final examTypes = await _examService.getExamTypes();
+      final examTypes = await _examService.getExamTypes(
+        forSegment: segment,
+        onlyActiveWithQuestions: true,
+      );
 
-      // Build stage-segmented list: Custom Prep first, then stage-appropriate boards only
+      // Build stage-segmented list: Custom Prep first, then dynamic exam_config boards for this stage
       final modes = <Map<String, Object>>[
         {
           'label': segment == 'higher_ed' ? 'Course / Custom Prep' : 'Custom Prep',
@@ -103,9 +109,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
       ];
 
       for (final exam in examTypes) {
-        if (_isBoardAllowed(exam)) {
-          modes.add({'label': exam, 'icon': Icons.school_outlined, 'isCustom': false});
-        }
+        modes.add({'label': exam, 'icon': Icons.school_outlined, 'isCustom': false});
       }
 
       if (mounted) {
@@ -185,7 +189,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                               ? Chip(
                                   label: Text(
                                     m['errorType'].toString(),
-                                    style: const TextStyle(fontSize: 10),
+                                    style: const TextStyle(fontSize: 12),
                                   ),
                                 )
                               : null,
@@ -199,6 +203,93 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _startSmartAdaptiveMix() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Building your Smart 60/25/15 Adaptive Mix...'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    try {
+      final db = FirebaseFirestore.instance;
+      final weakSnap = await db
+          .collection('users')
+          .doc(uid)
+          .collection('weakness_progress')
+          .limit(6)
+          .get();
+      final topics = weakSnap.docs
+          .map((d) => (d.data()['topic'] ?? d.data()['focusLabel'] ?? '').toString().trim())
+          .where((t) => t.isNotEmpty)
+          .toList();
+      final subject = weakSnap.docs.isNotEmpty
+          ? (weakSnap.docs.first.data()['subject'] ?? 'Mathematics').toString()
+          : 'Mathematics';
+
+      final fn = FirebaseFunctions.instance.httpsCallable(
+        'examPrepAssistant',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+      );
+      final res = await fn.call({
+        'action': 'generate_custom_exam',
+        'subject': subject,
+        'examType': _stageSegment == 'jss'
+            ? 'BECE'
+            : _stageSegment == 'higher_ed'
+                ? 'University'
+                : 'WAEC',
+        'topics': topics.isNotEmpty ? topics : ['Core Fundamentals', 'Applied Problems'],
+        'count': 15,
+        'questionType': 'MCQ',
+        'adaptiveMix': true,
+      });
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      final rawQs = (data['questions'] as List?) ?? const [];
+      final questions = rawQs
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (questions.isEmpty) throw Exception('No adaptive questions returned.');
+
+      final sessionId = await _examService.startSession(
+        uid: uid,
+        exam: 'Adaptive Mix',
+        subject: subject,
+        questionCount: questions.length,
+        mode: 'Practice',
+      );
+      await _examService.saveSessionData(
+        sessionId: sessionId,
+        uid: uid,
+        focusAreas: topics,
+        questions: questions,
+        extra: {'source': 'smart_adaptive_mix'},
+      );
+      if (!mounted) return;
+      Navigator.pushNamed(
+        context,
+        AppRoutes.examPrepQuestion,
+        arguments: {
+          'exam': 'Adaptive Mix',
+          'subject': subject,
+          'questionCount': questions.length,
+          'mode': 'Practice',
+          'questionType': 'MCQ',
+          'sessionId': sessionId,
+          'questions': questions,
+        },
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start Adaptive Mix: $e')),
+        );
+      }
+    }
   }
 
   List<Map<String, Object>> get _filteredModes {
@@ -310,7 +401,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                               ),
                               Text(
                                 '4-subject UTME simulator',
-                                style: TextStyle(fontSize: 11),
+                                style: TextStyle(fontSize: 12),
                               ),
                             ],
                           ),
@@ -342,7 +433,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                               ),
                               const Text(
                                 'Review missed questions',
-                                style: TextStyle(fontSize: 11),
+                                style: TextStyle(fontSize: 12),
                               ),
                             ],
                           ),
@@ -354,7 +445,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                 ],
                 Expanded(
                   child: Card(
-                    color: Colors.amber.withAlpha(24),
+                    color: Color(0xFF005A9C).withAlpha(24),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () {
@@ -372,7 +463,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.bolt, color: Colors.amber),
+                            Icon(Icons.bolt, color: Color(0xFF005A9C)),
                             SizedBox(height: 6),
                             Text(
                               'Weakness Drill',
@@ -383,7 +474,7 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                             ),
                             Text(
                               'Targeted gap practice',
-                              style: TextStyle(fontSize: 11),
+                              style: TextStyle(fontSize: 12),
                             ),
                           ],
                         ),
@@ -404,6 +495,39 @@ class _ExamPrepModeSelectionPageState extends State<ExamPrepModeSelectionPage> {
                 ),
               ),
             ],
+            const SizedBox(height: 8),
+            // Web-Parity Adaptive Modes Strip: Smart Adaptive Mix, Syllabus Self-Test, Adaptive Diagnostic
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.auto_awesome_rounded, size: 16),
+                    label: const Text('Smart 60/25/15 Mix'),
+                    onPressed: _startSmartAdaptiveMix,
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.menu_book_outlined, size: 16),
+                    label: const Text('Syllabus Self-Test'),
+                    onPressed: () => SyllabusSelfTestSheet.show(context),
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.insights_rounded, size: 16),
+                    label: const Text('Adaptive Diagnostic'),
+                    onPressed: () => AdaptiveDiagnosticSheet.show(
+                      context,
+                      level: _stageSegment == 'higher_ed'
+                          ? 'Undergraduate'
+                          : _stageSegment == 'jss'
+                              ? 'Junior Secondary'
+                              : 'Senior Secondary',
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 12),
             Expanded(
               child: _isLoading

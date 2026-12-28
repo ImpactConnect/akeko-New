@@ -12,7 +12,7 @@ import {
   Play,
   RotateCcw,
   Send,
-  Sparkles,
+  Layers,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -112,6 +112,24 @@ export default function MockInterviewCoachPage() {
     }
   }, [authLoading, firebaseUser, loadHistory]);
 
+  // Ensure speech synthesis and microphone recognition stop cleanly on unmount
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore cleanup error
+      }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore cleanup error
+        }
+      }
+    };
+  }, []);
+
   function speakText(text: string) {
     if (!speakAloud || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
@@ -193,7 +211,7 @@ export default function MockInterviewCoachPage() {
       setError(
         err instanceof Error
           ? err.message
-          : "Could not start AI Mock Interview. Ensure `runMockInterviewTurn` is deployed."
+          : "Could not start the AI Mock Interview right now. Please try again shortly."
       );
     } finally {
       setThinking(false);
@@ -290,15 +308,15 @@ export default function MockInterviewCoachPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-[#DCE2EA] bg-[radial-gradient(ellipse_at_88%_12%,rgba(56,189,248,0.16),transparent_52%),radial-gradient(ellipse_at_12%_88%,rgba(99,91,255,0.10),transparent_52%),linear-gradient(135deg,#FFFFFF_0%,#F4F8FF_100%)] p-6 shadow-[0_22px_50px_-34px_rgba(17,24,39,0.2)] dark:border-slate-800 dark:bg-[radial-gradient(ellipse_at_88%_12%,rgba(56,163,241,0.14),transparent_52%),radial-gradient(ellipse_at_12%_88%,rgba(99,91,255,0.12),transparent_52%),linear-gradient(135deg,#111b29_0%,#0f1a2d_100%)]">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-xs font-bold text-brand">
-            <Sparkles className="h-3.5 w-3.5" /> Voice + Rubric AI Panel
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE2EA] bg-white/90 px-3.5 py-1 text-xs font-bold text-[#0966A6] dark:border-slate-700 dark:bg-slate-900/90 dark:text-[#58b4ff]">
+            <Layers className="h-3.5 w-3.5" /> Voice + Rubric AI Panel
           </span>
-          <h1 className="mt-2 font-heading text-2xl font-extrabold">
+          <h1 className="mt-2 font-heading text-2xl font-bold text-[#111827] sm:text-3xl dark:text-white">
             AI Mock Interview Coach
           </h1>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 max-w-2xl text-xs text-[#586273] sm:text-sm dark:text-slate-300">
             Practice realistic Graduate Trainee, Technical, and Chevening/MSc scholarship panels
             with live voice Q&amp;A and structured feedback.
           </p>
@@ -307,9 +325,9 @@ export default function MockInterviewCoachPage() {
         <button
           type="button"
           onClick={() => setSpeakAloud((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3.5 py-2 text-xs font-bold"
+          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#DCE2EA] bg-white/95 px-4 py-2 text-xs font-semibold text-[#111827] transition-colors hover:border-[#0966A6] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
         >
-          {speakAloud ? <Volume2 className="h-4 w-4 text-brand" /> : <VolumeX className="h-4 w-4" />}
+          {speakAloud ? <Volume2 className="h-4 w-4 text-[#0966A6] dark:text-[#58b4ff]" /> : <VolumeX className="h-4 w-4" />}
           {speakAloud ? "Panel Voice On" : "Panel Voice Muted"}
         </button>
       </div>
@@ -390,7 +408,7 @@ export default function MockInterviewCoachPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
             <div>
               <p className="text-xs font-extrabold">{interviewType}</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {roleOrProgram || "General Panel"} · {difficulty}
               </p>
             </div>
@@ -437,7 +455,7 @@ export default function MockInterviewCoachPage() {
                       : "border bg-background text-foreground"
                   }`}
                 >
-                  <p className="mb-1 text-[10px] font-bold uppercase opacity-70">
+                  <p className="mb-1 text-xs font-bold uppercase opacity-70">
                     {m.role === "user" ? "Your Answer" : "Akeko+ Interview Panelist"}
                   </p>
                   <p className="whitespace-pre-wrap">{m.content}</p>
@@ -471,7 +489,7 @@ export default function MockInterviewCoachPage() {
                 value={answerInput}
                 onChange={(e) => setAnswerInput(e.target.value)}
                 placeholder="Type or dictate your STAR answer here..."
-                className="flex-1 rounded-xl border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-brand"
+                className="flex-1 rounded-xl border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-brand"
               />
               <button
                 type="submit"
@@ -503,7 +521,7 @@ export default function MockInterviewCoachPage() {
               ].map((s) => (
                 <div key={s.label} className="rounded-xl border bg-background px-3.5 py-2">
                   <div className="text-lg font-extrabold text-brand">{s.val}</div>
-                  <div className="text-[10px] font-semibold text-muted-foreground">{s.label}</div>
+                  <div className="text-xs font-semibold text-muted-foreground">{s.label}</div>
                 </div>
               ))}
             </div>
@@ -521,8 +539,8 @@ export default function MockInterviewCoachPage() {
               </ul>
             </div>
 
-            <div className="rounded-xl bg-amber-500/10 p-4 space-y-2">
-              <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+            <div className="rounded-xl bg-brand-light p-4 space-y-2">
+              <p className="text-xs font-bold text-brand">
                 Key Improvements
               </p>
               <ul className="space-y-1.5 text-xs text-foreground">
@@ -558,7 +576,7 @@ export default function MockInterviewCoachPage() {
               >
                 <div>
                   <p className="font-bold text-foreground">{s.roleOrProgram || s.interviewType}</p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {s.interviewType} · {s.dateLabel} · {s.verdict}
                   </p>
                 </div>

@@ -10,8 +10,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eraser,
+  EyeOff,
+  Flag,
+  Keyboard,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Play,
   RotateCcw,
   Trophy,
@@ -22,6 +28,7 @@ import { MathMarkdown } from "@/components/ui/math-markdown";
 import { CbtCalculatorModal } from "@/components/exam/cbt-calculator";
 import type { ExamQuestionItem } from "@/stores/use-exam-session-store";
 import {
+  callEvaluateExamBatch,
   checkExamSubjectsAvailability,
   completeExamSessionRecord,
   createExamSessionRecord,
@@ -29,6 +36,18 @@ import {
 } from "@/services/exam-web-service";
 
 const OPTION_KEYS = ["A", "B", "C", "D", "E"];
+const MARATHON_STORAGE_KEY = "akeko-jamb-marathon-v1";
+
+interface PersistedMarathonState {
+  preset: "full" | "sprint";
+  sections: SubjectSection[];
+  activeSubIdx: number;
+  qIdxBySubject: Record<number, number>;
+  answers: Record<string, string>;
+  flagged: Record<string, boolean>;
+  eliminated: Record<string, string[]>;
+  deadlineAtMs: number;
+}
 
 interface Props {
   jambSubjects: string[];
@@ -61,10 +80,16 @@ export function JambMarathonPanel({
     3: 0,
   });
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
+  const [eliminated, setEliminated] = useState<Record<string, string[]>>({});
   const [secondsLeft, setSecondsLeft] = useState(35 * 60);
+  const [deadlineAtMs, setDeadlineAtMs] = useState<number | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [resumableDraft, setResumableDraft] = useState<PersistedMarathonState | null>(null);
   const [running, setRunning] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [loadingPaper, setLoadingPaper] = useState(false);
+  const [gradingPaper, setGradingPaper] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [calcOpen, setCalcOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -115,20 +140,124 @@ export function JambMarathonPanel({
     });
   }, [jambSubjects, profile?.currentSubjects, availability, checkingVault]);
 
-  // Countdown timer
+  // Check for interrupted JAMB Marathon session on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(MARATHON_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as PersistedMarathonState;
+      if (
+        parsed &&
+        Array.isArray(parsed.sections) &&
+        parsed.sections.length === 4 &&
+        typeof parsed.deadlineAtMs === "number" &&
+        parsed.deadlineAtMs > Date.now()
+      ) {
+        setResumableDraft(parsed);
+      } else {
+        window.localStorage.removeItem(MARATHON_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore corrupt storage
+    }
+  }, []);
+
+  // Persist active JAMB Marathon to localStorage so accidental refresh never wipes a 2h session
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!running || submitted || sections.length === 0 || !deadlineAtMs) return;
+    try {
+      const payload: PersistedMarathonState = {
+        preset,
+        sections,
+        activeSubIdx,
+        qIdxBySubject,
+        answers,
+        flagged,
+        eliminated,
+        deadlineAtMs,
+      };
+      window.localStorage.setItem(MARATHON_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [running, submitted, preset, sections, activeSubIdx, qIdxBySubject, answers, flagged, eliminated, deadlineAtMs]);
+
+  // Warn before accidental refresh / tab close during active Marathon
   useEffect(() => {
     if (!running || submitted) return;
-    const id = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(id);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "Your timed JAMB UTME Marathon is in progress.";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [running, submitted]);
+
+  // Wall-clock countdown timer + visibilitychange resync (immune to background tab throttling)
+  useEffect(() => {
+    if (!running || submitted || !deadlineAtMs) return;
+    const syncClock = () => {
+      const rem = Math.max(0, Math.ceil((deadlineAtMs - Date.now()) / 1000));
+      setSecondsLeft(rem);
+    };
+    syncClock();
+    const id = setInterval(syncClock, 1000);
+    const onVis = () => {
+      if (!document.hidden) syncClock();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [running, submitted, deadlineAtMs]);
+
+  // Keyboard shortcuts for authentic JAMB CBT rehearsal (A-D, N/P, Arrows, R, C, F, 1-4)
+  useEffect(() => {
+    if (!running || submitted) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      const sec = sections[activeSubIdx];
+      const qIdx = qIdxBySubject[activeSubIdx] || 0;
+      const q = sec?.questions[qIdx];
+      if (!sec || !q) return;
+      const key = e.key.toUpperCase();
+      if (OPTION_KEYS.slice(0, q.options.length).includes(key)) {
+        setAnswers((prev) => ({ ...prev, [q.id]: key }));
+      } else if (key === "N" || e.key === "ArrowRight") {
+        if (qIdx < sec.questions.length - 1) {
+          setQIdxBySubject((prev) => ({ ...prev, [activeSubIdx]: qIdx + 1 }));
+        } else if (activeSubIdx < sections.length - 1) {
+          setActiveSubIdx(activeSubIdx + 1);
+        }
+      } else if (key === "P" || e.key === "ArrowLeft") {
+        if (qIdx > 0) {
+          setQIdxBySubject((prev) => ({ ...prev, [activeSubIdx]: qIdx - 1 }));
+        } else if (activeSubIdx > 0) {
+          setActiveSubIdx(activeSubIdx - 1);
+        }
+      } else if (key === "R") {
+        setFlagged((prev) => ({ ...prev, [q.id]: !prev[q.id] }));
+      } else if (key === "C") {
+        setCalcOpen((v) => !v);
+      } else if (key === "F") {
+        setFocusMode((v) => !v);
+      } else if (["1", "2", "3", "4"].includes(key)) {
+        const targetIdx = Number(key) - 1;
+        if (targetIdx < sections.length) setActiveSubIdx(targetIdx);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [running, submitted, sections, activeSubIdx, qIdxBySubject]);
 
   // Auto-submit when clock reaches 0
   useEffect(() => {
@@ -137,6 +266,37 @@ export function JambMarathonPanel({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondsLeft, running, submitted]);
+
+  function handleResumeDraft() {
+    if (!resumableDraft) return;
+    setPreset(resumableDraft.preset);
+    setSections(resumableDraft.sections);
+    setActiveSubIdx(resumableDraft.activeSubIdx);
+    setQIdxBySubject(resumableDraft.qIdxBySubject);
+    setAnswers(resumableDraft.answers || {});
+    setFlagged(resumableDraft.flagged || {});
+    setEliminated(resumableDraft.eliminated || {});
+    setDeadlineAtMs(resumableDraft.deadlineAtMs);
+    setSecondsLeft(Math.max(1, Math.ceil((resumableDraft.deadlineAtMs - Date.now()) / 1000)));
+    setResumableDraft(null);
+    setSubmitted(false);
+    setRunning(true);
+  }
+
+  function handleDiscardDraft() {
+    setResumableDraft(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(MARATHON_STORAGE_KEY);
+    }
+  }
+
+  function toggleEliminatedOption(qId: string, letter: string) {
+    setEliminated((prev) => {
+      const curr = prev[qId] || [];
+      const next = curr.includes(letter) ? curr.filter((x) => x !== letter) : [...curr, letter];
+      return { ...prev, [qId]: next };
+    });
+  }
 
   function toggleSubject(sub: string) {
     if (availability[sub] === false) {
@@ -206,8 +366,14 @@ export function JambMarathonPanel({
         return;
       }
 
+      const durationSec = preset === "full" ? 120 * 60 : 35 * 60;
+      const nextDeadline = Date.now() + durationSec * 1000;
       setSections(results);
-      setSecondsLeft(preset === "full" ? 120 * 60 : 35 * 60);
+      setFlagged({});
+      setEliminated({});
+      setResumableDraft(null);
+      setDeadlineAtMs(nextDeadline);
+      setSecondsLeft(durationSec);
       setRunning(true);
     } catch (err) {
       setError(
@@ -236,15 +402,87 @@ export function JambMarathonPanel({
   }, [sections, answers]);
 
   async function handleSubmitMarathon() {
-    if (submitted) return;
-    setSubmitted(true);
+    if (submitted || gradingPaper) return;
     setRunning(false);
+
+    let activeSections = sections;
+    const allItems = sections.flatMap((sec) =>
+      sec.questions.map((q) => ({ secSubject: sec.subject, q }))
+    );
+    const needsAiBatch = allItems.some(({ q }) => !q.correctAnswer.trim());
+
+    if (needsAiBatch && allItems.length > 0) {
+      setGradingPaper(true);
+      try {
+        const batchRes = await callEvaluateExamBatch({
+          examType: "JAMB",
+          persistCache: true,
+          items: allItems.map(({ secSubject, q }) => ({
+            id: q.id,
+            firestoreDocId: q.id.includes("__") ? q.id.split("__").pop() : q.id,
+            subject: secSubject,
+            questionNumber: q.questionNumber,
+            question: q.question,
+            options: q.options,
+            chosenLetter: answers[q.id] || "",
+            correctAnswer: q.correctAnswer || undefined,
+            explanation: q.explanation,
+            topic: q.topic,
+            instruction: q.instruction,
+            passage: q.passage,
+            mediaUrl: q.imageUrl,
+            stimulusId: q.stimulusId,
+            stimulusType: q.stimulusType,
+            stimulusTitle: q.stimulusTitle,
+            precedingChain: q.precedingChain,
+          })),
+        });
+        const resolvedMap = new Map(batchRes.results.map((r) => [r.id, r]));
+        activeSections = sections.map((sec) => ({
+          ...sec,
+          questions: sec.questions.map((q) => {
+            const r = resolvedMap.get(q.id);
+            if (!r) return q;
+            return {
+              ...q,
+              correctAnswer: q.correctAnswer.trim() || r.correctAnswer,
+              explanation: q.explanation || r.explanation,
+              topic:
+                q.topic && q.topic.toLowerCase() !== "general"
+                  ? q.topic
+                  : r.topic || q.topic,
+            };
+          }),
+        }));
+        setSections(activeSections);
+      } catch {
+        // Proceed with best available keys if network error
+      } finally {
+        setGradingPaper(false);
+      }
+    }
+
+    setSubmitted(true);
+    setFocusMode(false);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(MARATHON_STORAGE_KEY);
+    }
 
     if (!firebaseUser) return;
     try {
+      const computedPerSubject = activeSections.map((sec) => {
+        const total = sec.questions.length;
+        const correct = sec.questions.reduce((acc, q) => {
+          const picked = (answers[q.id] || "").toUpperCase();
+          const verified = q.correctAnswer.trim().toUpperCase();
+          return acc + (Boolean(verified) && picked === verified ? 1 : 0);
+        }, 0);
+        return { subject: sec.subject, correct, total };
+      });
+
       // Save each subject session so Dashboard, Parent & School Subject Matrices stay accurate
       await Promise.all(
-        scoreSummary.perSubject.map(async (s) => {
+        computedPerSubject.map(async (s) => {
           const sid = await createExamSessionRecord({
             uid: firebaseUser.uid,
             examType: "JAMB",
@@ -265,6 +503,21 @@ export function JambMarathonPanel({
     } catch {
       // Score still displayed on screen
     }
+  }
+
+  if (gradingPaper) {
+    return (
+      <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-2xl border bg-card p-10 text-center">
+        <Loader2 className="h-8 w-8 animate-spin text-brand" />
+        <h3 className="mt-4 font-heading text-lg font-extrabold">
+          AI Chief Examiner Grading Your 4-Subject UTME Paper...
+        </h3>
+        <p className="mt-1 max-w-md text-xs text-muted-foreground">
+          Evaluating every subject question in context (including diagrams, tables, passages, and
+          chained exhibits) to compute your verified score out of 400.
+        </p>
+      </div>
+    );
   }
 
   if (!firebaseUser) {
@@ -301,14 +554,42 @@ export function JambMarathonPanel({
             >
               <ChevronLeft className="h-3.5 w-3.5" /> Back to Exam Hub
             </button>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Live UTME 4-subject simulator · Scores scaled out of 400
             </span>
           </div>
         )}
+        {resumableDraft && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/40 bg-brand-light p-3.5 text-xs">
+            <div>
+              <p className="font-extrabold text-brand">Interrupted JAMB Marathon Found</p>
+              <p className="mt-0.5 text-muted-foreground">
+                {resumableDraft.sections.map((s) => s.subject).join(" · ")} —{" "}
+                {Object.keys(resumableDraft.answers || {}).length} answered ·{" "}
+                {Math.max(1, Math.ceil((resumableDraft.deadlineAtMs - Date.now()) / 60000))}m left
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleResumeDraft}
+                className="rounded-lg bg-brand px-3.5 py-1.5 font-bold text-white hover:bg-brand-dark"
+              >
+                Resume Marathon
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="rounded-lg border bg-background px-3 py-1.5 font-semibold text-muted-foreground hover:text-foreground"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
               <Trophy className="h-3.5 w-3.5" /> Authentic UTME /400 Simulator
             </span>
             <h2 className="mt-2 font-heading text-xl font-extrabold">
@@ -356,7 +637,7 @@ export function JambMarathonPanel({
                 Choose Exactly 4 JAMB Subjects ({selectedSubjects.length}/4 selected)
               </p>
               {checkingVault && (
-                <span className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                   <Loader2 className="h-3 w-3 animate-spin" /> Checking vault availability...
                 </span>
               )}
@@ -397,7 +678,7 @@ export function JambMarathonPanel({
                     }
                     className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
                       unavailable
-                        ? "border-dashed border-muted-foreground/30 bg-muted/40 text-muted-foreground/70 hover:border-amber-500/50"
+                        ? "border-dashed border-muted-foreground/30 bg-muted/40 text-muted-foreground/70 hover:border-brand/50"
                         : picked
                           ? "border-brand bg-brand text-white shadow-xs"
                           : "bg-background text-foreground hover:border-brand/50 disabled:opacity-40"
@@ -405,7 +686,7 @@ export function JambMarathonPanel({
                   >
                     <span>{sub}</span>
                     {unavailable && (
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-600 dark:text-amber-400">
+                      <span className="rounded bg-brand-light px-1.5 py-0.5 text-[9.5px] font-bold text-brand">
                         Not available
                       </span>
                     )}
@@ -450,7 +731,7 @@ export function JambMarathonPanel({
         : score400 >= 250
           ? { label: "Strong Federal University Cut-Off Range", color: "text-emerald-600" }
           : score400 >= 200
-            ? { label: "Competitive — Push Weakest Subject +30 pts", color: "text-amber-600" }
+            ? { label: "Competitive — Push Weakest Subject +30 pts", color: "text-brand" }
             : { label: "Foundation Stage — Focus Daily Revision Drills", color: "text-rose-600" };
 
     return (
@@ -459,7 +740,7 @@ export function JambMarathonPanel({
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600">
             <Award className="h-8 w-8" />
           </div>
-          <p className="mt-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <p className="mt-3 text-xs font-bold text-muted-foreground">
             Predicted JAMB UTME Score
           </p>
           <div className="mt-1 font-heading text-5xl font-extrabold text-foreground">
@@ -481,7 +762,7 @@ export function JambMarathonPanel({
                 {s.scaled100}
                 <span className="text-sm text-muted-foreground"> / 100</span>
               </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-xs text-muted-foreground">
                 {s.correct} / {s.total} answered correctly
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
@@ -490,7 +771,7 @@ export function JambMarathonPanel({
                     s.scaled100 >= 70
                       ? "bg-emerald-600"
                       : s.scaled100 >= 50
-                        ? "bg-amber-500"
+                        ? "bg-brand"
                         : "bg-rose-500"
                   }`}
                   style={{ width: `${s.scaled100}%` }}
@@ -534,10 +815,16 @@ export function JambMarathonPanel({
   const secs = String(secondsLeft % 60).padStart(2, "0");
 
   return (
-    <div className="space-y-4">
+    <div
+      className={
+        focusMode
+          ? "fixed inset-0 z-40 overflow-y-auto bg-background p-4 sm:p-6 space-y-4"
+          : "space-y-4"
+      }
+    >
       {/* Top 4-Subject Tab Bar + Timer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-3">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-col gap-2.5 rounded-2xl border bg-card p-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
           {sections.map((sec, idx) => {
             const answeredCount = sec.questions.filter((q) => Boolean(answers[q.id])).length;
             const active = idx === activeSubIdx;
@@ -546,13 +833,13 @@ export function JambMarathonPanel({
                 key={sec.subject}
                 type="button"
                 onClick={() => setActiveSubIdx(idx)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                className={`shrink-0 rounded-xl px-3 py-2 text-xs font-bold transition ${
                   active
                     ? "bg-brand text-white shadow-xs"
                     : "bg-muted text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {sec.subject}{" "}
+                {idx + 1}. {sec.subject}{" "}
                 <span className={active ? "text-white/80" : "text-foreground/60"}>
                   ({answeredCount}/{sec.questions.length})
                 </span>
@@ -561,11 +848,11 @@ export function JambMarathonPanel({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-xs font-extrabold ${
               secondsLeft < 300
-                ? "border-red-500/40 bg-red-500/10 text-red-600"
+                ? "animate-pulse border-red-500/40 bg-red-500/10 text-red-600"
                 : "bg-background text-foreground"
             }`}
           >
@@ -574,10 +861,20 @@ export function JambMarathonPanel({
           </div>
           <button
             type="button"
-            onClick={() => setCalcOpen(true)}
+            onClick={() => setCalcOpen((v) => !v)}
+            title="Toggle Calculator (C)"
             className="inline-flex items-center gap-1 rounded-xl border bg-background px-3 py-1.5 text-xs font-semibold hover:bg-muted"
           >
             <Calculator className="h-3.5 w-3.5" /> Calc
+          </button>
+          <button
+            type="button"
+            onClick={() => setFocusMode((v) => !v)}
+            title="Toggle Fullscreen Focus Mode (F)"
+            className="inline-flex items-center gap-1 rounded-xl border bg-background px-3 py-1.5 text-xs font-semibold hover:bg-muted"
+          >
+            {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">{focusMode ? "Exit Focus" : "Focus"}</span>
           </button>
           <button
             type="button"
@@ -592,17 +889,60 @@ export function JambMarathonPanel({
       {/* Active Question + Navigator Grid */}
       {currentQ && activeSec && (
         <div className="grid gap-4 lg:grid-cols-4">
-          <div className="space-y-4 rounded-2xl border bg-card p-5 lg:col-span-3">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <div className="min-w-0 space-y-4 rounded-2xl border bg-card p-4 sm:p-5 lg:col-span-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="font-bold text-brand">
                 {activeSec.subject} · Question {currentQIdx + 1} of {activeSec.questions.length}
               </span>
-              {currentQ.year && <span>JAMB {currentQ.year}</span>}
+              <div className="flex items-center gap-2">
+                {currentQ.year && <span>JAMB {currentQ.year}</span>}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFlagged((prev) => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }))
+                  }
+                  title="Flag for review (R)"
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                    flagged[currentQ.id]
+                      ? "border-brand bg-brand-light text-brand"
+                      : "bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  {flagged[currentQ.id] ? "Flagged" : "Flag"}
+                </button>
+              </div>
             </div>
+
+            {currentQ.stimulusTitle && (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-1 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                {currentQ.stimulusTitle}
+                {currentQ.groupIndex && currentQ.groupSize
+                  ? ` (Part ${currentQ.groupIndex} of ${currentQ.groupSize})`
+                  : ""}
+              </div>
+            )}
 
             {currentQ.passage && (
               <div className="max-h-48 overflow-y-auto rounded-xl border bg-muted/50 p-3.5 text-xs leading-relaxed">
                 <MathMarkdown content={currentQ.passage} />
+              </div>
+            )}
+
+            {currentQ.imageUrl && (
+              <div className="flex justify-center rounded-xl border bg-muted/30 p-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={currentQ.imageUrl}
+                  alt="Exam diagram exhibit"
+                  className="max-h-56 w-auto rounded-lg object-contain"
+                />
+              </div>
+            )}
+
+            {currentQ.instruction && (
+              <div className="rounded-xl border border-brand/25 bg-brand-light p-3 text-xs italic leading-relaxed text-foreground">
+                <MathMarkdown content={currentQ.instruction} />
               </div>
             )}
 
@@ -614,30 +954,67 @@ export function JambMarathonPanel({
               {currentQ.options.map((opt, oIdx) => {
                 const key = OPTION_KEYS[oIdx] || String(oIdx + 1);
                 const selected = answers[currentQ.id] === key;
+                const isStruck = (eliminated[currentQ.id] || []).includes(key);
                 return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setAnswers((prev) => ({ ...prev, [currentQ.id]: key }))}
-                    className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left text-sm transition ${
-                      selected
-                        ? "border-brand bg-brand-light/70 font-semibold ring-1 ring-brand"
-                        : "bg-background hover:border-brand/40"
-                    }`}
-                  >
-                    <span
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
-                        selected ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+                  <div key={key} className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        toggleEliminatedOption(currentQ.id, key);
+                      }}
+                      onClick={() => setAnswers((prev) => ({ ...prev, [currentQ.id]: key }))}
+                      className={`flex flex-1 items-start gap-3 rounded-xl border p-3.5 text-left text-sm transition ${
+                        selected
+                          ? "border-brand bg-brand-light/70 font-semibold ring-1 ring-brand"
+                          : isStruck
+                            ? "bg-muted/35 opacity-45 line-through"
+                            : "bg-background hover:border-brand/40"
                       }`}
                     >
-                      {key}
-                    </span>
-                    <span className="flex-1">
-                      <MathMarkdown content={opt} />
-                    </span>
-                  </button>
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                          selected ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {key}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <MathMarkdown content={opt} />
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleEliminatedOption(currentQ.id, key)}
+                      title={isStruck ? "Restore option" : "Strike out distractor"}
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition sm:h-10 sm:w-9 ${
+                        isStruck
+                          ? "border-brand/40 bg-brand-light text-brand"
+                          : "bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <EyeOff className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 );
               })}
+              {Boolean(answers[currentQ.id]) && (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAnswers((prev) => {
+                        const next = { ...prev };
+                        delete next[currentQ.id];
+                        return next;
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-brand hover:text-brand"
+                  >
+                    <Eraser className="h-3.5 w-3.5" /> Clear Selection
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between border-t pt-4">
@@ -690,41 +1067,60 @@ export function JambMarathonPanel({
           </div>
 
           {/* Subject Question Grid */}
-          <div className="rounded-2xl border bg-card p-4">
-            <p className="text-xs font-bold">{activeSec.subject} Navigator</p>
-            <div className="mt-3 grid grid-cols-5 gap-1.5">
-              {activeSec.questions.map((q, idx) => {
-                const isCurr = idx === currentQIdx;
-                const isAns = Boolean(answers[q.id]);
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() =>
-                      setQIdxBySubject((prev) => ({ ...prev, [activeSubIdx]: idx }))
-                    }
-                    className={`h-8 rounded-lg text-xs font-bold transition ${
-                      isCurr
-                        ? "bg-slate-900 text-white"
-                        : isAns
-                          ? "bg-emerald-600 text-white"
-                          : "bg-muted text-muted-foreground hover:bg-muted/80"
-                    }`}
-                  >
-                    {idx + 1}
-                  </button>
-                );
-              })}
+          <div className="space-y-3">
+            <div className="rounded-2xl border bg-card p-4">
+              <p className="text-xs font-bold">{activeSec.subject} Navigator</p>
+              <div className="mt-3 grid grid-cols-5 gap-1.5">
+                {activeSec.questions.map((q, idx) => {
+                  const isCurr = idx === currentQIdx;
+                  const isAns = Boolean(answers[q.id]);
+                  const isFlag = Boolean(flagged[q.id]);
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() =>
+                        setQIdxBySubject((prev) => ({ ...prev, [activeSubIdx]: idx }))
+                      }
+                      className={`relative h-10 rounded-lg text-xs font-bold transition sm:h-9 ${
+                        isCurr
+                          ? "bg-brand text-white ring-2 ring-brand/40"
+                          : isFlag
+                            ? "border border-brand/50 bg-brand-light text-brand"
+                            : isAns
+                              ? "bg-emerald-600 text-white"
+                              : "bg-muted text-muted-foreground hover:bg-muted/80"
+                      }`}
+                    >
+                      {idx + 1}
+                      {isFlag && !isCurr && (
+                        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-brand" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Done: {activeSec.questions.filter((q) => answers[q.id]).length}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Flag className="h-3.5 w-3.5 text-brand" />
+                  Flagged: {activeSec.questions.filter((q) => flagged[q.id]).length}
+                </span>
+                <span className="flex items-center gap-1">
+                  <XCircle className="h-3.5 w-3.5 text-slate-400" />
+                  Left: {activeSec.questions.filter((q) => !answers[q.id]).length}
+                </span>
+              </div>
             </div>
-            <div className="mt-4 flex items-center justify-between text-[11px] text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                Answered: {activeSec.questions.filter((q) => answers[q.id]).length}
-              </span>
-              <span className="flex items-center gap-1">
-                <XCircle className="h-3.5 w-3.5 text-slate-400" />
-                Left: {activeSec.questions.filter((q) => !answers[q.id]).length}
-              </span>
+
+            <div className="rounded-xl border bg-card p-3.5 text-[11px] text-muted-foreground space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-foreground">
+                <Keyboard className="h-3.5 w-3.5 text-brand" /> UTME Shortcuts
+              </div>
+              <p>A–D Pick · N/P Next/Prev · R Flag · C Calc · F Focus · 1–4 Switch Subject</p>
             </div>
           </div>
         </div>

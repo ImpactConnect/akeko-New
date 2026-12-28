@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, BadgeCheck, Star, Briefcase, MapPin, Sparkles } from "lucide-react";
+import { Search, BadgeCheck, Star, Briefcase, MapPin } from "lucide-react";
 import type { MentorProfile } from "@/types/models";
 import { useAuth } from "@/components/providers/app-providers";
 import { scoreMentorForUser } from "@/config/experience-tracks";
@@ -58,7 +58,7 @@ export function MentorsDirectoryClient({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search mentors by name, field, expertise, or company..."
-            className="w-full rounded-xl border bg-card py-2.5 pl-10 pr-4 text-sm outline-none focus:border-brand"
+            className="min-h-[44px] w-full rounded-lg border bg-card py-2.5 pl-10 pr-4 text-sm focus:border-brand focus:outline-none"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -66,28 +66,27 @@ export function MentorsDirectoryClient({
             <button
               type="button"
               onClick={() => setRecommendedOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                 recommendedOnly
                   ? "border-brand bg-brand-light text-brand"
                   : "bg-card text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
               {recommendedOnly ? "Track Matches Only" : "Match My Track"}
             </button>
           )}
-          <p className="text-xs font-medium text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground tabular-nums">
             {filtered.length} approved mentors
           </p>
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-3xl border border-dashed bg-card p-10 text-center space-y-2">
+        <div className="rounded-xl border border-dashed bg-card p-10 text-center space-y-2">
           <p className="font-heading text-base font-bold">No approved mentors found</p>
           <p className="text-xs text-muted-foreground">
             {initialMentors.length === 0
-              ? "No active approved mentors were returned from Firestore `mentors`."
+              ? "No verified mentors are listed right now. Please check back shortly."
               : "Try another search keyword or show all mentors."}
           </p>
         </div>
@@ -104,17 +103,19 @@ export function MentorsDirectoryClient({
             return (
               <div
                 key={mentor.id}
-                className="flex flex-col rounded-2xl border bg-card p-6 transition hover:border-brand/40 hover:shadow-lg"
+                className="flex flex-col rounded-xl border bg-card p-6 transition-colors hover:border-brand/50"
               >
                 <div className="flex items-start gap-3.5">
                   {avatar ? (
                     <img
                       src={avatar}
                       alt={mentor.fullName}
-                      className="h-12 w-12 shrink-0 rounded-2xl object-cover border"
+                      width={48}
+                      height={48}
+                      className="h-12 w-12 shrink-0 rounded-lg border object-cover"
                     />
                   ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-light font-heading text-lg font-extrabold text-brand">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-light font-heading text-lg font-bold text-brand">
                       {mentor.fullName.charAt(0).toUpperCase()}
                     </div>
                   )}
@@ -125,31 +126,31 @@ export function MentorsDirectoryClient({
                       </h2>
                       {mentor.verified && <BadgeCheck className="h-4 w-4 shrink-0 text-brand" />}
                       {hasProfile && score >= 3 && (
-                        <span className="ml-auto shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                        <span className="ml-auto shrink-0 rounded-md bg-highlight/15 px-2 py-0.5 text-xs font-semibold text-highlight">
                           Track Match
                         </span>
                       )}
                     </div>
                     <p className="truncate text-xs text-muted-foreground">
-                      {mentor.title} {mentor.company ? `· ${mentor.company}` : ""}
+                      {mentor.title} {mentor.company ? `— ${mentor.company}` : ""}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
                       {mentor.rating !== undefined && (
                         <span className="inline-flex items-center gap-1">
-                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                          <Star className="h-3.5 w-3.5 fill-brand text-brand" />
                           {mentor.rating.toFixed(1)}
                           {mentor.totalReviews ? ` (${mentor.totalReviews})` : ""}
                         </span>
                       )}
                       {expDisplay !== undefined && (
                         <span className="inline-flex items-center gap-1">
-                          <Briefcase className="h-3 w-3" />{" "}
+                          <Briefcase className="h-3.5 w-3.5" />{" "}
                           {typeof expDisplay === "number" ? `${expDisplay}+ yrs` : expDisplay}
                         </span>
                       )}
                       {mentor.country && (
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3 w-3" /> {mentor.country}
+                          <MapPin className="h-3.5 w-3.5" /> {mentor.country}
                         </span>
                       )}
                     </div>
@@ -167,7 +168,7 @@ export function MentorsDirectoryClient({
                     {expertiseTags.slice(0, 4).map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-foreground"
+                        className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-foreground"
                       >
                         {tag}
                       </span>
@@ -176,8 +177,8 @@ export function MentorsDirectoryClient({
                 )}
 
                 <Link
-                  href="/mentorship"
-                  className="mt-5 inline-flex items-center justify-center rounded-xl bg-brand px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-brand-dark"
+                  href={`/mentorship?mentorId=${encodeURIComponent(mentor.id)}&mentorName=${encodeURIComponent(mentor.fullName)}`}
+                  className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-dark"
                 >
                   Request Mentorship Session
                 </Link>

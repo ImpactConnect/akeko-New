@@ -12,7 +12,7 @@ import {
   Loader2,
   RefreshCw,
   Send,
-  Sparkles,
+  Zap,
   Trash2,
   TrendingUp,
   Users,
@@ -261,32 +261,32 @@ export function InstitutionCurriculumPanel({
     <div className="space-y-6">
       {/* KPI Strip */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
             <span>School &amp; Official Schemes</span>
             <Library className="h-4 w-4 text-emerald-700" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{templates.length}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-2 text-2xl font-extrabold text-foreground">{templates.length}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Ready to assign to classes in 1 click
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
             <span>Active Student Syllabuses</span>
             <BookMarked className="h-4 w-4 text-indigo-600" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">
+          <p className="mt-2 text-2xl font-extrabold text-foreground">
             {pacing?.totalAssignedSyllabuses ?? 0}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Across {pacing?.studentsWithSyllabuses ?? 0} of {filteredStudents.length} students
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
             <span>Avg Syllabus Mastery</span>
             <TrendingUp className="h-4 w-4 text-emerald-600" />
           </div>
@@ -295,27 +295,27 @@ export function InstitutionCurriculumPanel({
               ? `${pacing.overallAvgMastery}%`
               : "—"}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Based on passed AI Mastery Checkpoints
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
             <span>Topics Needing Revision</span>
-            <AlertTriangle className="h-4 w-4 text-amber-500" />
+            <AlertTriangle className="h-4 w-4 text-brand" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-amber-600">
+          <p className="mt-2 text-2xl font-extrabold text-brand">
             {studentsNeedingSupport}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Students flagged on a checkpoint topic
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+        <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
           <span>{error}</span>
           <button type="button" onClick={loadCurriculumData} className="underline">
             Retry
@@ -326,14 +326,14 @@ export function InstitutionCurriculumPanel({
       {/* Main 2-Column Layout: Authoring (5 cols) + Pacing Radar (7 cols) */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* LEFT: Term Scheme Authoring & Assignment */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
                 <Compass className="h-4 w-4 text-emerald-700" />
                 Term Curriculum &amp; Scheme Push
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 Paste a Term Scheme of Work or push a saved template straight into students&apos; AI
                 Tutor Syllabus Mode.
               </p>
@@ -341,8 +341,8 @@ export function InstitutionCurriculumPanel({
           </div>
 
           {/* Target selector (shared between Create and Templates tabs) */}
-          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+          <div className="mt-4 rounded-xl border border-border bg-muted/40 p-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-foreground/85">
               <span>Assign Target:</span>
               <button
                 type="button"
@@ -350,7 +350,7 @@ export function InstitutionCurriculumPanel({
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                   targetMode === "class"
                     ? "bg-emerald-700 text-white"
-                    : "bg-white text-slate-600 border border-slate-200"
+                    : "bg-card text-muted-foreground border border-border"
                 }`}
               >
                 Whole Class
@@ -361,7 +361,7 @@ export function InstitutionCurriculumPanel({
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                   targetMode === "student"
                     ? "bg-emerald-700 text-white"
-                    : "bg-white text-slate-600 border border-slate-200"
+                    : "bg-card text-muted-foreground border border-border"
                 }`}
               >
                 Individual Student
@@ -377,7 +377,7 @@ export function InstitutionCurriculumPanel({
                     const match = classes.find((c) => c.id === e.target.value);
                     if (match?.level) setLevel(match.level);
                   }}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600"
+                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground focus:outline-none focus:border-emerald-600"
                 >
                   <option value="all">All Active School Students ({students.length})</option>
                   {classes.map((cls) => (
@@ -390,7 +390,7 @@ export function InstitutionCurriculumPanel({
                 <select
                   value={targetStudentUid}
                   onChange={(e) => setTargetStudentUid(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600"
+                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground focus:outline-none focus:border-emerald-600"
                 >
                   {students.length === 0 ? (
                     <option value="">No enrolled students yet</option>
@@ -407,17 +407,17 @@ export function InstitutionCurriculumPanel({
           </div>
 
           {/* Sub-tabs: Create New Scheme vs Push Saved Template */}
-          <div className="mt-4 flex border-b border-slate-200">
+          <div className="mt-4 flex border-b border-border">
             <button
               type="button"
               onClick={() => setAuthorTab("create")}
               className={`border-b-2 px-3 py-2 text-xs font-bold ${
                 authorTab === "create"
                   ? "border-emerald-700 text-emerald-700"
-                  : "border-transparent text-slate-500"
+                  : "border-transparent text-muted-foreground"
               }`}
             >
-              <Sparkles className="mr-1 inline h-3.5 w-3.5" /> Create / Paste Scheme
+              <Zap className="mr-1 inline h-3.5 w-3.5" /> Create / Paste Scheme
             </button>
             <button
               type="button"
@@ -425,7 +425,7 @@ export function InstitutionCurriculumPanel({
               className={`border-b-2 px-3 py-2 text-xs font-bold ${
                 authorTab === "templates"
                   ? "border-emerald-700 text-emerald-700"
-                  : "border-transparent text-slate-500"
+                  : "border-transparent text-muted-foreground"
               }`}
             >
               <Layers className="mr-1 inline h-3.5 w-3.5" /> Templates ({templates.length})
@@ -436,8 +436,8 @@ export function InstitutionCurriculumPanel({
             <div
               className={`mt-3 rounded-xl border px-3 py-2.5 text-xs font-semibold ${
                 feedback.type === "ok"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-rose-200 bg-rose-50 text-rose-700"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                  : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
               }`}
             >
               {feedback.text}
@@ -447,13 +447,13 @@ export function InstitutionCurriculumPanel({
           {authorTab === "create" ? (
             <form onSubmit={handleGenerateAndAssign} className="mt-4 space-y-3">
               <div>
-                <label className="text-xs font-bold text-slate-700">Subject *</label>
+                <label className="text-xs font-bold text-foreground/85">Subject *</label>
                 <input
                   list="inst-subject-options"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
                   placeholder="e.g. Physics"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
+                  className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground focus:outline-none focus:border-emerald-600"
                 />
                 <datalist id="inst-subject-options">
                   {COMMON_SUBJECTS.map((s) => (
@@ -464,11 +464,11 @@ export function InstitutionCurriculumPanel({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs font-bold text-slate-700">Class / Level</label>
+                  <label className="text-xs font-bold text-foreground/85">Class / Level</label>
                   <select
                     value={level}
                     onChange={(e) => setLevel(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
+                    className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground focus:outline-none focus:border-emerald-600"
                   >
                     {LEVELS.map((lv) => (
                       <option key={lv} value={lv}>
@@ -478,11 +478,11 @@ export function InstitutionCurriculumPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-700">Term / Exam Focus</label>
+                  <label className="text-xs font-bold text-foreground/85">Term / Exam Focus</label>
                   <select
                     value={term}
                     onChange={(e) => setTerm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
+                    className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground focus:outline-none focus:border-emerald-600"
                   >
                     {TERMS.map((t) => (
                       <option key={t} value={t}>
@@ -495,7 +495,7 @@ export function InstitutionCurriculumPanel({
 
               <div>
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700">
+                  <label className="text-xs font-bold text-foreground/85">
                     School Scheme of Work (optional)
                   </label>
                   <div>
@@ -508,14 +508,14 @@ export function InstitutionCurriculumPanel({
                         const file = e.target.files?.[0];
                         if (file) {
                           const txt = await file.text();
-                          setSchemeText(txt.slice(0, 12000));
+                          setSchemeText(txt.slice(0, 80000));
                         }
                       }}
                     />
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
                     >
                       <FileUp className="h-3 w-3" /> Load .txt / .md
                     </button>
@@ -526,11 +526,11 @@ export function InstitutionCurriculumPanel({
                   value={schemeText}
                   onChange={(e) => setSchemeText(e.target.value)}
                   placeholder="Week 1: Quadratic Equations&#10;Week 2: Simultaneous Equations&#10;Week 3: Circle Theorems...&#10;&#10;Leave blank to auto-generate an official NERDC/WAEC/JAMB scheme."
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 outline-none focus:border-emerald-600"
+                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs text-foreground focus:outline-none focus:border-emerald-600"
                 />
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3 text-xs text-foreground/85">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
@@ -574,7 +574,7 @@ export function InstitutionCurriculumPanel({
           ) : (
             <div className="mt-4 max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
               {templates.length === 0 ? (
-                <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-500">
+                <div className="rounded-xl bg-muted/40 p-6 text-center text-xs text-muted-foreground">
                   No saved school or official templates yet. Create your first Term Scheme in the
                   Create tab and tick &quot;Save to School Curriculum Library&quot;.
                 </div>
@@ -582,23 +582,23 @@ export function InstitutionCurriculumPanel({
                 templates.map((tmpl) => (
                   <div
                     key={tmpl.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3"
+                    className="rounded-xl border border-border bg-muted/40 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-900">{tmpl.subject}</span>
+                          <span className="text-xs font-bold text-foreground">{tmpl.subject}</span>
                           <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            className={`rounded-md px-1.5 py-0.5 text-xs font-bold ${
                               tmpl.scope === "official"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-indigo-100 text-indigo-800"
+                                ? "bg-emerald-100 text-emerald-600 dark:text-emerald-300"
+                                : "bg-indigo-100 text-indigo-600 dark:text-indigo-300"
                             }`}
                           >
                             {tmpl.scope === "official" ? "Official" : "School"}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {tmpl.level} · {tmpl.term || tmpl.examType} · {tmpl.totalTopics} topics
                         </p>
                       </div>
@@ -607,7 +607,7 @@ export function InstitutionCurriculumPanel({
                           <button
                             type="button"
                             onClick={() => handleDeleteTemplate(tmpl)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
                             title="Delete school template"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -617,7 +617,7 @@ export function InstitutionCurriculumPanel({
                           type="button"
                           disabled={pushingTemplateId === tmpl.id}
                           onClick={() => handleAssignTemplate(tmpl)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
                         >
                           {pushingTemplateId === tmpl.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -638,13 +638,13 @@ export function InstitutionCurriculumPanel({
         {/* RIGHT: Live Class & Subject Syllabus Pacing Radar */}
         <div className="space-y-6 lg:col-span-7">
           {/* Subject Pacing & Bottleneck Radar */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
+                <h2 className="text-sm font-bold text-foreground">
                   Class Curriculum Pacing &amp; Topic Bottlenecks
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Live syllabus mastery across assigned subjects — lowest mastery subjects appear
                   first.
                 </p>
@@ -652,7 +652,7 @@ export function InstitutionCurriculumPanel({
               <button
                 type="button"
                 onClick={loadCurriculumData}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-xl border border-border px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted/40"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
                 Refresh
@@ -662,11 +662,11 @@ export function InstitutionCurriculumPanel({
             {loading ? (
               <div className="mt-4 space-y-2.5">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-14 animate-pulse rounded-xl bg-slate-100" />
+                  <div key={i} className="h-14 animate-pulse rounded-xl bg-muted" />
                 ))}
               </div>
             ) : !pacing || pacing.subjectSummaries.length === 0 ? (
-              <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+              <div className="mt-4 rounded-xl border border-dashed border-border bg-muted/40 p-6 text-center text-xs text-muted-foreground">
                 No syllabuses are active for students in this view yet. Push your first Term Scheme
                 on the left to see live class pacing here.
               </div>
@@ -675,19 +675,19 @@ export function InstitutionCurriculumPanel({
                 {pacing.subjectSummaries.map((row) => (
                   <div
                     key={row.key}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
+                    className="rounded-xl border border-border bg-muted/40 p-3.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="text-xs font-extrabold text-slate-900">
+                        <span className="text-xs font-extrabold text-foreground">
                           {row.subject}
                         </span>
-                        <span className="ml-2 rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">
+                        <span className="ml-2 rounded-md bg-card px-2 py-0.5 text-xs font-semibold text-muted-foreground border border-border">
                           {row.term}
                         </span>
                       </div>
                       <div className="flex items-center gap-3 text-xs">
-                        <span className="text-slate-500">
+                        <span className="text-muted-foreground">
                           <Users className="mr-1 inline h-3 w-3" />
                           {row.studentsAssigned} student{row.studentsAssigned === 1 ? "" : "s"}
                         </span>
@@ -696,20 +696,20 @@ export function InstitutionCurriculumPanel({
                         </span>
                       </div>
                     </div>
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
                       <div
                         className={`h-full rounded-full ${
                           row.avgMasteryPercent < 40
                             ? "bg-rose-500"
                             : row.avgMasteryPercent < 70
-                              ? "bg-amber-500"
+                              ? "bg-brand"
                               : "bg-emerald-600"
                         }`}
                         style={{ width: `${row.avgMasteryPercent}%` }}
                       />
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="text-slate-600">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">
                         {row.studentsBehindCount > 0 ? (
                           <span className="font-semibold text-rose-600">
                             {row.studentsBehindCount} behind target (&lt;40%)
@@ -721,7 +721,7 @@ export function InstitutionCurriculumPanel({
                         )}
                       </span>
                       {row.topBottleneckTopic && (
-                        <span className="rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                        <span className="rounded-md bg-brand-light px-2 py-0.5 font-semibold text-brand">
                           Bottleneck: {row.topBottleneckTopic}
                         </span>
                       )}
@@ -733,25 +733,25 @@ export function InstitutionCurriculumPanel({
           </div>
 
           {/* Student-by-Student Syllabus Pacing Table */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-bold text-slate-900">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <h3 className="text-sm font-bold text-foreground">
               Student-by-Student Syllabus Pacing ({pacing?.studentRows.length ?? 0})
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-muted-foreground">
               Click any student to inspect their full academic snapshot, exam scores, and credits.
             </p>
 
             {loading ? (
-              <div className="mt-4 h-36 animate-pulse rounded-xl bg-slate-100" />
+              <div className="mt-4 h-36 animate-pulse rounded-xl bg-muted" />
             ) : !pacing || pacing.studentRows.length === 0 ? (
-              <div className="mt-4 rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-500">
+              <div className="mt-4 rounded-xl bg-muted/40 p-5 text-center text-xs text-muted-foreground">
                 No enrolled students in this class filter yet.
               </div>
             ) : (
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                    <tr className="border-b border-border text-xs text-muted-foreground">
                       <th className="pb-2 pr-3 font-bold">Student</th>
                       <th className="pb-2 pr-3 font-bold">Syllabuses</th>
                       <th className="pb-2 pr-3 font-bold">Mastery</th>
@@ -761,40 +761,40 @@ export function InstitutionCurriculumPanel({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {pacing.studentRows.map((row) => (
-                      <tr key={row.studentUid} className="hover:bg-slate-50">
+                      <tr key={row.studentUid} className="hover:bg-muted/40">
                         <td className="py-2.5 pr-3">
                           <button
                             type="button"
                             onClick={() => onInspectStudent(row.studentUid)}
-                            className="text-left font-bold text-emerald-800 hover:underline"
+                            className="text-left font-bold text-emerald-600 dark:text-emerald-300 hover:underline"
                           >
                             {row.studentName}
                           </button>
-                          <div className="text-[10px] text-slate-500">{row.className}</div>
+                          <div className="text-xs text-muted-foreground">{row.className}</div>
                         </td>
-                        <td className="py-2.5 pr-3 font-semibold text-slate-700">
+                        <td className="py-2.5 pr-3 font-semibold text-foreground/85">
                           {row.syllabusesCount} ({row.totalTopicsMastered}/{row.totalTopicsAssigned}{" "}
                           topics)
                         </td>
                         <td className="py-2.5 pr-3">
                           <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                               <div
                                 className="h-full rounded-full bg-emerald-600"
                                 style={{ width: `${row.avgMasteryPercent}%` }}
                               />
                             </div>
-                            <span className="font-bold text-slate-800">
+                            <span className="font-bold text-foreground">
                               {row.avgMasteryPercent}%
                             </span>
                           </div>
                         </td>
-                        <td className="max-w-[180px] truncate py-2.5 pr-3 text-slate-600">
+                        <td className="max-w-[180px] truncate py-2.5 pr-3 text-muted-foreground">
                           {row.activeTopicLabel}
                         </td>
                         <td className="py-2.5">
                           {row.needsReviewTopics.length > 0 ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-brand-light px-2 py-0.5 text-xs font-bold text-brand">
                               <AlertTriangle className="h-3 w-3" />
                               {row.needsReviewTopics[0].topicTitle}
                               {row.needsReviewTopics.length > 1
@@ -802,7 +802,7 @@ export function InstitutionCurriculumPanel({
                                 : ""}
                             </span>
                           ) : (
-                            <span className="text-[11px] text-slate-400">On track</span>
+                            <span className="text-xs text-muted-foreground">On track</span>
                           )}
                         </td>
                       </tr>

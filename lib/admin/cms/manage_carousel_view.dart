@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:typed_data';
+import '../shared/admin_components.dart';
 
 class ManageCarouselView extends StatefulWidget {
   const ManageCarouselView({super.key});
@@ -96,7 +97,7 @@ class _ManageCarouselViewState extends State<ManageCarouselView> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, color: Colors.red),
-                              onPressed: () => _deleteSlide(doc.id),
+                              onPressed: () => _deleteSlide(doc.id, data['imageUrl']?.toString()),
                             ),
                           ],
                         ),
@@ -112,7 +113,7 @@ class _ManageCarouselViewState extends State<ManageCarouselView> {
     );
   }
 
-  Future<void> _deleteSlide(String docId) async {
+  Future<void> _deleteSlide(String docId, String? imageUrl) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -133,15 +134,27 @@ class _ManageCarouselViewState extends State<ManageCarouselView> {
     );
 
     if (confirm == true) {
-      await FirebaseFirestore.instance
-          .collection('featured_content')
-          .doc(docId)
-          .delete();
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Slide deleted')),
-        );
+      try {
+        await FirebaseFirestore.instance
+            .collection('featured_content')
+            .doc(docId)
+            .delete();
+        if (imageUrl != null && imageUrl.contains('firebasestorage.googleapis.com')) {
+          try {
+            await FirebaseStorage.instance.refFromURL(imageUrl).delete();
+          } catch (_) {}
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Slide deleted')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to delete slide: $e'), backgroundColor: Colors.red),
+          );
+        }
       }
     }
   }
@@ -246,15 +259,33 @@ class _EditSlideDialogState extends State<_EditSlideDialog> {
       // 3. Keep existing if neither (existing logic usually holds _imageUrl).
 
       if (_newImageBytes != null) {
+        final bytes = _newImageBytes!;
+        String ext = 'png';
+        String mime = 'image/png';
+        if (bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+          ext = 'jpg';
+          mime = 'image/jpeg';
+        } else if (bytes.length >= 4 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) {
+          ext = 'gif';
+          mime = 'image/gif';
+        } else if (bytes.length >= 12 &&
+            bytes[0] == 0x52 &&
+            bytes[1] == 0x49 &&
+            bytes[8] == 0x57 &&
+            bytes[9] == 0x45) {
+          ext = 'webp';
+          mime = 'image/webp';
+        }
         final ref = FirebaseStorage.instance
             .ref()
             .child('featured_content')
-            .child('slide_${DateTime.now().millisecondsSinceEpoch}.png');
+            .child('slide_${DateTime.now().millisecondsSinceEpoch}.$ext');
         
-        await ref.putData(_newImageBytes!, SettableMetadata(contentType: 'image/png'));
+        await ref.putData(bytes, SettableMetadata(contentType: mime));
         finalUrl = await ref.getDownloadURL();
-      } else if (_useUrlInput && _imageUrlController.text.isNotEmpty) {
-        finalUrl = _imageUrlController.text.trim();
+      } else if (_useUrlInput) {
+        final trimmed = _imageUrlController.text.trim();
+        finalUrl = trimmed.isEmpty ? null : trimmed;
       }
       // If we are not uploading and not using a new URL input, 'finalUrl' remains the old 'imageUrl' 
       // which is correct.
@@ -493,15 +524,46 @@ class _EditSlideDialogState extends State<_EditSlideDialog> {
                           const SizedBox(width: 16),
                           Expanded(
                             flex: 2,
-                            child: TextFormField(
-                              controller: _linkValueController,
-                              decoration: InputDecoration(
-                                labelText: _linkType == 'internal' ? 'Route (e.g. /home)' : 'URL (https://...)',
-                                border: const OutlineInputBorder(),
-                                hintText: _linkType == 'internal' ? '/scholarship/list' : 'https://google.com',
-                              ),
-                              validator: (v) => v!.isEmpty ? 'Required' : null,
-                            ),
+                            child: _linkType == 'internal'
+                                ? Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      TextFormField(
+                                        controller: _linkValueController,
+                                        decoration: const InputDecoration(
+                                          labelText: 'App Route (pick below or type)',
+                                          border: OutlineInputBorder(),
+                                          hintText: '/exam-prep',
+                                        ),
+                                        validator: (v) => v!.isEmpty ? 'Required' : null,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: AdminAppRoutes.destinations
+                                            .where((d) => d.$1.isNotEmpty)
+                                            .take(8)
+                                            .map((d) => ActionChip(
+                                                  label: Text(d.$2, style: const TextStyle(fontSize: 11)),
+                                                  visualDensity: VisualDensity.compact,
+                                                  onPressed: () => setState(
+                                                    () => _linkValueController.text = d.$1,
+                                                  ),
+                                                ))
+                                            .toList(),
+                                      ),
+                                    ],
+                                  )
+                                : TextFormField(
+                                    controller: _linkValueController,
+                                    decoration: const InputDecoration(
+                                      labelText: 'External URL (https://...)',
+                                      border: OutlineInputBorder(),
+                                      hintText: 'https://akeko.app',
+                                    ),
+                                    validator: (v) => v!.isEmpty ? 'Required' : null,
+                                  ),
                           ),
                         ],
                       ),

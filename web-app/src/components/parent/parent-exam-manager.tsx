@@ -9,7 +9,7 @@ import {
   Loader2,
   Send,
   ShieldCheck,
-  Sparkles,
+  Layers,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -274,29 +274,29 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
   return (
     <div className="space-y-6">
       {/* 1. CHILD STRENGTHS & WEAKNESSES REPORT (Mirrored from Student Exam Prep) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
               <ShieldCheck className="h-4 w-4 text-emerald-700" />
               {child.childName}&apos;s Verified Strengths &amp; Weaknesses
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-muted-foreground">
               Live topic-level diagnostics captured from completed exams &amp; AI Tutor practice.
             </p>
           </div>
         </div>
 
         {loading ? (
-          <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
+          <div className="h-24 animate-pulse rounded-xl bg-muted" />
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2">
-              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 space-y-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-300">
                 <TrendingUp className="h-3.5 w-3.5" /> Strengths ({strengths.length})
               </p>
               {strengths.length === 0 ? (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   No strength topics verified yet (75%+ mastery).
                 </p>
               ) : (
@@ -304,7 +304,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                   {strengths.slice(0, 10).map((s) => (
                     <span
                       key={s.id}
-                      className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-900"
+                      className="rounded-lg border border-emerald-500/30 bg-card px-2.5 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300"
                     >
                       {s.subject}: {s.topic}
                       {typeof s.scorePercent === "number" ? ` (${s.scorePercent}%)` : ""}
@@ -314,12 +314,12 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
               )}
             </div>
 
-            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-2">
-              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800">
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 space-y-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-300">
                 <TrendingDown className="h-3.5 w-3.5" /> Weaknesses / Focus Gaps ({weaknesses.length})
               </p>
               {weaknesses.length === 0 ? (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   No weak topics flagged yet — great standing!
                 </p>
               ) : (
@@ -327,9 +327,9 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                   {weaknesses.slice(0, 6).map((w) => (
                     <div
                       key={w.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-rose-200/70 bg-white px-2.5 py-1.5 text-[11px]"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30/70 bg-card px-2.5 py-1.5 text-xs"
                     >
-                      <span className="truncate font-semibold text-slate-800">
+                      <span className="truncate font-semibold text-foreground">
                         {w.subject} · {w.topic}
                         {typeof w.scorePercent === "number" ? ` (${w.scorePercent}%)` : ""}
                       </span>
@@ -341,7 +341,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                           setTopicFocus(w.topic);
                           setExamTitle(`${w.subject}: ${w.topic} Practice`);
                         }}
-                        className="shrink-0 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-600 hover:text-white"
+                        className="shrink-0 rounded-md bg-brand-light px-2 py-0.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                       >
                         Set Exam →
                       </button>
@@ -358,23 +358,23 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
       <div className="grid gap-6 lg:grid-cols-12">
         <form
           onSubmit={handleSaveAndSchedule}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7"
+          className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-7"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-foreground">
                 Create &amp; Schedule Exam for {child.childName}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Generate tailored AI exam questions by subject or upload your own paper.
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setBuildMode("ai")}
                 className={`rounded-md px-2.5 py-1 ${
-                  buildMode === "ai" ? "bg-emerald-700 text-white" : "text-slate-600"
+                  buildMode === "ai" ? "bg-emerald-700 text-white" : "text-muted-foreground"
                 }`}
               >
                 Generate with AI
@@ -383,7 +383,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 type="button"
                 onClick={() => setBuildMode("upload")}
                 className={`rounded-md px-2.5 py-1 ${
-                  buildMode === "upload" ? "bg-emerald-700 text-white" : "text-slate-600"
+                  buildMode === "upload" ? "bg-emerald-700 text-white" : "text-muted-foreground"
                 }`}
               >
                 Upload Paper
@@ -395,8 +395,8 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
             <div
               className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 notice.type === "ok"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-rose-200 bg-rose-50 text-rose-700"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                  : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
               }`}
             >
               {notice.type === "ok" ? (
@@ -410,13 +410,13 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Subject *</label>
+              <label className="block text-xs font-semibold text-foreground/85">Subject *</label>
               <input
                 required
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="e.g. Mathematics"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
               />
               {child.currentSubjects.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
@@ -425,10 +425,10 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                       key={s}
                       type="button"
                       onClick={() => setSubject(s)}
-                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                      className={`rounded-md border px-2 py-0.5 text-xs font-bold ${
                         subject === s
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                          : "border-slate-200 text-slate-600"
+                          ? "border-emerald-600 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                          : "border-border text-muted-foreground"
                       }`}
                     >
                       {s}
@@ -438,36 +438,36 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
               )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Exam Title</label>
+              <label className="block text-xs font-semibold text-foreground/85">Exam Title</label>
               <input
                 value={examTitle}
                 onChange={(e) => setExamTitle(e.target.value)}
                 placeholder="e.g. Weekend Biology Revision Test"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-xs text-foreground"
               />
             </div>
           </div>
 
           {buildMode === "ai" ? (
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-foreground/85">
                   Focus Topic(s) (Optional)
                 </label>
                 <input
                   value={topicFocus}
                   onChange={(e) => setTopicFocus(e.target.value)}
                   placeholder="e.g. Quadratic Equations, Indices"
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground"
                 />
               </div>
               <div className="grid gap-2.5 sm:grid-cols-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700">Format</label>
+                  <label className="block text-xs font-semibold text-foreground/85">Format</label>
                   <select
                     value={qType}
                     onChange={(e) => setQType(e.target.value as "MCQ" | "Theory" | "all")}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                   >
                     <option value="MCQ">Objective MCQ</option>
                     <option value="all">Mixed</option>
@@ -475,13 +475,13 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-foreground/85">
                     Questions
                   </label>
                   <select
                     value={qCount}
                     onChange={(e) => setQCount(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                   >
                     {[5, 10, 15, 20, 30].map((c) => (
                       <option key={c} value={c}>
@@ -491,7 +491,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-foreground/85">
                     Difficulty
                   </label>
                   <select
@@ -499,7 +499,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                     onChange={(e) =>
                       setDifficulty(e.target.value as "easy" | "medium" | "hard")
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                   >
                     <option value="easy">Foundational</option>
                     <option value="medium">Standard Exam</option>
@@ -511,23 +511,23 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 type="button"
                 disabled={generating || !subject.trim()}
                 onClick={() => void handleGenerateAiQuestions()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-40"
               >
                 {generating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Layers className="h-3.5 w-3.5" />
                 )}
                 {generating ? "Generating Questions..." : "Generate Questions with AI"}
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-xs font-semibold text-foreground/85">
                   Upload Exam Document (PDF, DOCX, TXT, Photo)
                 </span>
-                <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                <span className="rounded bg-brand-light px-2 py-0.5 text-xs font-bold text-brand">
                   Max size: 5 MB
                 </span>
               </div>
@@ -545,9 +545,9 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 type="button"
                 disabled={extracting}
                 onClick={() => fileRef.current?.click()}
-                className="flex w-full items-center justify-between rounded-xl border-2 border-dashed border-emerald-300 bg-white px-3 py-2 text-xs"
+                className="flex w-full items-center justify-between rounded-xl border-2 border-dashed border-emerald-300 bg-card px-3 py-2 text-xs"
               >
-                <span className="inline-flex items-center gap-2 truncate font-semibold text-slate-700">
+                <span className="inline-flex items-center gap-2 truncate font-semibold text-foreground/85">
                   {extracting ? (
                     <Loader2 className="h-4 w-4 animate-spin text-emerald-700" />
                   ) : (
@@ -555,7 +555,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                   )}
                   {uploadName || "Choose document or paste questions below"}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white">
+                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white">
                   <FileUp className="h-3 w-3" /> Browse
                 </span>
               </button>
@@ -564,7 +564,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 value={rawUploadText}
                 onChange={(e) => setRawUploadText(e.target.value)}
                 placeholder="Paste questions here..."
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
               />
               <button
                 type="button"
@@ -575,7 +575,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 {generating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Layers className="h-3.5 w-3.5" />
                 )}
                 Parse into Questions
               </button>
@@ -584,13 +584,13 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
 
           {/* Draft Preview */}
           {draftQuestions.length > 0 && (
-            <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
-              <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
+            <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <div className="flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-300">
                 <span>Prepared Exam ({draftQuestions.length} questions)</span>
                 <button
                   type="button"
                   onClick={() => setDraftQuestions([])}
-                  className="text-[11px] font-semibold text-rose-600"
+                  className="text-xs font-semibold text-rose-600"
                 >
                   Clear
                 </button>
@@ -599,9 +599,9 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 {draftQuestions.map((q, idx) => (
                   <div
                     key={q.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2 text-[11px]"
+                    className="flex items-start justify-between gap-2 rounded-lg border border-border bg-card p-2 text-xs"
                   >
-                    <p className="flex-1 text-slate-800">
+                    <p className="flex-1 text-foreground">
                       <strong>{idx + 1}.</strong> {q.question}
                     </p>
                     <button
@@ -609,7 +609,7 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                       onClick={() =>
                         setDraftQuestions((prev) => prev.filter((item) => item.id !== q.id))
                       }
-                      className="text-slate-400 hover:text-rose-600"
+                      className="text-muted-foreground hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -620,8 +620,8 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
           )}
 
           {/* Schedule Window & Mode Options */}
-          <div className="space-y-3 rounded-xl border border-slate-200 p-3.5">
-            <label className="flex cursor-pointer items-center justify-between text-xs font-bold text-slate-900">
+          <div className="space-y-3 rounded-xl border border-border p-3.5">
+            <label className="flex cursor-pointer items-center justify-between text-xs font-bold text-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <CalendarClock className="h-4 w-4 text-emerald-700" />
                 Set Time Window &amp; Notify {child.childName}
@@ -638,25 +638,25 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
               <>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                    <label className="block text-xs font-semibold text-muted-foreground">
                       Available From
                     </label>
                     <input
                       type="datetime-local"
                       value={fromIso}
                       onChange={(e) => setFromIso(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-lg border border-border px-2.5 py-1.5 text-xs text-foreground"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                    <label className="block text-xs font-semibold text-muted-foreground">
                       Available Until
                     </label>
                     <input
                       type="datetime-local"
                       value={untilIso}
                       onChange={(e) => setUntilIso(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-lg border border-border px-2.5 py-1.5 text-xs text-foreground"
                     />
                   </div>
                 </div>
@@ -667,12 +667,12 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                     onClick={() => setPacingMode("ai_assisted")}
                     className={`rounded-lg border p-2.5 text-left text-xs ${
                       pacingMode === "ai_assisted"
-                        ? "border-emerald-600 bg-emerald-50"
-                        : "border-slate-200"
+                        ? "border-emerald-600 bg-emerald-500/10"
+                        : "border-border"
                     }`}
                   >
-                    <p className="font-bold text-slate-900">AI-Assisted Exam</p>
-                    <p className="text-[10.5px] text-slate-500">
+                    <p className="font-bold text-foreground">AI-Assisted Exam</p>
+                    <p className="text-xs text-muted-foreground">
                       Full AI Hints &amp; study tools unlocked
                     </p>
                   </button>
@@ -681,12 +681,12 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                     onClick={() => setPacingMode("timed_cbt")}
                     className={`rounded-lg border p-2.5 text-left text-xs ${
                       pacingMode === "timed_cbt"
-                        ? "border-amber-500 bg-amber-50"
-                        : "border-slate-200"
+                        ? "border-brand bg-brand-light"
+                        : "border-border"
                     }`}
                   >
-                    <p className="font-bold text-slate-900">Timed Exam ({durationMins}m)</p>
-                    <p className="text-[10.5px] text-slate-500">
+                    <p className="font-bold text-foreground">Timed Exam ({durationMins}m)</p>
+                    <p className="text-xs text-muted-foreground">
                       Strict countdown, AI locked until finish
                     </p>
                   </button>
@@ -694,14 +694,14 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
 
                 {pacingMode === "timed_cbt" && (
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="font-semibold text-slate-700">Duration (mins):</span>
+                    <span className="font-semibold text-foreground/85">Duration (mins):</span>
                     <input
                       type="number"
                       min={5}
                       max={180}
                       value={durationMins}
                       onChange={(e) => setDurationMins(Number(e.target.value))}
-                      className="w-24 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-900"
+                      className="w-24 rounded-lg border border-border px-2.5 py-1 text-xs text-foreground"
                     />
                   </div>
                 )}
@@ -726,12 +726,12 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
         </form>
 
         {/* Right Column: Assigned Exams + Saved Family Banks */}
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-          <h3 className="text-sm font-bold text-slate-900">
+        <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-5">
+          <h3 className="text-sm font-bold text-foreground">
             Assigned Exams for {child.childName} ({scheduled.length})
           </h3>
           {scheduled.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-500">
+            <p className="rounded-xl bg-muted/40 p-5 text-center text-xs text-muted-foreground">
               No scheduled exams assigned to {child.childName} yet.
             </p>
           ) : (
@@ -741,27 +741,27 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
                 return (
                   <div
                     key={ex.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1"
+                    className="rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-slate-900">{ex.title}</span>
+                      <span className="font-bold text-foreground">{ex.title}</span>
                       <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
                           sub
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
+                            ? "bg-emerald-100 text-emerald-600 dark:text-emerald-300"
+                            : "bg-brand-light text-brand"
                         }`}
                       >
                         {sub ? `${sub.scorePercent}%` : "Pending"}
                       </span>
                     </div>
-                    <p className="text-slate-600">
+                    <p className="text-muted-foreground">
                       {ex.subject} · {ex.questionCount} Qs ·{" "}
                       {ex.pacingMode === "ai_assisted"
                         ? "AI-Assisted"
                         : `Timed ${ex.durationMinutes}m`}
                     </p>
-                    <p className="text-[10.5px] text-slate-500">
+                    <p className="text-xs text-muted-foreground">
                       Due {new Date(ex.availableUntilMs).toLocaleDateString("en-NG")}
                     </p>
                   </div>
@@ -772,19 +772,19 @@ export function ParentExamManager({ parentUid, child }: ParentExamManagerProps) 
 
           {banks.length > 0 && (
             <div className="border-t pt-3">
-              <p className="text-xs font-bold text-slate-800">
+              <p className="text-xs font-bold text-foreground">
                 Saved Family Exam Banks ({banks.length})
               </p>
               <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-1">
                 {banks.map((b) => (
                   <div
                     key={b.id}
-                    className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-[11px]"
+                    className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-xs"
                   >
-                    <span className="truncate font-semibold text-slate-800">
+                    <span className="truncate font-semibold text-foreground">
                       {b.title} ({b.subject})
                     </span>
-                    <span className="shrink-0 text-slate-500">{b.questionCount} Qs</span>
+                    <span className="shrink-0 text-muted-foreground">{b.questionCount} Qs</span>
                   </div>
                 ))}
               </div>

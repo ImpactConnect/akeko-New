@@ -247,7 +247,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                       'SPOKEN LANGUAGE',
                       style: TextStyle(
                         color: _accentPurp,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.1,
                       ),
@@ -282,7 +282,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                             desc,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.4),
-                              fontSize: 11,
+                              fontSize: 12,
                             ),
                           ),
                           trailing: isSelected
@@ -299,7 +299,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                       'VOICE PERSONA',
                       style: TextStyle(
                         color: _accentPurp,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.1,
                       ),
@@ -808,15 +808,27 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
 
   void _setupAnimations() {
     _pulseCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1000))
-      ..repeat(reverse: true);
+        vsync: this, duration: const Duration(milliseconds: 1000));
     _pulseAnim = Tween<double>(begin: 0.90, end: 1.18)
         .animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
 
     _dotCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1400))
-      ..repeat();
+        vsync: this, duration: const Duration(milliseconds: 1400));
     _dotAnim = Tween<double>(begin: 0, end: 1).animate(_dotCtrl);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pulseCtrl.stop();
+      _pulseCtrl.value = 0.5;
+      _dotCtrl.stop();
+      _dotCtrl.value = 0.5;
+    } else {
+      if (!_pulseCtrl.isAnimating) _pulseCtrl.repeat(reverse: true);
+      if (!_dotCtrl.isAnimating) _dotCtrl.repeat();
+    }
   }
 
   @override
@@ -893,6 +905,9 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception('Not signed in');
 
+      String? idToken;
+      try { idToken = await user.getIdToken(); } catch (_) {}
+
       String? acToken;
       try { acToken = await FirebaseAppCheck.instance.getToken(); } catch (_) {}
 
@@ -900,6 +915,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
         Uri.parse('${Constants.functionsBaseUrl}${Constants.createVoiceSessionEndpoint}'),
         headers: {
           'Content-Type': 'application/json',
+          if (idToken != null && idToken.isNotEmpty) 'Authorization': 'Bearer $idToken',
           if (acToken != null && acToken.isNotEmpty) 'X-Firebase-AppCheck': acToken,
         },
         body: jsonEncode({
@@ -1365,6 +1381,9 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) return;
 
+      String? idToken;
+      try { idToken = await user.getIdToken(); } catch (_) {}
+
       String? acToken;
       try { acToken = await FirebaseAppCheck.instance.getToken(); } catch (_) {}
 
@@ -1374,6 +1393,9 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
       );
       request.headers['Content-Type'] = 'application/json';
       request.headers['Accept'] = 'text/event-stream';
+      if (idToken != null && idToken.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $idToken';
+      }
       if (acToken != null && acToken.isNotEmpty) {
         request.headers['X-Firebase-AppCheck'] = acToken;
       }
@@ -1896,7 +1918,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
               bannerText,
               style: const TextStyle(
                 color: Color(0xFFFFD59E),
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
               maxLines: 1,
@@ -1922,7 +1944,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                     'Retry Now',
                     style: TextStyle(
                       color: Color(0xFFFFD59E),
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1949,7 +1971,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                     'Chat',
                     style: TextStyle(
                       color: Colors.white70,
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1989,7 +2011,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
             style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
             maxLines: 1, overflow: TextOverflow.ellipsis),
           Text('${widget.level} • Voice Session',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 10)),
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 12)),
         ])),
         // Language badge (interactive switcher)
         GestureDetector(
@@ -2005,7 +2027,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
               Text(_langFlag, style: const TextStyle(fontSize: 14)),
               const SizedBox(width: 4),
               Text(_langName,
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11, fontWeight: FontWeight.w600)),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12, fontWeight: FontWeight.w600)),
               const SizedBox(width: 2),
               Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white.withValues(alpha: 0.6), size: 14),
             ]),
@@ -2025,7 +2047,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
             child: const Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.chat_bubble_outline_rounded, color: Colors.white70, size: 13),
               SizedBox(width: 4),
-              Text('Chat', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600)),
+              Text('Chat', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
             ]),
           ),
         ),
@@ -2043,7 +2065,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
               child: const Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.refresh, color: _accentBlue, size: 14),
                 SizedBox(width: 4),
-                Text('Reconnect', style: TextStyle(color: _accentBlue, fontSize: 11)),
+                Text('Reconnect', style: TextStyle(color: _accentBlue, fontSize: 12)),
               ]),
             ),
           ),
@@ -2114,24 +2136,29 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                 width: 108, height: 108,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: isListening
-                      ? const LinearGradient(colors: [Color(0xFFFF4757), Color(0xFFFF6B6B)])
+                  color: isListening
+                      ? const Color(0xFFB91C1C)
                       : isPaused
-                          ? const LinearGradient(colors: [_accentOrng, Color(0xFFB45309)])
+                          ? const Color(0xFF0A6BB5)
                           : isSpeaking
-                              ? const LinearGradient(colors: [_accentPurp, _accentBlue])
+                              ? const Color(0xFF005A9C)
                               : isThinking
-                                  ? const LinearGradient(colors: [_accentOrng, Color(0xFFFF6B6B)])
+                                  ? const Color(0xFF0F766E)
                                   : isReady
-                                      ? const LinearGradient(colors: [Color(0xFF1B4332), Color(0xFF0D1F1A)])
-                                      : const LinearGradient(colors: [Color(0xFF1A2030), Color(0xFF0A0E18)]),
+                                      ? const Color(0xFF0F766E)
+                                      : const Color(0xFF111B29),
                 ),
                 child: Center(
                   child: isThinking || isConnecting
-                      ? _buildDots(isConnecting ? _accentBlue : _accentOrng)
-                      : Text(
-                          isListening ? '🎙' : isPaused ? '⏸' : '🤖',
-                          style: const TextStyle(fontSize: 44),
+                      ? _buildDots(isConnecting ? _accentBlue : const Color(0xFF58B4FF))
+                      : Icon(
+                          isListening
+                              ? Icons.mic_rounded
+                              : isPaused
+                                  ? Icons.pause_rounded
+                                  : Icons.support_agent_rounded,
+                          size: 42,
+                          color: Colors.white,
                         ),
                 ),
               ),
@@ -2171,7 +2198,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                 border: Border.all(color: _accentPurp.withValues(alpha: 0.2)),
               ),
               child: Text('📚 ${widget.topic}',
-                style: const TextStyle(color: _accentPurp, fontSize: 11, fontWeight: FontWeight.w500)),
+                style: const TextStyle(color: _accentPurp, fontSize: 12, fontWeight: FontWeight.w500)),
             ),
 
           // Microphone Permission Warning Chip if denied
@@ -2195,7 +2222,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                       'Microphone is disabled • Tap to enable',
                       style: TextStyle(
                         color: Color(0xFFFFD59E),
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -2244,7 +2271,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                               'Spoken audio unavailable • Text response',
                               style: TextStyle(
                                 color: _accentOrng,
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -2279,7 +2306,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                                 _isRetryingTts ? 'Synthesizing...' : 'Retry Audio',
                                 style: const TextStyle(
                                   color: _accentBlue,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -2325,13 +2352,13 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
 
           if (isReady)
             Text('Hold mic button to ask a question',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 11)),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 12)),
           if (isPaused)
             Text('Playback paused. Tap Resume or Replay.',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11)),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12)),
           if (isSpeaking && !_isRecording)
             Text('AI Tutor is responding... tap Pause or hold mic to interrupt',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 11)),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 12)),
         ],
       ),
     );
@@ -2424,7 +2451,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                   : _state == VoiceState.speaking ? _accentPurp
                   : _state == VoiceState.error ? _accentRed.withValues(alpha: 0.7)
                   : Colors.white.withValues(alpha: 0.38),
-              fontSize: 11, fontWeight: FontWeight.w500,
+              fontSize: 12, fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(height: 10),
@@ -2487,7 +2514,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                     Text(
                       'Replay',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: hasReplay ? Colors.white : Colors.white24,
                         fontWeight: FontWeight.w600,
                       ),
@@ -2537,7 +2564,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                     Text(
                       _isPaused ? 'Resume' : 'Pause',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: isSpeakingOrPaused ? Colors.white : Colors.white24,
                       ),
@@ -2569,7 +2596,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                     Text(
                       'Stop',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: isSpeakingOrPaused ? _accentRed : Colors.white24,
                       ),
@@ -2608,7 +2635,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
                 child: Text(
                   speedText,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: _playbackSpeed > 1.0 ? _accentBlue : Colors.white70,
                   ),
@@ -2640,7 +2667,7 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
               'Switch to Text Chat',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.7),
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -2734,21 +2761,21 @@ class _VoiceTutorPageState extends State<VoiceTutorPage>
         height: _isRecording ? 92 : 80,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: _isRecording
-              ? const RadialGradient(colors: [Color(0xFFFF6B6B), _accentRed])
+          color: _isRecording
+              ? const Color(0xFFB91C1C)
               : !_micGranted
-                  ? const RadialGradient(colors: [Color(0xFF8D4A1A), Color(0xFF592D0D)])
+                  ? const Color(0xFF475569)
                   : canTap
-                      ? const RadialGradient(colors: [Color(0xFF5AA0F0), _accentBlue])
-                      : null,
-          color: (!canTap && !_isRecording && _micGranted) ? Colors.white.withValues(alpha: 0.06) : null,
-          boxShadow: _isRecording
-              ? [BoxShadow(color: _accentRed.withValues(alpha: 0.55), blurRadius: 32, spreadRadius: 8)]
-              : !_micGranted
-                  ? [BoxShadow(color: _accentOrng.withValues(alpha: 0.35), blurRadius: 18, spreadRadius: 2)]
-                  : canTap
-                      ? [BoxShadow(color: _accentBlue.withValues(alpha: 0.40), blurRadius: 22, spreadRadius: 3)]
-                      : null,
+                      ? const Color(0xFF005A9C)
+                      : Colors.white.withValues(alpha: 0.08),
+          border: Border.all(
+            color: _isRecording
+                ? const Color(0xFFFCA5A5)
+                : canTap
+                    ? const Color(0xFF58B4FF)
+                    : Colors.white.withValues(alpha: 0.16),
+            width: 1.5,
+          ),
         ),
         child: Icon(
           _isRecording

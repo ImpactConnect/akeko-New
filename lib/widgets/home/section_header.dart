@@ -60,39 +60,41 @@ class SectionHeader extends StatelessWidget {
 
           const SizedBox(width: 12),
           
-          // Vanishing Horizontal Line
+          // Clean Hairline Rule
           Expanded(
-            child: Container(
-              height: 1.5, // Subtle thickness
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                     (isDark ? Colors.white : Colors.black).withOpacity(0.08),
-                     Colors.transparent,
-                  ],
-                ),
-              ),
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: theme.colorScheme.outlineVariant,
             ),
           ),
-          
-          // View All Link
+
+          // View All Link (min 44dp touch target)
           if (onViewAll != null) ...[
             const SizedBox(width: 8),
-            GestureDetector(
+            InkWell(
               onTap: onViewAll,
-              child: Row(
-                children: [
-                  Text(
-                    'View All',
-                    style: TextStyle(
-                      color: primary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                    ),
+              borderRadius: BorderRadius.circular(8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'View All',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.arrow_forward_ios, size: 12, color: primary),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  Icon(Icons.arrow_forward_ios, size: 10, color: primary),
-                ],
+                ),
               ),
             ),
           ],

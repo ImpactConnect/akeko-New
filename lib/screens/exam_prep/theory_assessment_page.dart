@@ -4,10 +4,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_markdown/flutter_markdown.dart';
+import '../../widgets/math_markdown_body.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../routes/app_routes.dart';
 import '../../services/exam_prep_service.dart';
 import '../../utils/constants.dart';
+import '../tutoring/ai_tutor_chat_page.dart';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -418,7 +420,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
     if (percentage >= 70) {
       scoreColor = Colors.green;
     } else if (percentage >= 50) {
-      scoreColor = Colors.orange;
+      scoreColor = Color(0xFF005A9C);
     } else {
       scoreColor = Colors.red;
     }
@@ -444,7 +446,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '($totalScore / $maxTotal pts)',
+                  '($totalScore / $maxTotal marks)',
                   style: theme.textTheme.bodyLarge?.copyWith(color: Colors.grey[600]),
                 ),
               ],
@@ -526,7 +528,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
       if (scorePercent >= 0.7) {
         cardColor = Colors.green;
       } else if (scorePercent >= 0.4) {
-        cardColor = Colors.orange;
+        cardColor = Color(0xFF005A9C);
       } else {
         cardColor = Colors.red;
       }
@@ -565,7 +567,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                         ),
                         Text(
                           '$answeredCount / $totalCount answered',
-                          style: TextStyle(color: Colors.grey[600], fontSize: 11),
+                          style: TextStyle(color: Colors.grey[600], fontSize: 12),
                         ),
                       ],
                     ),
@@ -601,36 +603,67 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                       // Get AI evaluation for this sub-question
                       final subEval = _getSubEvaluation(index, label);
                       final isCorrect = subEval?['is_correct'] == true;
+                      final num? rawAwarded = subEval?['awarded'] as num?;
+                      final num? rawMaxMarks = (subEval?['max_marks'] ?? subEval?['maxMarks'] ?? sq['max_marks'] ?? sq['maxMarks']) as num?;
+                      final int? awardedMarks = rawAwarded?.round();
+                      final int? maxMarks = rawMaxMarks?.round();
+                      final List<String> pointsHit = (subEval?['points_hit'] as List? ?? subEval?['pointsHit'] as List? ?? [])
+                          .map((e) => e.toString())
+                          .where((s) => s.isNotEmpty)
+                          .toList();
+                      final List<String> pointsMissed = (subEval?['points_missed'] as List? ?? subEval?['pointsMissed'] as List? ?? [])
+                          .map((e) => e.toString())
+                          .where((s) => s.isNotEmpty)
+                          .toList();
                       final reason = subEval?['reason']?.toString() ?? '';
                       final hint = subEval?['hint']?.toString() ?? '';
                       final modelAnswer = subEval?['model_answer']?.toString() ?? subEval?['modelAnswer']?.toString() ?? '';
-                      
+                      final bool hasPartialCredit = awardedMarks != null && maxMarks != null && maxMarks > 0;
+                      final bool isPartialPass = hasPartialCredit && awardedMarks > 0 && !isCorrect;
+
                       // Determine color based on AI grading
                       final Color bgColor;
                       final Color borderColor;
                       final IconData statusIcon;
                       final String statusText;
-                      
-                      if (!isAnswered) {
+
+                      if (!isAnswered && (awardedMarks == null || awardedMarks == 0)) {
                         bgColor = Colors.red[50]!;
                         borderColor = Colors.red[200]!;
                         statusIcon = Icons.cancel;
-                        statusText = 'Wrong';
+                        statusText = hasPartialCredit ? '0/$maxMarks' : 'Missed';
                       } else if (isCorrect) {
                         bgColor = Colors.green[50]!;
                         borderColor = Colors.green[200]!;
                         statusIcon = Icons.check_circle;
-                        statusText = 'Correct';
+                        statusText = hasPartialCredit ? '$awardedMarks/$maxMarks' : 'Correct';
+                      } else if (isPartialPass) {
+                        bgColor = Colors.amber[50]!;
+                        borderColor = Colors.amber[300]!;
+                        statusIcon = Icons.adjust;
+                        statusText = '$awardedMarks/$maxMarks';
                       } else {
-                        bgColor = Colors.orange[50]!;
-                        borderColor = Colors.orange[200]!;
+                        bgColor = Colors.red[50]!;
+                        borderColor = Colors.red[200]!;
                         statusIcon = Icons.cancel;
-                        statusText = 'Wrong';
+                        statusText = hasPartialCredit ? '$awardedMarks/$maxMarks' : 'Wrong';
                       }
-                      
+
                       return GestureDetector(
-                        onTap: (reason.isNotEmpty || hint.isNotEmpty || modelAnswer.isNotEmpty) ? () {
-                          _showFeedbackDialog(context, label, reason, hint, modelAnswer, isCorrect, isAnswered);
+                        onTap: (reason.isNotEmpty || hint.isNotEmpty || modelAnswer.isNotEmpty || pointsHit.isNotEmpty || pointsMissed.isNotEmpty) ? () {
+                          _showFeedbackDialog(
+                            context,
+                            label,
+                            reason,
+                            hint,
+                            modelAnswer,
+                            isCorrect,
+                            isAnswered,
+                            awardedMarks: awardedMarks,
+                            maxMarks: maxMarks,
+                            pointsHit: pointsHit,
+                            pointsMissed: pointsMissed,
+                          );
                         } : null,
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 8),
@@ -658,16 +691,13 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         color: Colors.blue[800],
-                                        fontSize: 11,
+                                        fontSize: 12,
                                       ),
                                     ),
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
-                                    child: Text(
-                                      text,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
+                                    child: MathMarkdownBody(data: text),
                                   ),
                                   // Status badge with tap for details
                                   Container(
@@ -688,7 +718,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                                         Text(
                                           statusText,
                                           style: TextStyle(
-                                            fontSize: 10,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.bold,
                                             color: isCorrect ? Colors.green[700] : Colors.red[700],
                                           ),
@@ -810,13 +840,29 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
     }).toList();
   }
   
-  void _showFeedbackDialog(BuildContext context, String label, String reason, String hint, String modelAnswer, bool isCorrect, bool isAnswered) {
+  void _showFeedbackDialog(
+    BuildContext context,
+    String label,
+    String reason,
+    String hint,
+    String modelAnswer,
+    bool isCorrect,
+    bool isAnswered, {
+    int? awardedMarks,
+    int? maxMarks,
+    List<String> pointsHit = const [],
+    List<String> pointsMissed = const [],
+  }) {
+    final scoreBadge = (awardedMarks != null && maxMarks != null && maxMarks > 0)
+        ? '$label · $awardedMarks / $maxMarks marks'
+        : '$label - ${isCorrect ? "Correct" : "Incorrect"}';
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Padding(
+      builder: (context) => SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -839,7 +885,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        '$label - ${isCorrect ? "Correct" : "Incorrect"}',
+                        scoreBadge,
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: isCorrect ? Colors.green[700] : Colors.red[700],
@@ -851,6 +897,30 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
               ],
             ),
             const SizedBox(height: 16),
+            if (pointsHit.isNotEmpty) ...[
+              Text(
+                'Marking Points Earned:',
+                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green[800]),
+              ),
+              const SizedBox(height: 4),
+              ...pointsHit.map((p) => Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text('• $p', style: TextStyle(color: Colors.green[800], fontSize: 13)),
+                  )),
+              const SizedBox(height: 10),
+            ],
+            if (pointsMissed.isNotEmpty) ...[
+              Text(
+                'Marking Points Missed:',
+                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red[800]),
+              ),
+              const SizedBox(height: 4),
+              ...pointsMissed.map((p) => Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text('• $p', style: TextStyle(color: Colors.red[800], fontSize: 13)),
+                  )),
+              const SizedBox(height: 10),
+            ],
             if (reason.isNotEmpty) ...[
               Text(
                 isCorrect ? 'Why it\'s correct:' : 'Why it\'s wrong:',
@@ -863,7 +933,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
             if (hint.isNotEmpty) ...[
               Row(
                 children: [
-                  Icon(Icons.lightbulb, color: Colors.amber[700], size: 18),
+                  Icon(Icons.lightbulb, color: Color(0xFF005A9C), size: 18),
                   const SizedBox(width: 6),
                   const Text('Hint:', style: TextStyle(fontWeight: FontWeight.bold)),
                 ],
@@ -939,7 +1009,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
   
   Widget _buildWeaknessCard(ThemeData theme, ColorScheme colorScheme, List<String> topics, int unansweredCount) {
     return Card(
-      color: Colors.orange.withValues(alpha: 0.05),
+      color: Color(0xFF005A9C).withValues(alpha: 0.05),
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
@@ -949,13 +1019,13 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
           children: [
             Row(
               children: [
-                Icon(Icons.lightbulb_outline, color: Colors.orange[700], size: 20),
+                Icon(Icons.lightbulb_outline, color: Color(0xFF005A9C), size: 20),
                 const SizedBox(width: 6),
                 Text(
                   'Areas to Focus On',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: Colors.orange[700],
+                    color: Color(0xFF005A9C),
                   ),
                 ),
               ],
@@ -989,18 +1059,37 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
               const SizedBox(height: 10),
             ],
             
-            // Topic chips
+            // Interactive weak-topic chips — tap to study directly with AI Tutor
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: topics.take(10).map((topic) => Chip(
+              children: topics.take(10).map((topic) => ActionChip(
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
-                avatar: Icon(Icons.school, size: 14, color: Colors.orange[700]),
-                label: Text(topic, style: const TextStyle(fontSize: 11)),
-                backgroundColor: Colors.orange[50],
-                side: BorderSide(color: Colors.orange[200]!),
-                padding: EdgeInsets.zero,
+                avatar: const Icon(Icons.school, size: 14, color: Color(0xFF005A9C)),
+                label: Text(
+                  'Study: $topic',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF005A9C),
+                  ),
+                ),
+                backgroundColor: const Color(0xFF005A9C).withValues(alpha: 0.1),
+                side: BorderSide(color: const Color(0xFF005A9C).withValues(alpha: 0.35)),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AITutorChatPage(
+                        sessionId: 'theory_remed_${DateTime.now().millisecondsSinceEpoch}',
+                        subject: _subject,
+                        level: _examType,
+                        topic: topic,
+                      ),
+                    ),
+                  );
+                },
               )).toList(),
             ),
             if (topics.length > 10)
@@ -1008,7 +1097,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   '... and ${topics.length - 10} more',
-                  style: TextStyle(color: Colors.grey[600], fontStyle: FontStyle.italic, fontSize: 11),
+                  style: TextStyle(color: Colors.grey[600], fontStyle: FontStyle.italic, fontSize: 12),
                 ),
               ),
           ],
@@ -1028,7 +1117,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
           children: [
             Row(
               children: [
-                const Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
+                const Icon(Icons.menu_book_rounded, color: Color(0xFF005A9C), size: 18),
                 const SizedBox(width: 6),
                 Text(
                   'AI Summary',
@@ -1163,7 +1252,13 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                           // Get evaluation for sub-question
                           final subEval = _getSubEvaluation(index, label);
                           final isCorrect = subEval?['is_correct'] == true;
+                          final num? rawAwarded = subEval?['awarded'] as num?;
+                          final num? rawMaxMarks = (subEval?['max_marks'] ?? subEval?['maxMarks']) as num?;
+                          final String pdfScoreLabel = (rawAwarded != null && rawMaxMarks != null && rawMaxMarks > 0)
+                              ? '${rawAwarded.round()}/${rawMaxMarks.round()} marks'
+                              : (isCorrect ? 'Correct' : 'Incorrect');
                           final reason = subEval?['reason']?.toString() ?? '';
+                          final modelAnswer = subEval?['model_answer']?.toString() ?? '';
                           
                           return pw.Container(
                             margin: const pw.EdgeInsets.only(bottom: 12, left: 8),
@@ -1177,13 +1272,13 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                                 pw.Row(
                                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                                   children: [
-                                    pw.Text('[$label] ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
-                                    pw.Expanded(child: pw.Text(text, style: const pw.TextStyle(fontSize: 10))),
+                                    pw.Text('[$label] ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12)),
+                                    pw.Expanded(child: pw.Text(text, style: const pw.TextStyle(fontSize: 12))),
                                   ],
                                 ),
                                 pw.SizedBox(height: 4),
-                                pw.Text('Your Answer:', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
-                                pw.Text(isAnswered ? studentAnswer : '(Not answered)', style: pw.TextStyle(fontSize: 10, fontStyle: isAnswered ? pw.FontStyle.normal : pw.FontStyle.italic)),
+                                pw.Text('Your Answer:', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
+                                pw.Text(isAnswered ? studentAnswer : '(Not answered)', style: pw.TextStyle(fontSize: 12, fontStyle: isAnswered ? pw.FontStyle.normal : pw.FontStyle.italic)),
                                 pw.SizedBox(height: 4),
                                 pw.Row(
                                   children: [
@@ -1193,14 +1288,18 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                                         color: isCorrect ? PdfColors.green50 : PdfColors.red50,
                                         borderRadius: pw.BorderRadius.circular(4),
                                       ),
-                                      child: pw.Text(isCorrect ? 'Correct' : 'Incorrect', style: pw.TextStyle(fontSize: 9, color: isCorrect ? PdfColors.green700 : PdfColors.red700)),
+                                      child: pw.Text(pdfScoreLabel, style: pw.TextStyle(fontSize: 12, color: isCorrect ? PdfColors.green700 : PdfColors.red700)),
                                     ),
                                     if (reason.isNotEmpty) ...[
                                       pw.SizedBox(width: 8),
-                                      pw.Expanded(child: pw.Text(reason, style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700))),
+                                      pw.Expanded(child: pw.Text(reason, style: pw.TextStyle(fontSize: 12, color: PdfColors.grey700))),
                                     ],
                                   ],
                                 ),
+                                if (modelAnswer.isNotEmpty) ...[
+                                  pw.SizedBox(height: 4),
+                                  pw.Text('Model Answer: $modelAnswer', style: pw.TextStyle(fontSize: 11, color: PdfColors.blue900)),
+                                ],
                               ],
                             ),
                           );
@@ -1226,7 +1325,7 @@ class _TheoryAssessmentPageState extends State<TheoryAssessmentPage> {
                         borderRadius: pw.BorderRadius.circular(10),
                         color: PdfColors.orange50,
                       ),
-                      child: pw.Text(w.toString(), style: const pw.TextStyle(fontSize: 10)),
+                      child: pw.Text(w.toString(), style: const pw.TextStyle(fontSize: 12)),
                     )
                   ).toList(),
                 ),

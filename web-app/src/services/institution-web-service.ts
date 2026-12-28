@@ -34,6 +34,7 @@ export interface InstitutionProfile {
   seatLimit: number;
   verificationStatus: "pilot_active" | "verified";
   creditPool: number;
+  subjects: string[];
 }
 
 export interface InstitutionClass {
@@ -82,6 +83,7 @@ export interface InstitutionAssignment {
   subject: string;
   questionCount: number;
   targetCount: number;
+  completedCount?: number;
   dueDateLabel: string;
   createdByName: string;
   status: string;
@@ -109,14 +111,57 @@ export interface InstitutionBundle {
 export async function fetchInstitutionBundle(
   institutionId: string
 ): Promise<InstitutionBundle | null> {
+  // Fast server-side aggregated path (eliminates client-side N+1 read storm)
+  try {
+    const fn = callCloudFunction<
+      { institutionId: string },
+      {
+        ok: boolean;
+        institution: InstitutionProfile;
+        classes: InstitutionClass[];
+        students: InstitutionStudentMember[];
+        staff: InstitutionStudentMember[];
+        assignments: Array<InstitutionAssignment & { dueDateIso?: string | null }>;
+        cohortAvgPercent: number | null;
+        atRiskCount: number;
+        totalExamsCompleted: number;
+        subjectMatrix: SubjectReadinessRow[];
+      }
+    >("getInstitutionCohortSummary");
+    const res = await fn({ institutionId });
+    if (res.data?.ok && res.data.institution) {
+      return {
+        ...res.data,
+        institution: {
+          ...res.data.institution,
+          subjects: Array.isArray(res.data.institution.subjects)
+            ? res.data.institution.subjects.map(String)
+            : [],
+        },
+        assignments: (res.data.assignments || []).map((a) => ({
+          ...a,
+          dueDateLabel: a.dueDateIso
+            ? new Intl.DateTimeFormat("en-NG", {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              }).format(new Date(a.dueDateIso))
+            : "No due date",
+        })),
+      };
+    }
+  } catch {
+    // Fallback to direct Firestore hydration if callable is not yet deployed
+  }
+
   const db = getFirebaseDb();
   const instRef = doc(db, "institutions", institutionId);
 
   const [instSnap, classesSnap, membersSnap, assignSnap] = await Promise.all([
     getDoc(instRef),
-    getDocs(collection(db, "institutions", institutionId, "classes")),
-    getDocs(collection(db, "institutions", institutionId, "members")),
-    getDocs(collection(db, "institutions", institutionId, "assignments")),
+    getDocs(query(collection(db, "institutions", institutionId, "classes"), limit(100))),
+    getDocs(query(collection(db, "institutions", institutionId, "members"), limit(250))),
+    getDocs(query(collection(db, "institutions", institutionId, "assignments"), limit(100))),
   ]);
 
   if (!instSnap.exists()) return null;
@@ -140,6 +185,7 @@ export async function fetchInstitutionBundle(
     verificationStatus:
       rawInst.verificationStatus === "verified" ? "verified" : "pilot_active",
     creditPool: Number(rawInst.creditPool || 0),
+    subjects: Array.isArray(rawInst.subjects) ? rawInst.subjects.map(String) : [],
   };
 
   const classes: InstitutionClass[] = classesSnap.docs
@@ -393,6 +439,17 @@ export async function updateStudentMember(
     monthlyCreditCap?: number;
   }
 ): Promise<void> {
+  try {
+    const fn = callCloudFunction<
+      { institutionId: string; memberUid: string } & typeof updates,
+      { ok: boolean }
+    >("manageInstitutionMember");
+    await fn({ institutionId, memberUid: studentUid, ...updates });
+    return;
+  } catch {
+    // Fallback to direct member update
+  }
+
   const db = getFirebaseDb();
   const payload: Record<string, unknown> = {
     updatedAt: serverTimestamp(),
@@ -406,6 +463,49 @@ export async function updateStudentMember(
   }
 
   await updateDoc(doc(db, "institutions", institutionId, "members", studentUid), payload);
+}
+
+export async function inviteSchoolStaff(payload: {
+  institutionId: string;
+  fullName: string;
+  email: string;
+  role: "teacher" | "counselor" | "institution_admin";
+  classId?: string;
+  title?: string;
+}): Promise<{
+  ok: boolean;
+  staffUid: string;
+  fullName: string;
+  email: string;
+  role: string;
+  generatedPassword: string | null;
+}> {
+  const fn = callCloudFunction<
+    typeof payload,
+    {
+      ok: boolean;
+      staffUid: string;
+      fullName: string;
+      email: string;
+      role: string;
+      generatedPassword: string | null;
+    }
+  >("inviteInstitutionStaff");
+  const res = await fn(payload);
+  return res.data;
+}
+
+export async function resetSchoolStudentPassword(
+  institutionId: string,
+  studentUid: string,
+  newPassword?: string
+): Promise<{ ok: boolean; studentUid: string; newPassword: string }> {
+  const fn = callCloudFunction<
+    { institutionId: string; studentUid: string; newPassword?: string },
+    { ok: boolean; studentUid: string; newPassword: string }
+  >("resetInstitutionStudentPassword");
+  const res = await fn({ institutionId, studentUid, ...(newPassword ? { newPassword } : {}) });
+  return res.data;
 }
 
 export function buildCohortScoreCsv(
@@ -603,4 +703,35 @@ export async function allocateInstitutionCredits(
   >("transferInstitutionCredits");
   const res = await fn({ institutionId, studentUid, amount });
   return res.data;
+}
+
+export async function saveInstitutionSubjects(
+  institutionId: string,
+  subjects: string[]
+): Promise<string[]> {
+  const clean = Array.from(
+    new Set(subjects.map((s) => s.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+  const db = getFirebaseDb();
+  await updateDoc(doc(db, "institutions", institutionId), {
+    subjects: clean,
+    updatedAt: serverTimestamp(),
+  });
+  return clean;
+}
+
+export async function updateSchoolClassSubjects(
+  institutionId: string,
+  classId: string,
+  subjects: string[]
+): Promise<string[]> {
+  const clean = Array.from(
+    new Set(subjects.map((s) => s.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+  const db = getFirebaseDb();
+  await updateDoc(doc(db, "institutions", institutionId, "classes", classId), {
+    subjects: clean,
+    updatedAt: serverTimestamp(),
+  });
+  return clean;
 }

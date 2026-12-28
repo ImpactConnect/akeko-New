@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  FileText,
   FileUp,
   Flame,
   GraduationCap,
@@ -25,9 +26,10 @@ import {
   Lock,
   Play,
   Plus,
+  Printer,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
+  Zap,
   Swords,
   Target,
   Trash2,
@@ -40,6 +42,8 @@ import {
   X,
 } from "lucide-react";
 import type { AkekoUser } from "@/types/models";
+import { AiFeatureHero } from "@/components/ui/ai-feature-hero";
+import { MathMarkdown } from "@/components/ui/math-markdown";
 import { getExamTrackProfile, projectExamStanding } from "@/config/experience-tracks";
 import { AdaptiveDiagnosticModal } from "@/components/exam/adaptive-diagnostic-modal";
 import { CreatePeerChallengeModal } from "@/components/exam/create-peer-challenge-modal";
@@ -50,15 +54,18 @@ import {
 } from "@/services/tutor-web-service";
 import {
   callGenerateCustomExam,
-  fetchYearsForSubject,
+  fetchExamSessionDetail,
+  fetchSubjectExamMetadata,
   type ExamConfigMap,
   type ExamSessionHistoryItem,
   type MistakeVaultItem,
   type OfflineExamPack,
   type PeerChallengeItem,
+  type PersistedTheoryEvaluation,
   type ScheduledExamItem,
   type ScopedExamBank,
   type StudentWeaknessItem,
+  type SubjectExamMetadata,
 } from "@/services/exam-web-service";
 import type { StudentSyllabusInstance } from "@/services/syllabus-tutor-web-service";
 import type { ChallengeRules, ExamQuestionItem } from "@/stores/use-exam-session-store";
@@ -66,7 +73,21 @@ import type { ChallengeRules, ExamQuestionItem } from "@/stores/use-exam-session
 const ORDERED_EXAMS = ["JAMB", "WAEC", "NECO"];
 const QUESTION_COUNTS = [10, 20, 40, 60];
 const CUSTOM_COUNTS = [5, 10, 15, 20, 30];
-const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
+const DURATION_OPTIONS = [10, 15, 30, 45, 60, 90, 120];
+
+function recommendCbtDurationMinutes(
+  examBoard: string,
+  qType: "all" | "MCQ" | "Theory",
+  count: number
+): number {
+  const safeCount = Math.max(1, count);
+  if (qType === "Theory") {
+    return Math.min(120, Math.max(15, Math.round((safeCount * 10) / 5) * 5));
+  }
+  const secPerQ = examBoard.toUpperCase() === "JAMB" ? 42 : 60;
+  const rawMin = Math.ceil((safeCount * secPerQ) / 60);
+  return Math.min(120, Math.max(10, Math.round(rawMin / 5) * 5));
+}
 
 export interface StartStandardExamPayload {
   examType: string;
@@ -208,7 +229,7 @@ export function ExamPrepHub({
   );
 
   const studentLevelLabel = useMemo(() => {
-    if (!profile) return "Secondary / University";
+    if (!profile) return "High School / University";
     if (profile.educationLevel === "Secondary") {
       return `${profile.currentClass || "SS3"}${
         profile.academicStream ? ` (${profile.academicStream})` : ""
@@ -395,7 +416,15 @@ export function ExamPrepHub({
   const [selAllowAi, setSelAllowAi] = useState(true);
   const [selDuration, setSelDuration] = useState(30);
   const [availableYears, setAvailableYears] = useState<string[]>([]);
+  const [subjectMeta, setSubjectMeta] = useState<SubjectExamMetadata | null>(null);
   const [loadingYears, setLoadingYears] = useState(false);
+  const [historyScriptModal, setHistoryScriptModal] = useState<{
+    loading: boolean;
+    title: string;
+    subject: string;
+    scorePercent: number;
+    evaluation: PersistedTheoryEvaluation | null;
+  } | null>(null);
 
   const isScopedBoard = selExam.startsWith("SCHOOL::") || selExam.startsWith("PARENT::");
   const activeScopedBoardBanks = useMemo(
@@ -466,6 +495,7 @@ export function ExamPrepHub({
     if (!standardOpen || !selExam || !selSubject) return;
     if (isScopedBoard) {
       setAvailableYears([]);
+      setSubjectMeta(null);
       setLoadingYears(false);
       if (matchingScopedPapers.length > 0) {
         setSelBankId((prev) =>
@@ -480,10 +510,16 @@ export function ExamPrepHub({
     let active = true;
     setLoadingYears(true);
     setAvailableYears([]);
+    setSubjectMeta(null);
     setSelYear("all");
-    fetchYearsForSubject(selExam, selSubject)
-      .then((yrs) => {
-        if (active) setAvailableYears(yrs);
+    fetchSubjectExamMetadata(selExam, selSubject)
+      .then((meta) => {
+        if (!active) return;
+        setSubjectMeta(meta);
+        setAvailableYears(meta.years);
+        if (meta.theoryCount === 0 && meta.mcqCount > 0) {
+          setSelQType((prev) => (prev === "Theory" ? "MCQ" : prev));
+        }
       })
       .finally(() => {
         if (active) setLoadingYears(false);
@@ -492,6 +528,41 @@ export function ExamPrepHub({
       active = false;
     };
   }, [standardOpen, selExam, selSubject, isScopedBoard, matchingScopedPapers]);
+
+  const effectiveYears = useMemo(() => {
+    if (selQType === "Theory" && subjectMeta && subjectMeta.theoryYears.length > 0) {
+      return subjectMeta.theoryYears;
+    }
+    return availableYears;
+  }, [selQType, subjectMeta, availableYears]);
+
+  const handleOpenSavedScript = async (att: ExamSessionHistoryItem) => {
+    setHistoryScriptModal({
+      loading: true,
+      title: `${att.examType} · ${att.subject}`,
+      subject: att.subject,
+      scorePercent: att.scorePercent,
+      evaluation: null,
+    });
+    try {
+      const detail = await fetchExamSessionDetail(att.id);
+      setHistoryScriptModal({
+        loading: false,
+        title: `${att.examType} · ${att.subject}`,
+        subject: att.subject,
+        scorePercent: detail?.scorePercent ?? att.scorePercent,
+        evaluation: detail?.theoryEvaluation || null,
+      });
+    } catch {
+      setHistoryScriptModal({
+        loading: false,
+        title: `${att.examType} · ${att.subject}`,
+        subject: att.subject,
+        scorePercent: att.scorePercent,
+        evaluation: null,
+      });
+    }
+  };
 
   // ==================== MODAL 2: SYLLABUS KNOWLEDGE TEST ====================
   const [syllabusModalOpen, setSyllabusModalOpen] = useState(false);
@@ -717,6 +788,74 @@ export function ExamPrepHub({
     }
   };
 
+  const handleStartSmartAdaptiveExam = async () => {
+    if (generatingAiExam) return;
+    const primarySubject =
+      weaknesses[0]?.subject ||
+      syllabuses[0]?.subject ||
+      studentSubjectChoices[0] ||
+      profile?.discipline ||
+      "Mathematics";
+
+    // 60% Weak/Fading + 25% Unmastered Syllabus + 15% Confidence Anchors
+    const fadingStrengths = strengths.filter(
+      (s) => s.retentionStatus === "fading" || s.retentionStatus === "stale"
+    );
+    const weakPool = [...weaknesses, ...fadingStrengths]
+      .slice(0, 6)
+      .map((w) => `${w.subject}: ${w.topic}`);
+
+    const sylPool: string[] = [];
+    for (const s of syllabuses) {
+      for (const m of s.modules || []) {
+        for (const t of m.topics || []) {
+          if (!t.completed && t.status !== "mastered") {
+            sylPool.push(`${s.subject}: ${t.title}`);
+          }
+          if (sylPool.length >= 3) break;
+        }
+        if (sylPool.length >= 3) break;
+      }
+    }
+
+    const anchorPool = strengths
+      .filter((s) => s.retentionStatus === "fresh")
+      .slice(0, 2)
+      .map((s) => `${s.subject}: ${s.topic}`);
+
+    const mixedTopics = Array.from(new Set([...weakPool, ...sylPool, ...anchorPool])).slice(0, 10);
+    if (mixedTopics.length === 0) {
+      setDiagnosticOpen(true);
+      return;
+    }
+
+    setGeneratingAiExam(true);
+    setAiExamError(null);
+    try {
+      const res = await callGenerateCustomExam({
+        drillKind: "weakness",
+        subject: primarySubject,
+        level: studentLevelLabel,
+        examLabel: "Smart Adaptive Mix (60/25/15)",
+        topics: mixedTopics,
+        questionType: "MCQ",
+        count: 10,
+      });
+      onStartCustomExam({
+        examLabel: res.examLabel || "Smart Adaptive Practice",
+        subject: res.subject || primarySubject,
+        mode: "practice",
+        durationMinutes: 15,
+        allowAiTools: true,
+        questions: res.questions,
+      });
+    } catch (err) {
+      setAiExamError(err instanceof Error ? err.message : "Could not launch adaptive practice.");
+    } finally {
+      setGeneratingAiExam(false);
+    }
+  };
+
   const handleLaunchAiExam = async () => {
     if (!aiExamModal || generatingAiExam) return;
     setAiExamError(null);
@@ -774,27 +913,49 @@ export function ExamPrepHub({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-xl font-extrabold sm:text-2xl">
-            {examTrack.hubTitleSuffix}, {firstName}
-          </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {examTrack.hubSubtitle} Tailored for <strong>{studentLevelLabel}</strong>.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-6">
+      {/* UNIFIED AI CHIEF EXAMINER HERO (Matching Resume Studio Design) */}
+      <AiFeatureHero
+        avatarSrc="/images/landing/tool-02-exam-prep.webp"
+        avatarAlt="Akeko+ AI Chief Examiner"
+        avatarStatus="AI Chief Examiner · Ready"
+        badge={`${examTrack.examinerBadge} · ${studentLevelLabel}`}
+        titlePrefix="Ace Your Exams with Smart CBT Practice,"
+        titleHighlight={firstName}
+        description={examTrack.examinerDescription}
+        extraBadge={
+          scopedBanks.length > 0 ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-bold text-indigo-600 dark:text-indigo-300">
+              <Building2 className="h-3.5 w-3.5" />
+              {scopedBanks.length} School/Parent bank{scopedBanks.length === 1 ? "" : "s"}
+            </span>
+          ) : undefined
+        }
+        primaryAction={{
+          label: "Start Exam Prep Now",
+          onClick: () => setModePickerOpen(true),
+          icon: Play,
+        }}
+        secondaryAction={{
+          label: "Baseline Diagnostic",
+          onClick: () => setDiagnosticOpen(true),
+          icon: Target,
+        }}
+        highlights={[
+          "Instant AI Explanations & Step-by-Step Hints",
+          "Auto Mistake Vault & Weakness Radar",
+          "Timed CBT & Practice Modes",
+        ]}
+      />
 
       {/* Resume Unfinished Active Exam Banner */}
       {hasActiveSession && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/40 bg-brand-light px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <Clock className="h-5 w-5 shrink-0 text-amber-500" />
+            <Clock className="h-5 w-5 shrink-0 text-brand" />
             <div>
               <p className="text-xs font-extrabold">You have an active exam in progress</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {activeSessionSummary || "Pick up right where you paused without losing answers."}
               </p>
             </div>
@@ -810,7 +971,7 @@ export function ExamPrepHub({
             <button
               type="button"
               onClick={onResumeActiveSession}
-              className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-extrabold text-white"
+              className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-extrabold text-white"
             >
               <Play className="h-3.5 w-3.5 fill-current" /> Resume Exam
             </button>
@@ -820,7 +981,7 @@ export function ExamPrepHub({
 
       {/* SCHEDULED / ASSIGNED EXAMS NOTIFICATION PANEL (School & Parent Windowed Exams) */}
       {visibleScheduledExams.length > 0 && (
-        <div className="rounded-2xl border border-brand/35 bg-gradient-to-r from-brand/10 via-card to-card p-4 space-y-3">
+        <div className="rounded-2xl border border-brand/35 bg-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand/15 text-brand">
@@ -830,7 +991,7 @@ export function ExamPrepHub({
                 <h2 className="font-heading text-sm font-extrabold">
                   Assigned &amp; Scheduled Exams ({visibleScheduledExams.length})
                 </h2>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Time-framed exams assigned by your School or Parent — complete within the active
                   window.
                 </p>
@@ -853,10 +1014,10 @@ export function ExamPrepHub({
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
                           ex.sourceType === "institution"
                             ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
-                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "bg-brand-light text-brand"
                         }`}
                       >
                         {ex.sourceType === "institution" ? (
@@ -867,7 +1028,7 @@ export function ExamPrepHub({
                         {ex.sourceLabel}
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
                           mySub
                             ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                             : isUpcoming
@@ -888,13 +1049,13 @@ export function ExamPrepHub({
                     </div>
 
                     <p className="font-heading text-xs font-extrabold">{ex.title}</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {ex.subject} · {ex.questionCount} Qs ·{" "}
                       {ex.pacingMode === "ai_assisted"
                         ? "AI-Assisted Exam (Hints Unlocked)"
                         : `Timed CBT (${ex.durationMinutes}m · Strict)`}
                     </p>
-                    <p className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                    <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                       <CalendarClock className="h-3 w-3" />
                       {isUpcoming
                         ? `Opens ${formatWindowDate(ex.availableFromMs)}`
@@ -904,7 +1065,7 @@ export function ExamPrepHub({
 
                   <div className="flex items-center justify-end gap-2">
                     {mySub ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Scored {mySub.score}/{mySub.total} ({mySub.scorePercent}%)
                       </span>
@@ -913,7 +1074,7 @@ export function ExamPrepHub({
                         type="button"
                         disabled={!isOpen || startingExam}
                         onClick={() => onStartScheduledExam(ex)}
-                        className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold text-white disabled:opacity-40"
+                        className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white disabled:opacity-40"
                       >
                         {isOpen ? (
                           <>
@@ -938,7 +1099,7 @@ export function ExamPrepHub({
 
       {/* INVITED PEER & CLASS CHALLENGES PANEL (Admin / School Directed Challenges) */}
       {invitedChallenges.length > 0 && (
-        <div className="rounded-2xl border border-indigo-500/35 bg-gradient-to-r from-indigo-500/10 via-card to-card p-4 space-y-3">
+        <div className="rounded-2xl border border-indigo-500/35 bg-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-500">
@@ -948,7 +1109,7 @@ export function ExamPrepHub({
                 <h2 className="font-heading text-sm font-extrabold">
                   Invited Class &amp; Admin Challenges ({invitedChallenges.length})
                 </h2>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Official challenges with dictated rules &amp; rankings from your School or Akeko+
                   Admin.
                 </p>
@@ -976,7 +1137,7 @@ export function ExamPrepHub({
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-indigo-600 dark:text-indigo-300">
                         {ch.sourceType === "institution" ? (
                           <Building2 className="h-3 w-3" />
                         ) : (
@@ -985,11 +1146,11 @@ export function ExamPrepHub({
                         {ch.sourceLabel} · {ch.code}
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
                           myEntry
                             ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                             : isPaused
-                              ? "bg-amber-500/15 text-amber-600"
+                              ? "bg-brand-light text-brand"
                               : isOpen
                                 ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                                 : "bg-muted text-muted-foreground"
@@ -1008,7 +1169,7 @@ export function ExamPrepHub({
                     </div>
 
                     <p className="font-heading text-xs font-extrabold">{ch.title}</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {ch.subject} · {ch.questionCount} Qs ·{" "}
                       {ch.rules.pacingMode === "practice"
                         ? "Practice Mode"
@@ -1017,12 +1178,12 @@ export function ExamPrepHub({
                       {ch.rules.enforceFocusMode ? " · Proctored" : ""}
                     </p>
                     {ch.rules.customInstructions && (
-                      <p className="line-clamp-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-[10.5px] text-foreground/90">
+                      <p className="line-clamp-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-xs text-foreground/90">
                         {ch.rules.customInstructions}
                       </p>
                     )}
                     {ch.availableUntilMs > 0 && (
-                      <p className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                      <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                         <CalendarClock className="h-3 w-3" />
                         {isUpcoming
                           ? `Opens ${formatWindowDate(ch.availableFromMs)}`
@@ -1032,7 +1193,7 @@ export function ExamPrepHub({
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       {ch.entries.length} submitted
                     </span>
                     {isOpen && canRetry ? (
@@ -1040,18 +1201,18 @@ export function ExamPrepHub({
                         type="button"
                         disabled={startingExam}
                         onClick={() => void onJoinPeerChallenge(ch.code)}
-                        className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold text-white disabled:opacity-40"
+                        className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white disabled:opacity-40"
                       >
                         {myEntry ? "Retake Challenge" : "Accept & Start"}{" "}
                         <ArrowRight className="h-3 w-3" />
                       </button>
                     ) : myEntry ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Completed ({myEntry.score}/
                         {myEntry.total})
                       </span>
                     ) : (
-                      <span className="text-[11px] font-bold text-muted-foreground">
+                      <span className="text-xs font-bold text-muted-foreground">
                         {isPaused ? "Paused by Coordinator" : "Unavailable"}
                       </span>
                     )}
@@ -1075,16 +1236,16 @@ export function ExamPrepHub({
         {/* KPI 1: Exam Readiness & Forecast */}
         <div className="flex flex-col justify-between gap-2 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
               <Award className="h-3.5 w-3.5 text-brand" /> Exam Readiness
             </span>
             {activeReadiness !== null && (
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
                   projectedStanding.tone === "emerald"
                     ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                     : projectedStanding.tone === "amber"
-                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                      ? "bg-brand-light text-brand"
                       : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
                 }`}
               >
@@ -1099,7 +1260,7 @@ export function ExamPrepHub({
             </span>
             {scoreDelta !== null && scoreDelta !== 0 ? (
               <span
-                className={`text-[11px] font-extrabold ${
+                className={`text-xs font-extrabold ${
                   scoreDelta > 0
                     ? "text-emerald-600 dark:text-emerald-400"
                     : "text-rose-500"
@@ -1108,7 +1269,7 @@ export function ExamPrepHub({
                 {scoreDelta > 0 ? `↑ +${scoreDelta}%` : `↓ ${scoreDelta}%`} recent
               </span>
             ) : (
-              <span className="text-[10.5px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {history.length >= 3 ? "last 3 tests" : "target: 75%"}
               </span>
             )}
@@ -1117,17 +1278,17 @@ export function ExamPrepHub({
           <div className="space-y-1">
             <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
               <div
-                className={`h-full rounded-full transition-all ${
+                className={`h-full rounded-full transition-colors ${
                   (activeReadiness ?? 0) >= 75
                     ? "bg-emerald-500"
                     : (activeReadiness ?? 0) >= 50
-                      ? "bg-amber-500"
+                      ? "bg-brand"
                       : "bg-rose-500"
                 }`}
                 style={{ width: `${Math.min(100, Math.max(activeReadiness ?? 0, 4))}%` }}
               />
             </div>
-            <p className="text-[10.5px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {activeReadiness === null
                 ? "Complete 1 exam to unlock your readiness forecast"
                 : activeReadiness >= 75
@@ -1140,11 +1301,11 @@ export function ExamPrepHub({
         {/* KPI 2: Topic Mastery (reconciles directly with Strengths & Weaknesses below) */}
         <div className="flex flex-col justify-between gap-2 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Topic Mastery
             </span>
             {masteryRate !== null && (
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                 {masteryRate}%
               </span>
             )}
@@ -1172,7 +1333,7 @@ export function ExamPrepHub({
                 </>
               )}
             </div>
-            <p className="text-[10.5px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {totalTopicsTracked === 0
                 ? "Tracked automatically as you practice topics"
                 : `${strengths.length} strong (≥75%) · ${weaknesses.length} to improve`}
@@ -1183,11 +1344,11 @@ export function ExamPrepHub({
         {/* KPI 3: Practice Volume & Best Score */}
         <div className="flex flex-col justify-between gap-2 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
               <GraduationCap className="h-3.5 w-3.5 text-cyan-500" /> Practice Volume
             </span>
             {bestScore !== null && (
-              <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] font-extrabold text-cyan-600 dark:text-cyan-400">
+              <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-xs font-extrabold text-cyan-600 dark:text-cyan-400">
                 Best {bestScore}%
               </span>
             )}
@@ -1200,7 +1361,7 @@ export function ExamPrepHub({
             <span className="text-xs font-semibold text-muted-foreground">questions answered</span>
           </div>
 
-          <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>
               {history.length} exam{history.length === 1 ? "" : "s"} completed
             </span>
@@ -1215,13 +1376,13 @@ export function ExamPrepHub({
         </div>
 
         {/* KPI 4: Actionable Next Best Step */}
-        <div className="flex flex-col justify-between gap-2 rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/5 via-card to-card p-4">
+        <div className="flex flex-col justify-between gap-2 rounded-2xl border border-brand/25 bg-card p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand">
               <Target className="h-3.5 w-3.5" /> Next Best Step
             </span>
             {topWeakness && typeof topWeakness.scorePercent === "number" && (
-              <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 dark:text-rose-400">
+              <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-extrabold text-rose-600 dark:text-rose-400">
                 {topWeakness.scorePercent}%
               </span>
             )}
@@ -1230,7 +1391,7 @@ export function ExamPrepHub({
           {topWeakness ? (
             <>
               <div className="min-w-0">
-                <p className="text-[10.5px] font-bold text-muted-foreground">
+                <p className="text-xs font-bold text-muted-foreground">
                   {topWeakness.subject}
                 </p>
                 <p className="line-clamp-2 text-xs font-extrabold leading-snug text-foreground">
@@ -1240,7 +1401,7 @@ export function ExamPrepHub({
               <button
                 type="button"
                 onClick={() => openWeaknessModal(topWeakness.id)}
-                className="inline-flex items-center justify-between rounded-xl bg-amber-500/15 px-3 py-1.5 text-[11px] font-extrabold text-amber-700 transition hover:bg-amber-500 hover:text-white dark:text-amber-300"
+                className="inline-flex items-center justify-between rounded-xl bg-brand-light px-3 py-1.5 text-xs font-extrabold text-brand transition hover:bg-brand hover:text-white"
               >
                 <span>Drill This Weak Topic</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -1255,7 +1416,7 @@ export function ExamPrepHub({
               <button
                 type="button"
                 onClick={() => handleRetakeMistakeVault(unresolvedMistakes)}
-                className="inline-flex items-center justify-between rounded-xl bg-rose-500/15 px-3 py-1.5 text-[11px] font-extrabold text-rose-600 transition hover:bg-rose-500 hover:text-white dark:text-rose-300"
+                className="inline-flex items-center justify-between rounded-xl bg-rose-500/15 px-3 py-1.5 text-xs font-extrabold text-rose-600 transition hover:bg-rose-500 hover:text-white dark:text-rose-300"
               >
                 <span>Retake Mistakes</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -1269,7 +1430,7 @@ export function ExamPrepHub({
               <button
                 type="button"
                 onClick={() => setDiagnosticOpen(true)}
-                className="inline-flex items-center justify-between rounded-xl bg-brand/15 px-3 py-1.5 text-[11px] font-extrabold text-brand transition hover:bg-brand hover:text-white"
+                className="inline-flex items-center justify-between rounded-xl bg-brand/15 px-3 py-1.5 text-xs font-extrabold text-brand transition hover:bg-brand hover:text-white"
               >
                 <span>Run Baseline Check</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -1279,67 +1440,22 @@ export function ExamPrepHub({
         </div>
       </div>
 
-      {/* 2. AI CHIEF EXAMINER HERO — single clean entry point (modes live inside the picker popup) */}
-      <div className="mx-auto w-full">
-        <div className="relative overflow-hidden rounded-2xl border border-brand/40 bg-gradient-to-br from-brand/15 via-card to-purple-500/10 p-6 shadow-md">
-          <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:text-left">
-            <div className="relative shrink-0">
-              <img
-                src="/images/ai-examiner-avatar.jpg"
-                alt="Akeko+ AI Chief Examiner"
-                className="h-24 w-24 rounded-2xl border-2 border-brand/50 object-cover shadow-lg sm:h-28 sm:w-28"
-              />
-              <span className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
-                <ShieldCheck className="h-3.5 w-3.5" />
-              </span>
-            </div>
-
-            <div className="flex-1 space-y-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-brand/15 px-3 py-0.5 text-[11px] font-extrabold text-brand">
-                {examTrack.examinerBadge}
-              </span>
-              <h2 className="font-heading text-xl font-extrabold sm:text-2xl">
-                Ready to Prepare for Your Exams, {firstName}?
-              </h2>
-              <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                {examTrack.examinerDescription}
-              </p>
-              {scopedBanks.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 px-3 py-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-300">
-                  <Building2 className="h-3.5 w-3.5" />
-                  {scopedBanks.length} School/Parent exam bank
-                  {scopedBanks.length === 1 ? "" : "s"} unlocked
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-5 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setModePickerOpen(true)}
-              className="ai-gradient-bg inline-flex items-center justify-center gap-2.5 rounded-xl px-8 py-3 text-sm font-extrabold text-white shadow-lg transition hover:opacity-95"
-            >
-              <Play className="h-4 w-4 fill-current" /> Start Exam Prep Now
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Active Challenges / Banks Section continues smoothly below KPIs */}
 
       {/* EXAM MODE PICKER POPUP (strictly segmented by JSS / SS / Higher Ed) */}
       {modePickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
           <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
             <div className="flex items-center justify-between border-b px-5 py-3.5">
               <div className="flex items-center gap-3">
                 <img
-                  src="/images/ai-examiner-avatar.jpg"
+                  src="/images/landing/tool-02-exam-prep.webp"
                   alt="AI Examiner"
-                  className="h-10 w-10 rounded-xl border border-brand/40 object-cover"
+                  className="h-10 w-10 rounded-xl border border-brand/30 bg-brand-light/50 object-contain p-0.5"
                 />
                 <div>
                   <h3 className="font-heading text-sm font-extrabold">Choose Your Exam Mode</h3>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Tailored for {studentLevelLabel} — configure calmly before the timer starts.
                   </p>
                 </div>
@@ -1378,7 +1494,7 @@ export function ExamPrepHub({
                   : null;
                 const customModeCard = {
                   key: "custom",
-                  icon: Sparkles,
+                  icon: Zap,
                   tone: "purple",
                   title: examTrack.customExamCardTitle,
                   desc: examTrack.customExamCardDesc,
@@ -1423,12 +1539,21 @@ export function ExamPrepHub({
                   badge: `${weaknesses.length} gap${weaknesses.length === 1 ? "" : "s"}`,
                   onPick: () => openWeaknessModal(),
                 };
+                const smartAdaptiveMode = {
+                  key: "smart_adaptive",
+                  icon: Zap,
+                  tone: "emerald",
+                  title: "Smart Adaptive Mix (60/25/15)",
+                  desc: "Auto-balances 60% weak/fading topics, 25% syllabus next steps & 15% confidence anchors.",
+                  badge: "Backbone",
+                  onPick: () => void handleStartSmartAdaptiveExam(),
+                };
 
                 const ordered = isHigherEd
-                  ? [customModeCard, syllabusMode, diagnosticMode, weaknessMode, pastMode]
+                  ? [smartAdaptiveMode, customModeCard, syllabusMode, diagnosticMode, weaknessMode, pastMode]
                   : examTrack.segment === "jss"
-                    ? [pastMode, syllabusMode, diagnosticMode, weaknessMode, customModeCard]
-                    : [pastMode, marathonMode, syllabusMode, diagnosticMode, weaknessMode, customModeCard];
+                    ? [smartAdaptiveMode, pastMode, syllabusMode, diagnosticMode, weaknessMode, customModeCard]
+                    : [smartAdaptiveMode, pastMode, marathonMode, syllabusMode, diagnosticMode, weaknessMode, customModeCard];
 
                 return ordered.filter((x): x is NonNullable<typeof x> => Boolean(x));
               })().map((m) => {
@@ -1438,7 +1563,7 @@ export function ExamPrepHub({
                   cyan: "border-cyan-500/35 hover:border-cyan-500 bg-cyan-500/5 text-cyan-500",
                   emerald:
                     "border-emerald-500/35 hover:border-emerald-500 bg-emerald-500/5 text-emerald-500",
-                  amber: "border-amber-500/35 hover:border-amber-500 bg-amber-500/5 text-amber-500",
+                  amber: "border-brand/35 hover:border-brand bg-brand-light text-brand",
                   purple:
                     "border-purple-500/35 hover:border-purple-500 bg-purple-500/5 text-purple-500",
                   violet:
@@ -1463,7 +1588,7 @@ export function ExamPrepHub({
                           {m.title}
                         </h4>
                         {m.badge && (
-                          <span className="rounded-md bg-background/80 px-1.5 py-0.5 text-[10px] font-extrabold">
+                          <span className="rounded-md bg-background/80 px-1.5 py-0.5 text-xs font-extrabold">
                             {m.badge}
                           </span>
                         )}
@@ -1489,7 +1614,7 @@ export function ExamPrepHub({
               <ShieldCheck className="h-4 w-4 text-brand" />
               Strengths &amp; Weaknesses Report
             </h2>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Automatically captured from every exam &amp; AI Tutor quiz — synced live with your
               Parent and School progress views.
             </p>
@@ -1498,7 +1623,7 @@ export function ExamPrepHub({
             <button
               type="button"
               onClick={() => openWeaknessModal()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-600 dark:text-amber-300 hover:bg-amber-500/25"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-light px-3 py-1.5 text-xs font-extrabold text-brand hover:bg-brand/25"
             >
               <Flame className="h-3.5 w-3.5" /> Drill All Weak Topics
             </button>
@@ -1512,10 +1637,10 @@ export function ExamPrepHub({
               <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                 <TrendingUp className="h-4 w-4" /> Verified Strengths ({strengths.length})
               </span>
-              <span className="text-[10px] font-semibold text-muted-foreground">≥ 75% mastery</span>
+              <span className="text-xs font-semibold text-muted-foreground">≥ 75% mastery</span>
             </div>
             {strengths.length === 0 ? (
-              <p className="py-4 text-center text-[11px] text-muted-foreground">
+              <p className="py-4 text-center text-xs text-muted-foreground">
                 Score 75%+ on any exam topic to unlock your verified strengths here.
               </p>
             ) : (
@@ -1523,13 +1648,13 @@ export function ExamPrepHub({
                 {strengths.slice(0, 14).map((s) => (
                   <div
                     key={s.id}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-background px-2.5 py-1.5 text-[11px]"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-background px-2.5 py-1.5 text-xs"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                     <span className="font-bold">{s.subject}:</span>
                     <span className="text-muted-foreground">{s.topic}</span>
                     {typeof s.scorePercent === "number" && (
-                      <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                      <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                         {s.scorePercent}%
                       </span>
                     )}
@@ -1545,12 +1670,12 @@ export function ExamPrepHub({
               <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-700 dark:text-rose-300">
                 <TrendingDown className="h-4 w-4" /> Priority Weaknesses ({weaknesses.length})
               </span>
-              <span className="text-[10px] font-semibold text-muted-foreground">
+              <span className="text-xs font-semibold text-muted-foreground">
                 Focus areas to boost
               </span>
             </div>
             {weaknesses.length === 0 ? (
-              <p className="py-4 text-center text-[11px] text-muted-foreground">
+              <p className="py-4 text-center text-xs text-muted-foreground">
                 No weak topics flagged yet — keep practicing to diagnose specific gaps.
               </p>
             ) : (
@@ -1558,7 +1683,7 @@ export function ExamPrepHub({
                 {weaknesses.slice(0, 10).map((w) => (
                   <div
                     key={w.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/20 bg-background px-3 py-2 text-[11px]"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/20 bg-background px-3 py-2 text-xs"
                   >
                     <div className="min-w-0 flex-1">
                       <span className="font-extrabold">{w.subject}</span>
@@ -1567,14 +1692,14 @@ export function ExamPrepHub({
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       {typeof w.scorePercent === "number" && (
-                        <span className="rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-600 dark:text-rose-400">
+                        <span className="rounded-md bg-rose-500/15 px-1.5 py-0.5 text-xs font-extrabold text-rose-600 dark:text-rose-400">
                           {w.scorePercent}%
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={() => openWeaknessModal(w.id)}
-                        className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500 hover:text-white"
+                        className="rounded-lg bg-brand-light px-2 py-0.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                       >
                         Drill
                       </button>
@@ -1582,7 +1707,7 @@ export function ExamPrepHub({
                         href={`/tutor?openSubject=${encodeURIComponent(
                           w.subject
                         )}&openTopic=${encodeURIComponent(w.topic)}`}
-                        className="inline-flex items-center gap-0.5 rounded-lg bg-brand/10 px-2 py-0.5 text-[10px] font-bold text-brand hover:bg-brand hover:text-white"
+                        className="inline-flex items-center gap-0.5 rounded-lg bg-brand/10 px-2 py-0.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                       >
                         <Bot className="h-3 w-3" /> Tutor
                       </Link>
@@ -1605,12 +1730,12 @@ export function ExamPrepHub({
                 <RotateCcw className="h-4 w-4 text-rose-500" />
                 Wrong Answer Mistake Vault
               </h2>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Every missed exam question is saved here until you beat it twice in a row.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <div className="flex rounded-lg border bg-background p-0.5 text-[10.5px] font-bold">
+              <div className="flex rounded-lg border bg-background p-0.5 text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => setVaultTab("unresolved")}
@@ -1638,7 +1763,7 @@ export function ExamPrepHub({
                 <button
                   type="button"
                   onClick={() => handleRetakeMistakeVault(unresolvedMistakes)}
-                  className="ai-gradient-bg inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-extrabold text-white"
+                  className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-extrabold text-white"
                 >
                   <Play className="h-3 w-3 fill-current" /> Retake ({Math.min(20, unresolvedMistakes.length)})
                 </button>
@@ -1656,7 +1781,7 @@ export function ExamPrepHub({
                       ? "Your Mistake Vault is spotless!"
                       : "No conquered mistakes yet"}
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {vaultTab === "unresolved"
                       ? "Any question you miss in an exam is automatically captured here for spaced retake."
                       : "Answer an unresolved mistake correctly twice to move it to Conquered."}
@@ -1677,23 +1802,23 @@ export function ExamPrepHub({
                           {m.subject} · {m.topic}
                         </span>
                         {m.errorType && (
-                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-700 dark:text-amber-300">
+                          <span className="rounded-md bg-brand-light px-1.5 py-0.5 text-[9.5px] font-bold text-brand">
                             {m.errorType}
                           </span>
                         )}
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           {m.status === "conquered"
                             ? "Conquered"
                             : `Missed ${m.missCount}× · ${m.consecutiveCorrect}/2 streak`}
                         </span>
                       </div>
-                      <p className="line-clamp-2 text-[11px] text-muted-foreground">{m.question}</p>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">{m.question}</p>
                     </div>
                     {m.status !== "conquered" && (
                       <button
                         type="button"
                         onClick={() => handleRetakeMistakeVault([m])}
-                        className="shrink-0 rounded-lg border border-brand/30 bg-brand/10 px-2.5 py-1 text-[10.5px] font-bold text-brand hover:bg-brand hover:text-white"
+                        className="shrink-0 rounded-lg border border-brand/30 bg-brand/10 px-2.5 py-1 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                       >
                         Retry
                       </button>
@@ -1718,7 +1843,7 @@ export function ExamPrepHub({
                   <h3 className="font-heading text-xs font-extrabold">
                     Peer / Class Mock Challenge
                   </h3>
-                  <p className="text-[10.5px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Create a shared test to generate a 6-char code, or join a classmate&apos;s code.
                   </p>
                 </div>
@@ -1726,7 +1851,7 @@ export function ExamPrepHub({
               <button
                 type="button"
                 onClick={() => setCreateChallengeOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-indigo-700"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-indigo-700"
               >
                 <Plus className="h-3.5 w-3.5" /> Create
               </button>
@@ -1740,13 +1865,13 @@ export function ExamPrepHub({
                 }}
                 placeholder="Join code e.g. AK4X9P"
                 maxLength={10}
-                className="flex-1 rounded-xl border bg-background px-3 py-1.5 text-xs font-extrabold tracking-widest uppercase outline-none focus:border-brand"
+                className="flex-1 rounded-xl border bg-background px-3 py-1.5 text-xs font-extrabold tracking-widest uppercase focus:outline-none focus:border-brand"
               />
               <button
                 type="button"
                 disabled={!peerCodeInput.trim() || joiningChallenge || startingExam}
                 onClick={() => void handleJoinChallengeSubmit()}
-                className="ai-gradient-bg inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white disabled:opacity-40"
+                className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white disabled:opacity-40"
               >
                 {joiningChallenge ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Join"}
               </button>
@@ -1764,7 +1889,7 @@ export function ExamPrepHub({
                   <h3 className="font-heading text-xs font-extrabold">
                     Offline Exam Packs ({offlinePacks.length}/5)
                   </h3>
-                  <p className="text-[10.5px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Cached locally for zero-data revision anytime.
                   </p>
                 </div>
@@ -1772,7 +1897,7 @@ export function ExamPrepHub({
             </div>
 
             {offlinePacks.length === 0 ? (
-              <p className="rounded-xl border border-dashed bg-background px-3 py-3 text-center text-[11px] text-muted-foreground">
+              <p className="rounded-xl border border-dashed bg-background px-3 py-3 text-center text-xs text-muted-foreground">
                 Tap <strong>Save Offline</strong> inside any active exam room to cache up to 5
                 papers on this device.
               </p>
@@ -1785,7 +1910,7 @@ export function ExamPrepHub({
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-bold">{pack.title}</p>
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {pack.questions.length} Qs · Saved {formatRelativeTime(pack.savedAtMs)}
                       </p>
                     </div>
@@ -1793,7 +1918,7 @@ export function ExamPrepHub({
                       <button
                         type="button"
                         onClick={() => handleLaunchOfflinePack(pack)}
-                        className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[10.5px] font-bold text-cyan-600 hover:bg-cyan-500 hover:text-white dark:text-cyan-300"
+                        className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-xs font-bold text-cyan-600 hover:bg-cyan-500 hover:text-white dark:text-cyan-300"
                       >
                         Launch
                       </button>
@@ -1824,7 +1949,7 @@ export function ExamPrepHub({
                 <BarChart3 className="h-4 w-4 text-brand" />
                 Subject Readiness Breakdown
               </h2>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Average accuracy across your completed exams — lowest subjects shown first.
               </p>
             </div>
@@ -1843,7 +1968,7 @@ export function ExamPrepHub({
             <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed bg-background p-6 text-center">
               <BarChart3 className="h-8 w-8 text-muted-foreground" />
               <p className="mt-2 text-xs font-bold">No subject readiness data yet</p>
-              <p className="mt-1 max-w-sm text-[11px] text-muted-foreground">
+              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
                 Complete your first Past Questions CBT, Syllabus Test, or Custom Exam to unlock
                 subject accuracy tracking.
               </p>
@@ -1855,7 +1980,7 @@ export function ExamPrepHub({
                   item.avgPercent >= 75
                     ? "bg-emerald-500"
                     : item.avgPercent >= 50
-                      ? "bg-amber-500"
+                      ? "bg-brand"
                       : "bg-rose-500";
                 return (
                   <div
@@ -1865,7 +1990,7 @@ export function ExamPrepHub({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="truncate font-extrabold">{item.subject}</span>
-                        <span className="text-[10.5px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           {item.attempts} attempt{item.attempts === 1 ? "" : "s"}
                         </span>
                       </div>
@@ -1891,7 +2016,7 @@ export function ExamPrepHub({
                               setAiExamModal("custom");
                             }
                           }}
-                          className="rounded-lg bg-brand/10 px-2 py-0.5 text-[10.5px] font-bold text-brand hover:bg-brand hover:text-white"
+                          className="rounded-lg bg-brand/10 px-2 py-0.5 text-xs font-bold text-brand hover:bg-brand hover:text-white"
                         >
                           Practice
                         </button>
@@ -1919,7 +2044,7 @@ export function ExamPrepHub({
                   <History className="h-4 w-4 text-brand" />
                   Recent Exam Attempts ({history.length})
                 </h2>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Your completed CBT &amp; Practice scores synced in real time.
                 </p>
               </div>
@@ -1936,44 +2061,59 @@ export function ExamPrepHub({
                 <div className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed bg-background p-6 text-center">
                   <History className="h-7 w-7 text-muted-foreground" />
                   <p className="mt-2 text-xs font-bold">No completed attempts yet</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {examTrack.recentEmptyCopy}
                   </p>
                 </div>
               ) : (
-                history.map((att) => (
-                  <div
-                    key={att.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border bg-background p-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-xs font-extrabold">
-                          {att.examType} · {att.subject}
-                        </span>
-                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[9.5px] font-bold text-muted-foreground">
-                          {att.mode}
+                history.map((att) => {
+                  const canOpenScript =
+                    Boolean(att.hasTheoryEvaluation) ||
+                    (att.questionType || "").toLowerCase() === "theory";
+                  return (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border bg-background p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-xs font-extrabold">
+                            {att.examType} · {att.subject}
+                          </span>
+                          <span className="rounded-md bg-muted px-1.5 py-0.5 text-[9.5px] font-bold text-muted-foreground">
+                            {att.mode}
+                          </span>
+                          {canOpenScript && (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenSavedScript(att)}
+                              className="inline-flex items-center gap-1 rounded-md bg-brand/10 px-1.5 py-0.5 text-[10px] font-bold text-brand hover:bg-brand hover:text-white"
+                            >
+                              <FileText className="h-3 w-3" /> View Script
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {att.score}/{att.total} {canOpenScript ? "marks" : "correct"} ·{" "}
+                          {formatRelativeTime(att.updatedAtMs)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
+                          className={`rounded-lg px-2 py-1 text-xs font-extrabold ${
+                            att.scorePercent >= 75
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : att.scorePercent >= 50
+                                ? "bg-brand-light text-brand"
+                                : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                          }`}
+                        >
+                          {att.scorePercent}%
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {att.score}/{att.total} correct · {formatRelativeTime(att.updatedAtMs)}
-                      </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
-                        className={`rounded-lg px-2 py-1 text-xs font-extrabold ${
-                          att.scorePercent >= 75
-                            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                            : att.scorePercent >= 50
-                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                              : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                        }`}
-                      >
-                        {att.scorePercent}%
-                      </span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -1983,14 +2123,14 @@ export function ExamPrepHub({
       {/* ==================== MODAL 1: PAST QUESTIONS & SCHOOL/PARENT BANK SETUP ==================== */}
       {/* STRICT SEQUENTIAL ORDER: 1. Exam Board -> 2. Subject -> 3. Available Year / Term */}
       {standardOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
           <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
             <div className="flex items-center justify-between border-b px-5 py-3.5">
               <div>
                 <h3 className="font-heading text-sm font-extrabold">
                   Configure Past Questions Exam
                 </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Select your exam board, then subject, then available year or school term.
                 </p>
               </div>
@@ -2015,7 +2155,7 @@ export function ExamPrepHub({
                     setSelYear("all");
                     setSelBankId("");
                   }}
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold focus:outline-none focus:border-brand"
                 >
                   {nationalExamOptions.length > 0 && (
                     <optgroup
@@ -2055,7 +2195,7 @@ export function ExamPrepHub({
                     setSelSubject(e.target.value);
                     setSelYear("all");
                   }}
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold focus:outline-none focus:border-brand"
                 >
                   {myMatchedSubjects.length > 0 && (
                     <optgroup label="Your Registered Subjects">
@@ -2088,7 +2228,7 @@ export function ExamPrepHub({
                           setSelSubject(s);
                           setSelYear("all");
                         }}
-                        className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                        className={`rounded-lg border px-2 py-0.5 text-xs font-bold transition ${
                           selSubject === s
                             ? "border-brand bg-brand/15 text-brand"
                             : "bg-background text-muted-foreground hover:border-brand/50"
@@ -2108,7 +2248,7 @@ export function ExamPrepHub({
                   <select
                     value={selBankId}
                     onChange={(e) => setSelBankId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand"
                   >
                     {matchingScopedPapers.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -2122,7 +2262,7 @@ export function ExamPrepHub({
                   <div className="flex items-center justify-between">
                     <label className="font-bold">3. Past Question Year (for {selSubject || "Subject"})</label>
                     {loadingYears && (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-brand">
+                      <span className="inline-flex items-center gap-1 text-xs text-brand">
                         <Loader2 className="h-3 w-3 animate-spin" /> Loading years...
                       </span>
                     )}
@@ -2131,13 +2271,13 @@ export function ExamPrepHub({
                     disabled={loadingYears}
                     value={selYear}
                     onChange={(e) => setSelYear(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand disabled:opacity-60"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand disabled:opacity-60"
                   >
                     <option value="all">
                       All Available Years{" "}
-                      {availableYears.length > 0 ? `(${availableYears.length} years)` : ""}
+                      {effectiveYears.length > 0 ? `(${effectiveYears.length} years)` : ""}
                     </option>
-                    {availableYears.map((y) => (
+                    {effectiveYears.map((y) => (
                       <option key={y} value={y}>
                         {y}
                       </option>
@@ -2150,18 +2290,40 @@ export function ExamPrepHub({
               {!isScopedBoard && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="font-bold">Question Format</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="font-bold">Question Format</label>
+                      {subjectMeta && !loadingYears && (
+                        <span className="text-[11px] font-semibold text-muted-foreground">
+                          MCQ: {subjectMeta.mcqCount} · Theory: {subjectMeta.theoryCount}
+                        </span>
+                      )}
+                    </div>
                     <select
                       value={selQType}
-                      onChange={(e) =>
-                        setSelQType(e.target.value as "all" | "MCQ" | "Theory")
-                      }
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand"
+                      onChange={(e) => {
+                        setSelQType(e.target.value as "all" | "MCQ" | "Theory");
+                        setSelYear("all");
+                      }}
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand"
                     >
-                      <option value="MCQ">Objective (MCQ)</option>
-                      <option value="Theory">Theory / Essay (AI Graded)</option>
+                      <option value="MCQ">
+                        Objective (MCQ){subjectMeta ? ` (${subjectMeta.mcqCount})` : ""}
+                      </option>
+                      <option
+                        value="Theory"
+                        disabled={Boolean(subjectMeta && subjectMeta.theoryCount === 0)}
+                      >
+                        {subjectMeta && subjectMeta.theoryCount === 0
+                          ? "Theory / Essay (None available)"
+                          : `Theory / Essay (AI Graded${subjectMeta ? ` · ${subjectMeta.theoryCount}` : ""})`}
+                      </option>
                       <option value="all">Mixed (MCQ + Theory)</option>
                     </select>
+                    {subjectMeta && subjectMeta.theoryCount === 0 && (
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {selExam} {selSubject} currently has MCQ past questions only.
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -2171,7 +2333,10 @@ export function ExamPrepHub({
                         <button
                           key={cnt}
                           type="button"
-                          onClick={() => setSelCount(cnt)}
+                          onClick={() => {
+                            setSelCount(cnt);
+                            setSelDuration(recommendCbtDurationMinutes(selExam, selQType, cnt));
+                          }}
                           className={`rounded-xl border py-2 font-bold transition ${
                             selCount === cnt
                               ? "border-brand bg-brand text-white"
@@ -2203,7 +2368,7 @@ export function ExamPrepHub({
                     }`}
                   >
                     <p className="font-extrabold">Study Practice</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       Untimed · Instant answers, Socratic Hint popup &amp; AI Tutor handoff.
                     </p>
                   </button>
@@ -2212,15 +2377,16 @@ export function ExamPrepHub({
                     onClick={() => {
                       setSelMode("cbt");
                       setSelAllowAi(false);
+                      setSelDuration(recommendCbtDurationMinutes(selExam, selQType, selCount));
                     }}
                     className={`rounded-xl border p-3 text-left transition ${
                       selMode === "cbt"
-                        ? "border-amber-500 bg-amber-500/10"
-                        : "bg-background hover:border-amber-500/40"
+                        ? "border-brand bg-brand-light"
+                        : "bg-background hover:border-brand/40"
                     }`}
                   >
                     <p className="font-extrabold">Timed CBT Simulation</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       Strict countdown + auto-submit · Authentic exam hall conditions.
                     </p>
                   </button>
@@ -2229,16 +2395,27 @@ export function ExamPrepHub({
 
               {selMode === "cbt" && (
                 <div>
-                  <label className="font-bold">Time Limit (Minutes)</label>
-                  <div className="mt-1.5 grid grid-cols-6 gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-bold">Time Limit (Minutes)</label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelDuration(recommendCbtDurationMinutes(selExam, selQType, selCount))
+                      }
+                      className="text-[11px] font-bold text-brand hover:underline"
+                    >
+                      Board Pace: {recommendCbtDurationMinutes(selExam, selQType, selCount)}m
+                    </button>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-4 gap-1.5 sm:grid-cols-7">
                     {DURATION_OPTIONS.map((mins) => (
                       <button
                         key={mins}
                         type="button"
                         onClick={() => setSelDuration(mins)}
-                        className={`rounded-lg border py-1.5 text-[11px] font-bold ${
+                        className={`rounded-lg border py-1.5 text-xs font-bold ${
                           selDuration === mins
-                            ? "border-amber-500 bg-amber-500 text-white"
+                            ? "border-brand bg-brand text-white"
                             : "bg-background text-muted-foreground"
                         }`}
                       >
@@ -2253,7 +2430,7 @@ export function ExamPrepHub({
               <div className="flex items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
                 <div>
                   <p className="font-bold">AI Exam Helpers (Get Hint &amp; Tutor Link)</p>
-                  <p className="text-[10.5px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {selAllowAi
                       ? "Unlocked during exam (Socratic hints without spoiling answers)"
                       : "Strict exam mode — AI tools unlock only after submission"}
@@ -2262,7 +2439,7 @@ export function ExamPrepHub({
                 <button
                   type="button"
                   onClick={() => setSelAllowAi((v) => !v)}
-                  className={`rounded-lg px-3 py-1 text-[11px] font-extrabold transition ${
+                  className={`rounded-lg px-3 py-1 text-xs font-extrabold transition ${
                     selAllowAi
                       ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                       : "bg-muted text-muted-foreground"
@@ -2309,7 +2486,7 @@ export function ExamPrepHub({
                     scopedBank: chosenBank,
                   });
                 }}
-                className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-50"
               >
                 {startingExam && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Start Exam →
@@ -2321,14 +2498,14 @@ export function ExamPrepHub({
 
       {/* ==================== MODAL 2: SYLLABUS KNOWLEDGE SELF-TEST ==================== */}
       {syllabusModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
           <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
             <div className="flex items-center justify-between border-b px-5 py-3.5">
               <div>
                 <h3 className="font-heading text-sm font-extrabold">
                   Test Yourself by Syllabus
                 </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Verify how well you remember what you have covered in your subject syllabus.
                 </p>
               </div>
@@ -2352,7 +2529,7 @@ export function ExamPrepHub({
                 <div className="rounded-xl border border-dashed bg-background p-6 text-center space-y-2">
                   <Layers className="mx-auto h-7 w-7 text-cyan-500" />
                   <p className="font-bold">No active syllabuses yet</p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Open AI Tutor → Syllabus Study to activate a School, Akeko, or Saved Syllabus
                     for your subjects first.
                   </p>
@@ -2381,7 +2558,7 @@ export function ExamPrepHub({
                             : []
                         );
                       }}
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold focus:outline-none focus:border-brand"
                     >
                       {syllabuses.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -2405,7 +2582,7 @@ export function ExamPrepHub({
                         }`}
                       >
                         <p className="font-extrabold">Covered Topics</p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {syllabusCoveredTopics.length} studied so far
                         </p>
                       </button>
@@ -2419,7 +2596,7 @@ export function ExamPrepHub({
                         }`}
                       >
                         <p className="font-extrabold">Full Syllabus</p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           All {syllabusAllTopics.length} topics
                         </p>
                       </button>
@@ -2433,7 +2610,7 @@ export function ExamPrepHub({
                         }`}
                       >
                         <p className="font-extrabold">Pick Topics</p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           Choose exact units
                         </p>
                       </button>
@@ -2464,7 +2641,7 @@ export function ExamPrepHub({
                               />
                               <span className="truncate font-semibold">{t.title}</span>
                             </div>
-                            <span className="shrink-0 text-[10px] text-muted-foreground">
+                            <span className="shrink-0 text-xs text-muted-foreground">
                               {t.status === "mastered" ? "Mastered" : t.status.replace("_", " ")}
                             </span>
                           </label>
@@ -2524,7 +2701,7 @@ export function ExamPrepHub({
                       onClick={() => setSylMode("cbt")}
                       className={`rounded-xl border px-3 py-2 font-bold ${
                         sylMode === "cbt"
-                          ? "border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                          ? "border-brand bg-brand-light text-brand"
                           : "bg-background"
                       }`}
                     >
@@ -2533,15 +2710,15 @@ export function ExamPrepHub({
                   </div>
 
                   {sylMode === "cbt" && (
-                    <div className="grid grid-cols-6 gap-1.5">
+                    <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                       {DURATION_OPTIONS.map((m) => (
                         <button
                           key={m}
                           type="button"
                           onClick={() => setSylDuration(m)}
-                          className={`rounded-lg border py-1 text-[11px] font-bold ${
+                          className={`rounded-lg border py-1 text-xs font-bold ${
                             sylDuration === m
-                              ? "border-amber-500 bg-amber-500 text-white"
+                              ? "border-brand bg-brand text-white"
                               : "bg-background text-muted-foreground"
                           }`}
                         >
@@ -2554,7 +2731,7 @@ export function ExamPrepHub({
                   <div className="flex items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
                     <div>
                       <p className="font-bold">AI Exam Tools (Get Hint &amp; Tutor)</p>
-                      <p className="text-[10.5px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {sylAllowAi
                           ? "AI Socratic Hints enabled during exam"
                           : "Strict exam test — AI helpers locked until finish"}
@@ -2563,7 +2740,7 @@ export function ExamPrepHub({
                     <button
                       type="button"
                       onClick={() => setSylAllowAi((v) => !v)}
-                      className={`rounded-lg px-3 py-1 text-[11px] font-extrabold ${
+                      className={`rounded-lg px-3 py-1 text-xs font-extrabold ${
                         sylAllowAi
                           ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                           : "bg-muted text-muted-foreground"
@@ -2589,7 +2766,7 @@ export function ExamPrepHub({
                   type="button"
                   disabled={buildingSylExam || !selectedSyllabus}
                   onClick={() => void handleLaunchSyllabusExam()}
-                  className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+                  className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
                 >
                   {buildingSylExam && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {buildingSylExam ? "Building Syllabus Test..." : "Start Syllabus Test →"}
@@ -2602,7 +2779,7 @@ export function ExamPrepHub({
 
       {/* ==================== MODAL 3: WEAKNESS DRILL OR CUSTOM PRACTICE EXAM ==================== */}
       {aiExamModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
           <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
             <div className="flex items-center justify-between border-b px-5 py-3.5">
               <div>
@@ -2613,7 +2790,7 @@ export function ExamPrepHub({
                       ? "Custom University / Course Practice"
                       : "Custom Exam Practice Builder"}
                 </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {aiExamModal === "weakness"
                     ? "Target the exact topics where you lost marks in past tests & AI Tutor."
                     : "Choose subject, topics, format, count, timer, and AI tools preference."}
@@ -2640,7 +2817,7 @@ export function ExamPrepHub({
                   <div className="rounded-xl border border-dashed bg-background p-6 text-center">
                     <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-500" />
                     <p className="mt-2 font-bold">No weak topics logged yet!</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       Complete a Past Questions CBT or AI Tutor Exam Practice first — Akeko will
                       automatically track your missed topics here.
                     </p>
@@ -2655,7 +2832,7 @@ export function ExamPrepHub({
                           <label
                             key={w.id}
                             className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
-                              checked ? "border-amber-500 bg-amber-500/10" : "bg-background"
+                              checked ? "border-brand bg-brand-light" : "bg-background"
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
@@ -2669,14 +2846,14 @@ export function ExamPrepHub({
                                       : [...prev, w.id]
                                   )
                                 }
-                                className="accent-amber-500"
+                                className="accent-brand"
                               />
                               <span className="truncate font-bold">
                                 {w.subject}: {w.topic}
                               </span>
                             </div>
                             {typeof w.scorePercent === "number" && (
-                              <span className="shrink-0 rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-500">
+                              <span className="shrink-0 rounded-md bg-rose-500/15 px-1.5 py-0.5 text-xs font-extrabold text-rose-500">
                                 {w.scorePercent}%
                               </span>
                             )}
@@ -2698,7 +2875,7 @@ export function ExamPrepHub({
                       placeholder={
                         isHigherEd ? "e.g. CSC 201 Data Structures" : "e.g. Chemistry"
                       }
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                     />
                     {studentSubjectChoices.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -2707,7 +2884,7 @@ export function ExamPrepHub({
                             key={s}
                             type="button"
                             onClick={() => setCustomSubject(s)}
-                            className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold ${
+                            className={`rounded-lg border px-2 py-0.5 text-xs font-bold ${
                               customSubject.toLowerCase() === s.toLowerCase()
                                 ? "border-brand bg-brand/15 text-brand"
                                 : "bg-background text-muted-foreground"
@@ -2726,7 +2903,7 @@ export function ExamPrepHub({
                       value={customTopics}
                       onChange={(e) => setCustomTopics(e.target.value)}
                       placeholder="e.g. Electrolysis, Organic Chemistry, Stoichiometry"
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                     />
                     {suggestedCustomTopics.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -2739,7 +2916,7 @@ export function ExamPrepHub({
                               key={tp}
                               type="button"
                               onClick={() => toggleSuggestedTopic(tp)}
-                              className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold ${
+                              className={`rounded-lg border px-2 py-0.5 text-xs font-semibold ${
                                 active
                                   ? "border-purple-500 bg-purple-500/15 text-purple-600 dark:text-purple-300"
                                   : "bg-background text-muted-foreground hover:border-purple-400"
@@ -2757,7 +2934,7 @@ export function ExamPrepHub({
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
                       <label className="font-bold">Upload Lecture Notes (Optional)</label>
-                      <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-600 dark:text-amber-300">
+                      <span className="rounded-md bg-brand-light px-2 py-0.5 text-xs font-extrabold text-brand">
                         Max size: 5 MB
                       </span>
                     </div>
@@ -2791,7 +2968,7 @@ export function ExamPrepHub({
                               : "Upload PDF, DOCX, TXT, or Photo (Max 5 MB)"}
                         </span>
                       </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand px-2.5 py-1 text-[10.5px] font-bold text-white">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand px-2.5 py-1 text-xs font-bold text-white">
                         <FileUp className="h-3 w-3" /> Browse
                       </span>
                     </button>
@@ -2856,7 +3033,7 @@ export function ExamPrepHub({
                   onClick={() => setCustomMode("cbt")}
                   className={`rounded-xl border px-3 py-2 font-bold ${
                     customMode === "cbt"
-                      ? "border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                      ? "border-brand bg-brand-light text-brand"
                       : "bg-background"
                   }`}
                 >
@@ -2865,15 +3042,15 @@ export function ExamPrepHub({
               </div>
 
               {customMode === "cbt" && (
-                <div className="grid grid-cols-6 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                   {DURATION_OPTIONS.map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setCustomDuration(m)}
-                      className={`rounded-lg border py-1 text-[11px] font-bold ${
+                      className={`rounded-lg border py-1 text-xs font-bold ${
                         customDuration === m
-                          ? "border-amber-500 bg-amber-500 text-white"
+                          ? "border-brand bg-brand text-white"
                           : "bg-background text-muted-foreground"
                       }`}
                     >
@@ -2887,7 +3064,7 @@ export function ExamPrepHub({
               <div className="flex items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
                 <div>
                   <p className="font-bold">AI Exam Tools (Get Hint &amp; Tutor Link)</p>
-                  <p className="text-[10.5px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {customAllowAi
                       ? "AI Socratic Hints & study tools enabled during this session"
                       : "No AI Tools — pure independent test until you submit"}
@@ -2896,7 +3073,7 @@ export function ExamPrepHub({
                 <button
                   type="button"
                   onClick={() => setCustomAllowAi((v) => !v)}
-                  className={`rounded-lg px-3 py-1 text-[11px] font-extrabold ${
+                  className={`rounded-lg px-3 py-1 text-xs font-extrabold ${
                     customAllowAi
                       ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                       : "bg-muted text-muted-foreground"
@@ -2923,7 +3100,7 @@ export function ExamPrepHub({
                   (aiExamModal === "weakness" && selectedWeakIds.length === 0)
                 }
                 onClick={() => void handleLaunchAiExam()}
-                className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+                className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
               >
                 {generatingAiExam && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {generatingAiExam ? "Generating Exam..." : "Build & Start Exam →"}
@@ -2932,6 +3109,124 @@ export function ExamPrepHub({
           </div>
         </div>
       )}
+      {/* SAVED THEORY MARKED SCRIPT REVIEW MODAL */}
+      {historyScriptModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
+            <div className="flex items-center justify-between border-b px-5 py-3.5">
+              <div>
+                <h3 className="font-heading text-sm font-extrabold">
+                  Marked Theory Script — {historyScriptModal.title}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Score: {historyScriptModal.scorePercent}%
+                  {historyScriptModal.evaluation
+                    ? ` (${historyScriptModal.evaluation.totalAwarded} / ${historyScriptModal.evaluation.totalMax} marks)`
+                    : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {historyScriptModal.evaluation && (
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-bold hover:border-brand print:hidden"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-brand" /> Print / PDF
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setHistoryScriptModal(null)}
+                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              {historyScriptModal.loading ? (
+                <div className="flex items-center justify-center py-12">
+                  <Loader2 className="h-6 w-6 animate-spin text-brand" />
+                </div>
+              ) : !historyScriptModal.evaluation ? (
+                <div className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
+                  Detailed rubric breakdown was not saved for this older attempt.
+                </div>
+              ) : (
+                <>
+                  {historyScriptModal.evaluation.weaknesses.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-background p-3">
+                      <span className="font-bold text-muted-foreground">Focus Topics:</span>
+                      {historyScriptModal.evaluation.weaknesses.map((w) => (
+                        <Link
+                          key={w}
+                          href={`/tutor?openSubject=${encodeURIComponent(
+                            historyScriptModal.subject
+                          )}&openTopic=${encodeURIComponent(w)}`}
+                          className="rounded-md bg-brand-light px-2 py-0.5 font-bold text-brand hover:bg-brand hover:text-white"
+                        >
+                          {w}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  {historyScriptModal.evaluation.questions.map((q) => (
+                    <div key={q.id} className="rounded-xl border bg-background p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="font-extrabold text-brand">
+                            Question {q.questionNumber}
+                          </span>
+                          <div className="mt-1 text-sm font-semibold">
+                            <MathMarkdown content={q.question} />
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-lg bg-brand-light px-2 py-1 font-extrabold text-brand">
+                          {q.awarded} / {q.maxMarks} marks
+                        </span>
+                      </div>
+
+                      {q.evaluation?.parts && q.evaluation.parts.length > 0 ? (
+                        <div className="space-y-2">
+                          {q.evaluation.parts.map((pt) => (
+                            <div key={pt.id} className="rounded-lg border bg-card p-3 space-y-1">
+                              <div className="flex items-center justify-between font-bold">
+                                <span>Part {pt.label}</span>
+                                <span className="text-brand">
+                                  {pt.awarded} / {pt.maxMarks} marks
+                                </span>
+                              </div>
+                              <MathMarkdown content={pt.feedback} />
+                              {pt.modelAnswer && (
+                                <details className="pt-1">
+                                  <summary className="cursor-pointer font-bold text-brand">
+                                    View Model Answer
+                                  </summary>
+                                  <div className="mt-1">
+                                    <MathMarkdown content={pt.modelAnswer} />
+                                  </div>
+                                </details>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-muted-foreground">
+                          {q.studentAnswer || "No response recorded."}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <AdaptiveDiagnosticModal
         open={diagnosticOpen}
         onClose={() => setDiagnosticOpen(false)}

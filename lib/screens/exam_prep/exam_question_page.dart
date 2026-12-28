@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/exam_prep_service.dart';
 import '../../services/exam_ai_service.dart';
 import '../../routes/app_routes.dart';
@@ -14,6 +16,12 @@ import '../../widgets/common/toolkits_sheet.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 import '../../widgets/common/ai_loading_widget.dart';
 import '../../widgets/zoomable_image_widget.dart';
+import '../../widgets/math_markdown_body.dart';
+import '../../widgets/exam/exam_exhibit_banner.dart';
+import '../../widgets/exam/exam_grid_navigator.dart';
+import '../../widgets/exam/exam_scratchpad_sheet.dart';
+import '../../widgets/exam/report_question_error_sheet.dart';
+import '../../widgets/exam/scientific_calculator_sheet.dart';
 
 class ExamPrepQuestionPage extends StatefulWidget {
   final String exam;
@@ -40,6 +48,10 @@ class ExamPrepQuestionPage extends StatefulWidget {
   final List<String>? topicObjectives;
   final int? passMarkPercentage;
 
+  // Assigned exam / Peer challenge tracking
+  final String? challengeCode;
+  final String? scheduledExamId;
+
   const ExamPrepQuestionPage({
     super.key,
     required this.exam,
@@ -63,6 +75,9 @@ class ExamPrepQuestionPage extends StatefulWidget {
     this.topic,
     this.topicObjectives,
     this.passMarkPercentage,
+    // Challenge / scheduled exam parameters
+    this.challengeCode,
+    this.scheduledExamId,
   });
 
   @override
@@ -90,12 +105,339 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   Timer? _examTimer;
   int _remainingSeconds = 0;
   bool _timerWarningShown = false;
+  bool _focusMode = false;
+  String _scratchpadNotes = '';
+  final Map<int, String> _confidenceTags = {}; // index -> 'sure' | 'guessing'
 
-  // Temporary storage for sub-question inputs
+  static const List<String> _theorySymbols = [
+    '±', '×', '÷', '√', 'π', '²', '³', '°', '→', '⇌', 'Δ', '≤', '≥',
+  ];
+
+  // Temporary storage for sub-question inputs & handwritten OCR scans
   final Map<String, String> _subQuestionTextInputs = {};
+  final Map<int, String> _handwritingDataUrls = {};
+  final ImagePicker _imagePicker = ImagePicker();
 
-  // Question grid tracking
+  Future<void> _pickHandwritingPhoto(ImageSource source) async {
+    try {
+      final XFile? picked = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        imageQuality: 80,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 4 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Photo must be under 4 MB.')),
+          );
+        }
+        return;
+      }
+      final b64 = base64Encode(bytes);
+      if (mounted) {
+        setState(() {
+          _handwritingDataUrls[index] = 'data:image/jpeg;base64,$b64';
+        });
+      }
+    } catch (e) {
+      debugPrint('[ExamQuestion] Handwriting image pick failed: $e');
+    }
+  }
+
+  Widget _buildHandwritingUploadBar() {
+    final currentDataUrl = _handwritingDataUrls[index];
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: currentDataUrl != null
+              ? Theme.of(context).colorScheme.primary
+              : Colors.grey.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.camera_alt_outlined,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Attach Handwritten Working (Optional OCR)',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (currentDataUrl != null)
+                IconButton(
+                  tooltip: 'Remove photo',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => setState(() => _handwritingDataUrls.remove(index)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _pickHandwritingPhoto(ImageSource.camera),
+                icon: const Icon(Icons.photo_camera, size: 16),
+                label: const Text('Camera', style: TextStyle(fontSize: 12)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _pickHandwritingPhoto(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined, size: 16),
+                label: const Text('Gallery', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          if (currentDataUrl != null) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Handwritten sheet attached — AI will read labelled parts (a), (b), (i) and award partial marks.',
+              style: TextStyle(fontSize: 11.5, color: Colors.green),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // Question grid, flagging, distractor strikethrough, and per-question timing tracking
   final Set<int> _answeredIndices = {};
+  final Set<int> _flaggedIndices = {};
+  final Map<int, Set<String>> _eliminatedOptions = {};
+  final Map<int, int> _questionSeconds = {};
+
+  /// Commits whatever the student currently selected, typed, or attached on screen
+  /// into `_answers[index]` so auto-submit, Back, or Question Grid navigation NEVER loses work.
+  void _commitCurrentAnswer() {
+    if (index < 0 || index >= _questions.length) return;
+    final current = _questions[index];
+    final opts = (current['options'] as List?)?.cast<String>() ?? const <String>[];
+    final isTheory =
+        opts.isEmpty ||
+        (current['type'] ?? widget.questionType ?? 'MCQ') == 'Theory';
+
+    final hasMcq = !isTheory && selectedOption != null && selectedOption!.isNotEmpty;
+    final hasTheoryText = isTheory && _theoryController.text.trim().isNotEmpty;
+    final hasSubAnswers =
+        isTheory && _subQuestionTextInputs.values.any((v) => v.trim().isNotEmpty);
+    final hasHandwriting = isTheory && _handwritingDataUrls[index] != null;
+
+    if (!hasMcq && !hasTheoryText && !hasSubAnswers && !hasHandwriting) return;
+
+    String studentAnswerText = '';
+    if (!isTheory) {
+      studentAnswerText = selectedOption ?? '';
+    } else if (_partController.text.trim().isNotEmpty && _theoryController.text.trim().isNotEmpty) {
+      studentAnswerText = 'Part ${_partController.text.trim()}: ${_theoryController.text.trim()}';
+    } else {
+      studentAnswerText = _theoryController.text.trim();
+    }
+
+    final mediaUrl =
+        (current['media_url'] as String?) ??
+        (current['image_url'] as String?) ??
+        (current['imageUrl'] as String?) ??
+        (current['image'] as String?);
+
+    final entry = <String, dynamic>{
+      'id': current['id'],
+      'question': current['question'] ?? current['question_text'] ?? '',
+      if (current['instruction'] != null) 'instruction': current['instruction'],
+      if (current['stimulus_id'] != null) 'stimulus_id': current['stimulus_id'],
+      if (current['stimulus_type'] != null) 'stimulus_type': current['stimulus_type'],
+      if (current['stimulus_title'] != null) 'stimulus_title': current['stimulus_title'],
+      if (current['preceding_chain'] != null) 'preceding_chain': current['preceding_chain'],
+      'options': opts,
+      'correct_option': current['correct_answer'] ?? current['answer'] ?? current['correct_option'],
+      'student_answer': studentAnswerText,
+      if (isTheory && _partController.text.isNotEmpty)
+        'question_part': _partController.text.trim(),
+      if (isTheory && _subQuestionTextInputs.isNotEmpty)
+        'sub_answers': Map<String, dynamic>.from(_subQuestionTextInputs),
+      if (isTheory && _handwritingDataUrls[index] != null)
+        'handwriting_image_data_url': _handwritingDataUrls[index],
+      'isCorrect': null,
+      'passage': current['passage'],
+      'image_url': mediaUrl,
+      if (isTheory) 'sub_questions': current['sub_questions'],
+      'time_spent_sec': _questionSeconds[index] ?? 0,
+    };
+
+    while (_answers.length <= index) {
+      _answers.add(<String, dynamic>{});
+    }
+    _answers[index] = entry;
+    _answeredIndices.add(index);
+  }
+
+  void _showQuickCalculatorSheet(BuildContext context) {
+    String expr = '';
+    String result = '0';
+
+    double? evalSimple(String raw) {
+      final cleaned = raw.replaceAll('×', '*').replaceAll('÷', '/').replaceAll(' ', '');
+      if (cleaned.isEmpty) return 0;
+      try {
+        final tokens = RegExp(r'(\d+\.?\d*|[+\-*/])')
+            .allMatches(cleaned)
+            .map((m) => m.group(0)!)
+            .toList();
+        if (tokens.isEmpty) return null;
+        // Handle * and / first
+        final vals = <double>[];
+        final ops = <String>[];
+        double? parseVal(String s) => double.tryParse(s);
+        var i = 0;
+        if (tokens[0] == '-' && tokens.length > 1) {
+          final v = parseVal(tokens[1]);
+          if (v == null) return null;
+          vals.add(-v);
+          i = 2;
+        } else {
+          final v = parseVal(tokens[0]);
+          if (v == null) return null;
+          vals.add(v);
+          i = 1;
+        }
+        while (i + 1 < tokens.length) {
+          final op = tokens[i];
+          final v = parseVal(tokens[i + 1]);
+          if (v == null) return null;
+          if (op == '*') {
+            vals[vals.length - 1] *= v;
+          } else if (op == '/') {
+            if (v == 0) return null;
+            vals[vals.length - 1] /= v;
+          } else {
+            ops.add(op);
+            vals.add(v);
+          }
+          i += 2;
+        }
+        var acc = vals[0];
+        for (var k = 0; k < ops.length; k++) {
+          if (ops[k] == '+') acc += vals[k + 1];
+          if (ops[k] == '-') acc -= vals[k + 1];
+        }
+        return acc;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void tapKey(String k) {
+            setModalState(() {
+              if (k == 'C') {
+                expr = '';
+                result = '0';
+              } else if (k == '⌫') {
+                if (expr.isNotEmpty) expr = expr.substring(0, expr.length - 1);
+              } else if (k == '=') {
+                final v = evalSimple(expr);
+                if (v != null) {
+                  result = v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(4);
+                  expr = result;
+                } else {
+                  result = 'Error';
+                }
+              } else {
+                expr += k;
+                final v = evalSimple(expr);
+                if (v != null) {
+                  result = v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(4);
+                }
+              }
+            });
+          }
+
+          const keys = [
+            '7', '8', '9', '÷',
+            '4', '5', '6', '×',
+            '1', '2', '3', '-',
+            'C', '0', '.', '+',
+          ];
+
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('CBT Calculator', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+                  ],
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(expr.isEmpty ? '0' : expr, style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                      Text(result, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                GridView.count(
+                  shrinkWrap: true,
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.9,
+                  children: keys.map((k) {
+                    return ElevatedButton(
+                      onPressed: () => tapKey(k),
+                      child: Text(k, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(onPressed: () => tapKey('⌫'), child: const Text('Backspace')),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(onPressed: () => tapKey('='), child: const Text('=')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -156,6 +498,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       }
       setState(() {
         _remainingSeconds--;
+        _questionSeconds[index] = (_questionSeconds[index] ?? 0) + 1;
       });
 
       // Warning at 5 minutes remaining
@@ -178,7 +521,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       builder: (_) => AlertDialog(
         icon: const Icon(
           Icons.warning_amber_rounded,
-          color: Colors.orange,
+          color: Color(0xFF005A9C),
           size: 48,
         ),
         title: const Text('5 Minutes Remaining!'),
@@ -196,6 +539,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
   }
 
   Future<void> _autoSubmitExam() async {
+    // Commit any unsaved active answer on screen before submitting!
+    _commitCurrentAnswer();
+
     // Auto-submit all current answers
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final sessionId = widget.sessionId;
@@ -414,7 +760,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.info_outline, size: 48, color: Colors.orange),
+        icon: const Icon(Icons.info_outline, size: 48, color: Color(0xFF005A9C)),
         title: const Text('No Questions Available'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -488,73 +834,9 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     );
   }
 
-  /// Renders text with optional LaTeX support and Markdown bolding
+  /// Renders text with full LaTeX + Markdown + GFM table support via MathMarkdownBody.
   Widget _buildRichContent(String content, {TextStyle? style}) {
-    // FIXED: Proper regex for LaTeX delimiters
-    // $$...$$ for block math
-    // $...$ for inline math
-    // \[...\] for block math
-    // \(...\) for inline math
-    final regex = RegExp(
-      r'(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|(?:\\\\)?\\\[[\s\S]*?(?:\\\\)?\\\]|(?:\\\\)?\\\([\s\S]*?(?:\\\\)?\\\))',
-    );
-    final parts = content.split(regex);
-    final matches = regex.allMatches(content).map((e) => e.group(0)!).toList();
-
-    final children = <Widget>[];
-
-    for (int i = 0; i < parts.length; i++) {
-      // Add text part (handling markdown bold)
-      if (parts[i].isNotEmpty) {
-        children.add(
-          Text.rich(
-            _boldSpans(
-              parts[i],
-              style ?? Theme.of(context).textTheme.bodyMedium!,
-            ),
-          ),
-        );
-      }
-
-      // Add math part if available
-      if (i < matches.length) {
-        String math = matches[i];
-        bool isBlock = math.startsWith(r'$$') || math.startsWith(r'\[');
-        // Strip delimiters
-        if (math.startsWith(r'$$')) {
-          math = math.substring(2, math.length - 2);
-        } else if (math.startsWith(r'$')) {
-          // Single $ delimiter
-          math = math.substring(1, math.length - 1);
-        } else if (math.startsWith(r'\[')) {
-          math = math.substring(2, math.length - 2);
-        } else if (math.startsWith(r'\(')) {
-          math = math.substring(2, math.length - 2);
-        }
-
-        try {
-          children.add(
-            Math.tex(
-              math,
-              textStyle: style ?? Theme.of(context).textTheme.bodyMedium,
-              mathStyle: isBlock ? MathStyle.display : MathStyle.text,
-            ),
-          );
-        } catch (e) {
-          // Fallback to plain text if math parsing fails
-          children.add(
-            Text(math, style: style ?? Theme.of(context).textTheme.bodyMedium),
-          );
-        }
-      }
-    }
-
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      runSpacing: 4,
-      children: children,
-    );
+    return MathMarkdownBody(data: content);
   }
 
   @override
@@ -592,10 +874,13 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     final opts = providedOptions == null
         ? <String>[]
         : List<String>.from((providedOptions as List).map((e) => e.toString()));
-    // Helper to strip letter prefixes like "A.", "B)", "C:", "D-", "E." from option text
+    // Helper to strip letter prefixes like "A.", "A. ", "B)", "C:", "D - " from option text
     String stripOptionPrefix(String text) {
-      final prefixPattern = RegExp(r'^[A-Ea-e]\s*[.):\-]\s+');
-      return text.trim().replaceFirst(prefixPattern, '').trim();
+      return text
+          .trim()
+          .replaceFirst(RegExp(r'^[A-Ea-e]\s*[.):]\s*'), '')
+          .replaceFirst(RegExp(r'^[A-Ea-e]\s+-\s+'), '')
+          .trim();
     }
 
     final isExamMode = widget.mode.toLowerCase() == 'exam';
@@ -709,15 +994,144 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                   ],
                 ),
               ),
-            // Question grid button (always visible in exam mode)
-            if (isExamMode)
-              IconButton(
-                icon: const Icon(Icons.grid_view_rounded, size: 22),
-                tooltip: 'Question Grid',
-                padding: const EdgeInsets.all(8),
-                constraints: const BoxConstraints(),
-                onPressed: () => _showQuestionGrid(context),
+            // Flag for review toggle
+            IconButton(
+              icon: Icon(
+                _flaggedIndices.contains(index) ? Icons.flag : Icons.outlined_flag,
+                size: 21,
+                color: _flaggedIndices.contains(index) ? Colors.amber[700] : null,
               ),
+              tooltip: _flaggedIndices.contains(index) ? 'Unflag Question' : 'Flag for Review',
+              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(),
+              onPressed: () {
+                setState(() {
+                  if (_flaggedIndices.contains(index)) {
+                    _flaggedIndices.remove(index);
+                  } else {
+                    _flaggedIndices.add(index);
+                  }
+                });
+              },
+            ),
+            // Built-in Scientific CBT Calculator
+            IconButton(
+              icon: const Icon(Icons.calculate_outlined, size: 21),
+              tooltip: 'Scientific Calculator',
+              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(),
+              onPressed: () => ScientificCalculatorSheet.show(context),
+            ),
+            // Question grid button (available in BOTH Exam & Practice modes)
+            IconButton(
+              icon: const Icon(Icons.grid_view_rounded, size: 21),
+              tooltip: 'Question Navigator',
+              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(),
+              onPressed: () {
+                final answerMap = <int, dynamic>{};
+                for (var i = 0; i < _answers.length; i++) {
+                  final ans = _answers[i]['student_answer'];
+                  if (ans != null && ans.toString().trim().isNotEmpty) {
+                    answerMap[i] = ans;
+                  }
+                }
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => ExamGridNavigator(
+                    totalQuestions: _questions.length,
+                    currentIndex: index,
+                    answers: answerMap,
+                    flaggedQuestions: _flaggedIndices,
+                    onSelectQuestion: (target) {
+                      setState(() {
+                        index = target;
+                        _restoreAnswerForIndex(target);
+                      });
+                    },
+                  ),
+                );
+              },
+            ),
+            // CBT Tools Overflow: Scratchpad, Focus Mode, Report Issue
+            PopupMenuButton<String>(
+              tooltip: 'Exam tools',
+              onSelected: (val) {
+                if (val == 'scratchpad') {
+                  ExamScratchpadSheet.show(
+                    context,
+                    initialNotes: _scratchpadNotes,
+                    onChanged: (v) => _scratchpadNotes = v,
+                  );
+                } else if (val == 'focus') {
+                  setState(() => _focusMode = !_focusMode);
+                  if (_focusMode) {
+                    SystemChrome.setEnabledSystemUIMode(
+                      SystemUiMode.immersiveSticky,
+                    );
+                  } else {
+                    SystemChrome.setEnabledSystemUIMode(
+                      SystemUiMode.edgeToEdge,
+                    );
+                  }
+                } else if (val == 'report') {
+                  if (index >= _questions.length) return;
+                  final qMap = _questions[index];
+                  final rawOpts = qMap['options'];
+                  final opts = rawOpts is List
+                      ? rawOpts.map((e) => e.toString()).toList()
+                      : <String>[];
+                  showReportQuestionErrorSheet(
+                    context,
+                    question: (qMap['question'] ?? qMap['text'] ?? '').toString(),
+                    options: opts,
+                    subject: widget.subject,
+                    examType: widget.exam,
+                    questionId: qMap['id']?.toString(),
+                    claimedCorrectAnswer:
+                        (qMap['correctAnswer'] ?? qMap['answer'] ?? '').toString(),
+                    studentSelectedAnswer: selectedOption,
+                    explanation: qMap['explanation']?.toString(),
+                  );
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'scratchpad',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.edit_note_rounded, size: 19),
+                    title: Text('Rough-Work Scratchpad'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'focus',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      _focusMode
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
+                      size: 19,
+                    ),
+                    title: Text(_focusMode ? 'Exit Focus Mode' : 'Focus Mode'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'report',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.report_problem_outlined, size: 19),
+                    title: Text('Report Question Error'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
         body: Stack(
@@ -732,62 +1146,25 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Passage button (if question has a comprehension passage)
-                  if (current['passage'] != null ||
-                      current['passage_text'] != null)
-                    Builder(
-                      builder: (context) {
-                        final passage =
-                            current['passage'] as String? ??
-                            current['passage_text'] as String?;
-                        if (passage != null && passage.isNotEmpty) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                onPressed: () =>
-                                    _showPassageBottomSheet(passage),
-                                icon: Icon(
-                                  Icons.menu_book,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                                label: Text(
-                                  'Read Comprehension Passage',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Theme.of(
-                                    context,
-                                  ).colorScheme.primaryContainer,
-                                  foregroundColor: Theme.of(
-                                    context,
-                                  ).colorScheme.onPrimaryContainer,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.outlineVariant,
-                                    ),
-                                  ),
-                                  elevation: 0,
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
-                    ),
+                  // Shared Chained Exhibit / Passage Reference Banner
+                  ExamExhibitBanner(
+                    stimulusTitle: (current['stimulus_title'] ??
+                            current['stimulusTitle'])
+                        ?.toString(),
+                    stimulusType: (current['stimulus_type'] ??
+                            current['stimulusType'])
+                        ?.toString(),
+                    passage: (current['passage'] ?? current['passage_text'])
+                        ?.toString(),
+                    groupIndex:
+                        ((current['group_index'] ?? current['groupIndex'])
+                                as num?)
+                            ?.toInt(),
+                    groupSize:
+                        ((current['group_size'] ?? current['groupSize'])
+                                as num?)
+                            ?.toInt(),
+                  ),
 
                   // Question card
                   Card(
@@ -873,11 +1250,16 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                   : questionText;
                               
                               final text = await _ai.explainQuestion(
-                                question: fullQuestion,
+                                question: questionText,
                                 subject: widget.subject,
                                 options: opts,
                                 passage: current['passage'] as String?,
+                                instruction: instructionText.isNotEmpty ? instructionText : null,
                                 imageUrl: mediaUrl,
+                                precedingChain: current['preceding_chain'] as List<dynamic>?,
+                                questionNumber: (current['question_number'] as num?)?.toInt(),
+                                stimulusType: current['stimulus_type']?.toString(),
+                                stimulusTitle: current['stimulus_title']?.toString(),
                               );
                               if (mounted) setState(() {
                                 _busy = false;
@@ -922,18 +1304,118 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (!isTheory)
-                              ...opts.map(
-                                (o) => RadioListTile<String>(
-                                  title: _buildRichContent(
-                                    stripOptionPrefix(o),
+                              ...opts.map((o) {
+                                final isStruck =
+                                    _eliminatedOptions[index]?.contains(o) ?? false;
+                                return GestureDetector(
+                                  onLongPress: () {
+                                    setState(() {
+                                      final set = _eliminatedOptions.putIfAbsent(
+                                        index,
+                                        () => <String>{},
+                                      );
+                                      if (set.contains(o)) {
+                                        set.remove(o);
+                                      } else {
+                                        set.add(o);
+                                      }
+                                    });
+                                  },
+                                  child: Opacity(
+                                    opacity: isStruck ? 0.45 : 1.0,
+                                    child: RadioListTile<String>(
+                                      title: DefaultTextStyle.merge(
+                                        style: TextStyle(
+                                          decoration: isStruck
+                                              ? TextDecoration.lineThrough
+                                              : TextDecoration.none,
+                                        ),
+                                        child: _buildRichContent(
+                                          stripOptionPrefix(o),
+                                        ),
+                                      ),
+                                      value: o,
+                                      groupValue: selectedOption,
+                                      onChanged: (v) =>
+                                          setState(() => selectedOption = v),
+                                    ),
                                   ),
-                                  value: o,
-                                  groupValue: selectedOption,
-                                  onChanged: (v) =>
-                                      setState(() => selectedOption = v),
+                                );
+                              }),
+                            if (!isTheory && selectedOption != null) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Text(
+                                    'Confidence:',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: const Text('Sure'),
+                                    selected: _confidenceTags[index] == 'sure',
+                                    onSelected: (v) => setState(() {
+                                      if (v) {
+                                        _confidenceTags[index] = 'sure';
+                                      } else {
+                                        _confidenceTags.remove(index);
+                                      }
+                                    }),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  ChoiceChip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: const Text('Guessing'),
+                                    selected:
+                                        _confidenceTags[index] == 'guessing',
+                                    onSelected: (v) => setState(() {
+                                      if (v) {
+                                        _confidenceTags[index] = 'guessing';
+                                      } else {
+                                        _confidenceTags.remove(index);
+                                      }
+                                    }),
+                                  ),
+                                ],
+                              ),
+                            ] else if (isTheory) ...[
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  children: _theorySymbols.map((sym) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ActionChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(
+                                          sym,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          final text = _theoryController.text;
+                                          final sel = _theoryController.selection;
+                                          final insertAt = sel.isValid && sel.start >= 0
+                                              ? sel.start
+                                              : text.length;
+                                          final updated = text.substring(0, insertAt) +
+                                              sym +
+                                              text.substring(insertAt);
+                                          _theoryController.value = TextEditingValue(
+                                            text: updated,
+                                            selection: TextSelection.collapsed(
+                                              offset: insertAt + sym.length,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    );
+                                  }).toList(),
                                 ),
-                              )
-                            else ...[
+                              ),
                               TextField(
                                 controller: _partController,
                                 decoration: const InputDecoration(
@@ -959,6 +1441,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                       ),
                     ),
 
+                  if (isTheory) _buildHandwritingUploadBar(),
+
                   const SizedBox(height: 24),
                   Row(
                     children: [
@@ -966,6 +1450,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                         Expanded(
                           child: OutlinedButton(
                             onPressed: () async {
+                              _commitCurrentAnswer();
                               await _saveProgress(index);
                               final target = (index - 1).clamp(0, totalCount - 1);
                               setState(() {
@@ -987,7 +1472,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                   content: Text(
                                     'Please select an option before proceeding.',
                                   ),
-                                  backgroundColor: Colors.orange,
+                                  backgroundColor: Color(0xFF005A9C),
                                   duration: Duration(seconds: 2),
                                 ),
                               );
@@ -1025,15 +1510,20 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                               feedback = await _ai.evaluateAnswer(
                                 uid: uid,
                                 sessionId: sessionId,
-                                question: fullQuestion,
+                                question: questionText,
                                 options: opts,
                                 correctOption: currentAns,
                                 studentAnswer: selectedOption!,
                                 subject: widget.subject,
                                 examType: widget.exam,
                                 passage: current['passage'] as String?,
+                                instruction: instructionText.isNotEmpty ? instructionText : null,
                                 explanation: current['explanation'] as String?,
                                 imageUrl: mediaUrl,
+                                precedingChain: current['preceding_chain'] as List<dynamic>?,
+                                questionNumber: (current['question_number'] as num?)?.toInt(),
+                                stimulusType: current['stimulus_type']?.toString(),
+                                stimulusTitle: current['stimulus_title']?.toString(),
                               );
                               if (mounted) setState(() {
                                 _busy = false;
@@ -1235,15 +1725,26 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
                             final entry = {
                               // Core question data — saved for both Practice and Exam mode
+                              if (current['id'] != null) 'id': current['id'].toString(),
+                              if (current['question_number'] != null)
+                                'question_number': current['question_number'],
                               'question':
                                   (current['question'] ??
                                           current['question_text'] ??
                                           current['q'] ??
                                           '')
                                       .toString(),
-                              // Save instruction/context for batch AI evaluation
+                              // Save instruction/context & chain metadata for batch AI evaluation
                               if ((current['instruction'] ?? current['context'] ?? current['instruction_text']) != null)
                                 'instruction': (current['instruction'] ?? current['context'] ?? current['instruction_text']).toString(),
+                              if (current['stimulus_id'] != null)
+                                'stimulus_id': current['stimulus_id'],
+                              if (current['stimulus_type'] != null)
+                                'stimulus_type': current['stimulus_type'],
+                              if (current['stimulus_title'] != null)
+                                'stimulus_title': current['stimulus_title'],
+                              if (current['preceding_chain'] != null)
+                                'preceding_chain': current['preceding_chain'],
                               'options': opts,
                               'correct_option': currentAns,
                               'student_answer': studentAnswerText,
@@ -1253,6 +1754,8 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                                 'sub_answers': Map<String, dynamic>.from(
                                   _subQuestionTextInputs,
                                 ),
+                              if (isTheory && _handwritingDataUrls[index] != null)
+                                'handwriting_image_data_url': _handwritingDataUrls[index],
                               // null in exam mode = pending batch evaluation
                               'isCorrect': isAnswerCorrect,
                               if (feedback != null) 'ai_feedback': feedback,
@@ -1732,7 +2235,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
       builder: (ctx) => AlertDialog(
         icon: Icon(
           Icons.pause_circle_outline,
-          color: Colors.orange.shade700,
+          color: Color(0xFF005A9C),
           size: 48,
         ),
         title: const Text('Pause Exam?'),
@@ -1793,7 +2296,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.orange.shade700,
+              backgroundColor: Color(0xFF005A9C),
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Pause & Exit'),
@@ -1841,6 +2344,13 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
     }
     if (prevAnswer != null) {
       final sAns = prevAnswer['student_answer']?.toString();
+      final targetQuestion =
+          targetIndex >= 0 && targetIndex < _questions.length
+              ? _questions[targetIndex]
+              : const <String, dynamic>{};
+      final isTheory =
+          targetQuestion['options'] == null ||
+          (targetQuestion['type'] ?? widget.questionType ?? 'MCQ') == 'Theory';
       if (isTheory) {
         if (sAns != null && sAns.startsWith('Part ')) {
           final colonIdx = sAns.indexOf(':');
@@ -1855,6 +2365,10 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
         }
         if (prevAnswer['question_part'] != null) {
           _partController.text = prevAnswer['question_part'].toString();
+        }
+        final hw = prevAnswer['handwriting_image_data_url']?.toString();
+        if (hw != null && hw.isNotEmpty) {
+          _handwritingDataUrls[targetIndex] = hw;
         }
       } else {
         selectedOption = sAns;
@@ -1915,13 +2429,14 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
             ),
             const SizedBox(height: 8),
             // Legend
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 14,
+              runSpacing: 6,
               children: [
                 _legendItem(Colors.green, 'Answered'),
-                const SizedBox(width: 16),
+                _legendItem(Colors.amber[700]!, 'Flagged (${_flaggedIndices.length})'),
                 _legendItem(Colors.grey[300]!, 'Unanswered'),
-                const SizedBox(width: 16),
                 _legendItem(colorScheme.primary, 'Current'),
               ],
             ),
@@ -1939,17 +2454,22 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
                 itemBuilder: (_, i) {
                   final isCurrentQuestion = i == index;
                   final isAnswered = _answeredIndices.contains(i);
+                  final isFlagged = _flaggedIndices.contains(i);
 
                   Color bgColor;
                   Color borderColor;
                   Color textColor;
 
                   if (isCurrentQuestion) {
-                    bgColor = colorScheme.primary.withOpacity(0.15);
+                    bgColor = colorScheme.primary.withValues(alpha: 0.15);
                     borderColor = colorScheme.primary;
                     textColor = colorScheme.primary;
+                  } else if (isFlagged) {
+                    bgColor = Colors.amber.withValues(alpha: 0.18);
+                    borderColor = Colors.amber.shade700;
+                    textColor = Colors.amber.shade900;
                   } else if (isAnswered) {
-                    bgColor = Colors.green.withOpacity(0.15);
+                    bgColor = Colors.green.withValues(alpha: 0.15);
                     borderColor = Colors.green;
                     textColor = Colors.green.shade700;
                   } else {
@@ -1960,6 +2480,7 @@ class _ExamPrepQuestionPageState extends State<ExamPrepQuestionPage> {
 
                   return GestureDetector(
                     onTap: () {
+                      _commitCurrentAnswer();
                       Navigator.pop(ctx);
                       setState(() {
                         index = i;

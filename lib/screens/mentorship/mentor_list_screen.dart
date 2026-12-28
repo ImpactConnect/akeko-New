@@ -343,9 +343,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
-                  ),
+                  color: Color(0xFFFFD700),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(Icons.star, color: Colors.white, size: 18),
@@ -371,7 +369,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
               return _MentorCard(
                 mentorId: topMentors[index].id,
                 mentorData: data,
-                accentColor: Colors.amber,
+                accentColor: Color(0xFF005A9C),
                 isTopRated: true,
               );
             },
@@ -468,7 +466,7 @@ class _MentorListScreenState extends State<MentorListScreen> {
                     label: Text(
                       cat['name'] as String,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: isSelected ? Colors.white : Colors.black87,
                       ),
                     ),
@@ -663,13 +661,13 @@ class _MentorCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.star, size: 12, color: Colors.amber),
+                          const Icon(Icons.star, size: 12, color: Color(0xFF005A9C)),
                           const SizedBox(width: 2),
                           Text(
                             rating.toStringAsFixed(1),
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -688,9 +686,7 @@ class _MentorCard extends StatelessWidget {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
-                          ),
+                          color: Color(0xFFFFD700),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Row(
@@ -702,7 +698,7 @@ class _MentorCard extends StatelessWidget {
                               'TOP',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 9,
+                                fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -738,7 +734,7 @@ class _MentorCard extends StatelessWidget {
                       // Profession
                       Text(
                         profession,
-                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -759,7 +755,7 @@ class _MentorCard extends StatelessWidget {
                           child: Text(
                             mentorshipFocus.first.toString(),
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 12,
                               color: theme.colorScheme.primary,
                               fontWeight: FontWeight.w500,
                             ),

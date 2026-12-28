@@ -216,7 +216,7 @@ class _StudyHeatmapWidgetState extends State<StudyHeatmapWidget> {
                               Text(
                                 label,
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 9,
+                                  fontSize: 12,
                                   color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
                                 ),
                               ),
@@ -234,14 +234,14 @@ class _StudyHeatmapWidgetState extends State<StudyHeatmapWidget> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Text('Less', style: theme.textTheme.bodySmall?.copyWith(fontSize: 10)),
+                  Text('Less', style: theme.textTheme.bodySmall?.copyWith(fontSize: 12)),
                   const SizedBox(width: 4),
                   _buildLegendBox(0, isDark, theme),
                   _buildLegendBox(2, isDark, theme),
                   _buildLegendBox(4, isDark, theme),
                   _buildLegendBox(6, isDark, theme),
                   const SizedBox(width: 4),
-                  Text('More', style: theme.textTheme.bodySmall?.copyWith(fontSize: 10)),
+                  Text('More', style: theme.textTheme.bodySmall?.copyWith(fontSize: 12)),
                 ],
               ),
             ],

@@ -30,7 +30,7 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
               ),
             ],
           ),
-          backgroundColor: Colors.orange[700],
+          backgroundColor: Color(0xFF005A9C),
           behavior: SnackBarBehavior.floating,
           action: SnackBarAction(
             label: 'Read Policy',
@@ -133,7 +133,7 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
               ),
               SizedBox(height: 8),
               _PolicyItem(
-                icon: Icons.auto_awesome,
+                icon: Icons.menu_book_rounded,
                 title: 'AI Processing',
                 description:
                     'Your inputs are sent to trusted AI providers for analysis.',
@@ -245,11 +245,7 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.indigo, Colors.blue.shade600],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: Colors.indigo,
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
@@ -268,7 +264,7 @@ class _AssessmentIntroPageState extends State<AssessmentIntroPage> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Icon(
-                    Icons.auto_awesome,
+                    Icons.menu_book_rounded,
                     color: Colors.white,
                     size: 28,
                   ),
@@ -661,7 +657,7 @@ class _AssessmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = isSubmitted ? Colors.green : Colors.orange;
+    final statusColor = isSubmitted ? Colors.green : Color(0xFF005A9C);
     final statusText = isSubmitted ? 'SUBMITTED' : 'IN PROGRESS';
 
     return Material(
@@ -718,7 +714,7 @@ class _AssessmentCard extends StatelessWidget {
                           child: Text(
                             statusText,
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: statusColor,
                             ),
@@ -729,7 +725,7 @@ class _AssessmentCard extends StatelessWidget {
                           Text(
                             date!,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 12,
                               color: Colors.grey[500],
                             ),
                           ),

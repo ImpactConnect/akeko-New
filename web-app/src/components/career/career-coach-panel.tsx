@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Loader2, MessageSquarePlus, Send, Sparkles } from "lucide-react";
+import { Loader2, MessageSquarePlus, Send, Layers } from "lucide-react";
 import { MathMarkdown } from "@/components/ui/math-markdown";
 import type { CareerChatMessage } from "@/services/career-web-service";
 
@@ -40,7 +40,7 @@ export function CareerCoachPanel({
 
   return (
     <div
-      className={`flex flex-col rounded-3xl border bg-card ${
+      className={`flex flex-col rounded-xl border bg-card ${
         compact ? "h-[600px]" : "h-[660px]"
       }`}
     >
@@ -48,9 +48,9 @@ export function CareerCoachPanel({
       <div className="flex items-center justify-between gap-2 border-b px-5 py-3.5">
         <div className="min-w-0">
           <h3 className="flex items-center gap-1.5 font-heading text-sm font-extrabold truncate">
-            <Sparkles className="h-4 w-4 shrink-0 text-cyan-500" /> AI Career Coach
+            <Layers className="h-4 w-4 shrink-0 text-cyan-500" /> AI Career Coach
           </h3>
-          <p className="text-[11px] text-muted-foreground truncate">
+          <p className="text-xs text-muted-foreground truncate">
             {threadTitle ||
               (careerTitle
                 ? `Aware of your full assessment & ${careerTitle}`
@@ -61,7 +61,7 @@ export function CareerCoachPanel({
           type="button"
           onClick={onNewThread}
           title="Start a fresh coaching thread"
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl border bg-background px-2.5 py-1.5 text-[11px] font-bold hover:border-brand"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl border bg-background px-2.5 py-1.5 text-xs font-bold hover:border-brand"
         >
           <MessageSquarePlus className="h-3.5 w-3.5 text-brand" /> New Chat
         </button>
@@ -82,7 +82,7 @@ export function CareerCoachPanel({
               </p>
             </div>
             <div className="space-y-1.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground px-1">
+              <p className="text-xs font-extrabold text-muted-foreground px-1">
                 Suggested Questions
               </p>
               {quickPrompts.map((qp) => (
@@ -136,7 +136,7 @@ export function CareerCoachPanel({
               type="button"
               disabled={sending}
               onClick={() => onSend(qp)}
-              className="shrink-0 rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold hover:border-brand"
+              className="shrink-0 rounded-full border bg-card px-2.5 py-1 text-xs font-semibold hover:border-brand"
             >
               {qp}
             </button>
@@ -156,12 +156,12 @@ export function CareerCoachPanel({
           value={input}
           onChange={(e) => onInputChange(e.target.value)}
           placeholder="Ask about your report, compare paths, or plan next steps..."
-          className="flex-1 rounded-xl border bg-background px-3.5 py-2 text-xs outline-none focus:border-brand"
+          className="flex-1 rounded-xl border bg-background px-3.5 py-2 text-xs focus:outline-none focus:border-brand"
         />
         <button
           type="submit"
           disabled={sending || !input.trim()}
-          className="ai-gradient-bg inline-flex h-9 items-center gap-1 rounded-xl px-3.5 text-xs font-bold text-white disabled:opacity-50"
+          className="bg-brand hover:bg-brand-dark transition-colors inline-flex h-9 items-center gap-1 rounded-xl px-3.5 text-xs font-bold text-white disabled:opacity-50"
         >
           <Send className="h-3.5 w-3.5" />
         </button>

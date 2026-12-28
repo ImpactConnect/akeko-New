@@ -25,10 +25,10 @@ class _EmailVerificationBannerState extends State<EmailVerificationBanner> {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       child: MaterialBanner(
-        backgroundColor: Colors.orange.shade50,
+        backgroundColor: Color(0xFF005A9C),
         leading: Icon(
           Icons.email_outlined,
-          color: Colors.orange.shade700,
+          color: Color(0xFF005A9C),
           size: 32,
         ),
         content: const Text(
@@ -59,7 +59,7 @@ class _EmailVerificationBannerState extends State<EmailVerificationBanner> {
           ElevatedButton(
             onPressed: _checkVerificationStatus,
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.orange.shade700,
+              backgroundColor: Color(0xFF005A9C),
               foregroundColor: Colors.white,
             ),
             child: const Text('I Verified'),
@@ -126,7 +126,7 @@ class _EmailVerificationBannerState extends State<EmailVerificationBanner> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Email not verified yet. Check your inbox and click the link.'),
-            backgroundColor: Colors.orange,
+            backgroundColor: Color(0xFF005A9C),
           ),
         );
       }

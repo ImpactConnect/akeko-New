@@ -208,7 +208,7 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
                           ? Icons.star_rounded
                           : Icons.star_outline_rounded,
                       size: 40,
-                      color: isSelected ? Colors.amber : Colors.grey.shade400,
+                      color: isSelected ? Color(0xFF005A9C) : Colors.grey.shade400,
                     ),
                   ),
                 );

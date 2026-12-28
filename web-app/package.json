@@ -2,11 +2,14 @@
   "name": "akeko-web",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "node scripts/lint-check.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

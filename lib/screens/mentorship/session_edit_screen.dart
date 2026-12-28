@@ -187,23 +187,23 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.amber.shade50,
+                color: Color(0xFF005A9C),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.amber.shade300, width: 2),
+                border: Border.all(color: Color(0xFF005A9C), width: 2),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.feedback, color: Colors.amber.shade700, size: 24),
+                      Icon(Icons.feedback, color: Color(0xFF005A9C), size: 24),
                       const SizedBox(width: 12),
                       Text(
                         'Mentor\'s Feedback',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: Colors.amber.shade900,
+                          color: Color(0xFF005A9C),
                         ),
                       ),
                     ],

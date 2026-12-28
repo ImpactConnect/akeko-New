@@ -507,9 +507,9 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                       }
                     });
                   },
-                  selectedColor: Colors.orange.shade100,
+                  selectedColor: Color(0xFF005A9C),
                   labelStyle: TextStyle(
-                    color: _isCustomExam ? Colors.orange.shade800 : null,
+                    color: _isCustomExam ? Color(0xFF005A9C) : null,
                     fontWeight: _isCustomExam ? FontWeight.bold : null,
                   ),
                 ),
@@ -674,13 +674,13 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.orange.withOpacity(0.1),
+                color: Color(0xFF005A9C).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                border: Border.all(color: Color(0xFF005A9C).withOpacity(0.3)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.lightbulb_outline, color: Colors.orange),
+                  const Icon(Icons.lightbulb_outline, color: Color(0xFF005A9C)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -706,7 +706,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isPriority 
-                        ? Colors.orange 
+                        ? Color(0xFF005A9C) 
                         : (isSelected ? theme.colorScheme.primary : Colors.transparent),
                     width: 2,
                   ),
@@ -735,7 +735,7 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
                       ? IconButton(
                           icon: Icon(
                             isPriority ? Icons.star : Icons.star_border,
-                            color: isPriority ? Colors.orange : Colors.grey,
+                            color: isPriority ? Color(0xFF005A9C) : Colors.grey,
                           ),
                           onPressed: () {
                             setState(() {
@@ -758,13 +758,13 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.orange.withOpacity(0.1),
+                color: Color(0xFF005A9C).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                border: Border.all(color: Color(0xFF005A9C).withOpacity(0.3)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.star, color: Colors.orange, size: 20),
+                  const Icon(Icons.star, color: Color(0xFF005A9C), size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -959,12 +959,12 @@ class _SetupPlanScreenState extends State<SetupPlanScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.orange.withOpacity(0.1),
+                color: Color(0xFF005A9C).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.warning, color: Colors.orange),
+                  Icon(Icons.warning, color: Color(0xFF005A9C)),
                   SizedBox(width: 12),
                   Expanded(child: Text('No study days selected. Go back and set your availability.')),
                 ],

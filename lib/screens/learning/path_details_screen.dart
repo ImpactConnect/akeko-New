@@ -355,7 +355,7 @@ class _PathDetailsScreenState extends State<PathDetailsScreen> {
         color = Colors.green;
         break;
       case 'intermediate':
-        color = Colors.orange;
+        color = Color(0xFF005A9C);
         break;
       case 'advanced':
         color = Colors.red;

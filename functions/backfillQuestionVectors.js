@@ -13,7 +13,10 @@
  */
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 if (!admin.apps.length) {
   try {
     const projectId = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'akeko-b7b96';
@@ -352,6 +355,7 @@ exports.backfillQuestionVectors = onCall(
   {
     timeoutSeconds: 540,
     memory: '1GiB',
+    secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
   },
   async (request) => {
     if (!request.auth) {

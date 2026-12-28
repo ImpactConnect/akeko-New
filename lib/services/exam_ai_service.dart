@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../utils/constants.dart';
+import 'authenticated_http.dart';
 
 class ExamAIService {
   final String _base = Constants.functionsBaseUrl;
@@ -43,10 +44,10 @@ class ExamAIService {
       debugPrint('[TutorResponse] Calling generateTutorResponse endpoint');
       debugPrint('[TutorResponse] Payload keys: ${payload.keys}');
 
-      final response = await _httpClient.post(
+      final response = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
+        payload,
+        timeout: const Duration(seconds: 60),
       );
 
       if (response.statusCode != 200) {
@@ -87,19 +88,14 @@ class ExamAIService {
     String? subject,
     String? examType,
     String? passage,
+    String? instruction,
     String? explanation,
     String? imageUrl,
+    List<dynamic>? precedingChain,
+    int? questionNumber,
+    String? stimulusType,
+    String? stimulusTitle,
   }) async {
-    // Debug: Log input parameters
-    debugPrint('[ExamAI] ===== evaluateAnswer START =====');
-    debugPrint('[ExamAI] Question: $question');
-    debugPrint('[ExamAI] Options: $options');
-    debugPrint('[ExamAI] correctOption: $correctOption');
-    debugPrint('[ExamAI] studentAnswer: $studentAnswer');
-    debugPrint('[ExamAI] subject: $subject');
-    debugPrint('[ExamAI] explanation: ${explanation?.substring(0, explanation.length > 50 ? 50 : explanation.length) ?? "null"}...');
-    
-    // Try the new callable function first
     try {
       final callable = FirebaseFunctions.instance.httpsCallable('examEvaluate');
       final payload = {
@@ -109,23 +105,20 @@ class ExamAIService {
         'studentAnswer': studentAnswer,
         'subject': subject,
         'passage': passage,
+        if (instruction != null && instruction.isNotEmpty) 'instruction': instruction,
         'explanation': explanation,
         if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+        if (precedingChain != null && precedingChain.isNotEmpty) 'precedingChain': precedingChain,
+        if (questionNumber != null) 'questionNumber': questionNumber,
+        if (stimulusType != null && stimulusType.isNotEmpty) 'stimulusType': stimulusType,
+        if (stimulusTitle != null && stimulusTitle.isNotEmpty) 'stimulusTitle': stimulusTitle,
       };
-      debugPrint('[ExamAI] Calling examEvaluate with payload: ${payload.keys}');
-      
       final result = await callable.call(payload);
       final data = result.data as Map<String, dynamic>?;
-      
-      debugPrint('[ExamAI] Response data: $data');
-      
+
       if (data != null) {
-        final isCorrect = data['isCorrect'];
+        final isCorrect = data['isCorrect'] ?? data['is_correct'];
         final feedback = data['feedback'] ?? data['explanation'];
-        debugPrint('[ExamAI] isCorrect from server: $isCorrect (type: ${isCorrect.runtimeType})');
-        debugPrint('[ExamAI] feedback: ${feedback?.toString().substring(0, feedback.toString().length > 100 ? 100 : feedback.toString().length)}...');
-        debugPrint('[ExamAI] ===== evaluateAnswer END (SUCCESS) =====');
-        
         return {
           'is_correct': isCorrect,
           'explanation': _cleanResponse(feedback),
@@ -133,21 +126,42 @@ class ExamAIService {
         };
       }
     } catch (e, stack) {
-      debugPrint('[ExamAI] examEvaluate callable failed: $e');
-      debugPrint('[ExamAI] Stack: $stack');
+      debugPrint('[ExamAI] examEvaluate callable failed: $e\n$stack');
     }
 
-    // Fallback: Local check
-    debugPrint('[ExamAI] Using LOCAL fallback check');
-    final isCorrect = correctOption != null && studentAnswer == correctOption;
-    debugPrint('[ExamAI] Local isCorrect: $isCorrect (correctOption=$correctOption, studentAnswer=$studentAnswer)');
-    debugPrint('[ExamAI] ===== evaluateAnswer END (FALLBACK) =====');
-    
+    final isCorrect = correctOption != null &&
+        correctOption.trim().isNotEmpty &&
+        studentAnswer.trim().toLowerCase() == correctOption.trim().toLowerCase();
     return {
       'is_correct': isCorrect,
       'explanation': explanation ?? (isCorrect ? 'Correct!' : 'Incorrect.'),
       'improvement': 'Try reviewing the concept and attempt again.',
     };
+  }
+
+  /// Group-aware batch evaluation for Timed CBT Simulation & 4-Subject JAMB /400 Marathon.
+  /// Evaluates shared diagram, table, passage, and cloze chains together in context.
+  Future<Map<String, dynamic>> evaluateExamBatch({
+    required String examType,
+    String? subject,
+    required List<Map<String, dynamic>> items,
+    bool persistCache = true,
+  }) async {
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'examPrepAssistant',
+      options: HttpsCallableOptions(timeout: const Duration(minutes: 4)),
+    );
+    final result = await callable.call({
+      'action': 'evaluate_exam_batch',
+      'examType': examType,
+      if (subject != null) 'subject': subject,
+      'persistCache': persistCache,
+      'items': items,
+    });
+    if (result.data is Map) {
+      return Map<String, dynamic>.from(result.data as Map);
+    }
+    return const {'ok': false, 'results': []};
   }
 
   /// Detect the topic of a question using AI
@@ -181,11 +195,7 @@ class ExamAIService {
     final url = Uri.parse(_base + Constants.examExplainLike10Endpoint);
     final payload = {'topic': topic, 'question': question};
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final text = data is Map<String, dynamic>
@@ -205,11 +215,7 @@ class ExamAIService {
     final url = Uri.parse(_base + Constants.examTeachTopicEndpoint);
     final payload = {'subject': subject, 'topic': topic, 'level': level};
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final text = data is Map<String, dynamic>
@@ -233,11 +239,7 @@ class ExamAIService {
       'questions_json': questionsJson,
     };
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) return data;
@@ -335,11 +337,7 @@ class ExamAIService {
     final url = Uri.parse(_base + Constants.examPredictCorrectAnswerEndpoint);
     final payload = {'question': question, 'options': options};
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) return data;
@@ -354,7 +352,12 @@ class ExamAIService {
     String? topic,
     List<String>? options,
     String? passage,
+    String? instruction,
     String? imageUrl,
+    List<dynamic>? precedingChain,
+    int? questionNumber,
+    String? stimulusType,
+    String? stimulusTitle,
   }) async {
     // Try the new callable function first
     try {
@@ -364,7 +367,12 @@ class ExamAIService {
         'subject': subject,
         'options': options,
         'passage': passage,
+        if (instruction != null && instruction.isNotEmpty) 'instruction': instruction,
         if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+        if (precedingChain != null && precedingChain.isNotEmpty) 'precedingChain': precedingChain,
+        if (questionNumber != null) 'questionNumber': questionNumber,
+        if (stimulusType != null && stimulusType.isNotEmpty) 'stimulusType': stimulusType,
+        if (stimulusTitle != null && stimulusTitle.isNotEmpty) 'stimulusTitle': stimulusTitle,
       });
       final data = result.data as Map<String, dynamic>?;
       final text = data?['text']?.toString() ?? '';
@@ -382,11 +390,7 @@ class ExamAIService {
       if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
     };
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final text = data is Map<String, dynamic>
@@ -457,11 +461,7 @@ class ExamAIService {
     final url = Uri.parse(_base + Constants.examSummarizeNotesEndpoint);
     final payload = {'note_text': text};
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) return data;
@@ -530,11 +530,7 @@ class ExamAIService {
       if (bytes != null) 'file_base64': base64Encode(bytes),
     };
     try {
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      );
+      final res = await AuthenticatedHttp.postJson(url, payload);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) return data;
@@ -593,7 +589,7 @@ class ExamAIService {
   };
 
   /// Calls the unified 2nd Gen `examPrepAssistant` Cloud Function.
-  /// Supported actions: `hint`, `eli10`, `analyze_results`, `generate_custom_exam`.
+  /// Supported actions: `hint`, `eli10`, `analyze_results`, `generate_custom_exam`, `report_question_error`.
   Future<Map<String, dynamic>> callExamPrepAssistant({
     required String action,
     Map<String, dynamic>? payload,
@@ -610,6 +606,85 @@ class ExamAIService {
       return Map<String, dynamic>.from(res.data as Map);
     }
     return <String, dynamic>{};
+  }
+
+  /// Flags a suspected incorrect answer key, typo, or broken diagram to Admin review queue.
+  Future<Map<String, dynamic>> reportQuestionError({
+    required String question,
+    required List<String> options,
+    required String subject,
+    required String examType,
+    String? questionId,
+    String? claimedCorrectAnswer,
+    String? studentSelectedAnswer,
+    String? explanation,
+    String reason = 'wrong_answer_key',
+    String note = '',
+  }) {
+    return callExamPrepAssistant(
+      action: 'report_question_error',
+      payload: {
+        'questionId': questionId,
+        'question': question,
+        'options': options,
+        'subject': subject,
+        'examType': examType,
+        'claimedCorrectAnswer': claimedCorrectAnswer,
+        'studentSelectedAnswer': studentSelectedAnswer,
+        'explanation': explanation,
+        'reason': reason,
+        'note': note,
+      },
+    );
+  }
+
+  /// Starts an attempt on a Peer/School/Group CBT Challenge (`exam_challenges/{code}`).
+  Future<Map<String, dynamic>> startPeerChallengeAttempt(String code) async {
+    final fn = FirebaseFunctions.instance.httpsCallable('startPeerChallengeAttempt');
+    final res = await fn.call({'code': code.trim().toUpperCase()});
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  /// Submits a student's completed score & answers to a Peer/School/Group CBT Challenge.
+  Future<Map<String, dynamic>> submitPeerChallengeScore({
+    required String code,
+    required int correct,
+    required int total,
+    required int elapsedSeconds,
+    int tabSwitches = 0,
+    Map<String, String>? answers,
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable('submitPeerChallengeScore');
+    final res = await fn.call({
+      'code': code.trim().toUpperCase(),
+      'correct': correct,
+      'total': total,
+      'elapsedSeconds': elapsedSeconds,
+      'tabSwitches': tabSwitches,
+      if (answers != null) 'answers': answers,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
+  }
+
+  /// Records completion of an assigned School/Parent Scheduled Exam (`scheduled_exams/{id}`).
+  Future<Map<String, dynamic>> recordScheduledExamSubmission({
+    required String scheduledExamId,
+    required int correct,
+    required int total,
+    required int elapsedSeconds,
+    String? sessionId,
+    Map<String, String>? answers,
+  }) async {
+    final fn = FirebaseFunctions.instance.httpsCallable('recordScheduledExamSubmission');
+    final res = await fn.call({
+      'scheduledExamId': scheduledExamId,
+      'correct': correct,
+      'total': total,
+      'elapsedSeconds': elapsedSeconds,
+      if (sessionId != null) 'sessionId': sessionId,
+      if (answers != null) 'answers': answers,
+    });
+    return Map<String, dynamic>.from(res.data as Map? ?? const {});
   }
 
   /// Saves missed exam questions to `users/{uid}/flashcards` using the unified
@@ -659,7 +734,7 @@ class ExamAIService {
           'topicId': deckId,
           'topicTitle': 'Missed Questions: $examLabel',
           'cards': cleanCards,
-          'nextReviewAt': Timestamp.fromDate(nextReview),
+          'nextReviewAt': nextReview.toIso8601String(),
           'source': 'exam_prep_review',
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),

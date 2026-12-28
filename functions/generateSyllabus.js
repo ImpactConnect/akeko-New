@@ -5,12 +5,20 @@
  * using the provider configured in the Admin Panel (syllabus_ai or tutor_ai).
  */
 
-const functions = require('firebase-functions');
+const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const {
     loadTutorProviderConfig,
     callLLMGeneric,
 } = require('./utils/aiHandler');
+const {
+    resolveLlmApiKey,
+    normalizeProviderId,
+} = require('./utils/unifiedAiRouter');
+
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 if (!admin.apps.length) {
     admin.initializeApp();
@@ -185,13 +193,14 @@ async function loadSyllabusAIConfig() {
             const promptTemplates = data.prompt_templates || {};
 
             if (general.active_provider || general.provider) {
-                const provider = general.active_provider || general.provider || 'google';
+                const provider = normalizeProviderId(general.active_provider || general.provider || 'google');
+                const resolvedKey = await resolveLlmApiKey(provider, general.api_key || '');
                 return {
                     provider,
                     model: general.model || ((provider === 'google' || provider === 'gemini') ? 'gemini-2.5-flash' : 'gpt-4o-mini'),
                     temperature: general.temperature ?? 0.5,
                     maxTokens: general.max_tokens ?? 3500,
-                    apiKey: general.api_key || '',
+                    apiKey: resolvedKey,
                     promptTemplate: promptTemplates.generate_syllabus || DEFAULT_SYLLABUS_PROMPT,
                     supportedExams: general.supported_exams || [
                         'JAMB', 'WAEC', 'NECO', 'POST-UTME', 'GCE', 'IGCSE', 'SAT', 'University / Custom'
@@ -243,9 +252,11 @@ async function loadSyllabusAIConfig() {
 /**
  * Main HTTP Cloud Function: generateSyllabus
  */
-exports.generateSyllabus = functions.https.onRequest({
+exports.generateSyllabus = onRequest({
+    region: 'us-central1',
     timeoutSeconds: 120,
-    memory: '512MB',
+    memory: '512MiB',
+    secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
 }, async (req, res) => {
     // Enable CORS for cross-origin client apps
     res.set('Access-Control-Allow-Origin', '*');
@@ -258,6 +269,10 @@ exports.generateSyllabus = functions.https.onRequest({
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method Not Allowed' });
     }
+
+    const { verifyBearerToken } = require('./utils/httpAuthGuard');
+    const decoded = await verifyBearerToken(req, res);
+    if (!decoded) return;
 
     try {
         const {

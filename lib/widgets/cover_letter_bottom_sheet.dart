@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/authenticated_http.dart';
 import '../utils/constants.dart';
 
 class CoverLetterBottomSheet extends StatefulWidget {
@@ -189,7 +190,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
         _companyController.text.trim().isEmpty) {
       _showSnackBar(
         'Please enter job title and company',
-        backgroundColor: Colors.orange,
+        backgroundColor: Color(0xFF005A9C),
       );
       return;
     }
@@ -201,10 +202,9 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
         Constants.functionsBaseUrl + Constants.generateCoverLetterEndpoint,
       );
 
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'resumeId': widget.resumeId,
           'jobTitle': _jobTitleController.text.trim(),
           'company': _companyController.text.trim(),
@@ -224,7 +224,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
             'phone': _candidatePhoneController.text.trim(),
             'email': _candidateEmailController.text.trim(),
           },
-        }),
+        },
       );
 
       if (response.statusCode == 200) {
@@ -405,7 +405,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
     if (_coverLetterController.text.isEmpty) {
       _showSnackBar(
         'No cover letter to export',
-        backgroundColor: Colors.orange,
+        backgroundColor: Color(0xFF005A9C),
       );
       return;
     }
@@ -425,7 +425,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
                 pw.Text(
                   text,
                   style: pw.TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     lineSpacing: 1.5,
                   ),
                 ),
@@ -747,7 +747,7 @@ class _CoverLetterBottomSheetState extends State<CoverLetterBottomSheet> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Icon(Icons.auto_awesome),
+                            : const Icon(Icons.menu_book_rounded),
                         label: Text(_loading
                             ? 'Generating...'
                             : 'Generate Cover Letter'),

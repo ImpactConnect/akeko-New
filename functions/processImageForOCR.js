@@ -1,8 +1,17 @@
 const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
-const { callLLMProvider, loadTutorProviderConfig } = require('./utils/aiHandler');
+const { callLLMProvider, loadTutorProviderConfig, getTutorAIPrompt } = require('./utils/aiHandler');
 
-exports.processImageForOCR = onRequest({ cors: true, invoker: 'public', timeoutSeconds: 300 }, async (req, res) => {
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+
+exports.processImageForOCR = onRequest({
+  cors: true,
+  invoker: 'public',
+  timeoutSeconds: 300,
+  secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
+}, async (req, res) => {
   // Allow CORS
   if (req.method === 'OPTIONS') {
     res.set('Access-Control-Allow-Origin', '*');
@@ -64,8 +73,16 @@ exports.processImageForOCR = onRequest({ cors: true, invoker: 'public', timeoutS
       }
     }
 
-    // Call LLM
-    const prompt = `
+    // Enforce Admin Homework OCR toggle in tutor_ai/settings
+    const settingsSnap = await admin.firestore().doc('tutor_ai/settings').get().catch(() => null);
+    if (settingsSnap && settingsSnap.exists && settingsSnap.data()?.enable_homework_ocr === false) {
+      res.status(403).send({ error: 'Homework Photo OCR is currently disabled by the administrator.' });
+      return;
+    }
+
+    // Load Admin-configurable Homework OCR prompt (with safe default fallback)
+    const promptDoc = await getTutorAIPrompt('homework_ocr_prompt').catch(() => null);
+    const prompt = promptDoc?.content || `
     Analyze this image for a student.
     Extract all readable text from the image accurately.
     If it contains diagrams or math, describe them in detail.

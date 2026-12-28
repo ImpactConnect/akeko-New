@@ -7,7 +7,7 @@ import {
   Check,
   Flame,
   Loader2,
-  Sparkles,
+  Layers,
   Target,
   X,
 } from "lucide-react";
@@ -174,7 +174,7 @@ export function SmartGoalWizardModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -185,7 +185,7 @@ export function SmartGoalWizardModal({
               <h3 className="font-heading text-sm font-extrabold">
                 Create Smart Study Goal &amp; Timetable
               </h3>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Step {step} of 2 · Auto-builds dated sessions from your syllabus &amp; CBT gaps.
               </p>
             </div>
@@ -215,7 +215,7 @@ export function SmartGoalWizardModal({
                   <select
                     value={goalType}
                     onChange={(e) => setGoalType(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold focus:outline-none focus:border-brand"
                   >
                     {track.goalTypeOptions.map((opt) => (
                       <option key={opt} value={opt}>
@@ -231,7 +231,7 @@ export function SmartGoalWizardModal({
                     min={toLocalDateKey(new Date())}
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -242,7 +242,7 @@ export function SmartGoalWizardModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={track.goalTitlePlaceholder}
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -257,7 +257,7 @@ export function SmartGoalWizardModal({
                           key={s}
                           type="button"
                           onClick={() => toggleSubject(s)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                             active
                               ? "border-brand bg-brand/15 text-brand"
                               : "bg-background text-muted-foreground hover:border-brand/40"
@@ -274,7 +274,7 @@ export function SmartGoalWizardModal({
                   value={customSubjectInput}
                   onChange={(e) => setCustomSubjectInput(e.target.value)}
                   placeholder={`Add other ${track.subjectLabel.toLowerCase()}s (comma-separated)...`}
-                  className="mt-2 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                  className="mt-2 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -291,7 +291,7 @@ export function SmartGoalWizardModal({
                         setSelectedSubjects((prev) => [found.subject, ...prev]);
                       }
                     }}
-                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand"
+                    className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand"
                   >
                     <option value="">No specific syllabus (auto-plan from subjects &amp; CBT gaps)</option>
                     {syllabuses.map((s) => (
@@ -310,7 +310,7 @@ export function SmartGoalWizardModal({
                   value={topicsInput}
                   onChange={(e) => setTopicsInput(e.target.value)}
                   placeholder="e.g. Calculus, Organic Chemistry, Essay Writing"
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                 />
               </div>
             </>
@@ -318,7 +318,7 @@ export function SmartGoalWizardModal({
             <>
               <div>
                 <label className="font-bold">Preferred Study Days</label>
-                <div className="mt-2 grid grid-cols-7 gap-1.5">
+                <div className="mt-2 grid grid-cols-4 gap-1.5 sm:grid-cols-7">
                   {DAY_CHIPS.map((d) => {
                     const active = preferredDays.includes(d.id);
                     return (
@@ -361,7 +361,7 @@ export function SmartGoalWizardModal({
 
               <div>
                 <label className="font-bold">Daily Focus Session Length</label>
-                <div className="mt-1.5 grid grid-cols-5 gap-1.5">
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
                   {[20, 30, 45, 60, 90].map((m) => (
                     <button
                       key={m}
@@ -379,12 +379,12 @@ export function SmartGoalWizardModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-1.5">
+              <div className="rounded-xl border border-brand/30 bg-brand-light p-3.5 space-y-1.5">
                 <label className="flex cursor-pointer items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-800 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-brand">
                     <Flame className="h-4 w-4" /> Exam Crunch Mode
                     {suggestCrunch && (
-                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px]">
+                      <span className="rounded-full bg-brand-light px-2 py-0.5 text-[9.5px]">
                         Recommended ({daysUntil}d left)
                       </span>
                     )}
@@ -393,16 +393,16 @@ export function SmartGoalWizardModal({
                     type="checkbox"
                     checked={crunchMode || suggestCrunch}
                     onChange={() => setCrunchMode((v) => !v)}
-                    className="accent-amber-500"
+                    className="accent-brand"
                   />
                 </label>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Prioritizes High-Yield topics, Past Question CBT drills, and Weakness Fixes over
                   long reading sessions.
                 </p>
               </div>
 
-              <div className="rounded-xl border bg-background p-3 text-[11px] text-muted-foreground space-y-1">
+              <div className="rounded-xl border bg-background p-3 text-xs text-muted-foreground space-y-1">
                 <p className="inline-flex items-center gap-1.5 font-bold text-foreground">
                   <CalendarClock className="h-3.5 w-3.5 text-brand" /> Schedule Preview
                 </p>
@@ -441,7 +441,7 @@ export function SmartGoalWizardModal({
               type="button"
               disabled={allChosenSubjects.length === 0 && !title.trim()}
               onClick={() => setStep(2)}
-              className="ai-gradient-bg rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+              className="bg-brand hover:bg-brand-dark transition-colors rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
             >
               Next: Study Rhythm →
             </button>
@@ -450,12 +450,12 @@ export function SmartGoalWizardModal({
               type="button"
               disabled={submitting}
               onClick={() => void handleSubmit()}
-              className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+              className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
             >
               {submitting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Sparkles className="h-3.5 w-3.5" />
+                <Layers className="h-3.5 w-3.5" />
               )}
               {submitting ? "Building Schedule..." : "Generate Adaptive Timetable"}
             </button>

@@ -175,7 +175,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
         // External Section Header
         SectionHeader(
           title: 'Smart Study Planner',
-          icon: Icons.auto_awesome,
+          icon: Icons.menu_book_rounded,
           iconColor: const Color(0xFF10B981),
           iconBgColor: const Color(0xFF10B981).withOpacity(0.15),
           onViewAll: () => Navigator.pushNamed(context, AppRoutes.smartLearningHome),
@@ -206,7 +206,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                       progress < 0.3
                           ? Colors.red
                           : progress < 0.7
-                              ? Colors.orange
+                              ? Color(0xFF005A9C)
                               : Colors.green,
                     ),
                   ),
@@ -250,14 +250,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.deepPurple.shade600.withOpacity(0.12),
-                      Colors.indigo.shade400.withOpacity(0.06),
-                    ],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
+                  color: Colors.deepPurple.shade600.withOpacity(0.12),
                   borderRadius: const BorderRadius.only(
                     topLeft: Radius.circular(16),
                     topRight: Radius.circular(16),
@@ -349,7 +342,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                             Text(
                               '$completedToday/$totalToday Done',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 12,
                                 color: isDark ? Colors.white30 : Colors.grey.shade400,
                               ),
                             ),
@@ -459,11 +452,11 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                              color: Colors.red.withOpacity(0.1),
                              borderRadius: BorderRadius.circular(4),
                            ),
-                           child: const Text('TODAY', style: TextStyle(color: Colors.red, fontSize: 9, fontWeight: FontWeight.bold)),
+                           child: const Text('TODAY', style: TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.bold)),
                         ),
                       Text(
                         task.taskTypeDisplay,
-                        style: TextStyle(color: isDark ? Colors.white54 : Colors.grey[600], fontSize: 11),
+                        style: TextStyle(color: isDark ? Colors.white54 : Colors.grey[600], fontSize: 12),
                       ),
                     ],
                   ),
@@ -488,7 +481,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
                   color: _getTaskColor(task.taskType),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Text('Start', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                child: const Text('Start', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
               )
             else
               const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
@@ -532,11 +525,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [const Color(0xFF3B82F6), const Color(0xFF8B5CF6)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            color: const Color(0xFF3B82F6),
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
@@ -583,7 +572,7 @@ class _LearningGoalsWidgetState extends State<LearningGoalsWidget> with Automati
     switch (type) {
       case StudyTaskType.topicStudy: return Colors.blue;
       case StudyTaskType.pastQuestions: return Colors.green;
-      case StudyTaskType.revision: return Colors.orange;
+      case StudyTaskType.revision: return Color(0xFF005A9C);
       case StudyTaskType.weaknessFocus: return Colors.red;
       case StudyTaskType.mockExam: return Colors.purple;
       case StudyTaskType.notePractice: return Colors.teal;

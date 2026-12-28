@@ -26,13 +26,15 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
+  Layers,
   Swords,
   Target,
   Trash2,
   Users,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/app-providers";
+import { AiFeatureHero } from "@/components/ui/ai-feature-hero";
+import { AdaptiveMissionsPanel } from "@/components/learning/adaptive-missions-panel";
 import {
   getStudyPlannerTrack,
   normalizeEducationLevel,
@@ -100,7 +102,7 @@ export default function LearningGoalsPage() {
   }, [profile?.dailyStudyGoalMins, track.defaultFocusMinutes]);
 
   const studentLevelLabel = useMemo(() => {
-    if (!profile) return "Secondary";
+    if (!profile) return "High School";
     if (profile.educationLevel === "Secondary") {
       return `${profile.currentClass || "SS3"}${
         profile.academicStream ? ` (${profile.academicStream})` : ""
@@ -376,7 +378,7 @@ export default function LearningGoalsPage() {
 
   if (!authLoading && !firebaseUser) {
     return (
-      <div className="mx-auto max-w-2xl rounded-3xl border bg-card p-10 text-center space-y-3">
+      <div className="mx-auto max-w-2xl rounded-xl border bg-card p-10 text-center space-y-3">
         <BookOpenCheck className="mx-auto h-10 w-10 text-brand" />
         <h1 className="font-heading text-xl font-extrabold">Sign in to Your Smart Study Planner</h1>
         <p className="text-xs text-muted-foreground">
@@ -385,7 +387,7 @@ export default function LearningGoalsPage() {
         </p>
         <Link
           href="/sign-in"
-          className="ai-gradient-bg inline-flex rounded-xl px-5 py-2.5 text-xs font-extrabold text-white"
+          className="bg-brand hover:bg-brand-dark transition-colors inline-flex rounded-xl px-5 py-2.5 text-xs font-extrabold text-white"
         >
           Sign In
         </Link>
@@ -394,61 +396,57 @@ export default function LearningGoalsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      {/* HEADER BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-0.5 text-[11px] font-extrabold text-brand">
-              <BookOpenCheck className="h-3.5 w-3.5" /> {track.badge}
-            </span>
-            {derived.upcomingGoal && derived.daysToNearestGoal !== null && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                  derived.daysToNearestGoal <= 14
-                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                    : "bg-muted text-muted-foreground"
-                }`}
-              >
-                <CalendarClock className="h-3 w-3" />
-                {derived.daysToNearestGoal}d to {derived.upcomingGoal.title}
-              </span>
-            )}
-          </div>
-          <h1 className="mt-1.5 font-heading text-xl font-extrabold sm:text-2xl">
-            Study Planner, {firstName}
-          </h1>
-          <p className="text-xs text-muted-foreground">{track.subtitle}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {derived.overdueTasks.length > 0 && (
-            <button
-              type="button"
-              disabled={rebalancing}
-              onClick={() => void handleRebalance()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-extrabold text-amber-700 transition hover:bg-amber-500 hover:text-white dark:text-amber-300"
+    <div className="mx-auto max-w-7xl space-y-6">
+      {/* UNIFIED AI STUDY PLANNER HERO (Matching Resume Studio Design) */}
+      <AiFeatureHero
+        avatarSrc="/images/landing/tool-03-study-planner.webp"
+        avatarAlt="Akeko+ AI Study Coach"
+        avatarStatus="AI Study Coach · Active"
+        badge={track.badge}
+        titlePrefix="Build Unstoppable Daily Study Momentum,"
+        titleHighlight={firstName}
+        description={track.subtitle}
+        extraBadge={
+          derived.upcomingGoal && derived.daysToNearestGoal !== null ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold ${
+                derived.daysToNearestGoal <= 14
+                  ? "bg-brand-light text-brand"
+                  : "bg-muted text-muted-foreground"
+              }`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${rebalancing ? "animate-spin" : ""}`} />
-              Rebalance {derived.overdueTasks.length} Overdue
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setReflectionOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3.5 py-2 text-xs font-bold hover:border-brand"
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-cyan-500" /> Weekly Digest
-          </button>
-          <button
-            type="button"
-            onClick={() => setWizardOpen(true)}
-            className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm"
-          >
-            <Plus className="h-4 w-4" /> Create Smart Goal
-          </button>
-        </div>
-      </div>
+              <CalendarClock className="h-3 w-3" />
+              {derived.daysToNearestGoal}d to {derived.upcomingGoal.title}
+            </span>
+          ) : undefined
+        }
+        primaryAction={{
+          label: "Create Smart Goal",
+          onClick: () => setWizardOpen(true),
+          icon: Plus,
+        }}
+        secondaryAction={{
+          label: "Weekly Digest",
+          onClick: () => setReflectionOpen(true),
+          icon: BarChart3,
+        }}
+        tertiaryAction={
+          derived.overdueTasks.length > 0
+            ? {
+                label: rebalancing
+                  ? "Rebalancing..."
+                  : `Rebalance ${derived.overdueTasks.length} Overdue`,
+                onClick: () => void handleRebalance(),
+                icon: RefreshCw,
+              }
+            : undefined
+        }
+        highlights={[
+          "Adaptive Weekly Timetable",
+          "Syncs Weak Topics & Syllabuses",
+          "Built-In Focus Pomodoro Studio",
+        ]}
+      />
 
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
@@ -459,7 +457,7 @@ export default function LearningGoalsPage() {
       {notice && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="text-[11px] underline">
+          <button type="button" onClick={() => setNotice(null)} className="text-xs underline">
             Dismiss
           </button>
         </div>
@@ -470,13 +468,13 @@ export default function LearningGoalsPage() {
         {/* KPI 1: Daily Study Ring */}
         <div className="flex flex-col justify-between gap-2 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
               <Clock className="h-3.5 w-3.5 text-brand" /> Today&apos;s Study Goal
             </span>
             <button
               type="button"
               onClick={() => setEditingDailyGoal((v) => !v)}
-              className="text-[10.5px] font-bold text-brand hover:underline"
+              className="text-xs font-bold text-brand hover:underline"
             >
               {editingDailyGoal ? "Done" : "Edit"}
             </button>
@@ -506,7 +504,7 @@ export default function LearningGoalsPage() {
           )}
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-brand transition-all"
+              className="h-full rounded-full bg-brand transition-colors"
               style={{ width: `${Math.max(dailyPct, todayMins > 0 ? 6 : 0)}%` }}
             />
           </div>
@@ -515,11 +513,11 @@ export default function LearningGoalsPage() {
         {/* KPI 2: Study Streak & Shield */}
         <div className="flex flex-col justify-between gap-2 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-muted-foreground">
-              <Flame className="h-3.5 w-3.5 text-orange-500" /> Study Streak
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
+              <Flame className="h-3.5 w-3.5 text-brand" /> Study Streak
             </span>
             {bundle?.streakShieldEarned && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                 <ShieldCheck className="h-3 w-3" /> Shield Ready
               </span>
             )}
@@ -532,7 +530,7 @@ export default function LearningGoalsPage() {
               day{(bundle?.currentStreak || 0) === 1 ? "" : "s"} in a row
             </span>
           </div>
-          <p className="text-[10.5px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Best: <strong>{bundle?.bestStreak || 0}d</strong> ·{" "}
             {bundle?.streakShieldEarned
               ? "1 streak freeze active"
@@ -543,10 +541,10 @@ export default function LearningGoalsPage() {
         {/* KPI 3: Weekly Plan Progress */}
         <div className="flex flex-col justify-between gap-2 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
               <Target className="h-3.5 w-3.5 text-emerald-500" /> This Week&apos;s Plan
             </span>
-            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
               {weekPct}%
             </span>
           </div>
@@ -558,20 +556,20 @@ export default function LearningGoalsPage() {
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all"
+              className="h-full rounded-full bg-emerald-500 transition-colors"
               style={{ width: `${weekPct}%` }}
             />
           </div>
         </div>
 
         {/* KPI 4: Next Scheduled Session */}
-        <div className="flex flex-col justify-between gap-2 rounded-2xl border border-brand/25 bg-gradient-to-br from-brand/5 via-card to-card p-4">
+        <div className="flex flex-col justify-between gap-2 rounded-2xl border border-brand/25 bg-card p-4">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-brand">
-              <Sparkles className="h-3.5 w-3.5" /> Up Next
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand">
+              <Layers className="h-3.5 w-3.5" /> Up Next
             </span>
             {derived.nextTask && (
-              <span className="text-[10px] font-bold text-muted-foreground">
+              <span className="text-xs font-bold text-muted-foreground">
                 {derived.nextTask.dateKey === todayKey ? "Today" : derived.nextTask.dateKey} ·{" "}
                 {derived.nextTask.scheduledTime}
               </span>
@@ -588,7 +586,7 @@ export default function LearningGoalsPage() {
                   setActiveFocus(taskToFocusTarget(derived.nextTask!));
                   setActiveTab("today");
                 }}
-                className="inline-flex items-center justify-between rounded-xl bg-brand/15 px-3 py-1.5 text-[11px] font-extrabold text-brand transition hover:bg-brand hover:text-white"
+                className="inline-flex items-center justify-between rounded-xl bg-brand/15 px-3 py-1.5 text-xs font-extrabold text-brand transition hover:bg-brand hover:text-white"
               >
                 <span>Start {derived.nextTask.durationMinutes}m Focus</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -602,7 +600,7 @@ export default function LearningGoalsPage() {
               <button
                 type="button"
                 onClick={() => setWizardOpen(true)}
-                className="inline-flex items-center justify-between rounded-xl bg-brand/15 px-3 py-1.5 text-[11px] font-extrabold text-brand transition hover:bg-brand hover:text-white"
+                className="inline-flex items-center justify-between rounded-xl bg-brand/15 px-3 py-1.5 text-xs font-extrabold text-brand transition hover:bg-brand hover:text-white"
               >
                 <span>Create Smart Goal</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -612,15 +610,25 @@ export default function LearningGoalsPage() {
         </div>
       </div>
 
+      {/* ADAPTIVE MISSIONS & DUE SM-2 FLASHCARDS BACKBONE */}
+      {firebaseUser && (
+        <AdaptiveMissionsPanel
+          uid={firebaseUser.uid}
+          learningProfile={profile?.learningProfile || null}
+          preferredLanguage={profile?.preferredLanguage || "en"}
+          syllabuses={bundle?.syllabuses}
+        />
+      )}
+
       {/* LIVE AI STUDY ACCOUNTABILITY COACH BANNER */}
-      <div className="rounded-2xl border border-brand/30 bg-gradient-to-r from-brand/10 via-card to-purple-500/10 p-4">
+      <div className="rounded-2xl border border-brand/30 bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0 flex-1">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-white">
               <Bot className="h-5 w-5" />
             </div>
             <div className="min-w-0 space-y-1">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-brand">
+              <p className="text-xs font-extrabold text-brand">
                 Akeko+ AI Study Accountability Coach
               </p>
               {loadingCoach ? (
@@ -642,7 +650,7 @@ export default function LearningGoalsPage() {
               href={`/exam-prep?drillSubject=${encodeURIComponent(
                 bundle.weaknesses[0].subject
               )}&drillTopic=${encodeURIComponent(bundle.weaknesses[0].topic)}`}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1.5 text-[11px] font-extrabold text-amber-700 hover:bg-amber-500 hover:text-white dark:text-amber-300"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-light px-3 py-1.5 text-xs font-extrabold text-brand hover:bg-brand hover:text-white"
             >
               <Flame className="h-3.5 w-3.5" /> Drill Top Weakness →
             </Link>
@@ -711,8 +719,8 @@ export default function LearningGoalsPage() {
               <div className="space-y-4 lg:col-span-7">
                 {/* 1A. Pinned Assigned School/Parent Exams & Class Challenges */}
                 {(derived.pinnedExams.length > 0 || derived.pinnedChallenges.length > 0) && (
-                  <div className="rounded-2xl border border-amber-500/35 bg-amber-500/5 p-4 space-y-2.5">
-                    <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                  <div className="rounded-2xl border border-brand/35 bg-brand-light p-4 space-y-2.5">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand">
                       <BellRing className="h-4 w-4" /> Pinned Exam &amp; Challenge Deadlines
                     </p>
                     <div className="space-y-2">
@@ -723,7 +731,7 @@ export default function LearningGoalsPage() {
                         >
                           <div className="min-w-0">
                             <p className="font-extrabold">{ex.title}</p>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {ex.sourceLabel} · {ex.subject} · Due{" "}
                               {new Date(ex.availableUntilMs).toLocaleDateString("en-NG", {
                                 month: "short",
@@ -733,7 +741,7 @@ export default function LearningGoalsPage() {
                           </div>
                           <Link
                             href={`/exam-prep?scheduledExamId=${encodeURIComponent(ex.id)}`}
-                            className="ai-gradient-bg inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-extrabold text-white"
+                            className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-extrabold text-white"
                           >
                             Launch Exam <ArrowRight className="h-3 w-3" />
                           </Link>
@@ -749,13 +757,13 @@ export default function LearningGoalsPage() {
                               <Swords className="h-3.5 w-3.5 text-indigo-500" />
                               {ch.title} ({ch.code})
                             </p>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {ch.sourceLabel} · {ch.subject} · {ch.durationMinutes}m
                             </p>
                           </div>
                           <Link
                             href={`/exam-prep?challenge=${encodeURIComponent(ch.code)}`}
-                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-indigo-700"
+                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700"
                           >
                             Accept Challenge <ArrowRight className="h-3 w-3" />
                           </Link>
@@ -772,7 +780,7 @@ export default function LearningGoalsPage() {
                       <h2 className="font-heading text-sm font-extrabold">
                         Today&apos;s Scheduled Study Blocks
                       </h2>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Launch straight into Pomodoro Focus, AI Tutor, or Exam Prep — completions
                         sync automatically.
                       </p>
@@ -790,14 +798,14 @@ export default function LearningGoalsPage() {
                     <div className="rounded-2xl border border-dashed bg-background p-6 text-center space-y-2.5">
                       <Calendar className="mx-auto h-8 w-8 text-muted-foreground" />
                       <p className="text-xs font-bold">No scheduled blocks for today yet</p>
-                      <p className="mx-auto max-w-sm text-[11px] text-muted-foreground">
+                      <p className="mx-auto max-w-sm text-xs text-muted-foreground">
                         Create a Smart Study Goal to auto-fill your week, or pick one of your
                         auto-synced Exam Prep / Syllabus sessions below!
                       </p>
                       <button
                         type="button"
                         onClick={() => setWizardOpen(true)}
-                        className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white"
+                        className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white"
                       >
                         <Plus className="h-3.5 w-3.5" /> Build Adaptive Timetable
                       </button>
@@ -830,7 +838,7 @@ export default function LearningGoalsPage() {
                               done
                                 ? "border-emerald-500/30 bg-emerald-500/5 opacity-75"
                                 : isOverdue
-                                  ? "border-amber-500/35 bg-amber-500/5"
+                                  ? "border-brand/35 bg-brand-light"
                                   : "bg-background hover:border-brand/40"
                             }`}
                           >
@@ -845,31 +853,31 @@ export default function LearningGoalsPage() {
                                     {task.title}
                                   </span>
                                   {isOverdue && (
-                                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[9.5px] font-extrabold text-amber-700 dark:text-amber-300">
+                                    <span className="rounded-full bg-brand-light px-2 py-0.5 text-[9.5px] font-extrabold text-brand">
                                       Overdue ({task.dateKey})
                                     </span>
                                   )}
                                   {task.isHighYield && (
-                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-orange-500/15 px-2 py-0.5 text-[9.5px] font-bold text-orange-600 dark:text-orange-300">
+                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-brand-light px-2 py-0.5 text-[9.5px] font-bold text-brand">
                                       <Flame className="h-2.5 w-2.5" /> High-Yield
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[11px] text-muted-foreground">
+                                <p className="text-xs text-muted-foreground">
                                   {task.subject} · {task.goalTitle} · {task.scheduledTime} ·{" "}
                                   {task.durationMinutes} mins
                                 </p>
                               </div>
 
                               {done ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                                   <CheckCircle2 className="h-3.5 w-3.5" /> Done
                                 </span>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => void handleQuickCompleteTask(task)}
-                                  className="shrink-0 rounded-lg border px-2.5 py-1 text-[10.5px] font-bold text-muted-foreground hover:border-emerald-500 hover:text-emerald-600"
+                                  className="shrink-0 rounded-lg border px-2.5 py-1 text-xs font-bold text-muted-foreground hover:border-emerald-500 hover:text-emerald-600"
                                 >
                                   Mark Done
                                 </button>
@@ -881,19 +889,19 @@ export default function LearningGoalsPage() {
                                 <button
                                   type="button"
                                   onClick={() => setActiveFocus(taskToFocusTarget(task))}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-brand/15 px-2.5 py-1 text-[11px] font-extrabold text-brand hover:bg-brand hover:text-white"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-brand/15 px-2.5 py-1 text-xs font-extrabold text-brand hover:bg-brand hover:text-white"
                                 >
                                   <Play className="h-3 w-3 fill-current" /> Focus Here
                                 </button>
                                 <Link
                                   href={tutorHref}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-cyan-700 hover:bg-cyan-500 hover:text-white dark:text-cyan-300"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/10 px-2.5 py-1 text-xs font-bold text-cyan-700 hover:bg-cyan-500 hover:text-white dark:text-cyan-300"
                                 >
                                   <Bot className="h-3 w-3" /> Study in AI Tutor
                                 </Link>
                                 <Link
                                   href={cbtHref}
-                                  className="inline-flex items-center gap-1 rounded-lg border bg-card px-2.5 py-1 text-[11px] font-bold hover:border-brand"
+                                  className="inline-flex items-center gap-1 rounded-lg border bg-card px-2.5 py-1 text-xs font-bold hover:border-brand"
                                 >
                                   <GraduationCap className="h-3 w-3 text-brand" /> Practice CBT
                                 </Link>
@@ -910,9 +918,9 @@ export default function LearningGoalsPage() {
                 <div className="rounded-2xl border bg-card p-5 space-y-3">
                   <div>
                     <h2 className="flex items-center gap-1.5 font-heading text-sm font-extrabold">
-                      <Sparkles className="h-4 w-4 text-brand" /> Smart Synced Study Suggestions
+                      <Layers className="h-4 w-4 text-brand" /> Smart Synced Study Suggestions
                     </h2>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Pulled live from your Exam Prep Weaknesses, Mistake Vault, Syllabuses &amp;
                       Academic Goals.
                     </p>
@@ -927,11 +935,11 @@ export default function LearningGoalsPage() {
                       >
                         <div>
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-extrabold uppercase text-rose-600 dark:text-rose-400">
+                            <span className="text-xs font-extrabold uppercase text-rose-600 dark:text-rose-400">
                               CBT Weakness Fix · 20m
                             </span>
                             {typeof w.scorePercent === "number" && (
-                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-600 dark:text-rose-400">
+                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-xs font-extrabold text-rose-600 dark:text-rose-400">
                                 {w.scorePercent}%
                               </span>
                             )}
@@ -951,7 +959,7 @@ export default function LearningGoalsPage() {
                                 activityType: "weaknessFocus",
                               })
                             }
-                            className="rounded-lg bg-brand/15 px-2.5 py-1 text-[10.5px] font-bold text-brand"
+                            className="rounded-lg bg-brand/15 px-2.5 py-1 text-xs font-bold text-brand"
                           >
                             Focus 20m
                           </button>
@@ -959,7 +967,7 @@ export default function LearningGoalsPage() {
                             href={`/exam-prep?drillSubject=${encodeURIComponent(
                               w.subject
                             )}&drillTopic=${encodeURIComponent(w.topic)}`}
-                            className="rounded-lg border bg-card px-2.5 py-1 text-[10.5px] font-bold hover:border-brand"
+                            className="rounded-lg border bg-card px-2.5 py-1 text-xs font-bold hover:border-brand"
                           >
                             Drill CBT →
                           </Link>
@@ -967,7 +975,7 @@ export default function LearningGoalsPage() {
                             href={`/tutor?openSubject=${encodeURIComponent(
                               w.subject
                             )}&openTopic=${encodeURIComponent(w.topic)}`}
-                            className="rounded-lg bg-cyan-500/10 px-2.5 py-1 text-[10.5px] font-bold text-cyan-700 dark:text-cyan-300"
+                            className="rounded-lg bg-cyan-500/10 px-2.5 py-1 text-xs font-bold text-cyan-700 dark:text-cyan-300"
                           >
                             Tutor
                           </Link>
@@ -977,9 +985,9 @@ export default function LearningGoalsPage() {
 
                     {/* Unresolved Mistake Vault Warm-up */}
                     {derived.unresolvedMistakes.length > 0 && (
-                      <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs">
+                      <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-brand/25 bg-brand-light p-3.5 text-xs">
                         <div>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-amber-700 dark:text-amber-300">
+                          <span className="inline-flex items-center gap-1 text-xs font-extrabold uppercase text-brand">
                             <RotateCcw className="h-3 w-3" /> Mistake Vault Warm-Up · 10m
                           </span>
                           <p className="mt-1 font-extrabold">
@@ -989,7 +997,7 @@ export default function LearningGoalsPage() {
                         </div>
                         <Link
                           href="/exam-prep"
-                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-700 hover:underline dark:text-amber-300"
+                          className="inline-flex items-center gap-1 text-xs font-extrabold text-brand hover:underline"
                         >
                           Retake Mistake Vault <ArrowRight className="h-3 w-3" />
                         </Link>
@@ -1000,7 +1008,7 @@ export default function LearningGoalsPage() {
                     {derived.nextSyllabusTopic && (
                       <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-cyan-500/25 bg-cyan-500/5 p-3.5 text-xs">
                         <div>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-cyan-700 dark:text-cyan-300">
+                          <span className="inline-flex items-center gap-1 text-xs font-extrabold uppercase text-cyan-700 dark:text-cyan-300">
                             <BookOpen className="h-3 w-3" /> Next Syllabus Unit · 30m
                           </span>
                           <p className="mt-1 font-extrabold">
@@ -1014,7 +1022,7 @@ export default function LearningGoalsPage() {
                           )}&openTopic=${encodeURIComponent(
                             derived.nextSyllabusTopic.topicTitle
                           )}`}
-                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-cyan-700 hover:underline dark:text-cyan-300"
+                          className="inline-flex items-center gap-1 text-xs font-extrabold text-cyan-700 hover:underline dark:text-cyan-300"
                         >
                           Open in Syllabus Studio <ArrowRight className="h-3 w-3" />
                         </Link>
@@ -1025,7 +1033,7 @@ export default function LearningGoalsPage() {
                     {isUndergrad && bundle.cgpaPriorityCourses.length > 0 && (
                       <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-3.5 text-xs">
                         <div>
-                          <span className="text-[10px] font-extrabold uppercase text-indigo-600 dark:text-indigo-300">
+                          <span className="text-xs font-extrabold uppercase text-indigo-600 dark:text-indigo-300">
                             CGPA High-Weight Courses
                           </span>
                           <p className="mt-1 font-extrabold">
@@ -1045,7 +1053,7 @@ export default function LearningGoalsPage() {
                               activityType: "notePractice",
                             })
                           }
-                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-indigo-600 hover:underline dark:text-indigo-300"
+                          className="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-600 hover:underline dark:text-indigo-300"
                         >
                           Start 45m GPA Protection Block →
                         </button>
@@ -1056,7 +1064,7 @@ export default function LearningGoalsPage() {
                     {isGrad && (profile?.specialization || profile?.careerPathChoice) && (
                       <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-purple-500/25 bg-purple-500/5 p-3.5 text-xs">
                         <div>
-                          <span className="text-[10px] font-extrabold uppercase text-purple-600 dark:text-purple-300">
+                          <span className="text-xs font-extrabold uppercase text-purple-600 dark:text-purple-300">
                             Career Roadmap Sprint · 30m
                           </span>
                           <p className="mt-1 font-extrabold">
@@ -1069,7 +1077,7 @@ export default function LearningGoalsPage() {
                           )}&openTopic=${encodeURIComponent(
                             profile.skills?.[0] || "Core Portfolio & Interview Prep"
                           )}`}
-                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-purple-600 hover:underline dark:text-purple-300"
+                          className="inline-flex items-center gap-1 text-xs font-extrabold text-purple-600 hover:underline dark:text-purple-300"
                         >
                           Practice with AI Tutor <ArrowRight className="h-3 w-3" />
                         </Link>
@@ -1143,7 +1151,7 @@ export default function LearningGoalsPage() {
                   <div className="rounded-2xl border border-dashed bg-card p-8 text-center space-y-2">
                     <Target className="mx-auto h-8 w-8 text-muted-foreground" />
                     <p className="text-xs font-bold">No study goals yet</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Click <strong>New Goal</strong> to generate a full task-backed weekly
                       schedule.
                     </p>
@@ -1165,22 +1173,22 @@ export default function LearningGoalsPage() {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-heading text-sm font-extrabold">{g.title}</span>
                               {g.assignedByInstitutionId && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-indigo-600 dark:text-indigo-300">
                                   <Building2 className="h-3 w-3" /> School Assigned
                                 </span>
                               )}
                               {g.assignedByParentId && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2 py-0.5 text-xs font-bold text-brand">
                                   <Users className="h-3 w-3" /> Parent Assigned
                                 </span>
                               )}
                               {g.crunchMode && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-extrabold text-orange-600 dark:text-orange-300">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-brand-light px-2 py-0.5 text-xs font-extrabold text-brand">
                                   <Flame className="h-3 w-3" /> Crunch Mode
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {g.examType} · {g.subjects.join(", ")} · Due {g.deadline}
                               {daysLeft !== null && daysLeft > 0 ? ` (${daysLeft}d left)` : ""} ·{" "}
                               {g.completedTasksCount}/{g.totalTasksCount} tasks
@@ -1194,13 +1202,13 @@ export default function LearningGoalsPage() {
 
                         <div className="h-2 overflow-hidden rounded-full bg-muted">
                           <div
-                            className="h-full rounded-full bg-brand transition-all"
+                            className="h-full rounded-full bg-brand transition-colors"
                             style={{ width: `${g.progress}%` }}
                           />
                         </div>
 
                         {g.aiInsights.length > 0 && (
-                          <p className="rounded-xl bg-background px-3 py-2 text-[11px] text-muted-foreground">
+                          <p className="rounded-xl bg-background px-3 py-2 text-xs text-muted-foreground">
                             <strong className="text-foreground">Coach Tip: </strong>
                             {g.aiInsights[g.aiInsights.length - 1]}
                           </p>
@@ -1212,10 +1220,10 @@ export default function LearningGoalsPage() {
                               type="button"
                               disabled={busy}
                               onClick={() => void handleToggleCrunch(g)}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-bold ${
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold ${
                                 g.crunchMode
-                                  ? "border-orange-500/40 bg-orange-500/15 text-orange-600 dark:text-orange-300"
-                                  : "bg-background text-muted-foreground hover:border-orange-400"
+                                  ? "border-brand/40 bg-brand-light text-brand"
+                                  : "bg-background text-muted-foreground hover:border-brand"
                               }`}
                             >
                               <Flame className="h-3 w-3" />
@@ -1225,7 +1233,7 @@ export default function LearningGoalsPage() {
                               type="button"
                               disabled={busy}
                               onClick={() => void handleTogglePauseGoal(g)}
-                              className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-[10.5px] font-bold text-muted-foreground hover:text-foreground"
+                              className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-xs font-bold text-muted-foreground hover:text-foreground"
                             >
                               {g.status === "paused" ? (
                                 <>
@@ -1248,7 +1256,7 @@ export default function LearningGoalsPage() {
                                   bundle.tasks.filter((t) => t.goalId === g.id)
                                 )
                               }
-                              className="text-[11px] font-semibold text-muted-foreground hover:text-brand"
+                              className="text-xs font-semibold text-muted-foreground hover:text-brand"
                             >
                               .ics
                             </button>
@@ -1289,7 +1297,7 @@ export default function LearningGoalsPage() {
                   <div className="rounded-2xl border border-dashed bg-card p-6 text-center space-y-2">
                     <BookOpen className="mx-auto h-7 w-7 text-cyan-500" />
                     <p className="text-xs font-bold">No verified syllabuses active</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Activate an official, school, or custom syllabus in AI Tutor Syllabus Studio
                       to track verified mastery quizzes and auto-schedule units here.
                     </p>
@@ -1316,12 +1324,12 @@ export default function LearningGoalsPage() {
                               <p className="font-heading text-sm font-extrabold">
                                 {syl.subject}
                               </p>
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="text-xs text-muted-foreground">
                                 {syl.term || syl.examType} · {syl.masteredTopics}/{syl.totalTopics}{" "}
                                 verified mastered
                               </p>
                             </div>
-                            <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-cyan-700 dark:text-cyan-300">
+                            <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-xs font-extrabold text-cyan-700 dark:text-cyan-300">
                               {syl.overallMasteryPercent}%
                             </span>
                           </div>
@@ -1334,7 +1342,7 @@ export default function LearningGoalsPage() {
                           </div>
 
                           {nextReady && (
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               Next unit: <strong className="text-foreground">{nextReady.title}</strong>
                             </p>
                           )}
@@ -1348,7 +1356,7 @@ export default function LearningGoalsPage() {
                                   ? `&openTopic=${encodeURIComponent(nextReady.title)}`
                                   : ""
                               }`}
-                              className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-bold text-cyan-700 hover:bg-cyan-500 hover:text-white dark:text-cyan-300"
+                              className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1 text-xs font-bold text-cyan-700 hover:bg-cyan-500 hover:text-white dark:text-cyan-300"
                             >
                               <Bot className="h-3 w-3" /> Study Next Unit
                             </Link>
@@ -1360,7 +1368,7 @@ export default function LearningGoalsPage() {
                                   ? `&drillTopic=${encodeURIComponent(nextReady.title)}`
                                   : ""
                               }`}
-                              className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-[11px] font-bold hover:border-brand"
+                              className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-xs font-bold hover:border-brand"
                             >
                               <GraduationCap className="h-3 w-3 text-brand" /> Test Syllabus
                             </Link>

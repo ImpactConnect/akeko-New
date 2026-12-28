@@ -8,7 +8,7 @@ import {
   Link2,
   Loader2,
   Play,
-  Sparkles,
+  Layers,
   Swords,
   X,
 } from "lucide-react";
@@ -198,7 +198,7 @@ export function CreatePeerChallengeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-5 py-3.5">
@@ -210,7 +210,7 @@ export function CreatePeerChallengeModal({
               <h3 className="font-heading text-sm font-extrabold">
                 Create a Peer / Class Challenge
               </h3>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Generate a 6-character code so classmates compete on the exact same test.
               </p>
             </div>
@@ -234,7 +234,7 @@ export function CreatePeerChallengeModal({
 
           {!created ? (
             <>
-              <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 text-[11px] leading-relaxed text-muted-foreground">
+              <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 text-xs leading-relaxed text-muted-foreground">
                 <strong className="text-foreground">How it works:</strong> Any student can start a
                 challenge. Pick a subject, question count, and timer below — Akeko locks the shared
                 question set and gives you a <strong>6-character code &amp; link</strong> to share
@@ -279,7 +279,7 @@ export function CreatePeerChallengeModal({
                     <select
                       value={board}
                       onChange={(e) => setBoard(e.target.value)}
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold focus:outline-none focus:border-brand"
                     >
                       {allowedNationalBoards.map((b) => (
                         <option key={b} value={b}>
@@ -293,7 +293,7 @@ export function CreatePeerChallengeModal({
                     <select
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-bold focus:outline-none focus:border-brand"
                     >
                       {boardSubjects.map((s) => (
                         <option key={s} value={s}>
@@ -311,7 +311,7 @@ export function CreatePeerChallengeModal({
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
                       placeholder="e.g. Biology, Mathematics, English, CSC 201"
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 font-semibold focus:outline-none focus:border-brand"
                     />
                     {suggestedSubjects.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -320,7 +320,7 @@ export function CreatePeerChallengeModal({
                             key={s}
                             type="button"
                             onClick={() => setSubject(s)}
-                            className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold ${
+                            className={`rounded-lg border px-2 py-0.5 text-xs font-bold ${
                               subject.toLowerCase() === s.toLowerCase()
                                 ? "border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
                                 : "bg-background text-muted-foreground"
@@ -338,7 +338,7 @@ export function CreatePeerChallengeModal({
                       value={topic}
                       onChange={(e) => setTopic(e.target.value)}
                       placeholder="e.g. Genetics, Quadratic Equations, Concord"
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                     />
                   </div>
                 </div>
@@ -350,7 +350,7 @@ export function CreatePeerChallengeModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={`e.g. SS3 ${subject || "Biology"} Friday Clash`}
-                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 outline-none focus:border-brand"
+                  className="mt-1 w-full rounded-xl border bg-background px-3 py-2 focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -384,7 +384,7 @@ export function CreatePeerChallengeModal({
                         onClick={() => setDurationMinutes(m)}
                         className={`rounded-lg border py-1.5 font-bold ${
                           durationMinutes === m
-                            ? "border-amber-500 bg-amber-500 text-white"
+                            ? "border-brand bg-brand text-white"
                             : "bg-background text-muted-foreground"
                         }`}
                       >
@@ -398,13 +398,13 @@ export function CreatePeerChallengeModal({
           ) : (
             <div className="space-y-4 py-2 text-center">
               <div className="rounded-2xl border border-indigo-500/35 bg-indigo-500/10 p-5 space-y-2">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                <p className="text-xs font-bold text-indigo-600 dark:text-indigo-300">
                   Challenge Code Ready · Share with Classmates
                 </p>
                 <p className="font-heading text-3xl font-extrabold tracking-[0.22em] text-foreground">
                   {created.code}
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {created.title} · {created.questions.length} Qs · {created.durationMinutes} min
                 </p>
 
@@ -442,7 +442,7 @@ export function CreatePeerChallengeModal({
                   onLaunchChallenge(created);
                   onClose();
                 }}
-                className="ai-gradient-bg inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs font-extrabold text-white shadow-md"
+                className="bg-brand hover:bg-brand-dark transition-colors inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs font-extrabold text-white shadow-md"
               >
                 <Play className="h-4 w-4 fill-current" /> Take Your Challenge Now &amp; Set Score to Beat
               </button>
@@ -463,7 +463,7 @@ export function CreatePeerChallengeModal({
               type="button"
               disabled={creating || !subject.trim()}
               onClick={() => void handleGenerate()}
-              className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+              className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-40"
             >
               {creating ? (
                 <>
@@ -471,7 +471,7 @@ export function CreatePeerChallengeModal({
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-3.5 w-3.5" /> Generate 6-Char Code
+                  <Layers className="h-3.5 w-3.5" /> Generate 6-Char Code
                 </>
               )}
             </button>

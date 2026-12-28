@@ -127,7 +127,7 @@ export function WeeklyTimetableGrid({
           <button
             type="button"
             onClick={() => setWeekOffset((w) => w - 1)}
-            className="rounded-lg border bg-background p-1.5 hover:border-brand"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border bg-background hover:border-brand sm:h-9 sm:w-9"
             aria-label="Previous week"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -139,7 +139,7 @@ export function WeeklyTimetableGrid({
           <button
             type="button"
             onClick={() => setWeekOffset((w) => w + 1)}
-            className="rounded-lg border bg-background p-1.5 hover:border-brand"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border bg-background hover:border-brand sm:h-9 sm:w-9"
             aria-label="Next week"
           >
             <ChevronRight className="h-4 w-4" />
@@ -148,7 +148,7 @@ export function WeeklyTimetableGrid({
             <button
               type="button"
               onClick={() => setWeekOffset(0)}
-              className="rounded-lg bg-brand/10 px-2.5 py-1 text-[11px] font-bold text-brand"
+              className="rounded-lg bg-brand/10 px-2.5 py-1 text-xs font-bold text-brand"
             >
               Today
             </button>
@@ -161,7 +161,7 @@ export function WeeklyTimetableGrid({
               type="button"
               disabled={rebalancing}
               onClick={onRebalance}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-extrabold text-amber-700 hover:bg-amber-500 hover:text-white dark:text-amber-300"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand/40 bg-brand-light px-3 py-1.5 text-xs font-extrabold text-brand hover:bg-brand hover:text-white"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${rebalancing ? "animate-spin" : ""}`} />
               Rebalance {overdueCount} Overdue
@@ -252,7 +252,7 @@ export function WeeklyTimetableGrid({
             <button
               type="submit"
               disabled={savingQuick}
-              className="ai-gradient-bg rounded-xl px-4 py-1.5 font-extrabold text-white"
+              className="bg-brand hover:bg-brand-dark transition-colors rounded-xl px-4 py-1.5 font-extrabold text-white"
             >
               {savingQuick ? "Adding..." : "Save to Timetable"}
             </button>
@@ -261,7 +261,7 @@ export function WeeklyTimetableGrid({
       )}
 
       {/* 7-Day Columns */}
-      <div className="grid gap-3 md:grid-cols-7">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
         {weekDays.map((day) => {
           const dayTasks = tasks.filter((t) => t.dateKey === day.dateKey);
           const dayExams = scheduledExams.filter(
@@ -280,7 +280,7 @@ export function WeeklyTimetableGrid({
               }`}
             >
               <div className="flex items-center justify-between border-b pb-1.5">
-                <span className="text-[11px] font-extrabold uppercase text-muted-foreground">
+                <span className="text-xs font-extrabold uppercase text-muted-foreground">
                   {day.label}
                 </span>
                 <span
@@ -298,9 +298,9 @@ export function WeeklyTimetableGrid({
                   <Link
                     key={ex.id}
                     href={`/exam-prep?scheduledExamId=${encodeURIComponent(ex.id)}`}
-                    className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-2 text-[10.5px] transition hover:border-amber-500"
+                    className="block rounded-xl border border-brand/40 bg-brand-light p-2 text-xs transition hover:border-brand"
                   >
-                    <p className="inline-flex items-center gap-1 font-extrabold text-amber-700 dark:text-amber-300">
+                    <p className="inline-flex items-center gap-1 font-extrabold text-brand">
                       <BellRing className="h-3 w-3" /> Exam Due
                     </p>
                     <p className="mt-0.5 line-clamp-2 font-bold text-foreground">{ex.title}</p>
@@ -312,7 +312,7 @@ export function WeeklyTimetableGrid({
                   <Link
                     key={ch.code}
                     href={`/exam-prep?challenge=${encodeURIComponent(ch.code)}`}
-                    className="block rounded-xl border border-indigo-500/40 bg-indigo-500/10 p-2 text-[10.5px] transition hover:border-indigo-500"
+                    className="block rounded-xl border border-indigo-500/40 bg-indigo-500/10 p-2 text-xs transition hover:border-indigo-500"
                   >
                     <p className="inline-flex items-center gap-1 font-extrabold text-indigo-600 dark:text-indigo-300">
                       <Swords className="h-3 w-3" /> Challenge
@@ -327,7 +327,7 @@ export function WeeklyTimetableGrid({
                   return (
                     <div
                       key={t.id}
-                      className={`rounded-xl border p-2 text-[10.5px] space-y-1.5 ${
+                      className={`rounded-xl border p-2 text-xs space-y-1.5 ${
                         done
                           ? "border-emerald-500/30 bg-emerald-500/10 opacity-75"
                           : "bg-background"
@@ -347,11 +347,11 @@ export function WeeklyTimetableGrid({
                         <Clock className="h-2.5 w-2.5" /> {t.scheduledTime} · {t.durationMinutes}m
                       </p>
                       {!done && (
-                        <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <div className="flex items-center justify-between gap-1.5 pt-1">
                           <button
                             type="button"
                             onClick={() => onStartFocus(t)}
-                            className="inline-flex items-center gap-0.5 rounded-md bg-brand/15 px-1.5 py-0.5 text-[9.5px] font-extrabold text-brand hover:bg-brand hover:text-white"
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-brand/15 px-2.5 py-1 text-[11px] font-extrabold text-brand hover:bg-brand hover:text-white lg:min-h-[28px] lg:px-1.5 lg:text-[10px]"
                           >
                             <Play className="h-2.5 w-2.5 fill-current" /> Focus
                           </button>
@@ -359,7 +359,7 @@ export function WeeklyTimetableGrid({
                             type="button"
                             onClick={() => void onMoveTaskToDate(t, day.nextDayKey)}
                             title="Move to next day"
-                            className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[9.5px] font-bold text-muted-foreground hover:text-foreground"
+                            className="inline-flex min-h-[32px] items-center gap-0.5 rounded-md bg-muted px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground lg:min-h-[28px] lg:px-1.5 lg:text-[10px]"
                           >
                             +1d <ArrowRight className="h-2.5 w-2.5" />
                           </button>
@@ -370,7 +370,7 @@ export function WeeklyTimetableGrid({
                 })}
 
                 {dayTasks.length === 0 && dayExams.length === 0 && dayChallenges.length === 0 && (
-                  <p className="py-6 text-center text-[10px] text-muted-foreground/60">Open day</p>
+                  <p className="py-6 text-center text-xs text-muted-foreground/60">Open day</p>
                 )}
               </div>
             </div>

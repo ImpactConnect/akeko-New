@@ -191,17 +191,10 @@ class _RescheduleTaskScreenState extends State<RescheduleTaskScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.orange.withOpacity(isDark ? 0.3 : 0.15),
-                    Colors.red.withOpacity(isDark ? 0.2 : 0.08),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: Color(0xFF005A9C).withOpacity(isDark ? 0.3 : 0.15),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: Colors.orange.withOpacity(0.4),
+                  color: Color(0xFF005A9C).withOpacity(0.4),
                 ),
               ),
               child: Column(
@@ -212,17 +205,17 @@ class _RescheduleTaskScreenState extends State<RescheduleTaskScreen> {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.orange.withOpacity(0.2),
+                          color: Color(0xFF005A9C).withOpacity(0.2),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(Icons.psychology, color: Colors.orange, size: 20),
+                        child: const Icon(Icons.psychology, color: Color(0xFF005A9C), size: 20),
                       ),
                       const SizedBox(width: 12),
                       Text(
                         'AI Study Coach',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: Colors.orange,
+                          color: Color(0xFF005A9C),
                         ),
                       ),
                     ],
@@ -378,7 +371,7 @@ class _RescheduleTaskScreenState extends State<RescheduleTaskScreen> {
                 label: Text(_isRescheduling ? 'Rescheduling...' : 'Confirm Reschedule'),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: Colors.orange,
+                  backgroundColor: Color(0xFF005A9C),
                 ),
               ),
             ),

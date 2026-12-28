@@ -26,6 +26,31 @@ export interface WebMentorshipSession {
   status: string;
 }
 
+export interface ApprovedMentorOption {
+  id: string;
+  fullName: string;
+  title?: string;
+  company?: string;
+}
+
+export async function fetchApprovedMentorsList(): Promise<ApprovedMentorOption[]> {
+  const db = getFirebaseDb();
+  const snap = await getDocs(
+    query(collection(db, "mentors"), where("status", "==", "approved"), limit(50))
+  );
+  return snap.docs
+    .map((d) => {
+      const data = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        fullName: String(data.fullName || data.name || "Verified Mentor"),
+        title: data.title ? String(data.title) : undefined,
+        company: data.company ? String(data.company) : undefined,
+      };
+    })
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
 export async function fetchUserMentorshipSessions(
   uid: string
 ): Promise<WebMentorshipSession[]> {

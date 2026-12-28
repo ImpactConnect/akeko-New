@@ -1,0 +1,27 @@
+# Akeko+ (Akeko Plus)
+
+> Akeko+ is an AI-powered learning, exam preparation CBT, and career readiness platform built by ImpactTech Solutions for Nigerian and African students, parents, schools, and scholarship sponsors.
+
+Akeko+ unites timed JAMB UTME, WAEC, NECO, BECE, and university CBT mock exams with a 5-language adaptive AI Tutor (English, Yoruba, Igbo, Hausa, and Nigerian Pidgin), diagram-aware theory grading, curriculum syllabus study paths, an ATS Resume Studio, verified global scholarships, and 1-on-1 mentorship.
+
+## Core Public Pages
+
+- [Home — Akeko+ Platform Overview](https://akekoapp.web.app/)
+- [Pricing & Subscription Plans (NGN & USD)](https://akekoapp.web.app/pricing)
+- [Scholarships & Global Opportunities Directory](https://akekoapp.web.app/opportunities)
+- [Verified Mentors & Scholarship Coaches](https://akekoapp.web.app/mentors)
+- [About Akeko+ — Mission & Goals](https://akekoapp.web.app/about)
+- [Contact Support, Schools & Sponsors](https://akekoapp.web.app/contact)
+- [Privacy Policy & NDPR / NDPA 2023 Compliance](https://akekoapp.web.app/privacy)
+
+## Key Capabilities
+
+- **Exam Prep CBT:** Full 4-subject JAMB UTME marathons (scored out of 400), WAEC/NECO/BECE objective & theory practice, context-aware passage/diagram grading, Mistake Vault, and Weakness-to-Strength tracking.
+- **5-Language AI Tutor:** Interactive syllabus and open-topic tutoring with voice and text support in English, Yoruba, Igbo, Hausa, and Nigerian Pidgin, plus on-demand labeled textbook diagrams.
+- **Study Planner & Arcade:** Adaptive study schedules, exam crunch mode, spaced-repetition flashcards, and study groups.
+- **Career & Growth:** ATS-ready Resume Studio, AI Mock Interview Coach, CGPA tracker, and verified international scholarships & mentors.
+- **Ecosystem Portals:** Dedicated oversight workspaces for Parents (family guardrails & allowances), Schools/Institutions (class rosters, assignments, CBT challenges), and Scholarship Sponsors (cohort seat tracking).
+
+## Extended Reference
+
+- [Full Platform Documentation for AI Agents](https://akekoapp.web.app/llms-full.txt)

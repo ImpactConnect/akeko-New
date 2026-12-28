@@ -118,7 +118,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen>
             content: Text(
               '⏳ Email not verified yet. Check your inbox and click the link.',
             ),
-            backgroundColor: Colors.orange,
+            backgroundColor: Color(0xFF005A9C),
           ),
         );
       }

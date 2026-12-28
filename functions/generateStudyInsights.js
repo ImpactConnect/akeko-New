@@ -3,7 +3,8 @@
  * Cloud Function that generates personalized weekly progress insights using AI.
  */
 
-const { onCall } = require("firebase-functions/v2/https");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const {
     loadProviderConfig,
@@ -14,26 +15,27 @@ const {
     DEFAULT_WEEKLY_INSIGHTS_PROMPT,
 } = require("./utils/smartLearningAI");
 
+const OPENAI_API_KEY = defineSecret("OPENAI_API_KEY");
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+
 const db = admin.firestore();
 
 /**
  * Callable function: Generate AI-powered weekly study insights
  */
 exports.generateStudyInsights = onCall(
-    { timeoutSeconds: 60, memory: "256MiB" },
+    { timeoutSeconds: 60, memory: "256MiB", secrets: [OPENAI_API_KEY, GEMINI_API_KEY] },
     async (request) => {
-        console.log("[GenerateStudyInsights] Function invoked");
-
-        const { userId, planId } = request.data || {};
-
-        // Validate inputs
-        if (!userId) {
-            throw new Error("userId is required");
+        if (!request.auth || !request.auth.uid) {
+            throw new HttpsError("unauthenticated", "Authentication required.");
         }
 
-        // Verify caller is the user or has permission
-        if (request.auth?.uid !== userId) {
-            console.warn("[GenerateStudyInsights] Auth mismatch - proceeding anyway for testing");
+        const { userId: requestedUid, planId } = request.data || {};
+        const userId = String(requestedUid || request.auth.uid).trim();
+
+        // Enforce strict user isolation
+        if (request.auth.uid !== userId) {
+            throw new HttpsError("permission-denied", "You can only generate insights for your own study plan.");
         }
 
         try {

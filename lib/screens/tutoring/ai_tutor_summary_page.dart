@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../routes/app_routes.dart';
+import '../../services/authenticated_http.dart';
 import '../../utils/constants.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 
@@ -120,11 +121,11 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
           };
           debugPrint('[Summary] Request body: ${jsonEncode(requestBody)}');
           
-          final extractResponse = await http.post(
+          final extractResponse = await AuthenticatedHttp.postJson(
             Uri.parse(Constants.noteSummaryUrl),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(requestBody),
-          ).timeout(const Duration(seconds: 60));
+            requestBody,
+            timeout: const Duration(seconds: 60),
+          );
           
           debugPrint('[Summary] Response status: ${extractResponse.statusCode}');
           debugPrint('[Summary] Response headers: ${extractResponse.headers}');
@@ -180,14 +181,14 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
         }
       }
       
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         Uri.parse('${Constants.functionsBaseUrl}${Constants.examSummarizeNotesEndpoint}'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'note_text': textToSummarize,  // Changed from 'text' to 'note_text'
+        {
+          'note_text': textToSummarize,
           'subject': 'General',
-        }),
-      ).timeout(const Duration(seconds: 60));
+        },
+        timeout: const Duration(seconds: 60),
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -260,13 +261,11 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
   Future<void> _explainLike10() async {
     setState(() => _isLoading = true);
     try {
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         Uri.parse('${Constants.functionsBaseUrl}/examExplainLike10'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'text': _summary,
-        }),
-      ).timeout(const Duration(seconds: 60));
+        {'text': _summary},
+        timeout: const Duration(seconds: 60),
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -299,16 +298,16 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
 
     setState(() => _isLoading = true);
     try {
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         Uri.parse(Constants.translateTextUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'uid': user.uid,
           'sessionId': widget.sessionId,
           'text': _summary,
           'target': targetLang,
-        }),
-      ).timeout(const Duration(seconds: 30));
+        },
+        timeout: const Duration(seconds: 30),
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -406,16 +405,16 @@ class _AITutorSummaryPageState extends State<AITutorSummaryPage> {
     
     setState(() => _isLoading = true);
     try {
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         Uri.parse('${Constants.functionsBaseUrl}${Constants.generateTutorTtsEndpoint}'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'uid': user.uid,
           'sessionId': widget.sessionId,
           'text': _summary,
           'lang': _currentDisplayLang,
-        }),
-      ).timeout(const Duration(seconds: 30));
+        },
+        timeout: const Duration(seconds: 30),
+      );
       
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

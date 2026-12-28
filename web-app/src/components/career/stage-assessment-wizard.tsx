@@ -8,7 +8,7 @@ import {
   Compass,
   Loader2,
   Plus,
-  Sparkles,
+  Layers,
   Target,
 } from "lucide-react";
 import {
@@ -487,11 +487,11 @@ export function StageAssessmentWizard({
     STREAM_SUBJECT_SUGGESTIONS[ssStream] || STREAM_SUBJECT_SUGGESTIONS.Science;
 
   return (
-    <div className="w-full overflow-x-hidden rounded-3xl border bg-card p-5 sm:p-7 space-y-6 shadow-sm">
+    <div className="w-full overflow-x-hidden rounded-xl border bg-card p-5 sm:p-7 space-y-6 shadow-sm">
       {/* Stepper Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pr-10">
         <div className="min-w-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-[11px] font-extrabold text-brand">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3 py-1 text-xs font-extrabold text-brand">
             <Compass className="h-3.5 w-3.5" />
             Step {step} of 5 · {labels[step - 1]}
           </span>
@@ -527,7 +527,7 @@ export function StageAssessmentWizard({
               key={lbl}
               type="button"
               onClick={() => setStep(n)}
-              className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-2 text-left text-[11px] font-bold transition ${
+              className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-2 text-left text-xs font-bold transition ${
                 active
                   ? "border-brand bg-brand-light text-brand"
                   : done
@@ -535,7 +535,7 @@ export function StageAssessmentWizard({
                     : "bg-background text-muted-foreground hover:border-brand/40"
               }`}
             >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-card text-[10px]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-card text-xs">
                 {done ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> : n}
               </span>
               <span className="hidden truncate md:inline">{lbl}</span>
@@ -574,7 +574,7 @@ export function StageAssessmentWizard({
                   <select
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {COUNTRIES.map((c) => (
                       <option key={c} value={c}>
@@ -587,7 +587,7 @@ export function StageAssessmentWizard({
                       value={customCountry}
                       onChange={(e) => setCustomCountry(e.target.value)}
                       placeholder="Enter your country..."
-                      className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                      className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                     />
                   )}
                 </div>
@@ -597,7 +597,7 @@ export function StageAssessmentWizard({
                 <p className="text-xs font-bold">
                   Have you ever dreamed of becoming any of these? (Pick 1–3, or choose &quot;Others&quot;)
                 </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   We&apos;ll give you an honest, friendly Dream Reality Check and show what stream &amp; subjects it takes.
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
@@ -624,7 +624,7 @@ export function StageAssessmentWizard({
                     value={jssCustomDream}
                     onChange={(e) => setJssCustomDream(e.target.value)}
                     placeholder="Type your dream career(s), e.g., Robotics Engineer, Chef, Football Analyst..."
-                    className="mt-3 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-3 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -635,7 +635,7 @@ export function StageAssessmentWizard({
             <div className="space-y-3">
               <div>
                 <p className="text-xs font-bold">How do you feel about each JSS subject?</p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Be honest! This helps us find whether Science, Commercial, Art, or Humanities fits you naturally.
                 </p>
               </div>
@@ -653,7 +653,7 @@ export function StageAssessmentWizard({
                           [
                             { id: "love", label: "Love it", cls: "bg-emerald-600 text-white border-emerald-600" },
                             { id: "good", label: "Okay", cls: "bg-brand text-white border-brand" },
-                            { id: "tough", label: "Tough", cls: "bg-amber-600 text-white border-amber-600" },
+                            { id: "tough", label: "Tough", cls: "bg-brand text-white border-brand" },
                           ] as const
                         ).map((opt) => (
                           <button
@@ -662,7 +662,7 @@ export function StageAssessmentWizard({
                             onClick={() =>
                               setJssSubjectRatings((prev) => ({ ...prev, [subj]: opt.id }))
                             }
-                            className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                            className={`rounded-lg border px-2 py-1 text-xs font-bold transition ${
                               val === opt.id
                                 ? opt.cls
                                 : "bg-card text-muted-foreground hover:border-brand/40"
@@ -715,7 +715,7 @@ export function StageAssessmentWizard({
                         setJssScenarioOther((prev) => ({ ...prev, [sc.id]: e.target.value }))
                       }
                       placeholder="Tell us what you would prefer to do..."
-                      className="mt-2 w-full rounded-xl border border-brand/50 bg-card px-3 py-2 text-xs outline-none focus:border-brand"
+                      className="mt-2 w-full rounded-xl border border-brand/50 bg-card px-3 py-2 text-xs focus:outline-none focus:border-brand"
                     />
                   )}
                 </div>
@@ -752,7 +752,7 @@ export function StageAssessmentWizard({
                   value={jssOtherTalent}
                   onChange={(e) => setJssOtherTalent(e.target.value)}
                   placeholder="Enter other talents or hobbies (comma-separated)..."
-                  className="w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               )}
             </div>
@@ -783,7 +783,7 @@ export function StageAssessmentWizard({
                     value={jssOtherLearningStyle}
                     onChange={(e) => setJssOtherLearningStyle(e.target.value)}
                     placeholder="Describe how you learn best..."
-                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -796,7 +796,7 @@ export function StageAssessmentWizard({
                   value={jssNote}
                   onChange={(e) => setJssNote(e.target.value)}
                   placeholder="e.g., My dad wants me to pick Science, but I really enjoy Business Studies and Computer Studies..."
-                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
@@ -815,7 +815,7 @@ export function StageAssessmentWizard({
                   <select
                     value={ssClass}
                     onChange={(e) => setSsClass(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {["SS1", "SS2", "SS3", "JAMB / Post-Secondary Candidate"].map((c) => (
                       <option key={c} value={c}>
@@ -834,7 +834,7 @@ export function StageAssessmentWizard({
                       const defaults = STREAM_SUBJECT_SUGGESTIONS[next];
                       if (defaults) setSsSubjects(defaults.slice(0, 7));
                     }}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {ACADEMIC_STREAMS.map((st) => (
                       <option key={st} value={st}>
@@ -849,7 +849,7 @@ export function StageAssessmentWizard({
                     <select
                       value={country}
                       onChange={(e) => setCountry(e.target.value)}
-                      className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                      className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                     >
                       {COUNTRIES.map((c) => (
                         <option key={c} value={c}>
@@ -860,7 +860,7 @@ export function StageAssessmentWizard({
                     <input
                       value={ssExamYear}
                       onChange={(e) => setSsExamYear(e.target.value)}
-                      className="w-20 shrink-0 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                      className="w-20 shrink-0 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                       placeholder="2027"
                     />
                   </div>
@@ -869,7 +869,7 @@ export function StageAssessmentWizard({
                       value={customCountry}
                       onChange={(e) => setCustomCountry(e.target.value)}
                       placeholder="Enter your country..."
-                      className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                      className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                     />
                   )}
                 </div>
@@ -903,7 +903,7 @@ export function StageAssessmentWizard({
                     value={ssOtherTargetCountry}
                     onChange={(e) => setSsOtherTargetCountry(e.target.value)}
                     placeholder="Enter other destination country/countries (e.g., Netherlands, UAE, Malaysia)..."
-                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -962,7 +962,7 @@ export function StageAssessmentWizard({
                         }
                       }}
                       placeholder="Enter subject (e.g., Technical Drawing, French, Catering)..."
-                      className="flex-1 rounded-xl border border-brand/50 bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                      className="flex-1 rounded-xl border border-brand/50 bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                     />
                     <button
                       type="button"
@@ -994,7 +994,7 @@ export function StageAssessmentWizard({
                           key={s}
                           type="button"
                           onClick={() => setSsStrongSubjects((prev) => toggleArray(prev, s))}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                             active
                               ? "border-emerald-600 bg-emerald-600 text-white"
                               : "bg-card text-muted-foreground"
@@ -1007,7 +1007,7 @@ export function StageAssessmentWizard({
                   </div>
                 </div>
                 <div className="rounded-2xl border bg-background p-4">
-                  <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                  <p className="text-xs font-bold text-brand">
                     Subjects You Find Challenging
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1018,9 +1018,9 @@ export function StageAssessmentWizard({
                           key={s}
                           type="button"
                           onClick={() => setSsWeakSubjects((prev) => toggleArray(prev, s))}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                             active
-                              ? "border-amber-600 bg-amber-600 text-white"
+                              ? "border-brand bg-brand text-white"
                               : "bg-card text-muted-foreground"
                           }`}
                         >
@@ -1064,7 +1064,7 @@ export function StageAssessmentWizard({
                     value={ssOtherIndustry}
                     onChange={(e) => setSsOtherIndustry(e.target.value)}
                     placeholder="Type other industry or career world (e.g., Aviation, Sports Management, Fashion Tech)..."
-                    className="mt-2.5 w-full rounded-xl border border-cyan-500/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-cyan-500"
+                    className="mt-2.5 w-full rounded-xl border border-cyan-500/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-cyan-500"
                   />
                 )}
               </div>
@@ -1077,7 +1077,7 @@ export function StageAssessmentWizard({
                   value={ssDreamCareer}
                   onChange={(e) => setSsDreamCareer(e.target.value)}
                   placeholder="e.g., Computer Science, Medicine, Corporate Law, Chartered Accounting, Architecture..."
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
@@ -1108,7 +1108,7 @@ export function StageAssessmentWizard({
                     value={ssOtherFundingPlan}
                     onChange={(e) => setSsOtherFundingPlan(e.target.value)}
                     placeholder="Describe your university funding situation..."
-                    className="mt-2 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1138,7 +1138,7 @@ export function StageAssessmentWizard({
                     value={ssOtherBackupOpenness}
                     onChange={(e) => setSsOtherBackupOpenness(e.target.value)}
                     placeholder="Specify your backup course preference..."
-                    className="mt-2 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1156,7 +1156,7 @@ export function StageAssessmentWizard({
                   value={ssNote}
                   onChange={(e) => setSsNote(e.target.value)}
                   placeholder="e.g., I want a course with high 5-year demand globally, strong scholarship chances, and good remote income potential..."
-                  className="mt-1.5 w-full rounded-xl border bg-background p-3.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background p-3.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               {examStrengths.length > 0 && (
@@ -1164,7 +1164,7 @@ export function StageAssessmentWizard({
                   <p className="font-bold text-emerald-700 dark:text-emerald-300">
                     Synced with your live Akeko+ Exam Prep Mastery!
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     We automatically include your verified Exam Prep strengths &amp; weaknesses so your career &amp; subject recommendations stay grounded in real performance.
                   </p>
                 </div>
@@ -1185,7 +1185,7 @@ export function StageAssessmentWizard({
                   value={ugDiscipline}
                   onChange={(e) => setUgDiscipline(e.target.value)}
                   placeholder="e.g., Computer Science, Mechanical Engineering, Economics, Law, Biochemistry"
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1194,7 +1194,7 @@ export function StageAssessmentWizard({
                   value={ugInstitution}
                   onChange={(e) => setUgInstitution(e.target.value)}
                   placeholder="e.g., University of Lagos, OAU, FUTA, Yabatech"
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1203,7 +1203,7 @@ export function StageAssessmentWizard({
                   <select
                     value={ugInstType}
                     onChange={(e) => setUgInstType(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {TERTIARY_INSTITUTION_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -1214,7 +1214,7 @@ export function StageAssessmentWizard({
                   <select
                     value={ugLevel}
                     onChange={(e) => setUgLevel(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {TERTIARY_LEVELS.map((lv) => (
                       <option key={lv} value={lv}>
@@ -1230,12 +1230,12 @@ export function StageAssessmentWizard({
                   <input
                     value={ugCgpaBand}
                     onChange={(e) => setUgCgpaBand(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2.5 text-xs outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                   <select
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className="w-32 shrink-0 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="w-32 shrink-0 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {COUNTRIES.map((c) => (
                       <option key={c} value={c}>
@@ -1249,7 +1249,7 @@ export function StageAssessmentWizard({
                     value={customCountry}
                     onChange={(e) => setCustomCountry(e.target.value)}
                     placeholder="Enter your country..."
-                    className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1267,7 +1267,7 @@ export function StageAssessmentWizard({
                   value={ugLovedCourses}
                   onChange={(e) => setUgLovedCourses(e.target.value)}
                   placeholder="e.g., Data Structures, Database Systems, Statistics, Software Engineering, Circuit Design..."
-                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1279,7 +1279,7 @@ export function StageAssessmentWizard({
                   value={ugHatedCourses}
                   onChange={(e) => setUgHatedCourses(e.target.value)}
                   placeholder="e.g., Pure Abstract Proofs, Hardware Assembly, Memorizing Heavy Theory..."
-                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
@@ -1295,7 +1295,7 @@ export function StageAssessmentWizard({
                   value={ugTools}
                   onChange={(e) => setUgTools(e.target.value)}
                   placeholder="e.g., Python, Excel, AutoCAD, Figma, SQL, React, SPSS, MATLAB, Clinical Lab Tools..."
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1324,7 +1324,7 @@ export function StageAssessmentWizard({
                     value={ugOtherExposure}
                     onChange={(e) => setUgOtherExposure(e.target.value)}
                     placeholder="Describe your other practical experience (e.g., Hackathon, NGO volunteering)..."
-                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1372,7 +1372,7 @@ export function StageAssessmentWizard({
                     value={ugOtherPathway}
                     onChange={(e) => setUgOtherPathway(e.target.value)}
                     placeholder="Describe your preferred post-graduation path..."
-                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2.5 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1382,7 +1382,7 @@ export function StageAssessmentWizard({
                   <select
                     value={ugHoursPerWeek}
                     onChange={(e) => setUgHoursPerWeek(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {["3–5 hours / week", "6–10 hours / week", "11–18 hours / week", "20+ hours / week"].map(
                       (h) => (
@@ -1398,7 +1398,7 @@ export function StageAssessmentWizard({
                   <select
                     value={ugBudget}
                     onChange={(e) => setUgBudget(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {[
                       "Free & Student-Discount Only",
@@ -1427,7 +1427,7 @@ export function StageAssessmentWizard({
                   value={ugCuriosity}
                   onChange={(e) => setUgCuriosity(e.target.value)}
                   placeholder="e.g., I'm torn between Cybersecurity, Cloud DevOps, and AI Engineering — I want strong SIWES options and high global demand in 5 years..."
-                  className="mt-1.5 w-full rounded-xl border bg-background p-3.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background p-3.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
@@ -1446,7 +1446,7 @@ export function StageAssessmentWizard({
                   value={gradDiscipline}
                   onChange={(e) => setGradDiscipline(e.target.value)}
                   placeholder="e.g., Economics, Electrical Engineering, Mass Comm, Microbiology, Computer Science"
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1454,7 +1454,7 @@ export function StageAssessmentWizard({
                 <select
                   value={gradQual}
                   onChange={(e) => setGradQual(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                 >
                   {GRADUATE_QUALIFICATIONS.map((q) => (
                     <option key={q} value={q}>
@@ -1469,7 +1469,7 @@ export function StageAssessmentWizard({
                   <select
                     value={gradStatus}
                     onChange={(e) => setGradStatus(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {GRADUATE_STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -1480,7 +1480,7 @@ export function StageAssessmentWizard({
                   <select
                     value={gradYearsExp}
                     onChange={(e) => setGradYearsExp(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {GRADUATE_EXPERIENCE_BANDS.map((y) => (
                       <option key={y} value={y}>
@@ -1497,12 +1497,12 @@ export function StageAssessmentWizard({
                     value={gradCurrentRole}
                     onChange={(e) => setGradCurrentRole(e.target.value)}
                     placeholder="e.g., Operations Officer, NYSC Intern, Analyst"
-                    className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2.5 text-xs outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                   <select
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className="w-32 shrink-0 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="w-32 shrink-0 rounded-xl border bg-background px-2.5 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {COUNTRIES.map((c) => (
                       <option key={c} value={c}>
@@ -1516,7 +1516,7 @@ export function StageAssessmentWizard({
                     value={customCountry}
                     onChange={(e) => setCustomCountry(e.target.value)}
                     placeholder="Enter your country..."
-                    className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="mt-2 w-full rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1531,7 +1531,7 @@ export function StageAssessmentWizard({
                   value={gradCoreSkills}
                   onChange={(e) => setGradCoreSkills(e.target.value)}
                   placeholder="e.g., Data Analysis, Project Coordination, Financial Modeling, Client Sales, Writing, Python..."
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1540,7 +1540,7 @@ export function StageAssessmentWizard({
                   value={gradTools}
                   onChange={(e) => setGradTools(e.target.value)}
                   placeholder="e.g., Excel, Power BI, SQL, Figma, Notion, Canva, SAP, QuickBooks, AWS..."
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
@@ -1552,7 +1552,7 @@ export function StageAssessmentWizard({
                   value={gradBiggestWin}
                   onChange={(e) => setGradBiggestWin(e.target.value)}
                   placeholder="e.g., Automated weekly inventory reporting using Excel saving 6 hours/week..."
-                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background p-3 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
@@ -1583,7 +1583,7 @@ export function StageAssessmentWizard({
                     value={gradOtherTransitionMode}
                     onChange={(e) => setGradOtherTransitionMode(e.target.value)}
                     placeholder="Describe your exact transition or positioning goal..."
-                    className="mt-2 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-2 w-full rounded-xl border border-brand/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 )}
               </div>
@@ -1594,7 +1594,7 @@ export function StageAssessmentWizard({
                     value={gradTargetRole}
                     onChange={(e) => setGradTargetRole(e.target.value)}
                     placeholder="e.g., Product Manager, Data Analyst, Supply Chain Consultant..."
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -1602,7 +1602,7 @@ export function StageAssessmentWizard({
                   <select
                     value={gradRemotePref}
                     onChange={(e) => setGradRemotePref(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {[
                       "Open to Hybrid, Local & Global Remote",
@@ -1623,7 +1623,7 @@ export function StageAssessmentWizard({
                   value={gradPainPoints}
                   onChange={(e) => setGradPainPoints(e.target.value)}
                   placeholder="e.g., Applying to 50+ jobs with no callbacks, low pay ceiling, lack of verifiable portfolio..."
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                 />
               </div>
             </div>
@@ -1636,7 +1636,7 @@ export function StageAssessmentWizard({
                 <select
                   value={gradHoursPerWeek}
                   onChange={(e) => setGradHoursPerWeek(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                 >
                   {["4–7 hours / week", "8–12 hours / week", "15–20 hours / week", "Full-Time (25+ hrs/wk)"].map(
                     (h) => (
@@ -1652,7 +1652,7 @@ export function StageAssessmentWizard({
                 <select
                   value={gradBudget}
                   onChange={(e) => setGradBudget(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                 >
                   {[
                     "₦0 — Free & Financial Aid Only",
@@ -1671,7 +1671,7 @@ export function StageAssessmentWizard({
                 <select
                   value={gradTimeline}
                   onChange={(e) => setGradTimeline(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                 >
                   {["Fast (1–3 Months)", "3–6 Months", "6–12 Months", "12+ Months Strategic Pivot"].map(
                     (t) => (
@@ -1687,7 +1687,7 @@ export function StageAssessmentWizard({
                 <select
                   value={gradSalaryFlex}
                   onChange={(e) => setGradSalaryFlex(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                  className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                 >
                   {[
                     "Open to a strategic bridge role if growth is fast",
@@ -1733,7 +1733,7 @@ export function StageAssessmentWizard({
                     value={gradOtherVenture}
                     onChange={(e) => setGradOtherVenture(e.target.value)}
                     placeholder="Type other business or venture ideas you're interested in..."
-                    className="mt-2.5 w-full rounded-xl border border-emerald-500/50 bg-background px-3.5 py-2.5 text-xs outline-none focus:border-emerald-500"
+                    className="mt-2.5 w-full rounded-xl border border-emerald-500/50 bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-emerald-500"
                   />
                 )}
               </div>
@@ -1743,7 +1743,7 @@ export function StageAssessmentWizard({
                   <select
                     value={gradCapitalTier}
                     onChange={(e) => setGradCapitalTier(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-brand"
                   >
                     {[
                       "Bootstrap (Under ₦100k / $100 — Skills First)",
@@ -1762,7 +1762,7 @@ export function StageAssessmentWizard({
                     value={gradVision}
                     onChange={(e) => setGradVision(e.target.value)}
                     placeholder="e.g., Earn $3k+/mo remotely or grow an independent consulting firm..."
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -1795,12 +1795,12 @@ export function StageAssessmentWizard({
             type="button"
             disabled={submitting}
             onClick={() => void handleFinish()}
-            className="ai-gradient-bg inline-flex shrink-0 items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-extrabold text-white shadow-md disabled:opacity-50"
+            className="bg-brand hover:bg-brand-dark transition-colors inline-flex shrink-0 items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-extrabold text-white shadow-md disabled:opacity-50"
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <Layers className="h-4 w-4" />
             )}
             {submitting ? "Generating 6 Matched Paths & Career DNA..." : "Generate My Career Report"}
           </button>
@@ -1809,7 +1809,7 @@ export function StageAssessmentWizard({
 
       {submitting && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-brand/25 bg-brand-light/40 px-4 py-3 text-xs">
-          <Target className="h-4 w-4 shrink-0 text-brand animate-pulse" />
+          <Target className="h-4 w-4 shrink-0 text-brand" />
           <span>
             Analyzing your {stage.toUpperCase()} profile, live academic signals, 5-year market outlook, and building 6 ranked recommendations...
           </span>

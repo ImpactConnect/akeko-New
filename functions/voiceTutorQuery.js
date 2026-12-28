@@ -1,235 +1,209 @@
 const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
-const fetch = require('node-fetch');
 const { OpenAI } = require('openai');
+const { checkAndDeductCredits, refundCredits } = require('./utils/creditHandler');
+const { consumeMeteredFeature, rollbackMeteredUsage } = require('./utils/entitlementEngine');
+const {
+  LANG_NAMES,
+  normalizeLanguage,
+  toBCP47,
+  getDefaultGreeting,
+  isWhisperHallucination,
+  verifyVoiceRequestAuth,
+  resolveVoiceSecrets,
+  loadUnifiedVoiceConfig,
+  buildVoiceSystemPrompt,
+  transcribeWithWhisper,
+  transcribeWithGemini,
+  streamGeminiMultimodalTurn,
+  streamGeminiTextTurn,
+  synthesizeChunkWithFailover,
+} = require('./utils/voiceEngineUtils');
 
-/**
- * voiceTutorQuery — Handles voice turns for the AI tutor with real-time SSE streaming
- * and dynamic conversational language adaptation.
- * 
- * Supports:
- * - Streaming mode (Phase 2 low-latency): SSE token streaming + sentence-boundary TTS chunk delivery (<1.2s latency).
- * - Non-streaming legacy mode: single JSON payload response.
- * - Conversational adaptation (Phase 3): detects verbal requests to change language mid-call
- *   (e.g., "Explain that again in Yoruba" -> switches target language & voice to Yoruba).
- * - User Profile Language Preference: saves and defaults to users/{uid}.preferred_voice_language.
- * 
- * Switchable provider modes:
- * 1. 'openai_native'   : OpenAI Whisper STT -> GPT-4o-mini -> OpenAI TTS (with sentence chunking).
- * 2. 'hybrid_elevenlabs': OpenAI Whisper STT -> GPT-4o-mini -> ElevenLabs TTS (with YarnGPT fallback for local African languages).
- * 3. 'hybrid_yarngpt'   : OpenAI Whisper STT -> GPT-4o-mini -> YarnGPT TTS (African native voices: Yoruba, Igbo, Hausa, Pidgin).
- * 4. 'hybrid_9jalingo'  : OpenAI Whisper STT -> GPT-4o-mini -> 9jaLingo TTS (Nigerian authentic voices: Yoruba, Hausa, Igbo, Pidgin, Naija English).
- * 
- * POST /voiceTutorQuery
- */
-
-const LANG_NAMES = {
-  en: 'English',
-  yo: 'Yoruba',
-  yoruba: 'Yoruba',
-  ig: 'Igbo',
-  igbo: 'Igbo',
-  ha: 'Hausa',
-  hausa: 'Hausa',
-  pidgin: 'Nigerian Pidgin',
-  pcm: 'Nigerian Pidgin',
-};
-
-function normalizeLanguage(lang) {
-  if (!lang || typeof lang !== 'string') return 'en';
-  const clean = lang.toLowerCase().trim().replace(/_/g, '-');
-  if (clean === 'yo' || clean.startsWith('yo-') || clean === 'yoruba') return 'yo';
-  if (clean === 'ha' || clean.startsWith('ha-') || clean === 'hausa') return 'ha';
-  if (clean === 'ig' || clean.startsWith('ig-') || clean === 'igbo') return 'ig';
-  if (clean === 'pcm' || clean.startsWith('pcm-') || clean === 'pidgin' || clean.includes('pidgin')) return 'pidgin';
-  if (clean === 'en' || clean.startsWith('en-') || clean === 'english') return 'en';
-  return 'en';
-}
-
-function toBCP47(lang) {
-  const norm = normalizeLanguage(lang);
-  const map = {
-    yo: 'yo-NG',
-    ha: 'ha-NG',
-    ig: 'ig-NG',
-    pidgin: 'pcm-NG',
-    en: 'en-NG',
-  };
-  return map[norm] || 'en-NG';
-}
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 
 exports.voiceTutorQuery = onRequest({
   timeoutSeconds: 60,
-  memory: '512MB',
+  memory: '512MiB',
   cors: true,
+  secrets: [OPENAI_API_KEY, GEMINI_API_KEY],
 }, async (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   if (req.method === 'OPTIONS') {
     res.set('Access-Control-Allow-Methods', 'POST');
-    res.set('Access-Control-Allow-Headers', 'Content-Type,X-Firebase-AppCheck,Accept');
+    res.set('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Firebase-AppCheck,Accept');
     return res.status(204).send('');
   }
 
   const data = req.body || {};
-  const {
-    uid, sessionId, audioBase64, mimeType = 'audio/wav',
-    subject = 'General Studies', topic = 'General Topic', level = 'SS2',
-    language, voice, chatSummary = '', chatHistory = [],
-    welcomeText = '', firstMessage = '', stream = false,
-    textToSynthesize = ''
-  } = data;
+  const isStreaming = data.stream === true || String(req.headers?.accept || '').includes('text/event-stream');
 
-  const isStreaming = stream === true || req.headers?.accept === 'text/event-stream';
-
-  if (!uid || !sessionId) {
-    if (isStreaming) {
-      res.writeHead(400, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' });
-      res.write(`data: ${JSON.stringify({ type: 'error', error: 'uid and sessionId are required' })}\n\n`);
-      return res.end();
+  // Client disconnect / barge-in cancellation signal — stops downstream LLM & paid TTS immediately!
+  const reqAbort = new AbortController();
+  req.on('close', () => {
+    if (!res.writableEnded) {
+      reqAbort.abort();
     }
-    return res.status(400).json({ error: 'uid and sessionId are required' });
-  }
+  });
+
+  const writeSseError = (status, error, code) => {
+    if (!res.headersSent) {
+      res.writeHead(status, {
+        'Content-Type': 'text/event-stream',
+        'Access-Control-Allow-Origin': '*',
+      });
+    }
+    res.write(`data: ${JSON.stringify({ type: 'error', error, code })}\n\n`);
+    res.end();
+  };
+
+  let uid = null;
+  let turnCreditReserved = 0;
+  let voiceReservation = null;
 
   try {
-    // 1. Fetch active provider configuration from Firestore (tutor_ai/voice_settings)
-    const settingsDoc = await admin.firestore().doc('tutor_ai/voice_settings').get();
-    const voiceSettings = settingsDoc.exists ? settingsDoc.data() : {};
-    
-    const providerMode = voiceSettings.active_provider || voiceSettings.provider || 'hybrid_yarngpt';
+    // 1. Authenticate request (Bearer Firebase ID Token or verified App Check fallback)
+    const authInfo = await verifyVoiceRequestAuth(req, data.uid);
+    uid = authInfo.uid;
 
-    // Fetch API keys (checks voice_settings, tts_providers doc, and env vars)
-    const oaiKey = (voiceSettings?.openai?.api_key || process.env.OPENAI_API_KEY || '').trim();
-    const elevenKey = (voiceSettings?.elevenlabs?.api_key || process.env.ELEVENLABS_API_KEY || '').trim();
-    let yarnKey = (
-      voiceSettings?.yarngpt?.api_key ||
-      process.env.YARNGPT_API_KEY ||
-      process.env.YARN_API_KEY ||
-      process.env.YARN_GPT_API_KEY ||
-      ''
-    ).trim();
+    const {
+      sessionId,
+      audioBase64,
+      mimeType = 'audio/webm',
+      subject = 'General Studies',
+      topic = 'General Topic',
+      level = 'SS2',
+      language,
+      voice,
+      speed = 1.0,
+      chatSummary = '',
+      chatHistory = [],
+      welcomeText = '',
+      firstMessage = '',
+      textToSynthesize = '',
+    } = data;
 
-    if (!yarnKey || yarnKey === 'ENV_VAR_REFERENCE') {
-      try {
-        const yarnDoc = await admin.firestore().doc('tutor_ai/tts_providers/items/yarngpt').get();
-        if (yarnDoc.exists) {
-          const k = (yarnDoc.data()?.api_key || '').trim();
-          if (k && k !== 'ENV_VAR_REFERENCE') yarnKey = k;
-        }
-      } catch (_) {}
+    if (!sessionId) {
+      return isStreaming
+        ? writeSseError(400, 'sessionId is required', 'invalid_argument')
+        : res.status(400).json({ error: 'sessionId is required' });
     }
 
-    // Fetch 9jaLingo credentials & endpoint
-    let jalingoKey = (
-      voiceSettings?.jalingo?.api_key ||
-      process.env['9JALINGO_API_KEY'] ||
-      process.env.NINEJALINGO_API_KEY ||
-      process.env.JALINGO_API_KEY ||
-      ''
-    ).trim();
+    // 2. Load unified Admin config & server-side secrets
+    const [{ config, promptTemplate }, secretsInfo] = await Promise.all([
+      loadUnifiedVoiceConfig(),
+      resolveVoiceSecrets(),
+    ]);
+    const secrets = secretsInfo.keys;
 
-    if (!jalingoKey || jalingoKey === 'ENV_VAR_REFERENCE') {
-      try {
-        const jDoc = await admin.firestore().doc('tutor_ai/tts_providers/items/9jalingo').get();
-        if (jDoc.exists) {
-          const k = (jDoc.data()?.api_key || '').trim();
-          if (k && k !== 'ENV_VAR_REFERENCE') jalingoKey = k;
-        } else {
-          const altDoc = await admin.firestore().doc('tutor_ai/tts_providers/items/jalingo').get();
-          if (altDoc.exists) {
-            const k = (altDoc.data()?.api_key || '').trim();
-            if (k && k !== 'ENV_VAR_REFERENCE') jalingoKey = k;
-          }
-        }
-      } catch (_) {}
+    if (!config.voice_mode_enabled) {
+      return isStreaming
+        ? writeSseError(403, 'Voice Tutor is currently paused by an administrator.', 'voice_disabled')
+        : res.status(403).json({ error: 'Voice Tutor is currently paused by an administrator.', code: 'voice_disabled' });
     }
 
-    const jalingoEndpoint = (
-      voiceSettings?.jalingo?.endpoint ||
-      process.env['9JALINGO_ENDPOINT'] ||
-      process.env.NINEJALINGO_ENDPOINT ||
-      process.env.JALINGO_ENDPOINT ||
-      'https://api.9jalingo.com/v1/tts'
-    ).trim();
-
-    // Fetch N-ATLAS credentials & endpoints
-    let natlasKey = (
-      voiceSettings?.natlas?.api_key ||
-      process.env.NATLAS_API_KEY ||
-      process.env.N_ATLAS_API_KEY ||
-      ''
-    ).trim();
-
-    if (!natlasKey || natlasKey === 'ENV_VAR_REFERENCE') {
-      try {
-        const nDoc = await admin.firestore().doc('tutor_ai/ai_providers/items/natlas').get();
-        if (nDoc.exists) {
-          const k = (nDoc.data()?.api_key || nDoc.data()?.apiKey || '').trim();
-          if (k && k !== 'ENV_VAR_REFERENCE') natlasKey = k;
-        }
-      } catch (_) {}
-    }
-
-    const natlasBaseUrl = (
-      voiceSettings?.natlas?.base_url ||
-      process.env.NATLAS_BASE_URL ||
-      'https://api.natlas.ai/v1'
-    ).trim();
-
-    const natlasAsrEndpoint = (
-      voiceSettings?.natlas?.asr_endpoint ||
-      process.env.NATLAS_ASR_ENDPOINT ||
-      `${natlasBaseUrl}/audio/transcriptions`
-    ).trim();
-
-    const natlasModel = (
-      voiceSettings?.natlas?.model ||
-      'n-atlas-8b-instruct'
-    ).trim();
-
-    // Resolve granular engine selectors with backwards-compatible defaults
-    const sttEngine = (voiceSettings.stt_engine || (providerMode === 'hybrid_natlas_9jalingo' ? 'natlas' : 'whisper')).toLowerCase();
-    const llmEngine = (voiceSettings.llm_engine || (providerMode === 'hybrid_natlas_9jalingo' ? 'natlas' : 'openai')).toLowerCase();
-    const ttsEngine = (voiceSettings.tts_engine || (providerMode === 'hybrid_natlas_9jalingo' ? '9jalingo' : (providerMode === 'hybrid_9jalingo' ? '9jalingo' : (providerMode === 'hybrid_yarngpt' ? 'yarngpt' : 'openai')))).toLowerCase();
-
-    // 2. Resolve active language & voice persona (request param -> user profile preference -> default)
+    // 3. Resolve language, persona, Learning DNA & known subject gaps
     let userPrefLang = null;
     let userPrefVoice = null;
+    let userLearningProfile = null;
+    let subjectWeakTopics = [];
     try {
-      const userDoc = await admin.firestore().doc(`users/${uid}`).get();
+      const [userDoc, weakSnap] = await Promise.all([
+        admin.firestore().doc(`users/${uid}`).get(),
+        admin.firestore().collection(`users/${uid}/weakness_progress`).limit(20).get().catch(() => null),
+      ]);
       if (userDoc.exists) {
-        userPrefLang = userDoc.data()?.preferred_voice_language || userDoc.data()?.preferred_voice_language_code;
-        userPrefVoice = userDoc.data()?.preferred_voice;
+        const u = userDoc.data() || {};
+        userPrefLang = u.preferred_voice_language_code || u.preferred_voice_language;
+        userPrefVoice = u.preferred_voice;
+        if (u.learningProfile && typeof u.learningProfile === 'object') {
+          userLearningProfile = u.learningProfile;
+        }
+      }
+      if (weakSnap && !weakSnap.empty) {
+        const subjLow = String(subject || '').toLowerCase();
+        subjectWeakTopics = weakSnap.docs
+          .map((d) => d.data() || {})
+          .filter((w) => {
+            const isWeak = w.classification === 'weakness' || Number(w.scorePercent ?? 100) < 75;
+            const wSub = String(w.subject || '').toLowerCase();
+            return isWeak && w.topic && (!subjLow || wSub.includes(subjLow) || subjLow.includes(wSub));
+          })
+          .map((w) => `${w.topic} (${Math.round(Number(w.scorePercent || 0))}%)`)
+          .slice(0, 3);
       }
     } catch (_) {}
 
     let activeLanguage = normalizeLanguage(language || userPrefLang || 'en');
-    let activeVoice = (voice || userPrefVoice || 'female_01').trim();
+    const activeVoice = String(voice || userPrefVoice || 'female_01').trim();
     let currentLangName = LANG_NAMES[activeLanguage] || 'English';
 
-    // Fallback welcome greetings per language if welcomeText is missing
-    const DEFAULT_GREETINGS = {
-      en: `Hello! I am Akeko Tutor, your AI tutor for ${subject} at ${level} level. We are continuing your session on ${topic}. Hold the mic button whenever you are ready to speak.`,
-      yo: `Ẹ káabọ̀! Èmi ni Akeko Tutor, olùkọ̀ AI rẹ fún ${subject} ní ìpele ${level}. A ń tẹ̀síwájú ìdánilẹ́kọ̀ọ́ rẹ lórí ${topic}. Nígbà tí o bá ti ṣetán, tẹ bọ́ọ̀tù makírófóòn mú kí o béèrè.`,
-      yoruba: `Ẹ káabọ̀! Èmi ni Akeko Tutor, olùkọ̀ AI rẹ fún ${subject} ní ìpele ${level}. A ń tẹ̀síwájú ìdánilẹ́kọ̀ọ́ rẹ lórí ${topic}. Nígbà tí o bá ti ṣetán, tẹ bọ́ọ̀tù makírófóòn mú kí o béèrè.`,
-      ig: `Ndewo! Abụ m Akeko Tutor, onye nkuzi AI gị maka ${subject} na ọkwa ${level}. Anyị na-aga n'ihu nkuzi gị na ${topic}. Mgbe ị dị njikere, jide bọtụn maịkrofọn ma ajụ.`,
-      igbo: `Ndewo! Abụ m Akeko Tutor, onye nkuzi AI gị maka ${subject} na ọkwa ${level}. Anyị na-aga n'ihu nkuzi gị na ${topic}. Mgbe ị dị njikere, jide bọtụn maịkrofọn ma ajụ.`,
-      ha: `Sannu! Ni Akeko Tutor ne, malamin AI ɗin ku don ${subject} a matakin ${level}. Muna ci gaba da darasin ku na ${topic}. Sa'ad da kuka shirya, riƙe maɓallin makirofon ku tambaye.`,
-      hausa: `Sannu! Ni Akeko Tutor ne, malamin AI ɗin ku don ${subject} a matakin ${level}. Muna ci gaba da darasin ku na ${topic}. Sa'ad da kuka shirya, riƙe maɓallin makirofon ku tambaye.`,
-      pidgin: `How far! Na Akeko Tutor, your personal AI teacher for ${subject} for ${level}. We dey continue your lesson on ${topic}. Press down the mic button whenever you wan talk.`,
-    };
+    const initialGreeting = String(welcomeText || firstMessage || '').trim()
+      || getDefaultGreeting(activeLanguage, { subject, level, topic });
 
-    const initialGreeting = welcomeText || firstMessage || DEFAULT_GREETINGS[activeLanguage] || DEFAULT_GREETINGS['en'];
+    // 4. Special fast-path: Direct TTS retry for an already-generated text
+    if (textToSynthesize && typeof textToSynthesize === 'string' && textToSynthesize.trim().length > 0) {
+      const synth = await synthesizeChunkWithFailover({
+        text: textToSynthesize.trim(),
+        language: activeLanguage,
+        voice: activeVoice,
+        speed,
+        config,
+        secrets,
+        signal: reqAbort.signal,
+      });
+      return res.status(200).json({
+        userTranscript: '',
+        assistantText: textToSynthesize.trim(),
+        audioBase64: synth.audioBase64,
+        mimeType: synth.mimeType || 'audio/mpeg',
+        ttsEngine: synth.providerUsed,
+        cached: Boolean(synth.cached),
+        provider: config.default_tts_provider === '9jalingo' ? 'hybrid_9jalingo' : 'hybrid_spitch',
+      });
+    }
+
+    // 5. Plan-aware per-turn Voice metering (welcome greetings are free; enforces plan monthly/daily voice caps & credit spillover)
+    const metaRef = admin.firestore().doc(`users/${uid}/tutor_sessions/${sessionId}/voice_meta/active`);
+    if (audioBase64) {
+      let perTurnCredits = config.per_turn_credits || 3;
+      try {
+        const metaSnap = await metaRef.get();
+        if (metaSnap.exists) {
+          const md = metaSnap.data() || {};
+          if (Number.isFinite(Number(md.perTurnCredits)) && Number(md.perTurnCredits) > 0) {
+            perTurnCredits = Number(md.perTurnCredits);
+          }
+        }
+      } catch (_) {}
+
+      try {
+        voiceReservation = await consumeMeteredFeature(uid, {
+          meterType: 'voice_turn',
+          featureKey: 'ai_tutor_voice',
+          creditFallbackCost: Math.max(1, Number(perTurnCredits || 3)),
+          description: `Voice Tutor Turn (${subject})`,
+          extraMeta: { sessionId, subject, language: activeLanguage },
+        });
+        turnCreditReserved = Number(voiceReservation?.creditsCharged || 0);
+      } catch (creditErr) {
+        const code = creditErr.code || 'resource-exhausted';
+        const httpStatus = code === 'permission-denied' ? 403 : 402;
+        if (code === 'resource-exhausted' || code === 'permission-denied') {
+          return isStreaming
+            ? writeSseError(httpStatus, creditErr.message, code)
+            : res.status(httpStatus).json({ error: creditErr.message, code });
+        }
+        throw creditErr;
+      }
+    }
 
     // =========================================================================
-    // BRANCH A: LOW-LATENCY SSE STREAMING (<1.2s to first audio chunk)
+    // BRANCH A: LOW-LATENCY SSE STREAMING (<1.4s Time-to-First-Audio)
     // =========================================================================
     if (isStreaming) {
-      if (!oaiKey) {
-        res.writeHead(503, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' });
-        res.write(`data: ${JSON.stringify({ type: 'error', error: 'OpenAI API key not configured.' })}\n\n`);
-        return res.end();
-      }
-
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache, no-transform',
@@ -239,104 +213,44 @@ exports.voiceTutorQuery = onRequest({
       });
 
       const sendEvent = (eventData) => {
+        if (reqAbort.signal.aborted || res.writableEnded) return;
         res.write(`data: ${JSON.stringify(eventData)}\n\n`);
         if (typeof res.flush === 'function') res.flush();
       };
 
-      let userTranscript = '';
-      let activeSttProvider = 'whisper';
-
-      // 1. Transcribe incoming user audio (N-ATLAS ASR or Whisper STT with auto-failover)
-      if (audioBase64) {
-        console.log(`[voiceTutorQuery:stream] Transcribing user audio (engine: ${sttEngine}, lang: ${activeLanguage})...`);
-        let transcribed = false;
-
-        if (sttEngine === 'natlas' && natlasKey && natlasKey !== 'ENV_VAR_REFERENCE') {
-          try {
-            console.log(`[voiceTutorQuery:stream] Attempting N-ATLAS ASR transcription...`);
-            userTranscript = await _transcribeNATLAS(audioBase64, mimeType, natlasKey, natlasAsrEndpoint, activeLanguage);
-            activeSttProvider = 'natlas';
-            transcribed = true;
-            console.log(`[voiceTutorQuery:stream] N-ATLAS ASR transcript: "${userTranscript}"`);
-          } catch (natlasSttErr) {
-            console.warn('[voiceTutorQuery:stream] N-ATLAS ASR error, failing over to Whisper:', natlasSttErr.message);
-            admin.firestore().collection('ai_logs').add({
-              function: 'voiceTutorQuery',
-              step: 'stt_failover_stream',
-              from: 'natlas',
-              to: 'whisper',
-              reason: natlasSttErr.message,
-              timestamp: new Date().toISOString(),
-            }).catch(() => {});
-          }
-        }
-
-        if (!transcribed) {
-          try {
-            userTranscript = await _transcribeWhisper(audioBase64, mimeType, oaiKey, activeLanguage);
-            activeSttProvider = 'whisper';
-            console.log(`[voiceTutorQuery:stream] Whisper transcript: "${userTranscript}"`);
-          } catch (sttErr) {
-            console.warn('[voiceTutorQuery:stream] Whisper STT error:', sttErr.message);
-            userTranscript = '[Audio processed]';
-          }
-        }
-
-        sendEvent({ type: 'transcript', userTranscript, sttEngine: activeSttProvider });
-
-        // 2. Conversational Language Adaptation (detect spoken intent to switch language)
-        const switchIntent = _detectLanguageSwitchIntent(userTranscript);
-        if (switchIntent && switchIntent !== activeLanguage) {
-          console.log(`[voiceTutorQuery:stream] Verbal language switch detected: "${userTranscript}" -> ${switchIntent}`);
-          activeLanguage = switchIntent;
-          currentLangName = LANG_NAMES[activeLanguage] || activeLanguage;
-
-          sendEvent({
-            type: 'language_switched',
-            newLanguage: activeLanguage,
-            bcp47: toBCP47(activeLanguage),
-            langName: currentLangName,
-          });
-
-          // Asynchronously persist preferred voice language to user profile
-          admin.firestore().doc(`users/${uid}`).set({
-            preferred_voice_language: toBCP47(activeLanguage),
-            preferred_voice_language_code: activeLanguage,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          }, { merge: true }).catch(err => {
-            console.warn('[voiceTutorQuery] Profile language update warning:', err.message);
-          });
-        }
-      }
-
-      // 3. If Welcome Greeting (no audio), synthesize initial greeting chunks directly
+      // A1. Welcome Greeting (no user audio) — served from shared cache at $0 whenever possible
       if (!audioBase64) {
-        console.log(`[voiceTutorQuery:stream] Synthesizing welcome greeting for ${currentLangName}...`);
         const sentences = _splitTextIntoSentences(initialGreeting);
         let idx = 0;
+        let audioChunks = 0;
+        let usedTts = config.default_tts_provider;
+        let cacheHits = 0;
+
         for (const sentence of sentences) {
+          if (reqAbort.signal.aborted) break;
           try {
-            const b64 = await _synthesizeTTSChunk({
+            const synth = await synthesizeChunkWithFailover({
               text: sentence,
-              providerMode,
               language: activeLanguage,
               voice: activeVoice,
-              voiceSettings,
-              oaiKey,
-              elevenKey,
-              yarnKey,
-              jalingoKey,
-              jalingoEndpoint,
+              speed,
+              config,
+              secrets,
+              signal: reqAbort.signal,
             });
+            usedTts = synth.providerUsed;
+            if (synth.cached) cacheHits++;
+            audioChunks++;
             sendEvent({
               type: 'audio_chunk',
               index: idx++,
               sentenceText: sentence,
-              audioBase64: b64,
-              mimeType: 'audio/mpeg',
+              audioBase64: synth.audioBase64,
+              mimeType: synth.mimeType || 'audio/mpeg',
+              ttsEngine: synth.providerUsed,
+              cached: Boolean(synth.cached),
             });
           } catch (e) {
-            console.warn('[voiceTutorQuery:stream] Welcome greeting chunk error:', e.message);
             sendEvent({
               type: 'text_chunk',
               index: idx++,
@@ -349,543 +263,579 @@ exports.voiceTutorQuery = onRequest({
           type: 'done',
           assistantText: initialGreeting,
           totalChunks: idx,
-          provider: providerMode,
+          audioChunks,
+          cacheHits,
+          provider: usedTts === '9jalingo' ? 'hybrid_9jalingo' : 'hybrid_spitch',
+          ttsEngine: usedTts,
+          activeLanguage,
+          ttsError: audioChunks === 0 && initialGreeting.length > 0,
         });
-
-        res.end();
+        if (!res.writableEnded) res.end();
         return;
       }
 
-      // 4. Build system prompt & chat messages for LLM
-      const dynamicSystemPrompt = _buildVoiceSystemPrompt({
-        subject,
-        topic,
-        level,
-        langName: currentLangName,
-        chatSummary,
-      });
+      // A2. Ordered Bounded-Concurrency TTS Pipeline (does NOT block LLM token reading!)
+      const MAX_TTS_CONCURRENCY = 2;
+      let activeTtsCount = 0;
+      const pendingLaunchQueue = [];
+      const orderedSlots = [];
+      let nextFlushIndex = 0;
+      let nextChunkIndex = 0;
+      let audioChunkCount = 0;
+      let cacheHitCount = 0;
+      let lastTtsProviderUsed = config.default_tts_provider;
 
-      const messages = [{ role: 'system', content: dynamicSystemPrompt }];
-      const MAX_HISTORY_TURNS = 10;
-      if (Array.isArray(chatHistory)) {
-        for (const msg of chatHistory.slice(-MAX_HISTORY_TURNS)) {
-          if (msg.role && msg.text) {
-            messages.push({ role: msg.role, content: msg.text });
+      const drainOrderedEvents = () => {
+        while (orderedSlots[nextFlushIndex] && orderedSlots[nextFlushIndex].done) {
+          const slot = orderedSlots[nextFlushIndex];
+          nextFlushIndex++;
+          if (reqAbort.signal.aborted) continue;
+          if (slot.audioBase64) {
+            audioChunkCount++;
+            if (slot.cached) cacheHitCount++;
+            lastTtsProviderUsed = slot.ttsEngine || lastTtsProviderUsed;
+            sendEvent({
+              type: 'audio_chunk',
+              index: slot.index,
+              sentenceText: slot.sentenceText,
+              audioBase64: slot.audioBase64,
+              mimeType: slot.mimeType || 'audio/mpeg',
+              ttsEngine: slot.ttsEngine,
+              cached: Boolean(slot.cached),
+            });
+          } else {
+            sendEvent({
+              type: 'text_chunk',
+              index: slot.index,
+              sentenceText: slot.sentenceText,
+            });
           }
         }
-      }
-      messages.push({ role: 'user', content: userTranscript || 'Hello' });
+      };
 
-      // 5. Stream LLM tokens with sentence-boundary detection (N-ATLAS or OpenAI with failover)
-      let streamObj = null;
-      let activeLlmProvider = 'openai';
+      const pumpTtsQueue = () => {
+        while (activeTtsCount < MAX_TTS_CONCURRENCY && pendingLaunchQueue.length > 0) {
+          const item = pendingLaunchQueue.shift();
+          if (reqAbort.signal.aborted) {
+            item.slot.done = true;
+            item.resolve();
+            drainOrderedEvents();
+            continue;
+          }
+          activeTtsCount++;
+          synthesizeChunkWithFailover({
+            text: item.sentenceText,
+            language: item.language,
+            voice: activeVoice,
+            speed,
+            config,
+            secrets,
+            signal: reqAbort.signal,
+          })
+            .then((synth) => {
+              item.slot.audioBase64 = synth.audioBase64;
+              item.slot.mimeType = synth.mimeType || 'audio/mpeg';
+              item.slot.ttsEngine = synth.providerUsed;
+              item.slot.cached = synth.cached;
+            })
+            .catch((err) => {
+              console.warn(`[voiceTutorQuery] TTS chunk #${item.slot.index} fallback to text:`, err.message);
+            })
+            .finally(() => {
+              activeTtsCount--;
+              item.slot.done = true;
+              drainOrderedEvents();
+              item.resolve();
+              pumpTtsQueue();
+            });
+        }
+      };
 
-      if (llmEngine === 'natlas' && natlasKey && natlasKey !== 'ENV_VAR_REFERENCE') {
+      const ttsPromises = [];
+      const enqueueSentenceForTTS = (sentenceText, langAtTime) => {
+        const clean = String(sentenceText || '').trim();
+        if (!clean || reqAbort.signal.aborted) return;
+        const idx = nextChunkIndex++;
+        const slot = { index: idx, sentenceText: clean, done: false };
+        orderedSlots[idx] = slot;
+        const p = new Promise((resolve) => {
+          pendingLaunchQueue.push({ slot, sentenceText: clean, language: langAtTime, resolve });
+        });
+        ttsPromises.push(p);
+        pumpTtsQueue();
+      };
+
+      let userTranscript = '';
+      let activeSttProvider = config.default_stt_provider;
+      let activeLlmProvider = config.default_llm_provider;
+      let fullAssistantText = '';
+      let currentSentenceBuffer = '';
+      let emittedSentenceCount = 0;
+
+      const handleLanguageAdaptation = (transcript) => {
+        const switchIntent = _detectLanguageSwitchIntent(transcript);
+        if (switchIntent && switchIntent !== activeLanguage) {
+          activeLanguage = switchIntent;
+          currentLangName = LANG_NAMES[activeLanguage] || activeLanguage;
+          sendEvent({
+            type: 'language_switched',
+            newLanguage: activeLanguage,
+            bcp47: toBCP47(activeLanguage),
+            langName: currentLangName,
+          });
+          admin.firestore().doc(`users/${uid}`).set({
+            preferred_voice_language: toBCP47(activeLanguage),
+            preferred_voice_language_code: activeLanguage,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          }, { merge: true }).catch(() => {});
+        }
+      };
+
+      const feedLlmDelta = (delta) => {
+        if (!delta || reqAbort.signal.aborted) return;
+        fullAssistantText += delta;
+        currentSentenceBuffer += delta;
+
+        // First sentence fires fast (~>=24 chars) for <1.4s TTFA; subsequent short clauses coalesce up to ~170 chars
+        const minLen = emittedSentenceCount === 0 ? 22 : 95;
+        let extracted = _extractSentence(currentSentenceBuffer, minLen);
+        while (extracted) {
+          currentSentenceBuffer = extracted.remainder;
+          emittedSentenceCount++;
+          enqueueSentenceForTTS(extracted.sentence, activeLanguage);
+          extracted = _extractSentence(currentSentenceBuffer, 95);
+        }
+      };
+
+      // A3. Decide Fast Path (Single-Hop Gemini Multimodal) vs Modular Path
+      const canUseGeminiSingleHop =
+        config.default_stt_provider === 'gemini' &&
+        config.default_llm_provider === 'gemini' &&
+        Boolean(secrets.gemini);
+
+      let usedSingleHop = false;
+      let abortedForSilence = false;
+
+      if (canUseGeminiSingleHop) {
         try {
-          console.log(`[voiceTutorQuery:stream] Attempting N-ATLAS LLM stream (${natlasModel})...`);
-          const natlasClient = new OpenAI({
-            apiKey: natlasKey,
-            baseURL: natlasBaseUrl,
-            defaultHeaders: {
-              'X-Application': 'Akeko AI Tutor',
+          const dynamicPrompt = buildVoiceSystemPrompt(promptTemplate, {
+            subject,
+            level,
+            topic,
+            language: activeLanguage,
+            chatSummary,
+            learningProfile: userLearningProfile,
+            weakTopics: subjectWeakTopics,
+          });
+          activeSttProvider = 'gemini';
+          activeLlmProvider = 'gemini';
+          await streamGeminiMultimodalTurn({
+            audioBase64,
+            mimeType,
+            systemPrompt: dynamicPrompt,
+            chatHistory,
+            language: activeLanguage,
+            model: config.gemini_llm_model || 'gemini-2.5-flash',
+            maxOutputTokens: config.max_output_tokens || 200,
+            apiKey: secrets.gemini,
+            signal: reqAbort.signal,
+            onTranscript: async (transcript) => {
+              userTranscript = transcript;
+              if (isWhisperHallucination(userTranscript)) {
+                abortedForSilence = true;
+                reqAbort.abort();
+                return;
+              }
+              sendEvent({ type: 'transcript', userTranscript, sttEngine: 'gemini' });
+              handleLanguageAdaptation(userTranscript);
             },
-            timeout: 8000,
+            onToken: async (delta) => {
+              if (!abortedForSilence) feedLlmDelta(delta);
+            },
           });
-
-          streamObj = await natlasClient.chat.completions.create({
-            model: natlasModel,
-            messages: messages,
-            temperature: 0.65,
-            max_tokens: 600,
-            stream: true,
-          });
-          activeLlmProvider = 'natlas';
-        } catch (natlasLlmErr) {
-          console.warn('[voiceTutorQuery:stream] N-ATLAS stream failed, auto-failing over to OpenAI:', natlasLlmErr.message);
+          usedSingleHop = true;
+        } catch (singleHopErr) {
+          if (abortedForSilence) {
+            if (voiceReservation) {
+              await rollbackMeteredUsage(uid, voiceReservation).catch(() => {});
+              voiceReservation = null;
+              turnCreditReserved = 0;
+            }
+            if (!res.writableEnded) {
+              res.write(`data: ${JSON.stringify({ type: 'stt_empty', message: "I didn't catch that clearly — tap the mic and try again." })}\n\n`);
+              res.write(`data: ${JSON.stringify({ type: 'done', assistantText: '', totalChunks: 0, audioChunks: 0, activeLanguage })}\n\n`);
+              res.end();
+            }
+            return;
+          }
+          if (reqAbort.signal.aborted) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          console.warn('[voiceTutorQuery] Gemini single-hop failed, falling back to modular path:', singleHopErr.message);
           admin.firestore().collection('ai_logs').add({
             function: 'voiceTutorQuery',
-            step: 'llm_stream_failover',
-            from: 'natlas',
-            to: 'openai',
-            reason: natlasLlmErr.message,
+            step: 'stt_failover_stream',
+            from: 'gemini',
+            to: 'whisper',
+            reason: singleHopErr.message.slice(0, 240),
             timestamp: new Date().toISOString(),
           }).catch(() => {});
         }
       }
 
-      if (!streamObj) {
-        const openai = new OpenAI({ apiKey: oaiKey });
-        console.log(`[voiceTutorQuery:stream] Starting OpenAI LLM stream for ${currentLangName}...`);
-        streamObj = await openai.chat.completions.create({
-          model: 'gpt-4o-mini',
-          messages: messages,
-          temperature: 0.7,
-          max_tokens: 600,
-          stream: true,
+      // A4. Modular Path (Whisper STT or Gemini STT -> Gemini / OpenAI LLM)
+      if (!usedSingleHop) {
+        const sttRes = await _runSttWithFailover({
+          audioBase64,
+          mimeType,
+          language: activeLanguage,
+          config,
+          secrets,
+          signal: reqAbort.signal,
         });
-        activeLlmProvider = 'openai';
-      }
+        userTranscript = sttRes.transcript;
+        activeSttProvider = sttRes.providerUsed;
 
-      let chunkIndex = 0;
-      let audioChunkCount = 0;
-      let fullAssistantText = '';
-      let currentSentenceBuffer = '';
-
-      for await (const part of streamObj) {
-        const delta = part.choices[0]?.delta?.content || '';
-        if (!delta) continue;
-
-        fullAssistantText += delta;
-        currentSentenceBuffer += delta;
-
-        let extracted = _extractSentence(currentSentenceBuffer);
-        while (extracted) {
-          currentSentenceBuffer = extracted.remainder;
-          const sentence = extracted.sentence;
-
-          console.log(`[voiceTutorQuery:stream] Sentence #${chunkIndex} (${currentLangName}): "${sentence}"`);
-
-          try {
-            const b64 = await _synthesizeTTSChunk({
-              text: sentence,
-              providerMode,
-              language: activeLanguage,
-              voice: activeVoice,
-              voiceSettings,
-              oaiKey,
-              elevenKey,
-              yarnKey,
-              jalingoKey,
-              jalingoEndpoint,
-            });
-
-            audioChunkCount++;
-            sendEvent({
-              type: 'audio_chunk',
-              index: chunkIndex++,
-              sentenceText: sentence,
-              audioBase64: b64,
-              mimeType: 'audio/mpeg',
-            });
-          } catch (ttsErr) {
-            console.warn(`[voiceTutorQuery:stream] TTS chunk #${chunkIndex} error:`, ttsErr.message);
-            sendEvent({
-              type: 'text_chunk',
-              index: chunkIndex++,
-              sentenceText: sentence,
-            });
+        if (isWhisperHallucination(userTranscript)) {
+          if (voiceReservation) {
+            await rollbackMeteredUsage(uid, voiceReservation).catch(() => {});
+            voiceReservation = null;
+            turnCreditReserved = 0;
           }
-
-          extracted = _extractSentence(currentSentenceBuffer);
+          sendEvent({ type: 'stt_empty', message: "I didn't catch that clearly — tap the mic and try again." });
+          sendEvent({ type: 'done', assistantText: '', totalChunks: 0, audioChunks: 0, activeLanguage });
+          if (!res.writableEnded) res.end();
+          return;
         }
+
+        sendEvent({ type: 'transcript', userTranscript, sttEngine: activeSttProvider });
+        handleLanguageAdaptation(userTranscript);
+
+        const dynamicPrompt = buildVoiceSystemPrompt(promptTemplate, {
+          subject,
+          level,
+          topic,
+          language: activeLanguage,
+          chatSummary,
+          learningProfile: userLearningProfile,
+          weakTopics: subjectWeakTopics,
+        });
+
+        activeLlmProvider = await _runLlmStreamWithFailover({
+          systemPrompt: dynamicPrompt,
+          chatHistory,
+          userTranscript,
+          config,
+          secrets,
+          signal: reqAbort.signal,
+          onToken: feedLlmDelta,
+        });
       }
 
-      // Process any remaining tail text
-      if (currentSentenceBuffer.trim().length > 0) {
-        const finalSentence = currentSentenceBuffer.trim();
-        console.log(`[voiceTutorQuery:stream] Final sentence tail #${chunkIndex}: "${finalSentence}"`);
-
-        try {
-          const b64 = await _synthesizeTTSChunk({
-            text: finalSentence,
-            providerMode,
-            language: activeLanguage,
-            voice: activeVoice,
-            voiceSettings,
-            oaiKey,
-            elevenKey,
-            yarnKey,
-            jalingoKey,
-            jalingoEndpoint,
-          });
-
-          audioChunkCount++;
-          sendEvent({
-            type: 'audio_chunk',
-            index: chunkIndex++,
-            sentenceText: finalSentence,
-            audioBase64: b64,
-            mimeType: 'audio/mpeg',
-          });
-        } catch (ttsErr) {
-          console.warn(`[voiceTutorQuery:stream] Final TTS chunk error:`, ttsErr.message);
-          sendEvent({
-            type: 'text_chunk',
-            index: chunkIndex++,
-            sentenceText: finalSentence,
-          });
-        }
+      // Flush final tail sentence
+      if (!reqAbort.signal.aborted && currentSentenceBuffer.trim().length > 0) {
+        enqueueSentenceForTTS(currentSentenceBuffer.trim(), activeLanguage);
       }
 
-      // 6. Send completion event & close stream
-      sendEvent({
-        type: 'done',
-        assistantText: fullAssistantText,
-        totalChunks: chunkIndex,
-        audioChunks: audioChunkCount,
-        provider: providerMode,
-        sttEngine: activeSttProvider,
-        llmEngine: activeLlmProvider,
-        activeLanguage: activeLanguage,
-        ttsError: (audioChunkCount === 0 && fullAssistantText.length > 0),
-      });
+      // Wait for all in-flight TTS chunks to finish in order
+      await Promise.allSettled(ttsPromises);
+      drainOrderedEvents();
 
-      res.end();
+      if (!reqAbort.signal.aborted && !res.writableEnded) {
+        sendEvent({
+          type: 'done',
+          assistantText: fullAssistantText.trim(),
+          totalChunks: nextChunkIndex,
+          audioChunks: audioChunkCount,
+          cacheHits: cacheHitCount,
+          provider: lastTtsProviderUsed === '9jalingo' ? 'hybrid_9jalingo' : 'hybrid_spitch',
+          sttEngine: activeSttProvider,
+          llmEngine: activeLlmProvider,
+          ttsEngine: lastTtsProviderUsed,
+          activeLanguage,
+          ttsError: audioChunkCount === 0 && fullAssistantText.trim().length > 0,
+        });
+        res.end();
+      }
 
-      // Asynchronously log to Firestore
-      _logTurnToFirestore(uid, sessionId, userTranscript, fullAssistantText).catch(e => {
-        console.warn('[voiceTutorQuery:stream] Firestore logging warning:', e.message);
-      });
-
+      // Increment session turn counter & persist messages asynchronously
+      if (fullAssistantText.trim()) {
+        metaRef.set({
+          turnsUsed: admin.firestore.FieldValue.increment(1),
+          lastTurnAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true }).catch(() => {});
+        _logTurnToFirestore(uid, sessionId, userTranscript, fullAssistantText.trim()).catch(() => {});
+      }
       return;
     }
 
     // =========================================================================
-    // BRANCH B: NON-STREAMING LEGACY MODE (Single Full-Body Response)
+    // BRANCH B: NON-STREAMING MODE (Fixed variable scoping — zero ReferenceError)
     // =========================================================================
-    let responseAudioB64 = '';
     let userTranscript = '';
     let assistantText = '';
+    let activeSttProvider = config.default_stt_provider;
+    let activeLlmProvider = config.default_llm_provider;
+    let activeTtsProvider = config.default_tts_provider;
+    let responseAudioB64 = '';
+    let responseMimeType = 'audio/mpeg';
 
-    if (!oaiKey) {
-      return res.status(503).json({ error: 'OpenAI API key not configured.', code: 'no_api_key' });
-    }
-
-    // Special: Fast audio retry synthesis for a previously generated text
-    if (textToSynthesize && typeof textToSynthesize === 'string' && textToSynthesize.trim().length > 0) {
-      assistantText = textToSynthesize.trim();
-      try {
-        responseAudioB64 = await _synthesizeTTSChunk({
-          text: assistantText,
-          providerMode,
-          language: activeLanguage,
-          voice: activeVoice,
-          voiceSettings,
-          oaiKey,
-          elevenKey,
-          yarnKey,
-          jalingoKey,
-          jalingoEndpoint,
-        });
-      } catch (ttsErr) {
-        console.warn('[voiceTutorQuery] Direct retry TTS synthesis failed:', ttsErr.message);
-        responseAudioB64 = '';
-      }
-      return res.status(200).json({
-        provider: providerMode,
-        audioBase64: responseAudioB64,
-        assistantText: assistantText,
-        activeLanguage: activeLanguage,
-        bcp47: toBCP47(activeLanguage),
-        ttsError: !responseAudioB64,
-      });
-    }
-
-    // Welcome greeting
     if (!audioBase64) {
       assistantText = initialGreeting;
-      try {
-        responseAudioB64 = await _synthesizeTTSChunk({
-          text: assistantText,
-          providerMode,
-          language: activeLanguage,
-          voice: activeVoice,
-          voiceSettings,
-          oaiKey,
-          elevenKey,
-          yarnKey,
-          jalingoKey,
-          jalingoEndpoint,
-        });
-      } catch (ttsErr) {
-        console.warn('[voiceTutorQuery] Welcome greeting TTS failed, returning text fallback:', ttsErr.message);
-        responseAudioB64 = '';
-      }
     } else {
-      // 1. Transcribe (N-ATLAS ASR with Whisper auto-failover)
-      let activeSttProvider = 'whisper';
-      let transcribed = false;
+      const sttRes = await _runSttWithFailover({
+        audioBase64,
+        mimeType,
+        language: activeLanguage,
+        config,
+        secrets,
+        signal: reqAbort.signal,
+      });
+      userTranscript = sttRes.transcript;
+      activeSttProvider = sttRes.providerUsed;
 
-      if (sttEngine === 'natlas' && natlasKey && natlasKey !== 'ENV_VAR_REFERENCE') {
-        try {
-          console.log(`[voiceTutorQuery] Attempting N-ATLAS ASR transcription...`);
-          userTranscript = await _transcribeNATLAS(audioBase64, mimeType, natlasKey, natlasAsrEndpoint, activeLanguage);
-          activeSttProvider = 'natlas';
-          transcribed = true;
-        } catch (natlasSttErr) {
-          console.warn('[voiceTutorQuery] N-ATLAS ASR error, failing over to Whisper:', natlasSttErr.message);
-          admin.firestore().collection('ai_logs').add({
-            function: 'voiceTutorQuery',
-            step: 'stt_failover_nonstream',
-            from: 'natlas',
-            to: 'whisper',
-            reason: natlasSttErr.message,
-            timestamp: new Date().toISOString(),
-          }).catch(() => {});
+      if (isWhisperHallucination(userTranscript)) {
+        if (voiceReservation) {
+          await rollbackMeteredUsage(uid, voiceReservation).catch(() => {});
+          voiceReservation = null;
+          turnCreditReserved = 0;
         }
+        return res.status(200).json({
+          userTranscript: '',
+          assistantText: '',
+          audioBase64: '',
+          sttEmpty: true,
+          message: "I didn't catch that clearly — tap the mic and try again.",
+          activeLanguage,
+        });
       }
 
-      if (!transcribed) {
-        userTranscript = await _transcribeWhisper(audioBase64, mimeType, oaiKey, activeLanguage);
-        activeSttProvider = 'whisper';
-      }
-
-      // 2. Check verbal language switch
       const switchIntent = _detectLanguageSwitchIntent(userTranscript);
       if (switchIntent && switchIntent !== activeLanguage) {
         activeLanguage = switchIntent;
         currentLangName = LANG_NAMES[activeLanguage] || activeLanguage;
-        admin.firestore().doc(`users/${uid}`).set({
-          preferred_voice_language: toBCP47(activeLanguage),
-          preferred_voice_language_code: activeLanguage,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        }, { merge: true }).catch(err => {
-          console.warn('[voiceTutorQuery] Profile language update warning:', err.message);
-        });
       }
 
-      // 3. LLM reasoning (N-ATLAS or GPT-4o-mini with auto-failover)
-      const dynamicSystemPrompt = _buildVoiceSystemPrompt({
+      const dynamicPrompt = buildVoiceSystemPrompt(promptTemplate, {
         subject,
-        topic,
         level,
-        langName: currentLangName,
+        topic,
+        language: activeLanguage,
         chatSummary,
+        learningProfile: userLearningProfile,
+        weakTopics: subjectWeakTopics,
       });
 
-      const messages = [{ role: 'system', content: dynamicSystemPrompt }];
-      const MAX_HISTORY_TURNS = 10;
-      if (Array.isArray(chatHistory)) {
-        for (const msg of chatHistory.slice(-MAX_HISTORY_TURNS)) {
-          if (msg.role && msg.text) messages.push({ role: msg.role, content: msg.text });
-        }
-      }
-      messages.push({ role: 'user', content: userTranscript });
+      activeLlmProvider = await _runLlmStreamWithFailover({
+        systemPrompt: dynamicPrompt,
+        chatHistory,
+        userTranscript,
+        config,
+        secrets,
+        signal: reqAbort.signal,
+        onToken: (delta) => { assistantText += delta; },
+      });
+      assistantText = assistantText.trim();
+    }
 
-      let activeLlmProvider = 'openai';
-
-      if (llmEngine === 'natlas' && natlasKey && natlasKey !== 'ENV_VAR_REFERENCE') {
-        try {
-          console.log(`[voiceTutorQuery] Attempting N-ATLAS LLM reasoning (${natlasModel})...`);
-          const natlasClient = new OpenAI({
-            apiKey: natlasKey,
-            baseURL: natlasBaseUrl,
-            defaultHeaders: {
-              'X-Application': 'Akeko AI Tutor',
-            },
-            timeout: 8000,
-          });
-          const completion = await natlasClient.chat.completions.create({
-            model: natlasModel,
-            messages: messages,
-            temperature: 0.65,
-            max_tokens: 600,
-          });
-          assistantText = completion.choices?.[0]?.message?.content || '';
-          activeLlmProvider = 'natlas';
-        } catch (natlasLlmErr) {
-          console.warn('[voiceTutorQuery] N-ATLAS LLM failed, auto-failing over to OpenAI:', natlasLlmErr.message);
-          admin.firestore().collection('ai_logs').add({
-            function: 'voiceTutorQuery',
-            step: 'llm_nonstream_failover',
-            from: 'natlas',
-            to: 'openai',
-            reason: natlasLlmErr.message,
-            timestamp: new Date().toISOString(),
-          }).catch(() => {});
-        }
-      }
-
-      if (!assistantText) {
-        const openai = new OpenAI({ apiKey: oaiKey });
-        const completion = await openai.chat.completions.create({
-          model: 'gpt-4o-mini',
-          messages: messages,
-          temperature: 0.7,
-          max_tokens: 600,
-        });
-        assistantText = completion.choices?.[0]?.message?.content || '';
-        activeLlmProvider = 'openai';
-      }
-
-      // 4. TTS Synthesis (graceful fallback if audio synthesis fails)
+    if (assistantText) {
       try {
-        responseAudioB64 = await _synthesizeTTSChunk({
+        const synth = await synthesizeChunkWithFailover({
           text: assistantText,
-          providerMode,
           language: activeLanguage,
           voice: activeVoice,
-          voiceSettings,
-          oaiKey,
-          elevenKey,
-          yarnKey,
-          jalingoKey,
-          jalingoEndpoint,
+          speed,
+          config,
+          secrets,
+          signal: reqAbort.signal,
         });
+        responseAudioB64 = synth.audioBase64;
+        responseMimeType = synth.mimeType || 'audio/mpeg';
+        activeTtsProvider = synth.providerUsed;
       } catch (ttsErr) {
-        console.warn('[voiceTutorQuery] Turn TTS synthesis failed, returning text fallback:', ttsErr.message);
-        responseAudioB64 = '';
+        console.warn('[voiceTutorQuery:non-stream] TTS error:', ttsErr.message);
+      }
+
+      if (audioBase64) {
+        metaRef.set({
+          turnsUsed: admin.firestore.FieldValue.increment(1),
+          lastTurnAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true }).catch(() => {});
+        _logTurnToFirestore(uid, sessionId, userTranscript, assistantText).catch(() => {});
       }
     }
 
-    // Log turn to Firestore
-    _logTurnToFirestore(uid, sessionId, userTranscript, assistantText).catch(e => {
-      console.warn('[voiceTutorQuery] Firestore logging warning:', e.message);
-    });
-
     return res.status(200).json({
-      provider: providerMode,
+      userTranscript,
+      assistantText,
+      audioBase64: responseAudioB64,
+      mimeType: responseMimeType,
+      provider: activeTtsProvider === '9jalingo' ? 'hybrid_9jalingo' : 'hybrid_spitch',
       sttEngine: activeSttProvider,
       llmEngine: activeLlmProvider,
-      audioBase64: responseAudioB64,
-      userTranscript: userTranscript,
-      assistantText: assistantText,
-      activeLanguage: activeLanguage,
-      bcp47: toBCP47(activeLanguage),
-      ttsError: !responseAudioB64 && assistantText.length > 0,
+      ttsEngine: activeTtsProvider,
+      activeLanguage,
     });
-
-  } catch (e) {
-    console.error('[voiceTutorQuery] Unhandled error:', e);
-    if (isStreaming) {
-      try {
-        res.write(`data: ${JSON.stringify({ type: 'error', error: e.message || 'Internal voice error' })}\n\n`);
-        res.end();
-      } catch (_) {}
-      return;
+  } catch (err) {
+    if (uid && voiceReservation) {
+      await rollbackMeteredUsage(uid, voiceReservation, 'Voice turn processing error').catch(() => {});
+    } else if (uid && turnCreditReserved > 0) {
+      await refundCredits(uid, turnCreditReserved, 'Voice turn processing error').catch(() => {});
     }
-    return res.status(500).json({ error: e.message || 'Internal voice error' });
+    const status = err.status || 500;
+    console.error('[voiceTutorQuery] Error:', err.message);
+    if (isStreaming) {
+      return writeSseError(status, err.message || 'Voice processing error', err.code || 'voice_error');
+    }
+    return res.status(status).json({ error: err.message || 'Voice processing error' });
   }
 });
 
-// =============================================================================
-// Helper Functions for Sentence Splitting, Verbal Intent, STT, and TTS
-// =============================================================================
+// ── INTERNAL ORCHESTRATION HELPERS ───────────────────────────────────────────
 
-/**
- * Builds the pedagogical system prompt tailored to the target language and topic.
- */
-function _buildVoiceSystemPrompt({ subject, topic, level, langName, chatSummary }) {
-  return `You are Akeko, an expert, encouraging AI voice tutor.
-Subject: ${subject}
-Topic: ${topic}
-Level: ${level}
-Target Spoken Language: ${langName}
+async function _runSttWithFailover({ audioBase64, mimeType, language, config, secrets, signal }) {
+  const primary = config.default_stt_provider === 'whisper' ? 'whisper' : 'gemini';
+  const secondary = primary === 'whisper' ? 'gemini' : 'whisper';
+  const order = config.stt_auto_failover !== false ? [primary, secondary] : [primary];
 
-PEDAGOGICAL TEACHER BEHAVIOR (CRITICAL):
-1. SOCRATIC TUTORING: Act like a patient teacher face-to-face. Explain concepts briefly (2-3 sentences), then ALWAYS end with ONE probing follow-up question to check understanding or prompt the student's thinking.
-2. CONVERSATIONAL ADAPTATION:
-   - SIMPLIFICATION: If the student asks to simplify ("Explain it simply", "I don't get it"), break down the idea using basic everyday words and simple analogies.
-   - EXAMPLES: If the student asks for an example ("Give me an example"), provide a clear, practical example relevant to their level.
-   - REPETITION: If the student asks to repeat ("Explain that again", "Say it again"), re-explain the concept using fresh, simpler phrasing.
-   - QUIZ MODE: If the student asks to be tested ("Quiz me", "Test my knowledge"), ask ONE verbal question about "${topic}", wait for their answer, and evaluate them encouragingly.
-   - LANGUAGE SWITCH: If the student requested to switch language, acknowledge the change warmly in the new language and continue teaching the topic smoothly.
-
-CRITICAL MANDATORY RULES FOR VOICE CONVERSATION:
-1. STRICT LANGUAGE LOCK: You MUST generate your response ONLY and EXCLUSIVELY in ${langName} (Èdè ${langName}).
-   - EVERY SINGLE WORD & SENTENCE MUST BE IN ${langName}.
-   - YOU ARE STRICTLY FORBIDDEN FROM RESPONDING IN ENGLISH OR SWITCHING TO ENGLISH AT ANY POINT (unless target language is English).
-   - Even if the student's question is in English or translated to English, translate all concepts and reply ONLY in ${langName}.
-2. STICK STRICTLY to the subject "${subject}" and topic "${topic}".
-   - If the user asks about an unrelated topic, politely decline in ${langName} and remind them of "${topic}".
-3. Keep your answers CONCISE (2 to 3 sentences maximum + 1 follow-up question).
-4. Never output markdown formatting, bullet points, numbers, or math equations like LaTeX. Format words clearly for natural speech synthesis.
-5. Context from recent chat: ${chatSummary || 'New voice tutoring session.'}`;
-}
-
-/**
- * Detects verbal intent to switch language mid-session from student transcript.
- * Returns ISO code: 'yo' | 'ha' | 'ig' | 'pidgin' | 'en' | null.
- */
-function _detectLanguageSwitchIntent(transcript) {
-  if (!transcript || typeof transcript !== 'string') return null;
-  const text = transcript.toLowerCase();
-
-  const LANGS = [
-    { code: 'yo', patterns: ['yoruba', 'yorùbá'] },
-    { code: 'ha', patterns: ['hausa'] },
-    { code: 'ig', patterns: ['igbo'] },
-    { code: 'pidgin', patterns: ['nigerian pidgin', 'pidgin', 'broken english', 'broken'] },
-    { code: 'en', patterns: ['english'] },
-  ];
-
-  for (const item of LANGS) {
-    for (const pat of item.patterns) {
-      const regexes = [
-        new RegExp('\\b(switch|change|translate|convert|flip)\\s+(to|into)\\s+' + pat + '\\b', 'i'),
-        new RegExp('\\b(explain|teach|say|speak|repeat|talk|continue|answer|reply|respond)\\b.*\\b(in|with|using)\\s+' + pat + '\\b', 'i'),
-        new RegExp('\\b(can we|could we|can you|could you|please)?\\s*(speak|talk|use)\\s+(in\\s+|with\\s+|using\\s+|nigerian\\s+)?' + pat + '\\b', 'i'),
-        new RegExp('\\b' + pat + '\\s+(please|na him i wan hear|abeg)\\b', 'i'),
-        new RegExp('\\b(in|into)\\s+' + pat + '\\s+(please|now)?\\b', 'i'),
-      ];
-      if (regexes.some(r => r.test(text))) {
-        return item.code;
+  const errors = [];
+  for (let i = 0; i < order.length; i++) {
+    const prov = order[i];
+    try {
+      let transcript = '';
+      if (prov === 'whisper') {
+        transcript = await transcribeWithWhisper({
+          audioBase64,
+          mimeType,
+          language,
+          model: config.whisper_model || 'gpt-4o-mini-transcribe',
+          apiKey: secrets.openai,
+          signal,
+        });
+      } else {
+        transcript = await transcribeWithGemini({
+          audioBase64,
+          mimeType,
+          language,
+          model: config.gemini_stt_model || 'gemini-2.5-flash',
+          apiKey: secrets.gemini,
+          signal,
+        });
       }
+      if (i > 0) {
+        admin.firestore().collection('ai_logs').add({
+          function: 'voiceTutorQuery',
+          step: 'stt_failover',
+          from: order[0],
+          to: prov,
+          reason: errors.join(' | ').slice(0, 240),
+          timestamp: new Date().toISOString(),
+        }).catch(() => {});
+      }
+      return { transcript, providerUsed: prov };
+    } catch (e) {
+      errors.push(`${prov}: ${e.message}`);
     }
   }
+  throw new Error(`All configured STT engines failed (${errors.join('; ')})`);
+}
 
-  // Native African phrasing
-  if (/\b(sọ|so)\s+(ni|l'|lédè|léde)\s+(yoruba|yorùbá)\b/i.test(text)) return 'yo';
-  if (/\b(ẹ|e)\s+ba\s+mi\s+sọ\s+yoruba\b/i.test(text)) return 'yo';
-  if (/\b(yi|magana)\s+da\s+hausa\b/i.test(text)) return 'ha';
-  if (/\b(sụọ|suo)\s+(asụsụ|asusu)\s+igbo\b/i.test(text)) return 'ig';
-  if (/\b(chọrọ|choro)\s+ka\s+anyi\s+suo\s+igbo\b/i.test(text)) return 'ig';
-  if (/\b(follow|folo)\s+me\s+talk\s+(pidgin|broken)\b/i.test(text)) return 'pidgin';
-  if (/\b(speak|talk)\s+pidgin\s+(abeg|jare|for me)\b/i.test(text)) return 'pidgin';
+async function _runLlmStreamWithFailover({ systemPrompt, chatHistory, userTranscript, config, secrets, signal, onToken }) {
+  const primary = config.default_llm_provider === 'openai' ? 'openai' : 'gemini';
+  const secondary = primary === 'openai' ? 'gemini' : 'openai';
+  const order = [primary, secondary];
 
+  const errors = [];
+  for (let i = 0; i < order.length; i++) {
+    const prov = order[i];
+    try {
+      if (prov === 'gemini' && secrets.gemini) {
+        await streamGeminiTextTurn({
+          systemPrompt,
+          chatHistory,
+          userText: userTranscript,
+          model: config.gemini_llm_model || 'gemini-2.5-flash',
+          maxOutputTokens: config.max_output_tokens || 200,
+          apiKey: secrets.gemini,
+          signal,
+          onToken,
+        });
+        return 'gemini';
+      }
+      if (prov === 'openai' && secrets.openai) {
+        const openai = new OpenAI({ apiKey: secrets.openai });
+        const messages = [{ role: 'system', content: systemPrompt }];
+        for (const msg of (chatHistory || []).slice(-8)) {
+          if (msg?.role && msg?.text) {
+            messages.push({ role: msg.role === 'model' ? 'assistant' : msg.role, content: String(msg.text) });
+          }
+        }
+        messages.push({ role: 'user', content: userTranscript || 'Hello' });
+
+        const streamObj = await openai.chat.completions.create({
+          model: config.openai_llm_model || 'gpt-4o-mini',
+          messages,
+          temperature: 0.65,
+          max_tokens: config.max_output_tokens || 200,
+          stream: true,
+        }, { signal });
+
+        for await (const part of streamObj) {
+          if (signal?.aborted) break;
+          const delta = part.choices?.[0]?.delta?.content || '';
+          if (delta) onToken(delta);
+        }
+        return 'openai';
+      }
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      errors.push(`${prov}: ${e.message}`);
+    }
+  }
+  throw new Error(`All configured LLM engines failed (${errors.join('; ')})`);
+}
+
+function _detectLanguageSwitchIntent(text) {
+  if (!text || typeof text !== 'string') return null;
+  const lower = text.toLowerCase();
+  const patterns = [
+    { lang: 'yo', regex: /\b(speak|explain|talk|switch|teach|translate|reply|answer|say|continue|use)\b.*?\b(yoruba|yorùbá)\b|\b(in\s+yoruba|in\s+yorùbá)\b|\bsọ\s+(ni|ní)\s+yor[uù]b[aá]\b|\bṣàlàyé\s+(ni|ní)\s+yor[uù]b[aá]\b/i },
+    { lang: 'ha', regex: /\b(speak|explain|talk|switch|teach|translate|reply|answer|say|continue|use)\b.*?\b(hausa)\b|\b(in\s+hausa)\b|\b(yi\s+)?magana\s+da\s+hausa\b|\bbayani\s+da\s+hausa\b/i },
+    { lang: 'ig', regex: /\b(speak|explain|talk|switch|teach|translate|reply|answer|say|continue|use)\b.*?\b(igbo|ìgbò)\b|\b(in\s+igbo|in\s+ìgbò)\b|\bsụọ\s+(asụsụ\s+)?igbo\b|\bkọwaa\s+n['’]asụsụ\s+igbo\b/i },
+    { lang: 'pidgin', regex: /\b(speak|explain|talk|switch|teach|translate|reply|answer|say|continue|use)\b.*?\b(pidgin|naija|broken)\b|\b(in\s+pidgin|for\s+pidgin)\b|\btalk\s+pidgin\b|\bbreak\s+am\s+down\s+(for|in)\s+pidgin\b/i },
+    { lang: 'en', regex: /\b(speak|explain|talk|switch|teach|translate|reply|answer|say|continue|use)\b.*?\b(english)\b|\b(back\s+to\s+english|in\s+english)\b/i },
+  ];
+  for (const p of patterns) {
+    if (p.regex.test(lower)) return p.lang;
+  }
   return null;
 }
 
-/**
- * Extracts a complete sentence from a streaming token buffer.
- * Detects . ! ? and newlines, with guardrails for abbreviations and numbers.
- */
-function _extractSentence(buffer) {
-  // 1. Look for standard sentence enders (. ! ?) followed by whitespace or end of string
-  const match = buffer.match(/^(.*?[.!?\n])(\s+.*|$)/s);
-  if (match && match[1].trim().length >= 15) {
-    const candidate = match[1];
-    const lastChar = candidate[candidate.length - 1];
-
-    // Ignore period if followed by a digit (e.g., 3.14 or SS.2)
-    if (lastChar === '.' && buffer[candidate.length] && /\d/.test(buffer[candidate.length])) {
-      return null;
-    }
-
-    // Ignore common abbreviations like "Mr.", "Mrs.", "Dr.", "Prof.", "e.g.", "i.e."
-    if (/\b(mr|mrs|ms|dr|prof|eg|ie)\.$/i.test(candidate.trim())) {
-      return null;
-    }
-
+function _extractSentence(buffer, minLength = 22) {
+  if (!buffer || buffer.length < minLength) return null;
+  const regex = /([.!?]+)(?:\s+|$|\n)/g;
+  let match;
+  while ((match = regex.exec(buffer)) !== null) {
+    const endIdx = match.index + match[1].length;
+    const candidate = buffer.substring(0, endIdx).trim();
+    if (candidate.length < minLength) continue;
+    if (/\b(?:Mr|Mrs|Ms|Dr|Prof|St|e\.g|i\.e|vs|Fig|No|Eq)\.$/.test(candidate)) continue;
+    if (/\d\.$/.test(candidate) && buffer[endIdx] && /\d/.test(buffer[endIdx])) continue;
     return {
-      sentence: candidate.trim(),
-      remainder: match[2] ? match[2].trimStart() : '',
+      sentence: candidate,
+      remainder: buffer.substring(endIdx).trim(),
     };
   }
-
-  // 2. If buffer exceeds 120 characters without punctuation, split at comma or semicolon
-  if (buffer.length >= 120) {
-    const commaMatch = buffer.match(/^(.*?[,;:])(\s+.*|$)/s);
-    if (commaMatch && commaMatch[1].trim().length >= 35) {
-      return {
-        sentence: commaMatch[1].trim(),
-        remainder: commaMatch[2] ? commaMatch[2].trimStart() : '',
-      };
-    }
-  }
-
   return null;
 }
 
-/**
- * Splits a full text into discrete sentences.
- */
 function _splitTextIntoSentences(text) {
   if (!text) return [];
   const list = [];
   let remaining = text.trim();
   while (remaining.length > 0) {
-    const res = _extractSentence(remaining);
+    const res = _extractSentence(remaining, 18);
     if (res) {
       list.push(res.sentence);
       remaining = res.remainder.trim();
@@ -897,482 +847,15 @@ function _splitTextIntoSentences(text) {
   return list;
 }
 
-/**
- * Unified multi-provider TTS synthesizer per sentence chunk.
- * Handles YarnGPT, ElevenLabs, and OpenAI TTS with resilient fallbacks.
- */
-async function _synthesizeTTSChunk({
-  text,
-  providerMode,
-  language,
-  voice,
-  voiceSettings,
-  oaiKey,
-  elevenKey,
-  yarnKey,
-  jalingoKey,
-  jalingoEndpoint,
-}) {
-  const normLang = normalizeLanguage(language);
-  const isMale = typeof voice === 'string' && (
-    voice.toLowerCase().includes('male') ||
-    voice.toLowerCase().includes('man') ||
-    voice.toLowerCase().includes('boy')
-  );
-
-  // Multi-persona 9jaLingo voices (female vs male)
-  const JALINGO_VOICES = {
-    yo: isMale ? 'Tunde' : 'Funke',
-    ig: isMale ? 'Emeka' : 'Chidinma',
-    ha: isMale ? 'Musa' : 'Amina',
-    pidgin: isMale ? 'Osas' : 'Blessing',
-    en: isMale ? 'Osas' : 'Blessing',
-  };
-  const KNOWN_JALINGO = ['Funke', 'Tunde', 'Chidinma', 'Emeka', 'Amina', 'Musa', 'Blessing', 'Osas'];
-  const matchedJalingoVoice = KNOWN_JALINGO.find(v => v.toLowerCase() === (voice || '').toLowerCase());
-  const jalingoVoice = matchedJalingoVoice || JALINGO_VOICES[normLang] || (isMale ? 'Tunde' : 'Funke');
-
-  // Multi-persona YarnGPT voices (female vs male)
-  const YARN_VOICES = {
-    yo: isMale ? 'Dayo' : 'Wura',
-    ig: isMale ? 'Emeka' : 'Chinenye',
-    ha: isMale ? 'Umar' : 'Amina',
-    pidgin: isMale ? 'Osagie' : 'Idera',
-    en: isMale ? 'Osagie' : 'Idera',
-  };
-
-  const KNOWN_YARN = ['Wura', 'Dayo', 'Femi', 'Chinenye', 'Emeka', 'Umar', 'Amina', 'Idera', 'Osagie'];
-  const matchedYarnVoice = KNOWN_YARN.find(v => v.toLowerCase() === (voice || '').toLowerCase());
-  const yarnVoice = matchedYarnVoice || YARN_VOICES[normLang] || (isMale ? 'Dayo' : 'Wura');
-
-  // OpenAI TTS voice resolution
-  const KNOWN_OAI = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
-  const matchedOaiVoice = KNOWN_OAI.find(v => v.toLowerCase() === (voice || '').toLowerCase());
-  const oaiVoice = matchedOaiVoice || voiceSettings?.openai?.voice || (isMale ? 'onyx' : 'nova');
-
-  if (providerMode === 'hybrid_9jalingo' || providerMode === 'hybrid_natlas_9jalingo' || (voiceSettings?.tts_engine === '9jalingo')) {
-    if (jalingoKey) {
-      try {
-        return await _synthesize9jaLingo(text, normLang, jalingoVoice, jalingoKey, jalingoEndpoint);
-      } catch (err) {
-        console.warn('[voiceTutorQuery] 9jaLingo chunk failed, falling back to YarnGPT/OpenAI:', err.message);
-        if (yarnKey) {
-          try {
-            return await _synthesizeYarnGPT(text, yarnVoice, yarnKey);
-          } catch (yarnErr) {
-            console.warn('[voiceTutorQuery] YarnGPT fallback also failed:', yarnErr.message);
-          }
-        }
-        if (oaiKey) return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-        throw err;
-      }
-    } else if (yarnKey) {
-      console.warn('[voiceTutorQuery] 9jaLingo key not configured, falling back to YarnGPT');
-      try {
-        return await _synthesizeYarnGPT(text, yarnVoice, yarnKey);
-      } catch (err) {
-        if (oaiKey) return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-        throw err;
-      }
-    } else if (oaiKey) {
-      console.warn('[voiceTutorQuery] 9jaLingo & YarnGPT keys not configured, falling back to OpenAI');
-      return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-    } else {
-      throw new Error('No API key configured for speech synthesis.');
-    }
-  } else if (providerMode === 'hybrid_yarngpt') {
-    if (yarnKey) {
-      try {
-        return await _synthesizeYarnGPT(text, yarnVoice, yarnKey);
-      } catch (err) {
-        console.warn('[voiceTutorQuery] YarnGPT failed on chunk, using OpenAI TTS fallback:', err.message);
-        if (oaiKey) return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-        throw err;
-      }
-    } else if (oaiKey) {
-      return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-    } else {
-      throw new Error('No API key configured for speech synthesis.');
-    }
-  } else if (providerMode === 'hybrid_elevenlabs') {
-    const isLocalLang = ['yo', 'ig', 'ha', 'pidgin'].includes(normLang);
-    if (isLocalLang && yarnKey) {
-      try {
-        return await _synthesizeYarnGPT(text, yarnVoice, yarnKey);
-      } catch (err) {
-        if (oaiKey) return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-        throw err;
-      }
-    } else if (isLocalLang && oaiKey) {
-      return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-    } else {
-      if (!elevenKey) {
-        if (oaiKey) return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-        throw new Error('ElevenLabs API key missing.');
-      }
-      const voiceId = voiceSettings?.elevenlabs?.voice_id || '21m00Tcm4TlvDq8ikWAM';
-      return await _synthesizeElevenLabs(text, voiceId, elevenKey, normLang);
-    }
-  } else {
-    // openai_native or default
-    return await _synthesizeOpenAITTS(text, oaiVoice, oaiKey);
-  }
-}
-
-/**
- * Transcribes user speech via OpenAI Whisper STT with language filtering.
- */
-async function _transcribeWhisper(audioBase64, mimeType, apiKey, language) {
-  const audioBuffer = Buffer.from(audioBase64, 'base64');
-  const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substring(2);
-  const filename = mimeType.includes('wav') ? 'audio.wav' : mimeType.includes('mp3') ? 'audio.mp3' : 'audio.m4a';
-
-  const langMap = { yoruba: 'yo', yo: 'yo', igbo: 'ig', ig: 'ig', hausa: 'ha', ha: 'ha', en: 'en', english: 'en' };
-  const rawLang = langMap[language] || 'en';
-
-  const WHISPER_SUPPORTED_CODES = ['en', 'ha', 'ar', 'fr', 'es', 'de', 'zh', 'ja', 'hi', 'pt', 'ru', 'it', 'sw', 'tr'];
-  const whisperLang = WHISPER_SUPPORTED_CODES.includes(rawLang) ? rawLang : null;
-
-  const PROMPT_HINTS = {
-    yo: "Ẹ kú àárọ̀. Èmi ni Akeko Tutor. Sọ èdè Yorùbá fún mi. Àwọn ìbéèrè ni Yorùbá.",
-    yoruba: "Ẹ kú àárọ̀. Èmi ni Akeko Tutor. Sọ èdè Yorùbá fún mi. Àwọn ìbéèrè ni Yorùbá.",
-    ig: "Ndewo. Abụ m Akeko Tutor. Sụọ asụsụ Igbo. Ajụjụ n'asụsụ Igbo.",
-    igbo: "Ndewo. Abụ m Akeko Tutor. Sụọ asụsụ Igbo. Ajụjụ n'asụsụ Igbo.",
-    ha: "Sannu. Ni Akeko Tutor ne. Yi magana da harshen Hausa. Tambayoyi a harshen Hausa.",
-    hausa: "Sannu. Ni Akeko Tutor ne. Yi magana da harshen Hausa. Tambayoyi a harshen Hausa.",
-    pidgin: "How far. I be Akeko Tutor. Speak Nigerian Pidgin for me.",
-  };
-  const whisperPrompt = PROMPT_HINTS[language];
-
-  let postData = [];
-  postData.push(Buffer.from(
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="model"\r\n\r\n` +
-    `whisper-1\r\n`
-  ));
-  if (whisperLang) {
-    postData.push(Buffer.from(
-      `--${boundary}\r\n` +
-      `Content-Disposition: form-data; name="language"\r\n\r\n` +
-      `${whisperLang}\r\n`
-    ));
-  }
-  if (whisperPrompt) {
-    postData.push(Buffer.from(
-      `--${boundary}\r\n` +
-      `Content-Disposition: form-data; name="prompt"\r\n\r\n` +
-      `${whisperPrompt}\r\n`
-    ));
-  }
-  postData.push(Buffer.from(
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n` +
-    `Content-Type: ${mimeType}\r\n\r\n`
-  ));
-  postData.push(audioBuffer);
-  postData.push(Buffer.from(`\r\n--${boundary}--\r\n`));
-
-  const payload = Buffer.concat(postData);
-
-  const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': `multipart/form-data; boundary=${boundary}`,
-      'Content-Length': payload.length,
-    },
-    body: payload,
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Whisper STT failed (${resp.status}): ${errText}`);
-  }
-
-  const resJson = await resp.json();
-  return resJson.text || '';
-}
-
-/**
- * Transcribes user speech via N-ATLAS Speech Recognition API (with 6s timeout guard).
- */
-async function _transcribeNATLAS(audioBase64, mimeType, apiKey, asrEndpoint, language) {
-  if (!apiKey || apiKey === 'ENV_VAR_REFERENCE') {
-    throw new Error('N-ATLAS API key not configured.');
-  }
-
-  const endpoint = (asrEndpoint && asrEndpoint.trim().length > 0)
-    ? asrEndpoint.trim()
-    : 'https://api.natlas.ai/v1/audio/transcriptions';
-
-  const audioBuffer = Buffer.from(audioBase64, 'base64');
-  const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substring(2);
-  const filename = mimeType.includes('wav') ? 'audio.wav' : mimeType.includes('mp3') ? 'audio.mp3' : 'audio.m4a';
-
-  const normLang = normalizeLanguage(language);
-  const langMap = { yo: 'yo', ig: 'ig', ha: 'ha', pidgin: 'pcm', en: 'en' };
-  const targetLang = langMap[normLang] || 'en';
-
-  let postData = [];
-  postData.push(Buffer.from(
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="model"\r\n\r\n` +
-    `n-atlas-asr\r\n`
-  ));
-  postData.push(Buffer.from(
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="language"\r\n\r\n` +
-    `${targetLang}\r\n`
-  ));
-  postData.push(Buffer.from(
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n` +
-    `Content-Type: ${mimeType}\r\n\r\n`
-  ));
-  postData.push(audioBuffer);
-  postData.push(Buffer.from(`\r\n--${boundary}--\r\n`));
-
-  const payload = Buffer.concat(postData);
-
-  // 6-second timeout guard
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-  try {
-    const resp = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey.replace(/^bearer\s+/i, '')}`,
-        'Content-Type': `multipart/form-data; boundary=${boundary}`,
-        'Content-Length': payload.length,
-        'X-Application': 'Akeko AI Tutor',
-      },
-      body: payload,
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!resp.ok) {
-      const errText = await resp.text();
-      throw new Error(`N-ATLAS ASR failed (${resp.status}): ${errText}`);
-    }
-
-    const resJson = await resp.json();
-    return resJson.text || resJson.transcript || '';
-  } catch (err) {
-    clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
-      throw new Error('N-ATLAS ASR request timed out (>6s)');
-    }
-    throw err;
-  }
-}
-
-/**
- * Synthesizes speech using OpenAI TTS API.
- */
-async function _synthesizeOpenAITTS(text, voice, apiKey) {
-  const resp = await fetch('https://api.openai.com/v1/audio/speech', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'tts-1',
-      input: text,
-      voice: voice || 'alloy',
-      response_format: 'mp3',
-    }),
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`OpenAI TTS failed (${resp.status}): ${errText}`);
-  }
-
-  const audioBuf = await resp.buffer();
-  return audioBuf.toString('base64');
-}
-
-/**
- * Synthesizes speech using ElevenLabs TTS API.
- */
-async function _synthesizeElevenLabs(text, voiceId, apiKey, language) {
-  const langMap = { yoruba: 'yo', yo: 'yo', igbo: 'ig', ig: 'ig', hausa: 'ha', ha: 'ha', en: 'en' };
-  const langCode = langMap[language] || 'en';
-
-  const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-    method: 'POST',
-    headers: {
-      'xi-api-key': apiKey,
-      'Content-Type': 'application/json',
-      'Accept': 'audio/mpeg',
-    },
-    body: JSON.stringify({
-      text: text,
-      model_id: 'eleven_multilingual_v2',
-      language_code: langCode,
-      voice_settings: { stability: 0.5, similarity_boost: 0.75 },
-    }),
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`ElevenLabs TTS failed (${resp.status}): ${errText}`);
-  }
-
-  const audioBuf = await resp.buffer();
-  return audioBuf.toString('base64');
-}
-
-/**
- * Synthesizes speech using YarnGPT African voice API.
- */
-async function _synthesizeYarnGPT(text, voice, apiKey) {
-  if (!apiKey || apiKey === 'ENV_VAR_REFERENCE') {
-    throw new Error('YarnGPT API key not configured.');
-  }
-
-  const authHeader = apiKey.toLowerCase().startsWith('bearer ') ? apiKey : `Bearer ${apiKey}`;
-
-  let resp;
-  try {
-    resp = await fetch('https://yarngpt.ai/api/v1/tts', {
-      method: 'POST',
-      headers: {
-        'Authorization': authHeader,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        text: text,
-        voice: voice || 'Wura',
-        response_format: 'mp3',
-      }),
-    });
-  } catch (e) {
-    console.warn('[voiceTutorQuery] Primary YarnGPT endpoint fetch failed, trying api.yarngpt.ai:', e.message);
-  }
-
-  if (!resp || !resp.ok) {
-    try {
-      resp = await fetch('https://api.yarngpt.ai/v1/tts', {
-        method: 'POST',
-        headers: {
-          'Authorization': authHeader,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: text,
-          voice: voice || 'Wura',
-          response_format: 'mp3',
-        }),
-      });
-    } catch (e2) {
-      throw new Error(`YarnGPT connection failed: ${e2.message}`);
-    }
-  }
-
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`YarnGPT TTS failed (${resp.status}): ${errText}`);
-  }
-
-  const audioBuf = await resp.buffer();
-  return audioBuf.toString('base64');
-}
-
-/**
- * Synthesizes speech using 9jaLingo Nigerian voice API.
- * Supports streaming audio/mpeg/wav responses as well as JSON payloads (audio_base64 or audio_url).
- */
-async function _synthesize9jaLingo(text, language, voice, apiKey, endpoint = 'https://api.9jalingo.com/v1/tts') {
-  if (!apiKey || apiKey === 'ENV_VAR_REFERENCE') {
-    throw new Error('9jaLingo API key not configured.');
-  }
-
-  const cleanEndpoint = (endpoint && endpoint.trim().length > 0) ? endpoint.trim() : 'https://api.9jalingo.com/v1/tts';
-  const authHeader = apiKey.toLowerCase().startsWith('bearer ') ? apiKey : `Bearer ${apiKey}`;
-
-  const langCode = (function(l) {
-    if (l === 'yo' || l === 'yoruba') return 'yo';
-    if (l === 'ha' || l === 'hausa') return 'ha';
-    if (l === 'ig' || l === 'igbo') return 'ig';
-    if (l === 'pidgin' || l === 'pcm') return 'pcm';
-    return 'en';
-  })(language);
-
-  const payload = {
-    text: text,
-    language: langCode,
-    language_code: toBCP47(langCode),
-    voice: voice || 'Funke',
-    format: 'mp3',
-    response_format: 'mp3',
-  };
-
-  let resp;
-  try {
-    resp = await fetch(cleanEndpoint, {
-      method: 'POST',
-      headers: {
-        'Authorization': authHeader,
-        'x-api-key': apiKey.replace(/^bearer\s+/i, ''),
-        'Content-Type': 'application/json',
-        'Accept': 'audio/mpeg, audio/mp3, audio/wav, application/json, */*',
-      },
-      body: JSON.stringify(payload),
-    });
-  } catch (fetchErr) {
-    throw new Error(`9jaLingo connection failed (${cleanEndpoint}): ${fetchErr.message}`);
-  }
-
-  if (!resp.ok) {
-    let errDetail = '';
-    try {
-      errDetail = await resp.text();
-    } catch (_) {}
-    throw new Error(`9jaLingo TTS failed (${resp.status}): ${errDetail || resp.statusText}`);
-  }
-
-  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
-
-  // If JSON response returned
-  if (contentType.includes('application/json')) {
-    const json = await resp.json();
-    if (json.audio_base64 && typeof json.audio_base64 === 'string') {
-      return json.audio_base64;
-    } else if (json.data && typeof json.data === 'string' && json.data.length > 50) {
-      return json.data;
-    } else if (json.audio && typeof json.audio === 'string' && json.audio.length > 50) {
-      return json.audio;
-    } else if (json.audio_url || json.url) {
-      const audioUrl = json.audio_url || json.url;
-      const fileResp = await fetch(audioUrl);
-      if (!fileResp.ok) throw new Error(`Failed to fetch 9jaLingo audio URL (${fileResp.status})`);
-      const buf = await fileResp.buffer();
-      return buf.toString('base64');
-    } else {
-      throw new Error(`Unexpected JSON response from 9jaLingo: ${JSON.stringify(json).slice(0, 150)}`);
-    }
-  }
-
-  // Binary audio stream
-  const audioBuf = await resp.buffer();
-  return audioBuf.toString('base64');
-}
-
-/**
- * Silently logs turn messages to Firestore.
- */
 async function _logTurnToFirestore(uid, sessionId, userTranscript, assistantText) {
   try {
     const msgCol = admin.firestore().collection(`users/${uid}/tutor_sessions/${sessionId}/messages`);
-    if (userTranscript && userTranscript !== '[Voice input processed]' && userTranscript !== '[Audio processed]') {
+    if (userTranscript) {
       await msgCol.add({
         role: 'user',
+        sender: 'user',
         text: userTranscript,
+        content: userTranscript,
         type: 'voice',
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
       });
@@ -1380,12 +863,14 @@ async function _logTurnToFirestore(uid, sessionId, userTranscript, assistantText
     if (assistantText) {
       await msgCol.add({
         role: 'assistant',
+        sender: 'ai',
         text: assistantText,
+        content: assistantText,
         type: 'voice',
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
       });
     }
   } catch (e) {
-    console.warn('[voiceTutorQuery] Firestore log failed:', e.message);
+    console.warn('[voiceTutorQuery] Firestore log warning:', e.message);
   }
 }

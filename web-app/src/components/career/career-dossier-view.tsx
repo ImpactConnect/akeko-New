@@ -25,7 +25,7 @@ import {
   Rocket,
   Share2,
   ShieldAlert,
-  Sparkles,
+  Layers,
   Square,
   TrendingUp,
   Users,
@@ -87,7 +87,7 @@ export function CareerDossierView({
 }: CareerDossierViewProps) {
   if (loading) {
     return (
-      <div className="rounded-3xl border bg-card p-10 text-center space-y-3">
+      <div className="rounded-xl border bg-card p-10 text-center space-y-3">
         <Loader2 className="mx-auto h-7 w-7 animate-spin text-brand" />
         <h3 className="font-heading text-lg font-extrabold">
           Building Executive Dossier for {match.title}...
@@ -122,7 +122,7 @@ export function CareerDossierView({
             stageNumber: 1,
             stageTitle:
               stage === "jss"
-                ? "Stage 1: Secondary & University Foundation"
+                ? "Stage 1: High School & University Foundation"
                 : stage === "ss"
                   ? "Stage 1: University Degree & Core Training"
                   : stage === "undergraduate"
@@ -207,16 +207,16 @@ export function CareerDossierView({
   return (
     <div className="space-y-5">
       {/* Header & Cross-App Action Bar */}
-      <div className="rounded-3xl border bg-card p-5 sm:p-6 space-y-4">
+      <div className="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-0.5 text-[10px] font-extrabold text-brand">
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-extrabold text-brand">
                 <Award className="h-3 w-3" /> {match.badge || `#${match.rank} Match`} ·{" "}
                 {match.matchScore}% Fit
               </span>
               {match.universityCourse && (
-                <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold">
+                <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold">
                   {match.universityCourse}
                 </span>
               )}
@@ -228,7 +228,7 @@ export function CareerDossierView({
             <button
               type="button"
               onClick={onOpenCoach}
-              className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm"
+              className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm"
             >
               <Bot className="h-3.5 w-3.5" /> Ask AI Coach
             </button>
@@ -297,56 +297,56 @@ export function CareerDossierView({
         {/* 4 Key Market Intelligence Cards */}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-2xl border bg-background p-3.5 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-bold text-muted-foreground">
               5-Year Relevance (2026–2031)
             </span>
             <p className="font-heading text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
               {dossier.fiveYearOutlook?.score ?? match.relevance5YrScore}/100
             </p>
-            <p className="text-[11px] font-semibold">
+            <p className="text-xs font-semibold">
               {dossier.fiveYearOutlook?.trendLabel || match.relevance5YrLabel}
             </p>
           </div>
 
           <div className="rounded-2xl border bg-background p-3.5 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-bold text-muted-foreground">
               Opportunity Frequency
             </span>
             <p className="font-heading text-lg font-extrabold text-brand">
               {dossier.opportunityFrequency?.rating || match.opportunityFrequency}
             </p>
-            <p className="text-[11px] text-muted-foreground line-clamp-2">
+            <p className="text-xs text-muted-foreground line-clamp-2">
               {dossier.opportunityFrequency?.explanation}
             </p>
           </div>
 
           <div className="rounded-2xl border bg-background p-3.5 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-bold text-muted-foreground">
               Transition / Entry Ease
             </span>
             <p className="font-heading text-lg font-extrabold">
               {dossier.transitionEase?.score ?? match.transitionEaseScore}/10 ·{" "}
               {dossier.transitionEase?.label || "Smooth"}
             </p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Timeline: {dossier.transitionEase?.timeline || match.estimatedTimeline || "Structured"}
             </p>
           </div>
 
           <div className="rounded-2xl border bg-background p-3.5 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-bold text-muted-foreground">
               Salary &amp; Earning Outlook
             </span>
             <p className="text-xs font-extrabold">
               Entry: {dossier.salaryOutlook?.localEntry || match.salaryRange}
             </p>
             {dossier.salaryOutlook?.localMid && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Mid: {dossier.salaryOutlook.localMid}
               </p>
             )}
             {dossier.salaryOutlook?.globalRemote && (
-              <p className="text-[11px] font-semibold text-cyan-600 dark:text-cyan-400">
+              <p className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">
                 Global: {dossier.salaryOutlook.globalRemote}
               </p>
             )}
@@ -380,14 +380,14 @@ export function CareerDossierView({
             }
             className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-1.5 text-xs font-bold hover:border-brand"
           >
-            <Sparkles className="h-3.5 w-3.5 text-cyan-500" /> Ask Coach for 30-Day Plan
+            <Layers className="h-3.5 w-3.5 text-cyan-500" /> Ask Coach for 30-Day Plan
           </button>
         </div>
       </div>
 
       {/* ==================== STAGE 1: JSS GUIDE ==================== */}
       {stage === "jss" && dossier.jssGuide && (
-        <div className="rounded-3xl border bg-card p-6 space-y-5">
+        <div className="rounded-xl border bg-card p-6 space-y-5">
           <h3 className="flex items-center gap-2 font-heading text-lg font-extrabold">
             <Compass className="h-5 w-5 text-brand" /> Your JSS → Senior Secondary Stream Guide
           </h3>
@@ -411,7 +411,7 @@ export function CareerDossierView({
           {/* SS Subject Combinations */}
           <div className="grid gap-3 md:grid-cols-3">
             <div className="rounded-2xl border bg-background p-4">
-              <p className="text-[11px] font-extrabold uppercase text-muted-foreground">
+              <p className="text-xs font-extrabold uppercase text-muted-foreground">
                 Core SS Subjects
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -423,7 +423,7 @@ export function CareerDossierView({
               </div>
             </div>
             <div className="rounded-2xl border border-brand/30 bg-brand-light/30 p-4">
-              <p className="text-[11px] font-extrabold uppercase text-brand">
+              <p className="text-xs font-extrabold uppercase text-brand">
                 {dossier.jssGuide.recommendedStream} Stream Subjects
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -438,7 +438,7 @@ export function CareerDossierView({
               </div>
             </div>
             <div className="rounded-2xl border bg-background p-4">
-              <p className="text-[11px] font-extrabold uppercase text-muted-foreground">
+              <p className="text-xs font-extrabold uppercase text-muted-foreground">
                 Helpful Electives
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -493,7 +493,7 @@ export function CareerDossierView({
       {stage === "ss" && dossier.ssGuide && (
         <div className="space-y-5">
           {/* Interactive WAEC & JAMB Subject Combination Validator */}
-          <div className="rounded-3xl border bg-card p-6 space-y-4">
+          <div className="rounded-xl border bg-card p-6 space-y-4">
             <h3 className="flex items-center gap-2 font-heading text-lg font-extrabold">
               <GraduationCap className="h-5 w-5 text-brand" /> Exam Subject Combinations &amp; Eligibility Check
             </h3>
@@ -503,7 +503,7 @@ export function CareerDossierView({
               <div className="rounded-2xl border bg-background p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-extrabold">WAEC / NECO / O&apos;Level Subjects</p>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold">
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold">
                     Min {dossier.ssGuide.examRequirements?.waecNeco?.minimumGrade || "C6"} ·{" "}
                     {dossier.ssGuide.examRequirements?.waecNeco?.creditsNeeded || 5} Credits
                   </span>
@@ -537,7 +537,7 @@ export function CareerDossierView({
               <div className="rounded-2xl border border-brand/30 bg-brand-light/25 p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-extrabold text-brand">JAMB UTME 4-Subject Combo</p>
-                  <span className="rounded-full bg-brand px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                  <span className="rounded-full bg-brand px-2.5 py-0.5 text-xs font-extrabold text-white">
                     Target {dossier.ssGuide.examRequirements?.jambUtme?.targetScore || 260}+ / 400
                   </span>
                 </div>
@@ -554,7 +554,7 @@ export function CareerDossierView({
                   ))}
                 </div>
                 {dossier.ssGuide.examRequirements?.jambUtme?.note && (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {dossier.ssGuide.examRequirements.jambUtme.note}
                   </p>
                 )}
@@ -571,18 +571,18 @@ export function CareerDossierView({
                   >
                     <div>
                       <p className="text-xs font-extrabold">{ps.subject}</p>
-                      <p className="mt-1 text-[11px] text-muted-foreground">{ps.whyImportant}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{ps.whyImportant}</p>
                     </div>
                     <div className="mt-2.5 flex gap-2">
                       <Link
                         href={`/exam-prep?drillSubject=${encodeURIComponent(ps.subject)}`}
-                        className="rounded-lg bg-brand-light px-2.5 py-1 text-[10px] font-bold text-brand"
+                        className="rounded-lg bg-brand-light px-2.5 py-1 text-xs font-bold text-brand"
                       >
                         Drill CBT
                       </Link>
                       <Link
                         href={`/tutor?openSubject=${encodeURIComponent(ps.subject)}`}
-                        className="rounded-lg border px-2.5 py-1 text-[10px] font-bold hover:border-brand"
+                        className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:border-brand"
                       >
                         AI Tutor
                       </Link>
@@ -595,7 +595,7 @@ export function CareerDossierView({
 
           {/* Local & International Universities + Alternatives + Scholarships */}
           <div className="grid gap-5 lg:grid-cols-2">
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <Building2 className="h-4 w-4 text-brand" /> Universities Offering This Course (Local)
               </h3>
@@ -607,9 +607,9 @@ export function CareerDossierView({
                   >
                     <div>
                       <p className="font-bold">{u.name}</p>
-                      <p className="text-[11px] text-muted-foreground">{u.course}</p>
+                      <p className="text-xs text-muted-foreground">{u.course}</p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold">
+                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-bold">
                       {u.competitiveness}
                     </span>
                   </div>
@@ -617,7 +617,7 @@ export function CareerDossierView({
               </div>
             </div>
 
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <Globe className="h-4 w-4 text-cyan-500" /> Top Universities Abroad
               </h3>
@@ -629,11 +629,11 @@ export function CareerDossierView({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold">{u.name}</p>
-                      <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300">
+                      <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-xs font-bold text-cyan-700 dark:text-cyan-300">
                         {u.country}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{u.entryRequirement}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{u.entryRequirement}</p>
                   </div>
                 ))}
               </div>
@@ -643,28 +643,28 @@ export function CareerDossierView({
           {/* Alternative Backup Courses & Scholarships */}
           <div className="grid gap-5 lg:grid-cols-2">
             {dossier.ssGuide.alternativeRelatedCourses?.length > 0 && (
-              <div className="rounded-3xl border bg-card p-6 space-y-2.5">
+              <div className="rounded-xl border bg-card p-6 space-y-2.5">
                 <h3 className="text-sm font-extrabold">Smart Alternative / Backup Courses</h3>
                 {dossier.ssGuide.alternativeRelatedCourses.map((alt) => (
                   <div key={alt.course} className="rounded-xl border bg-background p-3 text-xs">
                     <p className="font-bold">{alt.course}</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{alt.whyGoodBackup}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{alt.whyGoodBackup}</p>
                   </div>
                 ))}
               </div>
             )}
             {dossier.ssGuide.studyOpportunitiesAndScholarships?.length > 0 && (
-              <div className="rounded-3xl border bg-card p-6 space-y-2.5">
+              <div className="rounded-xl border bg-card p-6 space-y-2.5">
                 <h3 className="text-sm font-extrabold">Study Opportunities &amp; Scholarships</h3>
                 {dossier.ssGuide.studyOpportunitiesAndScholarships.map((sch) => (
                   <div key={sch.name} className="rounded-xl border bg-background p-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold">{sch.name}</p>
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                         {sch.coverage}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{sch.eligibility}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{sch.eligibility}</p>
                   </div>
                 ))}
               </div>
@@ -678,7 +678,7 @@ export function CareerDossierView({
         <div className="space-y-5">
           {/* Portfolio Projects + Certifications */}
           <div className="grid gap-5 lg:grid-cols-2">
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <Rocket className="h-4 w-4 text-brand" /> Projects to Build for Experience
               </h3>
@@ -687,7 +687,7 @@ export function CareerDossierView({
                   <div key={proj.title} className="rounded-2xl border bg-background p-3.5 text-xs space-y-1">
                     <p className="font-extrabold text-brand">{proj.title}</p>
                     <p className="text-muted-foreground">{proj.problemSolved}</p>
-                    <div className="flex flex-wrap gap-2 pt-1 text-[10px] font-bold">
+                    <div className="flex flex-wrap gap-2 pt-1 text-xs font-bold">
                       <span className="rounded-md bg-muted px-2 py-0.5">Stack: {proj.techOrMethod}</span>
                       <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
                         Deliverable: {proj.deliverable}
@@ -698,23 +698,23 @@ export function CareerDossierView({
               </div>
             </div>
 
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
-                <Award className="h-4 w-4 text-amber-500" /> Professional Certifications Roadmap
+                <Award className="h-4 w-4 text-brand" /> Professional Certifications Roadmap
               </h3>
               <div className="space-y-2.5">
                 {(dossier.undergradGuide.certifications || []).map((cert) => (
                   <div key={cert.name} className="rounded-2xl border bg-background p-3.5 text-xs space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-extrabold">{cert.name}</p>
-                      <span className="rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-bold text-brand">
+                      <span className="rounded-full bg-brand-light px-2 py-0.5 text-xs font-bold text-brand">
                         {cert.stageTiming}
                       </span>
                     </div>
-                    <p className="text-[11px] font-semibold text-muted-foreground">
+                    <p className="text-xs font-semibold text-muted-foreground">
                       {cert.provider} · {cert.costTier}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">{cert.roiNote}</p>
+                    <p className="text-xs text-muted-foreground">{cert.roiNote}</p>
                   </div>
                 ))}
               </div>
@@ -723,11 +723,11 @@ export function CareerDossierView({
 
           {/* Academic Focus + SIWES & Job Positioning */}
           <div className="grid gap-5 lg:grid-cols-2">
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="text-sm font-extrabold">Campus Academic Focus &amp; SIWES Playbook</h3>
               <div className="flex flex-wrap gap-1.5">
                 {(dossier.undergradGuide.academicFocus?.keyModules || []).map((m) => (
-                  <span key={m} className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold">
+                  <span key={m} className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">
                     {m}
                   </span>
                 ))}
@@ -738,10 +738,10 @@ export function CareerDossierView({
               </p>
               <div className="rounded-2xl border bg-background p-3.5 text-xs space-y-1.5">
                 <p className="font-extrabold">SIWES / Internship Strategy</p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Target: {(dossier.undergradGuide.siwesAndInternships?.targetOrganizations || []).join(", ")}
                 </p>
-                <ul className="space-y-1 text-[11px] text-muted-foreground">
+                <ul className="space-y-1 text-xs text-muted-foreground">
                   {(dossier.undergradGuide.siwesAndInternships?.howToLandIt || []).map((s) => (
                     <li key={s}>• {s}</li>
                   ))}
@@ -749,7 +749,7 @@ export function CareerDossierView({
               </div>
             </div>
 
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="text-sm font-extrabold">Positioning for Job Opportunities &amp; Ladder</h3>
               <ul className="space-y-1.5 text-xs">
                 {(dossier.undergradGuide.jobPositioningChecklist || []).map((p) => (
@@ -760,7 +760,7 @@ export function CareerDossierView({
                 ))}
               </ul>
               {dossier.undergradGuide.progressionLadder && (
-                <div className="grid grid-cols-3 gap-2 pt-2 text-[11px]">
+                <div className="grid grid-cols-1 gap-2 pt-2 text-xs sm:grid-cols-3">
                   <div className="rounded-xl bg-background p-2.5 border">
                     <p className="font-extrabold text-muted-foreground">Entry</p>
                     <p className="mt-1 font-semibold">
@@ -791,12 +791,12 @@ export function CareerDossierView({
         <div className="space-y-5">
           {/* Positioning & Transition Strategy */}
           <div className="grid gap-5 lg:grid-cols-2">
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <Briefcase className="h-4 w-4 text-brand" /> Market Positioning Playbook
               </h3>
               <div className="rounded-2xl border border-brand/25 bg-brand-light/40 p-3.5 text-xs space-y-1">
-                <p className="text-[10px] font-extrabold uppercase text-brand">Recommended CV / LinkedIn Headline</p>
+                <p className="text-xs font-extrabold uppercase text-brand">Recommended CV / LinkedIn Headline</p>
                 <p className="font-bold text-foreground">
                   {dossier.graduateGuide.positioningStrategy?.cvHeadline}
                 </p>
@@ -818,7 +818,7 @@ export function CareerDossierView({
               </div>
             </div>
 
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <TrendingUp className="h-4 w-4 text-emerald-500" /> Transition &amp; Bridge Plan
               </h3>
@@ -827,17 +827,17 @@ export function CareerDossierView({
                   <p className="font-bold text-emerald-600 dark:text-emerald-400">Transferable Strengths You Already Have</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {(dossier.graduateGuide.transitionPlan?.transferableStrengths || []).map((s) => (
-                      <span key={s} className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span key={s} className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                         {s}
                       </span>
                     ))}
                   </div>
                 </div>
                 <div>
-                  <p className="font-bold text-amber-600 dark:text-amber-400">Critical Skill Gaps to Close</p>
+                  <p className="font-bold text-brand">Critical Skill Gaps to Close</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {(dossier.graduateGuide.transitionPlan?.criticalGaps || []).map((g) => (
-                      <span key={g} className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      <span key={g} className="rounded-md bg-brand-light px-2 py-0.5 text-xs font-semibold text-brand">
                         {g}
                       </span>
                     ))}
@@ -855,7 +855,7 @@ export function CareerDossierView({
 
           {/* Where to Acquire Skills & Capacity-Boosting Certifications */}
           <div className="grid gap-5 lg:grid-cols-2">
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <BookOpen className="h-4 w-4 text-cyan-500" /> Where to Acquire These Skills
               </h3>
@@ -864,11 +864,11 @@ export function CareerDossierView({
                   <div key={`${item.skill}-${item.courseName}`} className="rounded-xl border bg-background p-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold">{item.skill}</p>
-                      <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300">
+                      <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-xs font-bold text-cyan-700 dark:text-cyan-300">
                         {item.costTier} · {item.duration}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       {item.courseName} ({item.platform})
                     </p>
                   </div>
@@ -876,24 +876,24 @@ export function CareerDossierView({
               </div>
             </div>
 
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
-                <Award className="h-4 w-4 text-amber-500" /> Certifications to Boost Capacity
+                <Award className="h-4 w-4 text-brand" /> Certifications to Boost Capacity
               </h3>
               <div className="space-y-2">
                 {(dossier.graduateGuide.certifications || []).map((cert) => (
                   <div key={cert.name} className="rounded-xl border bg-background p-3 text-xs space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold">{cert.name}</p>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold">
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold">
                         {cert.costTier}
                       </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {cert.provider} — {cert.hiringImpact}
                     </p>
                     {cert.skipWarning && (
-                      <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      <p className="text-xs text-brand">
                         Note: {cert.skipWarning}
                       </p>
                     )}
@@ -905,7 +905,7 @@ export function CareerDossierView({
 
           {/* Proof-of-Work Projects */}
           {dossier.graduateGuide.experienceProjects?.length > 0 && (
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
                 <Rocket className="h-4 w-4 text-brand" /> Proof-of-Work Projects to Build Experience
               </h3>
@@ -914,10 +914,10 @@ export function CareerDossierView({
                   <div key={ep.title} className="rounded-2xl border bg-background p-4 text-xs space-y-1.5">
                     <p className="font-extrabold text-brand">{ep.title}</p>
                     <p className="text-muted-foreground">{ep.scope}</p>
-                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                       Outcome: {ep.businessOutcome}
                     </p>
-                    <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold">
+                    <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-bold">
                       Format: {ep.portfolioFormat}
                     </span>
                   </div>
@@ -928,7 +928,7 @@ export function CareerDossierView({
 
           {/* Businesses & Ventures Based on Their Discipline */}
           {dossier.graduateGuide.businessIdeasFromDiscipline?.length > 0 && (
-            <div className="rounded-3xl border border-emerald-500/30 bg-card p-6 space-y-3">
+            <div className="rounded-xl border border-emerald-500/30 bg-card p-6 space-y-3">
               <h3 className="flex items-center gap-2 font-heading text-base font-extrabold text-emerald-700 dark:text-emerald-300">
                 <Lightbulb className="h-5 w-5" /> Businesses &amp; Ventures You Can Start From Your Discipline
               </h3>
@@ -937,12 +937,12 @@ export function CareerDossierView({
                   <div key={biz.name} className="flex flex-col rounded-2xl border bg-background p-4 text-xs space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <p className="font-heading text-sm font-extrabold">{biz.name}</p>
-                      <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                         {biz.startupCapitalTier}
                       </span>
                     </div>
                     <p className="text-muted-foreground flex-1">{biz.concept}</p>
-                    <div className="space-y-1 border-t pt-2 text-[11px]">
+                    <div className="space-y-1 border-t pt-2 text-xs">
                       <p>
                         <span className="font-bold">Target Customers:</span> {biz.targetCustomers}
                       </p>
@@ -963,7 +963,7 @@ export function CareerDossierView({
 
       {/* ==================== SHARED: 5-YEAR AI OUTLOOK & SKILLS ==================== */}
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-3xl border bg-card p-6 space-y-3">
+        <div className="rounded-xl border bg-card p-6 space-y-3">
           <h3 className="font-heading text-base font-extrabold">
             5-Year Future-Proofing &amp; AI Impact
           </h3>
@@ -973,15 +973,15 @@ export function CareerDossierView({
           <div className="grid gap-3 sm:grid-cols-2 text-xs">
             <div className="rounded-2xl bg-background p-3 border">
               <p className="font-bold text-emerald-600 dark:text-emerald-400">Growth Drivers</p>
-              <ul className="mt-1 space-y-1 text-[11px] text-muted-foreground">
+              <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
                 {(dossier.fiveYearOutlook?.drivers || []).map((d) => (
                   <li key={d}>• {d}</li>
                 ))}
               </ul>
             </div>
             <div className="rounded-2xl bg-background p-3 border">
-              <p className="font-bold text-amber-600 dark:text-amber-400">Watch-Out Risks</p>
-              <ul className="mt-1 space-y-1 text-[11px] text-muted-foreground">
+              <p className="font-bold text-brand">Watch-Out Risks</p>
+              <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
                 {(dossier.fiveYearOutlook?.risks || []).map((r) => (
                   <li key={r}>• {r}</li>
                 ))}
@@ -990,21 +990,21 @@ export function CareerDossierView({
           </div>
         </div>
 
-        <div className="rounded-3xl border bg-card p-6 space-y-3">
+        <div className="rounded-xl border bg-card p-6 space-y-3">
           <h3 className="font-heading text-base font-extrabold">Core Skills, Tools &amp; Daily Reality</h3>
           <div className="flex flex-wrap gap-1.5">
             {(dossier.skillsNeeded?.technical || []).map((s) => (
-              <span key={s} className="rounded-md bg-brand-light px-2 py-0.5 text-[11px] font-bold text-brand">
+              <span key={s} className="rounded-md bg-brand-light px-2 py-0.5 text-xs font-bold text-brand">
                 {s}
               </span>
             ))}
             {(dossier.skillsNeeded?.tools || []).map((t) => (
-              <span key={t} className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold">
+              <span key={t} className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">
                 {t}
               </span>
             ))}
             {(dossier.skillsNeeded?.soft || []).map((sf) => (
-              <span key={sf} className="rounded-md border px-2 py-0.5 text-[11px] font-medium">
+              <span key={sf} className="rounded-md border px-2 py-0.5 text-xs font-medium">
                 {sf}
               </span>
             ))}
@@ -1020,7 +1020,7 @@ export function CareerDossierView({
       </div>
 
       {/* ==================== CAREER ROADMAP PROGRESSION (YEARS PER STAGE) ==================== */}
-      <div className="rounded-3xl border bg-card p-6 space-y-4">
+      <div className="rounded-xl border bg-card p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
@@ -1034,7 +1034,7 @@ export function CareerDossierView({
             <button
               type="button"
               onClick={onRefreshDossier}
-              className="inline-flex items-center gap-1 rounded-xl border bg-background px-3 py-1.5 text-[11px] font-bold hover:border-brand"
+              className="inline-flex items-center gap-1 rounded-xl border bg-background px-3 py-1.5 text-xs font-bold hover:border-brand"
             >
               <RefreshCw className="h-3 w-3" /> Regenerate AI Timeline
             </button>
@@ -1044,30 +1044,30 @@ export function CareerDossierView({
         <div className="relative space-y-3 before:absolute before:bottom-4 before:left-[17px] before:top-4 before:w-0.5 before:bg-border">
           {progressionStages.map((st, idx) => (
             <div key={`${st.stageTitle}-${idx}`} className="relative flex items-start gap-3.5 pl-1">
-              <span className="relative z-10 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-brand bg-card text-[11px] font-extrabold text-brand">
+              <span className="relative z-10 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-brand bg-card text-xs font-extrabold text-brand">
                 {st.stageNumber || idx + 1}
               </span>
               <div className="flex-1 rounded-2xl border bg-background p-4 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-brand">
+                    <p className="text-xs font-extrabold text-brand">
                       {st.stageTitle}
                     </p>
                     <h4 className="font-heading text-sm font-extrabold">{st.roleTitle}</h4>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-0.5 text-[11px] font-extrabold text-brand">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-extrabold text-brand">
                       <Clock className="h-3 w-3" /> {st.yearsRequired}
                     </span>
                     {st.cumulativeTimeline && (
-                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold text-muted-foreground">
                         {st.cumulativeTimeline}
                       </span>
                     )}
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">{st.keyFocus}</p>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   {st.milestoneUnlock && (
                     <span className="font-semibold text-foreground/85">
                       Milestone: <span className="text-muted-foreground">{st.milestoneUnlock}</span>
@@ -1087,7 +1087,7 @@ export function CareerDossierView({
 
       {/* ==================== INTERACTIVE PERSISTENT ROADMAP CHECKLIST ==================== */}
       {dossier.roadmap?.length > 0 && (
-        <div className="rounded-3xl border bg-card p-6 space-y-4">
+        <div className="rounded-xl border bg-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-heading text-base font-extrabold">
@@ -1104,7 +1104,7 @@ export function CareerDossierView({
 
           <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all"
+              className="h-full rounded-full bg-emerald-500 transition-colors"
               style={{ width: `${roadmapPct}%` }}
             />
           </div>
@@ -1113,11 +1113,11 @@ export function CareerDossierView({
             {dossier.roadmap.map((phase, pIdx) => (
               <div key={phase.id || phase.phase} className="rounded-2xl border bg-background p-4 space-y-2.5">
                 <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-brand">
+                  <span className="text-xs font-extrabold text-brand">
                     {phase.timeline}
                   </span>
                   <h4 className="font-heading text-sm font-extrabold">{phase.phase}</h4>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">{phase.focus}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{phase.focus}</p>
                 </div>
                 <div className="space-y-1.5 pt-1">
                   {(phase.deliverables || []).map((del, dIdx) => {
@@ -1152,14 +1152,14 @@ export function CareerDossierView({
 
       {/* ==================== CHALLENGES + LIVE ECOSYSTEM MENTORS & OPPORTUNITIES ==================== */}
       {dossier.challengesAndRisks?.length > 0 && (
-        <div className="rounded-3xl border bg-card p-6 space-y-3">
+        <div className="rounded-xl border bg-card p-6 space-y-3">
           <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
-            <ShieldAlert className="h-4 w-4 text-amber-500" /> Reality Check: Common Obstacles &amp; How to Beat Them
+            <ShieldAlert className="h-4 w-4 text-brand" /> Reality Check: Common Obstacles &amp; How to Beat Them
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
             {dossier.challengesAndRisks.map((cr) => (
               <div key={cr.challenge} className="rounded-2xl border bg-background p-3.5 text-xs space-y-1">
-                <p className="font-bold text-amber-700 dark:text-amber-300">{cr.challenge}</p>
+                <p className="font-bold text-brand">{cr.challenge}</p>
                 <p className="text-muted-foreground">Mitigation: {cr.mitigation}</p>
               </div>
             ))}
@@ -1170,12 +1170,12 @@ export function CareerDossierView({
       {(matchedMentors.length > 0 || matchedOpportunities.length > 0) && (
         <div className="grid gap-5 lg:grid-cols-2">
           {matchedMentors.length > 0 && (
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-2 font-heading text-sm font-extrabold">
                   <Users className="h-4 w-4 text-brand" /> Matching Verified Mentors on Akeko+
                 </h3>
-                <Link href="/mentors" className="text-[11px] font-bold text-brand hover:underline">
+                <Link href="/mentors" className="text-xs font-bold text-brand hover:underline">
                   Browse All →
                 </Link>
               </div>
@@ -1188,12 +1188,12 @@ export function CareerDossierView({
                   >
                     <div>
                       <p className="font-bold">{m.fullName}</p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {m.title || m.currentJobTitle || m.professionalField}
                         {m.company ? ` · ${m.company}` : ""}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-lg bg-brand-light px-2.5 py-1 text-[10px] font-bold text-brand">
+                    <span className="shrink-0 rounded-lg bg-brand-light px-2.5 py-1 text-xs font-bold text-brand">
                       Connect
                     </span>
                   </Link>
@@ -1203,12 +1203,12 @@ export function CareerDossierView({
           )}
 
           {matchedOpportunities.length > 0 && (
-            <div className="rounded-3xl border bg-card p-6 space-y-3">
+            <div className="rounded-xl border bg-card p-6 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-2 font-heading text-sm font-extrabold">
-                  <Sparkles className="h-4 w-4 text-emerald-500" /> Live Scholarships &amp; Opportunities
+                  <Layers className="h-4 w-4 text-emerald-500" /> Live Scholarships &amp; Opportunities
                 </h3>
-                <Link href="/opportunities" className="text-[11px] font-bold text-brand hover:underline">
+                <Link href="/opportunities" className="text-xs font-bold text-brand hover:underline">
                   Explore All →
                 </Link>
               </div>
@@ -1221,12 +1221,12 @@ export function CareerDossierView({
                   >
                     <div>
                       <p className="font-bold">{o.title}</p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {o.organization || o.category || "Opportunity"}
                         {o.country ? ` · ${o.country}` : ""}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                    <span className="shrink-0 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                       View
                     </span>
                   </Link>

@@ -159,7 +159,7 @@ class _SelectDaysScreenState extends State<SelectDaysScreen> {
                           Text(
                             DateFormat('EEE').format(day),
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 12,
                               color: isSelected
                                   ? Colors.white70
                                   : (isDark ? Colors.grey : Colors.grey[600]),
@@ -185,14 +185,14 @@ class _SelectDaysScreenState extends State<SelectDaysScreen> {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.orange,
+                              color: Color(0xFF005A9C),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Text(
                               'Today',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),

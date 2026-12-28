@@ -3,17 +3,10 @@ import 'app_colors.dart';
 
 /// Dark mode decoration helpers for consistent dark theme styling
 class DarkModeDecorations {
-  /// Returns the main page gradient decoration based on theme brightness
+  /// Returns the main page background decoration based on theme brightness
   static BoxDecoration backgroundGradient(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return BoxDecoration(
-      gradient: LinearGradient(
-        colors: isDark
-            ? [AppColors.darkGradientTop, AppColors.darkGradientBottom]
-            : [AppColors.lightGradientTop, AppColors.lightGradientBottom],
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-      ),
+      color: Theme.of(context).scaffoldBackgroundColor,
     );
   }
 

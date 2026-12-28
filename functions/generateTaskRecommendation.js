@@ -3,7 +3,7 @@
  * AI-powered function that acts as an Accountability Partner.
  */
 
-const { onCall } = require("firebase-functions/v2/https");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const db = admin.firestore();
 
@@ -14,12 +14,21 @@ const db = admin.firestore();
 exports.generateTaskRecommendation = onCall(
     { timeoutSeconds: 60, memory: "256MiB" },
     async (request) => {
+        if (!request.auth || !request.auth.uid) {
+            throw new HttpsError("unauthenticated", "Authentication required");
+        }
+
         console.log("[TaskRecommendation] Function invoked");
 
-        const { userId, context = "home_screen" } = request.data || {};
+        const requestedUid = request.data?.userId;
+        const userId = requestedUid || request.auth.uid;
+        const context = request.data?.context || "home_screen";
 
-        if (!userId) {
-            throw new Error("userId is required");
+        if (userId !== request.auth.uid) {
+            const adminSnap = await db.collection("admins").doc(request.auth.uid).get();
+            if (!adminSnap.exists) {
+                throw new HttpsError("permission-denied", "Cannot request recommendations for another user.");
+            }
         }
 
         try {

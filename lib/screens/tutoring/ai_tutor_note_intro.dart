@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import '../../routes/app_routes.dart';
+import '../../services/authenticated_http.dart';
 import '../../utils/constants.dart';
 import '../../widgets/common/gradient_scaffold.dart';
 
@@ -359,7 +360,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
               content: Text(
                 'PowerPoint (.ppt/.pptx) is not supported. Please convert your file to PDF or Word.',
               ),
-              backgroundColor: Colors.orange,
+              backgroundColor: Color(0xFF005A9C),
             ),
           );
         }
@@ -600,15 +601,15 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
       final endpointUrl = Uri.parse(
         '${Constants.functionsBaseUrl}${Constants.processDocumentForStudyEndpoint}',
       );
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         endpointUrl,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'uid': uid,
           'sessionId': _sessionId,
           'file_url': url,
           'file_type': ext,
-        }),
+        },
+        timeout: const Duration(seconds: 60),
       );
 
       if (response.statusCode == 200) {
@@ -1025,14 +1026,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                         margin: const EdgeInsets.only(bottom: 24),
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              theme.primaryColor,
-                              theme.primaryColor.withOpacity(0.8),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: theme.primaryColor,
                           borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
@@ -1238,7 +1232,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                   border: Border.all(
                                     color: _processing || _uploadComplete
                                         ? theme.dividerColor
-                                        : Colors.orange.withOpacity(0.3),
+                                        : Color(0xFF005A9C).withOpacity(0.3),
                                     width: 1.5,
                                   ),
                                   boxShadow: [
@@ -1257,12 +1251,12 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                     Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: Colors.orange.withOpacity(0.1),
+                                        color: Color(0xFF005A9C).withOpacity(0.1),
                                         borderRadius: BorderRadius.circular(12),
                                       ),
                                       child: Icon(
                                         Icons.photo_library_rounded,
-                                        color: Colors.orange,
+                                        color: Color(0xFF005A9C),
                                         size: 28,
                                       ),
                                     ),
@@ -1540,20 +1534,10 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                 child: Container(
                                   padding: const EdgeInsets.all(18),
                                   decoration: BoxDecoration(
-                                    gradient: _studyMode == 'chat'
-                                        ? LinearGradient(
-                                            colors: [
-                                              primaryColor,
-                                              primaryColor.withOpacity(0.8),
-                                            ],
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                          )
-                                        : null,
                                     color: _studyMode == 'chat'
-                                        ? null
+                                        ? primaryColor
                                         : theme.cardColor,
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(14),
                                     border: Border.all(
                                       color: _studyMode == 'chat'
                                           ? primaryColor
@@ -1673,27 +1657,15 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                 child: Container(
                                   padding: const EdgeInsets.all(18),
                                   decoration: BoxDecoration(
-                                    gradient: _studyMode == 'summary'
-                                        ? LinearGradient(
-                                            colors: [
-                                              primaryColor,
-                                              primaryColor.withOpacity(0.8),
-                                            ],
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                          )
-                                        : null,
                                     color: _studyMode == 'summary'
-                                        ? null
+                                        ? primaryColor
                                         : theme.cardColor,
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(14),
                                     border: Border.all(
                                       color: _studyMode == 'summary'
                                           ? primaryColor
                                           : theme.dividerColor,
-                                      width: _studyMode == 'summary'
-                                          ? 2.5
-                                          : 1.5,
+                                      width: _studyMode == 'summary' ? 2.5 : 1.5,
                                     ),
                                     boxShadow: [
                                       BoxShadow(
@@ -1727,7 +1699,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                                                   BorderRadius.circular(12),
                                             ),
                                             child: Icon(
-                                              Icons.auto_awesome,
+                                              Icons.menu_book_rounded,
                                               color: _studyMode == 'summary'
                                                   ? Colors.white
                                                   : theme.iconTheme.color,
@@ -1790,23 +1762,15 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                           width: double.infinity,
                           height: 56,
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: _studyMode == 'summary'
-                                  ? [
-                                      Colors.orange.shade400,
-                                      Colors.orange.shade600,
-                                    ]
-                                  : [
-                                      primaryColor,
-                                      primaryColor.withOpacity(0.8),
-                                    ],
-                            ),
-                            borderRadius: BorderRadius.circular(16),
+                            color: _studyMode == 'summary'
+                                ? const Color(0xFF005A9C)
+                                : primaryColor,
+                            borderRadius: BorderRadius.circular(14),
                             boxShadow: [
                               BoxShadow(
                                 color:
                                     (_studyMode == 'summary'
-                                            ? Colors.orange
+                                            ? Color(0xFF005A9C)
                                             : primaryColor)
                                         .withOpacity(0.3),
                                 blurRadius: 12,
@@ -1828,7 +1792,7 @@ class _AITutorNoteIntroPageState extends State<AITutorNoteIntroPage> {
                               children: [
                                 Icon(
                                   _studyMode == 'summary'
-                                      ? Icons.auto_awesome
+                                      ? Icons.menu_book_rounded
                                       : Icons.play_arrow_rounded,
                                   color: Colors.white,
                                   size: 24,

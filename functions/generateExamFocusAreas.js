@@ -1,4 +1,4 @@
-const { onCall } = require("firebase-functions/v2/https");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require('firebase-admin');
 const { loadExamProviderConfig, getExamPrompt, fillTemplateLoose, callLLMGeneric } = require('./utils/aiHandler');
@@ -38,6 +38,10 @@ exports.examGenerateFocusAreas = onCall({
   cors: true, // Allow cross-origin (though usually handled by client SDK automatically)
 }, async (request) => {
   try {
+    if (!request.auth || !request.auth.uid) {
+      throw new HttpsError('unauthenticated', 'Authentication required');
+    }
+
     const data = request.data || {};
     const course = (data.course || '').toString();
     const topics = (data.topics || '').toString();
@@ -109,6 +113,7 @@ exports.examGenerateFocusAreas = onCall({
 
   } catch (err) {
     console.error('examGenerateFocusAreas error:', err);
-    throw new functions.https.HttpsError('internal', err.message || 'Internal error');
+    if (err instanceof HttpsError) throw err;
+    throw new HttpsError('internal', err.message || 'Internal error');
   }
 });

@@ -1,10 +1,16 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter_paystack_plus/flutter_paystack_plus.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+/// Unified Akeko+ Credits, Subscriptions, Boost Packs & Quota Screen.
+/// - Reads live entitlements & daily quotas from `getEffectiveSubscriptionStatus`
+/// - Displays combined spendable credits (`ai_credits + org_credits`)
+/// - Loads plans from `subscription_plans` (with Boost Packs & role-matched tiers)
+/// - Uses server-side `initializePaystackCheckout` + `verifyPaystackPayment` (zero client secrets!)
+/// - Supports `validateCheckoutPromoCode` & `redeemSponsorCode`
 class AICreditPurchaseScreen extends StatefulWidget {
   const AICreditPurchaseScreen({super.key});
 
@@ -12,704 +18,584 @@ class AICreditPurchaseScreen extends StatefulWidget {
   State<AICreditPurchaseScreen> createState() => _AICreditPurchaseScreenState();
 }
 
-class _AICreditPurchaseScreenState extends State<AICreditPurchaseScreen> with SingleTickerProviderStateMixin {
+class _AICreditPurchaseScreenState extends State<AICreditPurchaseScreen>
+    with SingleTickerProviderStateMixin {
   final _db = FirebaseFirestore.instance;
   final _functions = FirebaseFunctions.instance;
   final _auth = FirebaseAuth.instance;
-  final _codeController = TextEditingController();
+  final _sponsorCodeCtrl = TextEditingController();
+  final _promoCodeCtrl = TextEditingController();
 
   late TabController _tabController;
-  
-  int _currentCredits = 0;
-  bool _isUnlimitedPlan = false;
-  bool _isLoading = false;
-  bool _isRedeeming = false;
-  
-  List<Map<String, dynamic>> _plans = [];
-  List<Map<String, dynamic>> _transactionHistory = [];
+
+  int _personalCredits = 0;
+  int _orgCredits = 0;
+  int _voiceAddon = 0;
+  int _hdImagesAddon = 0;
+  int _hdImagesToday = 0;
+  int _hdImagesDailyLimit = 2;
+  int _voiceTurnsMonth = 0;
+  int _voiceTurnsMonthlyLimit = 30;
+  bool _isUnlimited = false;
+  String _userRole = 'student';
+  String _activePlanLabel = 'Free Starter';
+
+  bool _loadingStatus = true;
+  bool _loadingPlans = true;
+  bool _checkingOut = false;
+  bool _redeeming = false;
+  bool _validatingPromo = false;
+
+  String? _appliedPromoCode;
+  int _appliedPromoPercent = 0;
+  String? _pendingReference;
+  String? _pendingPlanId;
+
+  List<Map<String, dynamic>> _subscriptionPlans = [];
+  List<Map<String, dynamic>> _addonPlans = [];
+  List<Map<String, dynamic>> _transactions = [];
+
+  int get _totalSpendableCredits => _personalCredits + _orgCredits;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _loadUserData();
-    _loadPlans();
-    _loadTransactionHistory();
+    _tabController = TabController(length: 3, vsync: this);
+    _loadAll();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
-    _codeController.dispose();
+    _sponsorCodeCtrl.dispose();
+    _promoCodeCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadUserData() async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) return;
+  Future<void> _loadAll() async {
+    await Future.wait([
+      _loadSubscriptionStatus(),
+      _loadPlans(),
+      _loadTransactionHistory(),
+    ]);
+  }
 
-    final userDoc = await _db.collection('users').doc(userId).get();
-    if (userDoc.exists) {
-      setState(() {
-        _currentCredits = userDoc.data()?['ai_credits'] ?? 0;
-        _isUnlimitedPlan = userDoc.data()?['is_unlimited'] ?? false;
-      });
+  Future<void> _loadSubscriptionStatus() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    if (mounted) setState(() => _loadingStatus = true);
+
+    try {
+      final callable = _functions.httpsCallable(
+        'getEffectiveSubscriptionStatus',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 25)),
+      );
+      final res = await callable.call();
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      final wallets = Map<String, dynamic>.from(data['wallets'] as Map? ?? const {});
+      final usage = Map<String, dynamic>.from(data['usage'] as Map? ?? const {});
+      final quotas = Map<String, dynamic>.from(data['quotas'] as Map? ?? const {});
+      final sources = (data['sources'] as List?) ?? const [];
+
+      if (mounted) {
+        setState(() {
+          _userRole = (data['role'] ?? 'student').toString().toLowerCase();
+          _personalCredits = (wallets['personalCredits'] as num?)?.toInt() ?? 0;
+          _orgCredits = (wallets['orgCredits'] as num?)?.toInt() ?? 0;
+          _voiceAddon = (wallets['voiceTurnsAddon'] as num?)?.toInt() ?? 0;
+          _hdImagesAddon = (wallets['hdImagesAddon'] as num?)?.toInt() ?? 0;
+          _hdImagesToday = (usage['hdImagesToday'] as num?)?.toInt() ?? 0;
+          _hdImagesDailyLimit = (quotas['daily_hd_images'] as num?)?.toInt() ??
+              (quotas['monthly_hd_images'] as num?)?.toInt() ??
+              2;
+          _voiceTurnsMonth = (usage['voiceTurnsMonth'] as num?)?.toInt() ?? 0;
+          _voiceTurnsMonthlyLimit =
+              (quotas['monthly_voice_turns'] as num?)?.toInt() ?? 30;
+          _isUnlimited = data['fairUseUnlimitedText'] == true;
+          _activePlanLabel = sources.isNotEmpty
+              ? sources.first.toString()
+              : (_isUnlimited ? 'Unlimited Plan' : 'Free Starter');
+          _loadingStatus = false;
+        });
+      }
+    } catch (_) {
+      // Fallback to direct user doc read if callable is briefly unreachable
+      try {
+        final snap = await _db.collection('users').doc(uid).get();
+        final d = snap.data() ?? {};
+        if (mounted) {
+          setState(() {
+            _userRole = (d['role'] ?? 'student').toString().toLowerCase();
+            _personalCredits = (d['ai_credits'] as num?)?.toInt() ?? 0;
+            _orgCredits = (d['org_credits'] as num?)?.toInt() ?? 0;
+            _voiceAddon = (d['voice_turns_addon'] as num?)?.toInt() ?? 0;
+            _hdImagesAddon = (d['hd_images_addon'] as num?)?.toInt() ?? 0;
+            _isUnlimited = d['is_unlimited'] == true || d['ai_unlimited'] == true;
+            _loadingStatus = false;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _loadingStatus = false);
+      }
     }
   }
 
+  String _audienceForRole(String role) {
+    if (role == 'parent') return 'parent';
+    if (role == 'institution_admin' || role == 'teacher') return 'institution';
+    if (role == 'sponsor') return 'sponsor';
+    return 'student';
+  }
+
   Future<void> _loadPlans() async {
+    if (mounted) setState(() => _loadingPlans = true);
     try {
-      final plansSnapshot = await _db
-          .collection('credit_plans')
+      final snap = await _db
+          .collection('subscription_plans')
           .where('active', isEqualTo: true)
-          .orderBy('price')
           .get();
 
-      setState(() {
-        _plans = plansSnapshot.docs
-            .map((doc) => {'id': doc.id, ...doc.data()})
-            .toList();
+      final List<Map<String, dynamic>> raw = snap.docs
+          .map((d) => {'id': d.id, ...d.data()})
+          .where((p) => p['is_public'] != false)
+          .toList();
+
+      raw.sort((a, b) {
+        final ta = (a['tier_level'] as num?)?.toInt() ?? 99;
+        final tb = (b['tier_level'] as num?)?.toInt() ?? 99;
+        if (ta != tb) return ta.compareTo(tb);
+        final pa = (a['price_ngn'] ?? a['price'] ?? 0) as num;
+        final pb = (b['price_ngn'] ?? b['price'] ?? 0) as num;
+        return pa.compareTo(pb);
       });
-    } catch (e) {
-      print('❌ Error loading credit plans: $e');
+
+      final targetAudience = _audienceForRole(_userRole);
+      final subs = raw.where((p) {
+        final aud = (p['audience'] ?? 'student').toString().toLowerCase();
+        return aud == targetAudience || (targetAudience == 'student' && aud == 'student');
+      }).toList();
+      final addons = raw
+          .where((p) => (p['audience'] ?? '').toString().toLowerCase() == 'addon')
+          .toList();
+
       if (mounted) {
-        if (!e.toString().contains('permission-denied')) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error loading plans: $e'), backgroundColor: Colors.red),
-          );
-        }
+        setState(() {
+          _subscriptionPlans = subs.isNotEmpty
+              ? subs
+              : raw.where((p) => (p['audience'] ?? 'student') != 'addon').toList();
+          _addonPlans = addons;
+          _loadingPlans = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loadingPlans = false);
+        _showSnackBar('Could not load plans. Pull to refresh.', isError: true);
       }
     }
   }
 
   Future<void> _loadTransactionHistory() async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) return;
-
-    final historySnapshot = await _db
-        .collection('users')
-        .doc(userId)
-        .collection('transaction_history')
-        .orderBy('timestamp', descending: true)
-        .limit(20)
-        .get();
-
-    setState(() {
-      _transactionHistory = historySnapshot.docs
-          .map((doc) => {'id': doc.id, ...doc.data()})
-          .toList();
-    });
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      final snap = await _db
+          .collection('users')
+          .doc(uid)
+          .collection('transaction_history')
+          .orderBy('timestamp', descending: true)
+          .limit(25)
+          .get();
+      if (mounted) {
+        setState(() {
+          _transactions = snap.docs.map((d) => {'id': d.id, ...d.data()}).toList();
+        });
+      }
+    } catch (_) {}
   }
 
-  Future<void> _redeemCode() async {
-    final code = _codeController.text.trim();
+  Future<void> _validatePromo() async {
+    final code = _promoCodeCtrl.text.trim().toUpperCase();
     if (code.isEmpty) {
-      _showSnackBar('Please enter a code', isError: true);
+      setState(() {
+        _appliedPromoCode = null;
+        _appliedPromoPercent = 0;
+      });
+      return;
+    }
+    setState(() => _validatingPromo = true);
+    try {
+      final fn = _functions.httpsCallable('validateCheckoutPromoCode');
+      final res = await fn.call({'code': code});
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      if (data['valid'] == true) {
+        setState(() {
+          _appliedPromoCode = code;
+          _appliedPromoPercent = (data['discount_percent'] as num?)?.toInt() ?? 0;
+        });
+        _showSnackBar(
+          'Promo $code applied ($_appliedPromoPercent% off).',
+          isError: false,
+        );
+      } else {
+        setState(() {
+          _appliedPromoCode = null;
+          _appliedPromoPercent = 0;
+        });
+        _showSnackBar(
+          (data['message'] ?? 'Promo code is not valid.').toString(),
+          isError: true,
+        );
+      }
+    } catch (e) {
+      _showSnackBar('Could not validate promo code.', isError: true);
+    } finally {
+      if (mounted) setState(() => _validatingPromo = false);
+    }
+  }
+
+  Future<void> _startServerCheckout(Map<String, dynamic> plan) async {
+    if (_checkingOut) return;
+    final planId = (plan['id'] ?? '').toString();
+    final priceNgn = (plan['price_ngn'] ?? plan['price'] ?? 0) as num;
+    if (priceNgn <= 0) {
+      _showSnackBar('This starter plan is already free.', isError: false);
       return;
     }
 
-    setState(() => _isRedeeming = true);
-
+    setState(() => _checkingOut = true);
     try {
-      final currentUser = _auth.currentUser;
-      
-      if (currentUser == null) {
-        _showErrorDialog('Not Signed In', 'You must be signed in to redeem a code');
-        return;
+      final initFn = _functions.httpsCallable(
+        'initializePaystackCheckout',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 45)),
+      );
+      final res = await initFn.call({
+        'plan_id': planId,
+        if (_appliedPromoCode != null) 'promo_code': _appliedPromoCode,
+      });
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      final authUrl = (data['authorizationUrl'] ?? data['authorization_url'] ?? '')
+          .toString()
+          .trim();
+      final reference = (data['reference'] ?? '').toString().trim();
+
+      if (authUrl.isEmpty || reference.isEmpty) {
+        throw Exception('Checkout session could not be initialized.');
       }
 
-      final result = await _functions
-          .httpsCallable('redeemSponsorCode')
-          .call({
-            'code': code,
-            'userId': currentUser.uid,  // Include userId for App Check fallback
-          });
+      setState(() {
+        _pendingReference = reference;
+        _pendingPlanId = planId;
+      });
 
-      final data = result.data as Map<String, dynamic>;
-      
-      // Fetch code details for the dialog
-      final codeDoc = await _db.collection('sponsor_codes').doc(code.toUpperCase()).get();
-      final codeData = codeDoc.data();
-      
+      final uri = Uri.parse(authUrl);
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        throw Exception('Could not open secure Paystack checkout page.');
+      }
+
       if (mounted) {
-        _showRedemptionSuccessDialog(
-          credits: data['credits_added'],
-          sponsorName: codeData?['sponsor_name'],
-          description: codeData?['description'],
-          expiryDate: (codeData?['expiry_date'] as Timestamp?)?.toDate(),
+        _showPendingVerificationDialog(
+          planName: (plan['name'] ?? 'Selected Plan').toString(),
+          reference: reference,
+          planId: planId,
         );
       }
-
-      _codeController.clear();
-      await _loadUserData();
-      await _loadTransactionHistory();
-
-      _showSnackBar(
-        '🎉 Success! +${data['credits_added']} credits',
-        isError: false,
-      );
     } on FirebaseFunctionsException catch (e) {
-      
-      String title = 'Redemption Failed';
-      String message = e.message ?? 'An unknown error occurred.';
-
-      switch (e.code) {
-        case 'not-found':
-          title = 'Invalid Code';
-          message = 'The code you entered does not exist. Please check and try again.';
-          break;
-        case 'deadline-exceeded':
-          title = 'Code Expired';
-          message = 'This sponsor code has expired and is no longer valid.';
-          break;
-        case 'resource-exhausted':
-          title = 'Limit Reached';
-          message = 'This code has reached its maximum usage limit.';
-          break;
-        case 'already-exists':
-          title = 'Already Used';
-          message = 'You have already redeemed this sponsor code.';
-          break;
-        case 'failed-precondition':
-          title = 'Code Inactive';
-          message = 'This code is currently not active.';
-          break;
-        case 'internal':
-          title = 'System Error';
-          message = 'A system error occurred. Please try again later.';
-          break;
-        case 'unavailable':
-          title = 'Network Error';
-          message = 'Unable to connect to the server. Please check your internet connection and try again.';
-          break;
-        case 'unknown':
-          title = 'Connection Failed';
-          message = 'Cannot reach the server. Please ensure you have a stable internet connection.';
-          break;
-        default:
-          // Keep the original message if available, otherwise default
-          if (message == 'INTERNAL') {
-             message = 'An internal error occurred. Please try again.';
-          }
-          break;
-      }
-      _showErrorDialog(title, message);
+      _showSnackBar(e.message ?? 'Checkout initialization failed.', isError: true);
     } catch (e) {
-      _showSnackBar(e.toString().replaceAll('Exception: ', ''), isError: true);
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''), isError: true);
     } finally {
-      setState(() => _isRedeeming = false);
+      if (mounted) setState(() => _checkingOut = false);
     }
   }
 
-  void _showErrorDialog(String title, String message) {
+  void _showPendingVerificationDialog({
+    required String planName,
+    required String reference,
+    required String planId,
+  }) {
+    bool verifying = false;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
-        content: Text(message),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('OK'),
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Complete Your Payment'),
+          content: Text(
+            'Finish paying for "$planName" in the Paystack window, then tap "I Have Paid" below to credit your account immediately.\n\nRef: $reference',
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: verifying ? null : () => Navigator.pop(dialogCtx),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: verifying
+                  ? null
+                  : () async {
+                      setDialogState(() => verifying = true);
+                      final ok = await _verifyPayment(reference, planId);
+                      if (!dialogCtx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(dialogCtx);
+                      } else {
+                        setDialogState(() => verifying = false);
+                      }
+                    },
+              child: verifying
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('I Have Paid — Verify'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Future<void> _purchasePlan(Map<String, dynamic> plan) async {
-    setState(() => _isLoading = true);
-
+  Future<bool> _verifyPayment(String reference, String planId) async {
     try {
-      final userId = _auth.currentUser?.uid;
-      final userEmail = _auth.currentUser?.email ?? '';
-
-      // Get Paystack keys from Firestore config
-      final configDoc = await _db.collection('config').doc('payment').get();
-      final paystackPublicKey = configDoc.data()?['paystack_public_key'] as String?;
-      final paystackSecretKey = configDoc.data()?['paystack_secret_key'] as String?;
-
-      if (paystackPublicKey == null || paystackSecretKey == null) {
-        throw Exception('Payment system not configured');
-      }
-
-      // Generate unique reference
-      final reference = 'akeko_${userId}_${DateTime.now().millisecondsSinceEpoch}';
-
-      // Start Paystack transaction
-      await FlutterPaystackPlus.openPaystackPopup(
-        customerEmail: userEmail,
-        amount: ((plan['price'] as num).toInt() * 100).toString(), // Convert to kobo
-        reference: reference,
-        publicKey: paystackPublicKey,
-        secretKey: paystackSecretKey,
-        currency: 'NGN',
-        context: context,
-        metadata: {
-          'plan_id': plan['id'],
-          'plan_name': plan['name'],
-        },
-        onSuccess: () async {
-          // Payment successful - verify on server
-          try {
-            final verifyResult = await _functions
-                .httpsCallable('verifyPaystackPayment')
-                .call({
-                  'reference': reference,
-                  'plan_id': plan['id'],
-                });
-
-            final data = verifyResult.data as Map<String, dynamic>;
-            
-            await _loadUserData();
-            await _loadTransactionHistory();
-
-            setState(() => _isLoading = false);
-
-            _showSnackBar(
-              '✅ Payment successful! +${data['credits_added']} credits',
-              isError: false,
-            );
-          } catch (e) {
-            setState(() => _isLoading = false);
-            _showSnackBar('Payment verification failed: ${e.toString()}', isError: true);
-          }
-        },
-        onClosed: () {
-          setState(() => _isLoading = false);
-          _showSnackBar('Payment cancelled', isError: true);
-        },
+      final verifyFn = _functions.httpsCallable(
+        'verifyPaystackPayment',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 45)),
       );
+      final res = await verifyFn.call({
+        'reference': reference,
+        'plan_id': planId,
+        if (_appliedPromoCode != null) 'promo_code': _appliedPromoCode,
+      });
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      if (mounted) {
+        setState(() {
+          _pendingReference = null;
+          _pendingPlanId = null;
+        });
+      }
+      await _loadAll();
+      _showSnackBar(
+        'Payment verified! Plan "${data['plan'] ?? ''}" activated.',
+        isError: false,
+      );
+      return true;
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'already-exists') {
+        await _loadAll();
+        _showSnackBar('Payment already verified and applied to your wallet.', isError: false);
+        return true;
+      }
+      _showSnackBar(
+        e.message ?? 'Payment not confirmed yet. Complete checkout and retry.',
+        isError: true,
+      );
+      return false;
     } catch (e) {
-      setState(() => _isLoading = false);
-      _showSnackBar(e.toString().replaceAll('Exception: ', ''), isError: true);
+      _showSnackBar('Verification error: $e', isError: true);
+      return false;
+    }
+  }
+
+  Future<void> _redeemSponsorCode() async {
+    final code = _sponsorCodeCtrl.text.trim().toUpperCase();
+    if (code.isEmpty) {
+      _showSnackBar('Enter a sponsor or voucher code first.', isError: true);
+      return;
+    }
+    setState(() => _redeeming = true);
+    try {
+      final fn = _functions.httpsCallable('redeemSponsorCode');
+      final res = await fn.call({'code': code});
+      final data = Map<String, dynamic>.from(res.data as Map? ?? const {});
+      _sponsorCodeCtrl.clear();
+      await _loadAll();
+      final added = data['credits_added'] ?? 0;
+      _showSnackBar('Code redeemed! +$added AI credits added.', isError: false);
+    } on FirebaseFunctionsException catch (e) {
+      _showSnackBar(e.message ?? 'Could not redeem code.', isError: true);
+    } catch (e) {
+      _showSnackBar('Redemption error: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _redeeming = false);
     }
   }
 
   void _showSnackBar(String message, {required bool isError}) {
+    if (!mounted) return;
+    final colors = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red : Colors.green,
+        backgroundColor: isError ? colors.error : colors.secondary,
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
+  String _formatNaira(num amount) {
+    if (amount <= 0) return 'Free';
+    return 'NGN ${NumberFormat('#,###').format(amount)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = theme.colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('AI Credits'),
+        title: const Text('Credits & Subscriptions'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh wallet',
+            onPressed: _loadAll,
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
-            Tab(text: 'Purchase'),
+            Tab(text: 'Plans'),
+            Tab(text: 'Boost & Codes'),
             Tab(text: 'History'),
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          _buildPurchaseTab(theme, isDark),
-          _buildHistoryTab(theme, isDark),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPurchaseTab(ThemeData theme, bool isDark) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Balance Card
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [theme.colorScheme.primary, theme.colorScheme.secondary],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          _buildWalletSummaryCard(theme, colors),
+          if (_pendingReference != null && _pendingPlanId != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Card(
+                color: colors.primaryContainer,
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(Icons.receipt_long_rounded, color: colors.primary),
+                  title: const Text(
+                    'Pending Paystack checkout',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
+                  subtitle: Text('Ref: $_pendingReference', style: const TextStyle(fontSize: 11)),
+                  trailing: TextButton(
+                    onPressed: () => _verifyPayment(_pendingReference!, _pendingPlanId!),
+                    child: const Text('Verify'),
+                  ),
+                ),
               ),
-              borderRadius: BorderRadius.circular(16),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
               children: [
-                const Text(
-                  'Current Balance',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 14,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _isUnlimitedPlan
-                    ? const Row(
-                        children: [
-                          Icon(Icons.all_inclusive, color: Colors.white, size: 32),
-                          SizedBox(width: 8),
-                          Text(
-                            'Unlimited',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 32,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        '$_currentCredits',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 48,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                const Text(
-                  'AI Credits',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 14,
-                  ),
-                ),
+                _buildPlansTab(theme, colors),
+                _buildBoostAndCodesTab(theme, colors),
+                _buildHistoryTab(theme, colors),
               ],
             ),
           ),
-
-          const SizedBox(height: 24),
-
-          // Sponsor Code Section
-          Text(
-            'Redeem Sponsor Code',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _codeController,
-                  decoration: InputDecoration(
-                    hintText: 'Enter code',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    filled: true,
-                    fillColor: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100],
-                  ),
-                  textCapitalization: TextCapitalization.characters,
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: _isRedeeming ? null : _redeemCode,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: _isRedeeming
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Redeem'),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 32),
-
-          // Plans Section
-          Text(
-            'Purchase Credits',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          if (_plans.isEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  children: [
-                    Icon(Icons.payment, size: 64, color: Colors.grey[400]),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No plans available',
-                      style: TextStyle(color: Colors.grey[600]),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _plans.length,
-              itemBuilder: (context, index) {
-                final plan = _plans[index];
-                return _buildPlanCard(plan, theme, isDark);
-              },
-            ),
         ],
       ),
     );
   }
 
-  void _showRedemptionSuccessDialog({
-    required int credits,
-    String? sponsorName,
-    String? description,
-    DateTime? expiryDate,
-  }) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        contentPadding: const EdgeInsets.all(24),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.check_circle, color: Colors.green, size: 64),
-            const SizedBox(height: 16),
-            const Text(
-              'Redemption Successful!',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            _buildInfoRow('Credits Added', '+$credits', Colors.green),
-            if (sponsorName != null && sponsorName.isNotEmpty)
-              _buildInfoRow('Sponsor', sponsorName, Colors.deepPurple),
-            if (expiryDate != null)
-              _buildInfoRow('Valid Until', DateFormat('MMM d, y').format(expiryDate), Colors.orange),
-            if (description != null && description.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Note from Sponsor:',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: const TextStyle(fontSize: 14, fontStyle: FontStyle.italic),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(double.infinity, 45),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: const Text('Awesome!'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(String label, String value, Color valueColor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(color: Colors.grey)),
-          Text(
-            value,
-            style: TextStyle(fontWeight: FontWeight.bold, color: valueColor, fontSize: 16),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPlanCard(Map<String, dynamic> plan, ThemeData theme, bool isDark) {
-    final features = (plan['features'] as List<dynamic>?)?.cast<String>() ?? [];
-    final validityDays = plan['validity_days'] as int? ?? 30;
-
+  Widget _buildWalletSummaryCard(ThemeData theme, ColorScheme colors) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withOpacity(0.3),
-          width: 2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.primary.withOpacity(0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: colors.outlineVariant),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  theme.colorScheme.primary,
-                  theme.colorScheme.primary.withOpacity(0.8),
-                ],
-              ),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      plan['name'] ?? 'Standard Plan',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      '$validityDays days validity',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.8),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      '₦${NumberFormat('#,##0').format(plan['price'])}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      '${plan['credits']} credits',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.8),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // Features List
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+      child: _loadingStatus
+          ? const SizedBox(
+              height: 68,
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'What\'s Included:',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...features.map((feature) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.check_circle,
-                        color: Colors.green,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          feature,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
-                const SizedBox(height: 16),
-
-                // Purchase Button
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _isLoading ? null : () => _purchasePlan(plan),
-                    icon: _isLoading
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(Icons.shopping_cart),
-                    label: Text(_isLoading ? 'Processing...' : 'Subscribe Now'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colors.primary.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
+                      child: Icon(Icons.bolt_rounded, color: colors.primary, size: 22),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _isUnlimited
+                                ? 'Unlimited Plan Active'
+                                : '$_totalSpendableCredits Spendable AI Credits',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _orgCredits > 0
+                                ? 'Personal: $_personalCredits · Sponsored/School: $_orgCredits'
+                                : 'Active tier: $_activePlanLabel',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-
-                // Top-up note
                 const SizedBox(height: 12),
-                Center(
-                  child: Text(
-                    'Top-up available if credits run out before expiry',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.grey,
-                      fontStyle: FontStyle.italic,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _quotaChip(
+                      colors,
+                      Icons.image_outlined,
+                      'Diagrams Today: $_hdImagesToday/${_hdImagesDailyLimit > 0 ? _hdImagesDailyLimit : "∞"}${_hdImagesAddon > 0 ? " (+$_hdImagesAddon boost)" : ""}',
                     ),
-                  ),
+                    _quotaChip(
+                      colors,
+                      Icons.mic_none_rounded,
+                      'Voice Month: $_voiceTurnsMonth/${_voiceTurnsMonthlyLimit > 0 ? _voiceTurnsMonthlyLimit : "∞"}${_voiceAddon > 0 ? " (+$_voiceAddon boost)" : ""}',
+                    ),
+                  ],
                 ),
               ],
+            ),
+    );
+  }
+
+  Widget _quotaChip(ColorScheme colors, IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: colors.primary),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: colors.onSurface,
             ),
           ),
         ],
@@ -717,110 +603,299 @@ class _AICreditPurchaseScreenState extends State<AICreditPurchaseScreen> with Si
     );
   }
 
-  Widget _buildHistoryTab(ThemeData theme, bool isDark) {
-    if (_transactionHistory.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.receipt_long, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 16),
-            Text(
-              'No transactions yet',
-              style: TextStyle(color: Colors.grey[600]),
-            ),
-          ],
-        ),
-      );
+  Widget _buildPlansTab(ThemeData theme, ColorScheme colors) {
+    if (_loadingPlans) {
+      return const Center(child: CircularProgressIndicator());
     }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _transactionHistory.length,
-      itemBuilder: (context, index) {
-        final transaction = _transactionHistory[index];
-        return _buildHistoryItem(transaction, theme, isDark);
-      },
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          // Optional checkout promo bar
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _promoCodeCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      hintText: 'Optional checkout promo code',
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _validatingPromo ? null : _validatePromo,
+                  child: Text(_validatingPromo ? 'Checking...' : 'Apply'),
+                ),
+              ],
+            ),
+          ),
+          if (_subscriptionPlans.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: Text('No active plans found right now.')),
+            )
+          else
+            ..._subscriptionPlans.map((plan) => _buildPlanCard(plan, theme, colors)),
+        ],
+      ),
     );
   }
 
-  Widget _buildHistoryItem(Map<String, dynamic> transaction, ThemeData theme, bool isDark) {
-    final type = transaction['type'] as String;
-    final amount = transaction['amount'] as int;
-    final description = transaction['description'] as String;
-    final timestamp = (transaction['timestamp'] as Timestamp?)?.toDate();
-
-    IconData icon;
-    Color iconColor;
-    
-    switch (type) {
-      case 'purchase':
-        icon = Icons.shopping_cart;
-        iconColor = Colors.blue;
-        break;
-      case 'redemption':
-        icon = Icons.card_giftcard;
-        iconColor = Colors.green;
-        break;
-      case 'bonus':
-        icon = Icons.celebration;
-        iconColor = Colors.orange;
-        break;
-      default:
-        icon = Icons.attach_money;
-        iconColor = Colors.grey;
-    }
+  Widget _buildPlanCard(
+    Map<String, dynamic> plan,
+    ThemeData theme,
+    ColorScheme colors,
+  ) {
+    final name = (plan['name'] ?? 'Plan').toString();
+    final desc = (plan['description'] ?? '').toString();
+    final rawPrice = (plan['price_ngn'] ?? plan['price'] ?? 0) as num;
+    final discountedPrice = _appliedPromoPercent > 0 && rawPrice > 0
+        ? (rawPrice * (1 - _appliedPromoPercent / 100)).round()
+        : rawPrice;
+    final billingCycle = (plan['billing_cycle'] ?? 'monthly').toString();
+    final quotas = Map<String, dynamic>.from(plan['quotas'] as Map? ?? const {});
+    final monthlyCredits = (quotas['monthly_ai_credits'] ?? plan['credits'] ?? 0) as num;
+    final dailyImages = (quotas['daily_hd_images'] as num?)?.toInt();
+    final monthlyVoice = (quotas['monthly_voice_turns'] as num?)?.toInt();
+    final isPopular = plan['is_popular'] == true || plan['popular'] == true;
+    final isUnlimitedText =
+        plan['fair_use_unlimited_text'] == true || plan['is_unlimited'] == true;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isDark ? Colors.white12 : Colors.grey[200]!,
+          color: isPopular ? colors.primary : colors.outlineVariant,
+          width: isPopular ? 1.8 : 1,
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: iconColor, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  description,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                if (timestamp != null)
-                  Text(
-                    DateFormat('MMM d, y • h:mm a').format(timestamp),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.grey,
+              ),
+              if (isPopular)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Recommended',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          Text(
-            '+$amount',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: Colors.green,
-              fontWeight: FontWeight.bold,
+          if (desc.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(desc, style: theme.textTheme.bodySmall),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                _formatNaira(discountedPrice),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: colors.primary,
+                ),
+              ),
+              if (rawPrice > 0) ...[
+                const SizedBox(width: 6),
+                Text('/ $billingCycle', style: theme.textTheme.bodySmall),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _quotaChip(
+                colors,
+                Icons.auto_awesome_outlined,
+                isUnlimitedText ? 'Fair-Use Unlimited Tutor' : '$monthlyCredits AI Credits',
+              ),
+              if (dailyImages != null)
+                _quotaChip(colors, Icons.image_outlined, '$dailyImages HD Diagrams / day'),
+              if (monthlyVoice != null && monthlyVoice > 0)
+                _quotaChip(colors, Icons.mic_none_rounded, '$monthlyVoice Voice Turns / mo'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _checkingOut || rawPrice <= 0
+                  ? null
+                  : () => _startServerCheckout(plan),
+              child: Text(
+                rawPrice <= 0
+                    ? 'Included Free'
+                    : (_checkingOut ? 'Initializing Paystack...' : 'Subscribe with Paystack'),
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildBoostAndCodesTab(ThemeData theme, ColorScheme colors) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.card_giftcard_rounded, color: colors.primary),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Redeem Sponsor or Voucher Code',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Have a scholarship sponsor cohort code or credit voucher? Enter it below to unlock credits or sponsored seats immediately.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _sponsorCodeCtrl,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Sponsor / Voucher Code',
+                  hintText: 'e.g. SPON-ABC123',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _redeeming ? null : _redeemSponsorCode,
+                  child: Text(_redeeming ? 'Redeeming...' : 'Redeem Code'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_addonPlans.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text(
+            'One-Time Boost Packs',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          ..._addonPlans.map((plan) => _buildPlanCard(plan, theme, colors)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildHistoryTab(ThemeData theme, ColorScheme colors) {
+    if (_transactions.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No credit or subscription transactions yet.',
+            style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: _transactions.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, idx) {
+        final tx = _transactions[idx];
+        final amount = (tx['amount'] as num?)?.toInt() ?? 0;
+        final desc = (tx['description'] ?? tx['type'] ?? 'Wallet activity').toString();
+        final ts = tx['timestamp'];
+        final dateStr = ts is Timestamp
+            ? DateFormat('MMM d, yyyy · h:mm a').format(ts.toDate())
+            : '';
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                amount >= 0 ? Icons.add_circle_outline : Icons.remove_circle_outline,
+                color: amount >= 0 ? colors.secondary : colors.error,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      desc,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                    ),
+                    if (dateStr.isNotEmpty)
+                      Text(dateStr, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              Text(
+                '${amount >= 0 ? '+' : ''}$amount',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: amount >= 0 ? colors.secondary : colors.error,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

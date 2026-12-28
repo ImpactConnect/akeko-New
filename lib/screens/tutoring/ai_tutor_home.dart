@@ -15,9 +15,11 @@ import '../syllabus/syllabus_topic_tutor_screen.dart';
 import '../syllabus/flashcards_review_screen.dart';
 import '../../widgets/tutoring/tutor_command_hub_section.dart';
 import 'guided_tutor_session_screen.dart';
+import 'voice_tutor_page.dart';
 
 class AITutorHomePage extends StatefulWidget {
-  const AITutorHomePage({super.key});
+  final bool embeddedInShell;
+  const AITutorHomePage({super.key, this.embeddedInShell = false});
 
   @override
   State<AITutorHomePage> createState() => _AITutorHomePageState();
@@ -27,6 +29,17 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
   final _db = FirebaseFirestore.instance;
   final SyllabusService _syllabusService = SyllabusService();
   String _searchQuery = '';
+  String _modeFilter = 'all'; // 'all' | 'free_topic' | 'upload_note' | 'voice'
+
+  String _formatRelativeTime(DateTime? dt) {
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${dt.day}/${dt.month}/${dt.year}';
+  }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _sessionsStream(String uid) {
     return _db
@@ -56,12 +69,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      theme.colorScheme.primary.withOpacity(0.2),
-                      theme.colorScheme.secondary.withOpacity(0.1),
-                    ],
-                  ),
+                  color: theme.colorScheme.primary.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
@@ -129,7 +137,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                 'Follow School Term, Parent, WAEC/JAMB or University Course path',
                                 style: TextStyle(
                                   color: Colors.white70,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                 ),
                               ),
                             ],
@@ -189,7 +197,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                 'Choose a subject and topic to study',
                                 style: TextStyle(
                                   color: Colors.white70,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                 ),
                               ),
                             ],
@@ -255,7 +263,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                 style: TextStyle(
                                   color: theme.textTheme.bodySmall?.color
                                       ?.withOpacity(0.6),
-                                  fontSize: 11,
+                                  fontSize: 12,
                                 ),
                               ),
                             ],
@@ -361,7 +369,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.auto_awesome, color: Color(0xFF0A66C2), size: 26),
+                            const Icon(Icons.menu_book_rounded, color: Color(0xFF0A66C2), size: 26),
                             const SizedBox(height: 8),
                             Text(
                               syllabuses.isEmpty ? 'Start a Subject Path' : 'Add Another Subject',
@@ -372,7 +380,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                             const Text(
                               'Paste scheme or auto-build',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 11, color: Colors.grey),
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
                             ),
                           ],
                         ),
@@ -428,7 +436,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                 child: Text(
                                   syl.sourceLabel,
                                   style: const TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFF0A66C2),
                                   ),
@@ -437,7 +445,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               Text(
                                 '${syl.progressPercentage}%',
                                 style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                   color: Color(0xFF059669),
                                 ),
@@ -460,7 +468,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                 activeTopic != null ? 'Next: ${activeTopic.title}' : 'View Roadmap',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                style: const TextStyle(fontSize: 12, color: Colors.grey),
                               ),
                             ],
                           ),
@@ -493,129 +501,50 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
     return GradientScaffold(
       appBar: const AppbarGlobal(),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
-          // Hero Header with gradient
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.indigo, Colors.blue.shade600],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.indigo.withAlpha(60),
-                  blurRadius: 16,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withAlpha(30),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    Icons.smart_toy_outlined,
-                    color: Colors.white,
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Meet Your Personal AI Tutor',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Ask any academic question, get step-by-step help and examples.',
-                        style: TextStyle(
-                          color: Colors.white.withAlpha(200),
-                          fontSize: 13,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          // AI PROGRESS COACH + STREAK/GOALS + 4-MODE STUDY SESSION LAUNCHER
+          // AI PROGRESS COACH + CREDITS/LANGUAGE + 4-MODE LAUNCHER + QUICK SUBJECTS
           if (user != null) const TutorCommandHubSection(),
-          const SizedBox(height: 16),
-          // LIVE YOUR STUDY PATHS CAROUSEL (Matches Web Command Center!)
+          const SizedBox(height: 18),
+          // LIVE YOUR STUDY PATHS CAROUSEL (Matches Web Command Center)
           if (user != null) _buildStudyPathsCarousel(context, user.uid, isDark),
-          const SizedBox(height: 16),
-          // What you can do — compact horizontal cards
-          Text(
-            'What you can do',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 120,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: const [
-                  _TutorFeatureCard(
-                    icon: Icons.menu_book_outlined,
-                    title: 'Study by topic',
-                    subtitle: 'Get guided explanations',
-                  ),
-                  _TutorFeatureCard(
-                    icon: Icons.assignment_turned_in_outlined,
-                    title: 'Do assignments',
-                    subtitle: 'Step-by-step help',
-                  ),
-                  _TutorFeatureCard(
-                    icon: Icons.upload_file_outlined,
-                    title: 'Type or upload',
-                    subtitle: 'Image/PDF/DOCX',
-                  ),
-                  _TutorFeatureCard(
-                    icon: Icons.mic_none_outlined,
-                    title: 'Use voice',
-                    subtitle: 'Speak your question',
-                  ),
-                  _TutorFeatureCard(
-                    icon: Icons.translate_outlined,
-                    title: 'Local language',
-                    subtitle: 'Get explanations',
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Your Tutor Sessions',
-                style: Theme.of(context).textTheme.titleMedium,
+                'Recent Study Sessions',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
+          // Mode filter pills: All / Open / Notes / Voice
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final entry in const [
+                  ('all', 'All'),
+                  ('free_topic', 'Open'),
+                  ('upload_note', 'Notes'),
+                  ('voice', 'Voice'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: _modeFilter == entry.$1,
+                      onSelected: (_) =>
+                          setState(() => _modeFilter = entry.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           TextField(
             onChanged: (q) => setState(() => _searchQuery = q.toLowerCase().trim()),
             decoration: InputDecoration(
@@ -631,7 +560,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
               contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.withOpacity(0.3)),
+                borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
               ),
               filled: true,
               fillColor: Theme.of(context).cardColor,
@@ -648,6 +577,15 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 var docs = snap.data?.docs ?? [];
+                if (_modeFilter != 'all') {
+                  docs = docs.where((d) {
+                    final m = (d.data()['mode'] ?? '').toString();
+                    if (_modeFilter == 'free_topic') {
+                      return m == 'free_topic' || m.isEmpty || m == 'area_selection';
+                    }
+                    return m == _modeFilter;
+                  }).toList();
+                }
                 if (_searchQuery.isNotEmpty) {
                   docs = docs.where((d) {
                     final data = d.data();
@@ -658,11 +596,14 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                   }).toList();
                 }
                 if (docs.isEmpty) {
-                  return Text(
-                    _searchQuery.isNotEmpty
-                        ? 'No sessions found matching "$_searchQuery"'
-                        : 'No sessions yet. Start one below.',
-                    style: TextStyle(color: Colors.grey[600]),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      _searchQuery.isNotEmpty || _modeFilter != 'all'
+                          ? 'No matching sessions found.'
+                          : 'No sessions yet. Pick a study mode above to begin.',
+                      style: TextStyle(color: Colors.grey[600]),
+                    ),
                   );
                 }
                 return ListView.separated(
@@ -672,25 +613,34 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                     final d = docs[i];
                     final data = d.data();
                     final studyMode = data['study_mode'] as String?;
+                    final sessionMode = (data['mode'] ?? '').toString();
                     final sessionName = data['session_name'] as String?;
-                    final subject = sessionName ?? data['subject'] ?? 'Subject';
-                    final level = data['level'] ?? 'Level';
+                    final subject = (data['subject'] ?? sessionName ?? 'Subject').toString();
+                    final topic = (data['topic'] ?? sessionName ?? subject).toString();
+                    final level = (data['level'] ?? 'Level').toString();
                     final ts = (data['last_updated'] as Timestamp?)?.toDate();
-                    final subtitle = ts == null
-                        ? level
-                        : '$level • ${ts.toLocal()}';
+                    final rel = _formatRelativeTime(ts);
+                    final modeLabel = sessionMode == 'voice'
+                        ? 'Voice'
+                        : sessionMode == 'upload_note'
+                            ? 'Notes'
+                            : 'Open';
+                    final subtitle = rel.isEmpty
+                        ? '$modeLabel • $subject'
+                        : '$modeLabel • $subject • $rel';
 
-                    // Different icon for summary vs chat
-                    final icon = studyMode == 'summary'
-                        ? Icons.auto_awesome_outlined
-                        : Icons.menu_book_outlined;
+                    final icon = sessionMode == 'voice'
+                        ? Icons.mic_none_rounded
+                        : sessionMode == 'upload_note'
+                            ? Icons.description_outlined
+                            : Icons.menu_book_outlined;
 
                     return Card(
-                      margin: const EdgeInsets.only(bottom: 4),
+                      margin: const EdgeInsets.only(bottom: 2),
                       child: ListTile(
-                        leading: CircleAvatar(child: Icon(icon)),
+                        leading: CircleAvatar(child: Icon(icon, size: 19)),
                         title: Text(
-                          subject,
+                          topic,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -699,52 +649,76 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: IconButton(
-                          icon: Icon(
-                            Icons.delete_outline,
-                            color: Colors.red.shade400,
-                          ),
-                          onPressed: () async {
-                            final confirmed = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('Delete Session?'),
-                                content: const Text(
-                                  'This will permanently remove this session and all its messages. This action cannot be undone.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('Cancel'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: Colors.red,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (sessionMode == 'voice')
+                              IconButton(
+                                tooltip: 'Resume Live Voice',
+                                icon: const Icon(Icons.mic_rounded, size: 20),
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => VoiceTutorPage(
+                                        sessionId: d.id,
+                                        subject: subject,
+                                        level: level,
+                                        topic: topic,
+                                        language: (data['language'] ?? 'en').toString(),
+                                        voice: (data['voice'] ?? 'female_01').toString(),
+                                      ),
                                     ),
-                                    child: const Text('Delete'),
-                                  ),
-                                ],
+                                  );
+                                },
                               ),
-                            );
-
-                            if (confirmed == true) {
-                              await _deleteSessionWithMessages(
-                                uid: user.uid,
-                                sessionId: d.id,
-                              );
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Session deleted'),
+                            IconButton(
+                              icon: Icon(
+                                Icons.delete_outline,
+                                color: Colors.red.shade400,
+                              ),
+                              onPressed: () async {
+                                final confirmed = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Delete Session?'),
+                                    content: const Text(
+                                      'This will permanently remove this session and all its messages. This action cannot be undone.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(ctx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () => Navigator.pop(ctx, true),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: Colors.red,
+                                        ),
+                                        child: const Text('Delete'),
+                                      ),
+                                    ],
                                   ),
                                 );
-                              }
-                            }
-                          },
+
+                                if (confirmed == true) {
+                                  await _deleteSessionWithMessages(
+                                    uid: user.uid,
+                                    sessionId: d.id,
+                                  );
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Session deleted'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                          ],
                         ),
                         onTap: () {
-                          final sessionMode = (data['mode'] ?? '').toString();
                           final hasOutline = data['outline'] is List && (data['outline'] as List).isNotEmpty;
                           if (sessionMode == 'free_topic' ||
                               sessionMode == 'upload_note' ||
@@ -756,7 +730,7 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                                 builder: (_) => GuidedTutorSessionScreen(
                                   sessionId: d.id,
                                   subject: subject,
-                                  topic: (data['topic'] ?? sessionName ?? subject).toString(),
+                                  topic: topic,
                                   level: level,
                                   mode: sessionMode.isNotEmpty ? sessionMode : 'free_topic',
                                   language: (data['language'] ?? 'en').toString(),
@@ -764,7 +738,6 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               ),
                             );
                           } else if (studyMode == 'summary') {
-                            // Navigate to summary page
                             Navigator.pushNamed(
                               context,
                               AppRoutes.aiTutorSummary,
@@ -775,7 +748,6 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
                               },
                             );
                           } else {
-                            // Navigate to chat page
                             Navigator.pushNamed(
                               context,
                               AppRoutes.aiTutorChat,
@@ -797,12 +769,9 @@ class _AITutorHomePageState extends State<AITutorHomePage> {
             ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _startNewSession,
-        icon: const Icon(Icons.add),
-        label: const Text('Start a Session'),
-      ),
-      bottomNavigationBar: const BottomNavGlobal(currentIndex: 2),
+      bottomNavigationBar: widget.embeddedInShell
+          ? null
+          : const BottomNavGlobal(currentIndex: 1),
     );
   }
 }

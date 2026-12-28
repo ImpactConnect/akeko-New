@@ -141,7 +141,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         rating != null && index < rating!
                             ? Icons.star
                             : Icons.star_border,
-                        color: Colors.amber,
+                        color: Color(0xFF005A9C),
                         size: 32,
                       ),
                       onPressed: () {
@@ -326,9 +326,9 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
+                    color: Color(0xFF005A9C),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.amber.shade300),
+                    border: Border.all(color: Color(0xFF005A9C)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -337,7 +337,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                         children: [
                           Icon(
                             Icons.info,
-                            color: Colors.amber.shade700,
+                            color: Color(0xFF005A9C),
                             size: 20,
                           ),
                           const SizedBox(width: 8),
@@ -474,7 +474,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
               icon: const Icon(Icons.send),
               label: const Text('Resubmit'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.amber,
+                backgroundColor: Color(0xFF005A9C),
                 foregroundColor: Colors.white,
               ),
             ),
@@ -795,7 +795,7 @@ class _SessionRoomScreenState extends State<SessionRoomScreen>
                                   item.assignedTo == 'student'
                                       ? 'Student'
                                       : 'Mentor',
-                                  style: const TextStyle(fontSize: 10),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                                 visualDensity: VisualDensity.compact,
                                 backgroundColor: item.assignedTo == 'student'

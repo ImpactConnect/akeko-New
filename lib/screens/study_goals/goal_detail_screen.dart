@@ -174,14 +174,9 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [primaryColor.withOpacity(0.3), primaryColor.withOpacity(0.1)]
-              : [primaryColor.withOpacity(0.15), primaryColor.withOpacity(0.05)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
       child: Column(
         children: [
@@ -237,7 +232,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
                       style: TextStyle(
                         color: daysLeft < 0
                             ? Colors.red
-                            : (daysLeft <= 7 ? Colors.orange : Colors.green),
+                            : (daysLeft <= 7 ? Color(0xFF005A9C) : Colors.green),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -253,7 +248,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
             children: [
               _buildMiniStat('Completed', '${goal.completedTasksCount}', Icons.check_circle, Colors.green),
               _buildMiniStat('Total', '${goal.totalTasksCount}', Icons.list_alt, Colors.blue),
-              _buildMiniStat('Streak', '${goal.currentStreak}', Icons.local_fire_department, Colors.orange),
+              _buildMiniStat('Streak', '${goal.currentStreak}', Icons.local_fire_department, Color(0xFF005A9C)),
             ],
           ),
         ],
@@ -276,14 +271,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Colors.purple.withOpacity(isDark ? 0.3 : 0.15),
-            Colors.blue.withOpacity(isDark ? 0.2 : 0.08),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: Colors.purple.withOpacity(isDark ? 0.3 : 0.15),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: Colors.purple.withOpacity(0.3),
@@ -376,7 +364,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
             children: [
               _buildWeekStatItem('Completed', completed, Colors.green, total),
               _buildWeekStatItem('Missed', missed, Colors.red, total),
-              _buildWeekStatItem('Pending', pending, Colors.orange, total),
+              _buildWeekStatItem('Pending', pending, Color(0xFF005A9C), total),
             ],
           ),
         ],

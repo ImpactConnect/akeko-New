@@ -67,7 +67,7 @@ export function CareerComparatorView({
     <div className="space-y-6">
       {/* Head-to-Head 2-Path Battle */}
       {pathA && pathB && (
-        <div className="rounded-3xl border bg-card p-6 space-y-5">
+        <div className="rounded-xl border bg-card p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="flex items-center gap-2 font-heading text-lg font-extrabold">
@@ -90,7 +90,7 @@ export function CareerComparatorView({
             <select
               value={pathA.slug}
               onChange={(e) => setSlugA(e.target.value)}
-              className="rounded-xl border bg-background px-3 py-2.5 text-xs font-bold outline-none focus:border-brand"
+              className="rounded-xl border bg-background px-3 py-2.5 text-xs font-bold focus:outline-none focus:border-brand"
             >
               {matches.map((m) => (
                 <option key={m.slug} value={m.slug}>
@@ -101,7 +101,7 @@ export function CareerComparatorView({
             <select
               value={pathB.slug}
               onChange={(e) => setSlugB(e.target.value)}
-              className="rounded-xl border bg-background px-3 py-2.5 text-xs font-bold outline-none focus:border-brand"
+              className="rounded-xl border bg-background px-3 py-2.5 text-xs font-bold focus:outline-none focus:border-brand"
             >
               {matches.map((m) => (
                 <option key={m.slug} value={m.slug}>
@@ -120,7 +120,7 @@ export function CareerComparatorView({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-full bg-brand-light px-2.5 py-0.5 text-[10px] font-extrabold text-brand">
+                  <span className="rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-extrabold text-brand">
                     {p.badge}
                   </span>
                   <span className="font-heading text-base font-extrabold text-emerald-600 dark:text-emerald-400">
@@ -187,13 +187,13 @@ export function CareerComparatorView({
       )}
 
       {/* Full Matrix Table Across All Matches */}
-      <div className="rounded-3xl border bg-card p-6 space-y-3 overflow-x-auto">
+      <div className="rounded-xl border bg-card p-6 space-y-3 overflow-x-auto">
         <h3 className="font-heading text-base font-extrabold">
           All {matches.length} Matched Paths — Executive Comparison Matrix
         </h3>
         <table className="w-full min-w-[680px] text-left text-xs">
           <thead>
-            <tr className="border-b text-[11px] text-muted-foreground">
+            <tr className="border-b text-xs text-muted-foreground">
               <th className="py-2.5 pr-3">Career / Specialization</th>
               <th className="py-2.5 px-2">Fit</th>
               <th className="py-2.5 px-2">5-Yr Score</th>
@@ -211,7 +211,7 @@ export function CareerComparatorView({
                     {m.isRecommended && <Star className="h-3.5 w-3.5 text-brand fill-current" />}
                     <span>{m.title}</span>
                   </div>
-                  <span className="text-[10px] font-medium text-muted-foreground">
+                  <span className="text-xs font-medium text-muted-foreground">
                     {m.category}
                   </span>
                 </td>
@@ -228,7 +228,7 @@ export function CareerComparatorView({
                   <button
                     type="button"
                     onClick={() => onOpenDossier(m)}
-                    className="rounded-lg bg-brand-light px-2.5 py-1 text-[11px] font-bold text-brand hover:bg-brand hover:text-white transition"
+                    className="rounded-lg bg-brand-light px-2.5 py-1 text-xs font-bold text-brand hover:bg-brand hover:text-white transition"
                   >
                     Inspect
                   </button>
@@ -269,7 +269,7 @@ export function CareerHistoryHub({
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Past Career Assessments & Reports */}
-      <div className="rounded-3xl border bg-card p-6 lg:col-span-7 space-y-4">
+      <div className="rounded-xl border bg-card p-6 lg:col-span-7 space-y-4">
         <div>
           <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
             <FolderOpen className="h-4 w-4 text-brand" /> Past Career Assessments &amp; Reports (
@@ -298,22 +298,22 @@ export function CareerHistoryHub({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-brand-light px-2.5 py-0.5 text-[10px] font-extrabold text-brand">
+                        <span className="rounded-full bg-brand-light px-2.5 py-0.5 text-xs font-extrabold text-brand">
                           {stageBadgeLabel(a.stage)}
                         </span>
                         {a.recommendedStream && (
-                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                             Stream: {a.recommendedStream}
                           </span>
                         )}
-                        <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                           <Clock className="h-3 w-3" /> {formatDate(a.submittedAtMs)}
                         </span>
                       </div>
                       <h4 className="font-heading text-sm font-extrabold">
                         Top Match: {a.topRecommendationTitle} ({a.topRecommendationScore}%)
                       </h4>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {a.archetype ? `${a.archetype} · ` : ""}
                         {a.result?.matches?.length || 0} matched paths ·{" "}
                         {a.exploredDossiers.length} deep dossiers saved · {a.country}
@@ -324,7 +324,7 @@ export function CareerHistoryHub({
                       <button
                         type="button"
                         onClick={() => onOpenAssessment(a)}
-                        className="rounded-xl bg-brand px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-brand-dark"
+                        className="rounded-xl bg-brand px-3 py-1.5 text-xs font-extrabold text-white hover:bg-brand-dark"
                       >
                         {isCurrent ? "Active" : "Open"}
                       </button>
@@ -354,7 +354,7 @@ export function CareerHistoryHub({
       </div>
 
       {/* Recent Career Coach Chats */}
-      <div className="rounded-3xl border bg-card p-6 lg:col-span-5 space-y-4">
+      <div className="rounded-xl border bg-card p-6 lg:col-span-5 space-y-4">
         <div>
           <h3 className="flex items-center gap-2 font-heading text-base font-extrabold">
             <MessageSquare className="h-4 w-4 text-cyan-500" /> Recent Career Coach Chats (
@@ -380,7 +380,7 @@ export function CareerHistoryHub({
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+                        className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
                           thread.chatMode === "general"
                             ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300"
                             : "bg-brand-light text-brand"
@@ -388,12 +388,12 @@ export function CareerHistoryHub({
                       >
                         {thread.chatMode === "general" ? "General Career Q&A" : "Report Coach"}
                       </span>
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         {formatDate(thread.updatedAtMs)}
                       </span>
                     </div>
                     <p className="text-xs font-extrabold truncate">{thread.title}</p>
-                    <p className="text-[11px] text-muted-foreground line-clamp-2">
+                    <p className="text-xs text-muted-foreground line-clamp-2">
                       {thread.lastMessagePreview || "Saved coaching session"}
                     </p>
                   </div>
@@ -406,14 +406,14 @@ export function CareerHistoryHub({
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span>
                     {stageBadgeLabel(thread.stage)} · {thread.messageCount} messages
                   </span>
                   <button
                     type="button"
                     onClick={() => onResumeChat(thread)}
-                    className="rounded-lg bg-brand-light px-2.5 py-1 text-[10px] font-extrabold text-brand hover:bg-brand hover:text-white transition"
+                    className="rounded-lg bg-brand-light px-2.5 py-1 text-xs font-extrabold text-brand hover:bg-brand hover:text-white transition"
                   >
                     Continue Chat →
                   </button>

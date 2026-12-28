@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
+import '../services/authenticated_http.dart';
 import '../utils/constants.dart';
 
 class ResumeAuditorPanel extends StatefulWidget {
@@ -43,10 +43,9 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
         Constants.functionsBaseUrl + Constants.analyzeResumeVsJobEndpoint,
       );
       
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'resumeId': widget.resumeId}),
+        {'resumeId': widget.resumeId},
       );
 
       if (response.statusCode == 200) {
@@ -82,14 +81,13 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
         Constants.functionsBaseUrl + Constants.optimizeResumeSectionEndpoint,
       );
 
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'resumeId': widget.resumeId,
           'section': feedbackItem['section'],
           'feedbackId': feedbackItem['id'],
-        }),
+        },
       );
 
       if (response.statusCode == 200) {
@@ -124,7 +122,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.auto_awesome, color: Theme.of(context).colorScheme.primary),
+            Icon(Icons.menu_book_rounded, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
             const Expanded(child: Text('AI Optimization')),
           ],
@@ -195,14 +193,13 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
         Constants.functionsBaseUrl + Constants.applyOptimizationEndpoint,
       );
 
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'resumeId': widget.resumeId,
           'section': section,
           'newContent': newContent,
-        }),
+        },
       );
 
       if (response.statusCode == 200) {
@@ -217,7 +214,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('✅ Resume updated successfully!'),
+              content: Text('Resume updated successfully!'),
               backgroundColor: Colors.green,
             ),
           );
@@ -240,7 +237,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
 
   Color _getScoreColor() {
     if (_score >= 80) return Colors.green;
-    if (_score >= 50) return Colors.orange;
+    if (_score >= 50) return Color(0xFF005A9C);
     return Colors.red;
   }
 
@@ -252,7 +249,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
 
   Color _getAtsScoreColor() {
     if (_atsScore >= 80) return Colors.green;
-    if (_atsScore >= 50) return Colors.orange;
+    if (_atsScore >= 50) return Color(0xFF005A9C);
     return Colors.red;
   }
 
@@ -561,7 +558,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
                 if (missingKeywords.isNotEmpty) ...[
                   Row(
                     children: [
-                      const Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange),
+                      const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFF005A9C)),
                       const SizedBox(width: 4),
                       Text(
                         'Missing Keywords (${missingKeywords.length})',
@@ -580,13 +577,13 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
                     children: missingKeywords.map((keyword) => Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.orange.withOpacity(0.1),
+                        color: Color(0xFF005A9C).withOpacity(0.1),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                        border: Border.all(color: Color(0xFF005A9C).withOpacity(0.3)),
                       ),
                       child: Text(
                         keyword,
-                        style: const TextStyle(fontSize: 12, color: Colors.orange),
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF005A9C)),
                       ),
                     )).toList(),
                   ),
@@ -772,7 +769,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
 
         Color priorityColor = Colors.grey;
         if (priority == 'high') priorityColor = Colors.red;
-        if (priority == 'medium') priorityColor = Colors.orange;
+        if (priority == 'medium') priorityColor = Color(0xFF005A9C);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,7 +817,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
                             child: Text(
                               priority.toUpperCase(),
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: priorityColor,
                               ),
@@ -847,7 +844,7 @@ class _ResumeAuditorPanelState extends State<ResumeAuditorPanel> {
                 padding: const EdgeInsets.only(top: 12, left: 44),
                 child: FilledButton.icon(
                   onPressed: _optimizing ? null : () => _optimizeSection(item),
-                  icon: const Icon(Icons.auto_awesome, size: 16),
+                  icon: const Icon(Icons.menu_book_rounded, size: 16),
                   label: const Text('Optimize with AI'),
                   style: FilledButton.styleFrom(
                     backgroundColor:

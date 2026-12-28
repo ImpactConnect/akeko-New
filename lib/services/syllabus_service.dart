@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/syllabus/syllabus.dart';
@@ -19,43 +22,38 @@ class SyllabusService {
 
   // ====================== ADMIN CONFIGURATION ======================
 
-  /// Fetches real-time admin configuration from Firestore
+  /// Fetches real-time sanitized syllabus configuration from Firestore
   Future<SyllabusConfig> getAdminConfig() async {
     try {
+      final pubDoc = await _db.doc('syllabus_ai/public_status').get();
+      if (pubDoc.exists && pubDoc.data() != null) {
+        return SyllabusConfig.fromMap(pubDoc.data()!);
+      }
       final doc = await _db.doc('syllabus_ai/config').get();
       if (doc.exists) {
         final data = doc.data() ?? {};
         final general = (data['general'] as Map<String, dynamic>?) ?? data;
         return SyllabusConfig.fromMap(general);
       }
-      // Fallback check: syllabus_ai/general
-      final altDoc = await _db.doc('syllabus_ai/general').get();
-      if (altDoc.exists) {
-        return SyllabusConfig.fromMap(altDoc.data() ?? {});
-      }
     } catch (e) {
-      debugPrint('[SyllabusService] Error loading admin config from server, trying cache: $e');
+      debugPrint('[SyllabusService] Using default syllabus config fallback: $e');
       try {
-        final cachedDoc = await _db.doc('syllabus_ai/config').get(const GetOptions(source: Source.cache));
-        if (cachedDoc.exists) {
-          final data = cachedDoc.data() ?? {};
-          final general = (data['general'] as Map<String, dynamic>?) ?? data;
-          return SyllabusConfig.fromMap(general);
+        final cachedDoc = await _db.doc('syllabus_ai/public_status').get(const GetOptions(source: Source.cache));
+        if (cachedDoc.exists && cachedDoc.data() != null) {
+          return SyllabusConfig.fromMap(cachedDoc.data()!);
         }
       } catch (_) {}
     }
     return SyllabusConfig.defaultConfig();
   }
 
-  /// Streams admin configuration live updates
+  /// Streams sanitized syllabus configuration live updates
   Stream<SyllabusConfig> streamAdminConfig() {
-    return _db.doc('syllabus_ai/config').snapshots().map((snapshot) {
+    return _db.doc('syllabus_ai/public_status').snapshots().map((snapshot) {
       if (!snapshot.exists) return SyllabusConfig.defaultConfig();
-      final data = snapshot.data() ?? {};
-      final general = (data['general'] as Map<String, dynamic>?) ?? data;
-      return SyllabusConfig.fromMap(general);
+      return SyllabusConfig.fromMap(snapshot.data() ?? {});
     }).handleError((err) {
-      debugPrint('[SyllabusService] Stream error: $err');
+      debugPrint('[SyllabusService] Stream fallback to default config: $err');
       return SyllabusConfig.defaultConfig();
     });
   }
@@ -87,9 +85,13 @@ class SyllabusService {
       'documentText': documentText,
     };
 
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
     final response = await _client.post(
       Uri.parse(endpoint),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
       body: jsonEncode(payload),
     ).timeout(const Duration(seconds: 110));
 
@@ -410,6 +412,44 @@ class SyllabusService {
     String? userMessage,
     List<String>? missedConcepts,
   }) async {
+    final data = await callSyllabusTopicTutorFull(
+      subject: subject,
+      examType: examType,
+      level: level,
+      moduleTitle: moduleTitle,
+      topicTitle: topicTitle,
+      objectives: objectives,
+      language: language,
+      action: action,
+      history: history,
+      userMessage: userMessage,
+      missedConcepts: missedConcepts,
+    );
+    return data['reply']?.toString() ?? '';
+  }
+
+  /// Rich version of `syllabusTopicTutor` returning `reply`, `masteryCheck`,
+  /// `suggestedVisual`, `suggestedVisuals`, and `visualPlacement`.
+  Future<Map<String, dynamic>> callSyllabusTopicTutorFull({
+    required String subject,
+    required String examType,
+    required String level,
+    required String moduleTitle,
+    required String topicTitle,
+    required List<String> objectives,
+    required String language,
+    required String action,
+    required List<Map<String, String>> history,
+    String? userMessage,
+    List<String>? missedConcepts,
+    String diagramMode = 'auto_inline',
+    List<String>? subtopics,
+    List<Map<String, dynamic>>? learningSteps,
+    List<String>? examFocusNotes,
+    int? activeStepIndex,
+    String? focusedSubtopic,
+    List<String>? coveredSubtopics,
+  }) async {
     final callable = FirebaseFunctions.instance.httpsCallable(
       'syllabusTopicTutor',
       options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
@@ -424,11 +464,23 @@ class SyllabusService {
       'language': language,
       'action': action,
       'history': history,
-      if (userMessage != null && userMessage.isNotEmpty) 'userMessage': userMessage,
-      if (missedConcepts != null && missedConcepts.isNotEmpty) 'missedConcepts': missedConcepts,
+      'diagramMode': diagramMode,
+      if (subtopics != null && subtopics.isNotEmpty) 'subtopics': subtopics,
+      if (learningSteps != null && learningSteps.isNotEmpty)
+        'learningSteps': learningSteps,
+      if (examFocusNotes != null && examFocusNotes.isNotEmpty)
+        'examFocusNotes': examFocusNotes,
+      if (activeStepIndex != null) 'activeStepIndex': activeStepIndex,
+      if (focusedSubtopic != null && focusedSubtopic.isNotEmpty)
+        'focusedSubtopic': focusedSubtopic,
+      if (coveredSubtopics != null && coveredSubtopics.isNotEmpty)
+        'coveredSubtopics': coveredSubtopics,
+      if (userMessage != null && userMessage.isNotEmpty)
+        'userMessage': userMessage,
+      if (missedConcepts != null && missedConcepts.isNotEmpty)
+        'missedConcepts': missedConcepts,
     });
-    final data = Map<String, dynamic>.from(res.data as Map);
-    return data['reply']?.toString() ?? '';
+    return Map<String, dynamic>.from(res.data as Map);
   }
 
   /// Calls `generateTopicMasteryQuiz` (hybrid real past exam questions + AI MCQs)
@@ -575,6 +627,77 @@ class SyllabusService {
     await _db.collection('users').doc(userId).collection('flashcards').doc(deckId).delete();
   }
 
+  /// Syncs up to 60 uncompleted syllabus topics into `users/{uid}/study_tasks`
+  /// as dated study planner items (matching Web's `syncSyllabusToStudyPlanner`).
+  Future<int> syncSyllabusToStudyPlanner({
+    required String userId,
+    required Syllabus syllabus,
+  }) async {
+    final batch = _db.batch();
+    var count = 0;
+    final now = DateTime.now();
+
+    for (final mod in syllabus.modules) {
+      for (final top in mod.topics) {
+        if (top.isMastered || count >= 60) continue;
+        final taskId = 'syl_${syllabus.id}_${top.id}'
+            .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+        final dueDate = now.add(Duration(days: count * 2 + 1));
+        final ref = _db
+            .collection('users')
+            .doc(userId)
+            .collection('study_tasks')
+            .doc(taskId);
+        batch.set(ref, {
+          'title': '${syllabus.subject}: ${top.title}',
+          'subject': syllabus.subject,
+          'topic': top.title,
+          'moduleTitle': mod.title,
+          'syllabusId': syllabus.id,
+          'topicId': top.id,
+          'completed': false,
+          'status': 'pending',
+          'source': 'syllabus_sync',
+          'dueDate': Timestamp.fromDate(dueDate),
+          'estimatedMinutes': (top.estimatedHours * 60).clamp(30, 180),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        count++;
+      }
+    }
+    if (count > 0) {
+      await batch.commit();
+    }
+    return count;
+  }
+
+  /// Saves an edited/reviewed syllabus draft directly into `users/{uid}/syllabuses`.
+  Future<String> saveReviewedSyllabusDraft({
+    required String userId,
+    required Map<String, dynamic> syllabusData,
+  }) async {
+    final ref = await _userSyllabusesRef(userId).add({
+      ...syllabusData,
+      'sourceType': syllabusData['sourceType'] ?? 'student_custom',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
+  /// Updates an existing personal syllabus's title, term, strictSequential, or modules.
+  Future<void> updatePersonalSyllabus({
+    required String userId,
+    required String syllabusId,
+    required Map<String, dynamic> updates,
+  }) async {
+    await _userSyllabusesRef(userId).doc(syllabusId).set({
+      ...updates,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   /// Daily-cached AI Progress Coach & real streak/goals stats (`generateTutorProgressCoach`)
   Future<Map<String, dynamic>> fetchTutorProgressCoach({bool forceRefresh = false}) async {
     final callable = FirebaseFunctions.instance.httpsCallable(
@@ -594,6 +717,7 @@ class SyllabusService {
     String? educationLevel,
     String? studentName,
     String language = 'en',
+    String diagramMode = 'auto_inline',
     String? noteText,
     String? fileName,
     String? fileUrl,
@@ -610,6 +734,7 @@ class SyllabusService {
       if (educationLevel != null && educationLevel.isNotEmpty) 'educationLevel': educationLevel,
       if (studentName != null && studentName.isNotEmpty) 'studentName': studentName,
       'language': language,
+      'diagramMode': diagramMode,
       if (noteText != null && noteText.isNotEmpty) 'noteText': noteText,
       if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
       if (fileUrl != null && fileUrl.isNotEmpty) 'fileUrl': fileUrl,
@@ -649,6 +774,7 @@ class SyllabusService {
     List<Map<String, dynamic>>? missedItems,
     String? studentName,
     String language = 'en',
+    String? diagramMode,
   }) async {
     final callable = FirebaseFunctions.instance.httpsCallable(
       'runTutorSessionTurn',
@@ -663,6 +789,7 @@ class SyllabusService {
       if (missedItems != null && missedItems.isNotEmpty) 'missedItems': missedItems,
       if (studentName != null && studentName.isNotEmpty) 'studentName': studentName,
       'language': language,
+      if (diagramMode != null && diagramMode.isNotEmpty) 'diagramMode': diagramMode,
     });
     return Map<String, dynamic>.from(res.data as Map);
   }
@@ -706,12 +833,14 @@ class SyllabusService {
     required String prompt,
     required String subject,
     required String level,
+    String source = 'tutor',
   }) async {
     final callable = FirebaseFunctions.instance.httpsCallable(
       'generateTutorVisualIllustration',
       options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
     );
     final res = await callable.call({
+      'source': source,
       'sessionId': sessionId,
       'messageId': messageId,
       'conceptKey': conceptKey,
@@ -721,5 +850,354 @@ class SyllabusService {
       'level': level,
     });
     return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Fetches dynamic visual pricing, Pro daily quota usage, and user credit balance.
+  Future<Map<String, dynamic>> fetchVisualPricingAndUsage(String userId) async {
+    final now = DateTime.now();
+    final dayKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    var enabled = true;
+    var creditCost = 3;
+    var proDailyLimit = 8;
+    var usedToday = 0;
+    var isUnlimited = false;
+    var spendableCredits = 0;
+
+    try {
+      final results = await Future.wait([
+        _db.doc('app_config/credit_costs').get().catchError((_) => null as dynamic),
+        _db
+            .doc('tutor_ai/model_config/items/visual_engine')
+            .get()
+            .catchError((_) => null as dynamic),
+        _db
+            .collection('users')
+            .doc(userId)
+            .collection('visual_usage')
+            .doc(dayKey)
+            .get()
+            .catchError((_) => null as dynamic),
+        _db.collection('users').doc(userId).get().catchError((_) => null as dynamic),
+      ]);
+
+      final costsSnap = results[0] as DocumentSnapshot<Map<String, dynamic>>?;
+      final visSnap = results[1] as DocumentSnapshot<Map<String, dynamic>>?;
+      final usageSnap = results[2] as DocumentSnapshot<Map<String, dynamic>>?;
+      final userSnap = results[3] as DocumentSnapshot<Map<String, dynamic>>?;
+
+      final costs = costsSnap?.data() ?? const <String, dynamic>{};
+      final vis = visSnap?.data() ?? const <String, dynamic>{};
+      final usage = usageSnap?.data() ?? const <String, dynamic>{};
+      final user = userSnap?.data() ?? const <String, dynamic>{};
+
+      enabled = vis['enabled'] != false;
+      final rawCost = vis['creditCost'] ??
+          vis['credit_cost'] ??
+          costs['tutor_visual_illustration'] ??
+          3;
+      if (rawCost is num && rawCost >= 0) creditCost = rawCost.round();
+
+      final rawLimit = vis['proDailyLimit'] ?? vis['pro_daily_limit'] ?? 8;
+      if (rawLimit is num && rawLimit >= 1) proDailyLimit = rawLimit.round();
+
+      final rawUsed = usage['count'];
+      if (rawUsed is num && rawUsed >= 0) usedToday = rawUsed.round();
+
+      isUnlimited = user['is_unlimited'] == true || user['ai_unlimited'] == true;
+      final aiCredits = (user['ai_credits'] as num?)?.toInt() ?? 0;
+      final orgCredits = (user['org_credits'] as num?)?.toInt() ?? 0;
+      spendableCredits = aiCredits + orgCredits;
+    } catch (e) {
+      debugPrint('[SyllabusService] fetchVisualPricingAndUsage fallback: $e');
+    }
+
+    return {
+      'enabled': enabled,
+      'creditCost': creditCost,
+      'proDailyLimit': proDailyLimit,
+      'usedToday': usedToday,
+      'isUnlimited': isUnlimited,
+      'spendableCredits': spendableCredits,
+    };
+  }
+
+  /// Persists the user's preferred diagram mode (`auto_expand` | `off`).
+  Future<void> saveDiagramModePreference(String userId, String mode) async {
+    try {
+      await _db.collection('users').doc(userId).set({
+        'tutorPreferences': {
+          'diagramMode': mode,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  /// Persists the user's preferred tutor language (`en` | `yo` | `ig` | `ha` | `pidgin`).
+  Future<void> savePreferredLanguage(String userId, String language) async {
+    try {
+      await _db.collection('users').doc(userId).set({
+        'preferredLanguage': language,
+        'preferred_voice_language': language,
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  /// Records an inline Check Your Understanding result into `weakness_progress`.
+  Future<void> recordInlineMasteryCheckResult({
+    required String userId,
+    required String subject,
+    required String topic,
+    required String conceptTag,
+    required bool isCorrect,
+  }) async {
+    try {
+      final docId = '${subject}_$conceptTag'
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      final safeId = docId.length > 75
+          ? docId.substring(0, 75)
+          : (docId.isNotEmpty ? docId : 'check_${DateTime.now().millisecondsSinceEpoch}');
+
+      await _db
+          .collection('users')
+          .doc(userId)
+          .collection('weakness_progress')
+          .doc(safeId)
+          .set({
+        'subject': subject,
+        'topic': topic,
+        'focusLabel': conceptTag,
+        'scorePercent': isCorrect ? 100 : 0,
+        'passed': isCorrect,
+        'status': isCorrect ? 'mastered' : 'needs_boost',
+        'source': 'tutor_inline_mastery_check',
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[SyllabusService] recordInlineMasteryCheckResult error: $e');
+    }
+  }
+
+  /// Promotes a Guided Tutor outline into a persistent Student Syllabus (matches Web).
+  Future<String> promoteOutlineToSyllabus({
+    required String userId,
+    required String subject,
+    required String topic,
+    required String level,
+    required String mode,
+    String? noteSummary,
+    required List<Map<String, dynamic>> outline,
+  }) async {
+    final sections = outline.isNotEmpty
+        ? outline
+        : [
+            {
+              'id': 'sec_1',
+              'title': topic,
+              'summary': 'Core study concepts',
+              'completed': false,
+            },
+          ];
+
+    final topics = sections.asMap().entries.map((entry) {
+      final idx = entry.key;
+      final sec = entry.value;
+      final completed = sec['completed'] == true;
+      final title = sec['title']?.toString() ?? 'Section ${idx + 1}';
+      final summary = sec['summary']?.toString() ?? 'Master $title';
+      return {
+        'id': 'top_1_${idx + 1}',
+        'title': title,
+        'order': idx + 1,
+        'weekNumber': idx + 1,
+        'isHighYield': idx == 0,
+        'estimatedHours': 2,
+        'objectives': [summary],
+        'status': completed ? 'mastered' : (idx == 0 ? 'ready' : 'not_started'),
+        'completed': completed,
+        'masteryScore': completed ? 100 : null,
+        'mockScore': completed ? 100 : null,
+        'attemptsCount': 0,
+      };
+    }).toList();
+
+    final masteredCount = topics.where((t) => t['completed'] == true).length;
+    final pct = topics.isNotEmpty
+        ? ((masteredCount / topics.length) * 100).round()
+        : 0;
+    final firstIncomplete = topics.firstWhere(
+      (t) => t['completed'] != true,
+      orElse: () => topics.first,
+    );
+
+    final ref = await _userSyllabusesRef(userId).add({
+      'subject': subject,
+      'examType':
+          mode == 'upload_note' ? 'Uploaded Note Path' : 'Guided Study Path',
+      'term': topic,
+      'level': level,
+      'overview':
+          (noteSummary != null && noteSummary.isNotEmpty)
+              ? noteSummary
+              : 'Converted from AI Tutor session: $topic',
+      'estimatedTotalHours': topics.length * 2,
+      'totalTopics': topics.length,
+      'masteredTopics': masteredCount,
+      'overallMasteryPercent': pct,
+      'strictSequential': false,
+      'sourceType': 'student_custom',
+      'currentModuleId': 'mod_1',
+      'currentTopicId': firstIncomplete['id'],
+      'modules': [
+        {
+          'id': 'mod_1',
+          'title': topic,
+          'order': 1,
+          'estimatedHours': topics.length * 2,
+          'topics': topics,
+        },
+      ],
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
+  /// Generates TTS audio URL for an AI Tutor message via `/generateTTS`.
+  Future<String> generateTutorTtsUrl({
+    required String uid,
+    required String sessionId,
+    required String text,
+    String language = 'en',
+  }) async {
+    final cleaned = text
+        .replaceAll(RegExp(r'\$\$[\s\S]*?\$\$'), ' formula ')
+        .replaceAll(RegExp(r'[*#`_~>]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final clipped =
+        cleaned.length > 1200 ? cleaned.substring(0, 1200) : cleaned;
+    if (clipped.isEmpty) throw Exception('Nothing to read aloud.');
+
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final resp = await _client
+        .post(
+          Uri.parse(
+            '${Constants.functionsBaseUrl}${Constants.generateTutorTtsEndpoint}',
+          ),
+          headers: {
+            'Content-Type': 'application/json',
+            if (token != null) 'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'uid': uid,
+            'sessionId': sessionId,
+            'text': clipped,
+            'language': language,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    if (resp.statusCode != 200) {
+      throw Exception('Audio generation failed (HTTP ${resp.statusCode}).');
+    }
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    final url = (body['voice_url'] ?? '').toString();
+    if (url.isEmpty) throw Exception('No audio URL returned.');
+    return url;
+  }
+
+  /// Uploads a recorded voice note and transcribes it via `/processAudioForSTT`.
+  Future<String> transcribeVoiceNote({
+    required String uid,
+    required String sessionId,
+    required String localFilePath,
+    String language = 'en-US',
+  }) async {
+    final file = File(localFilePath);
+    if (!await file.exists()) throw Exception('Recorded audio file not found.');
+
+    final storagePath =
+        'users/$uid/tutor_sessions/$sessionId/stt_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    final ref = FirebaseStorage.instance.ref(storagePath);
+    await ref.putFile(file);
+    final audioUrl = await ref.getDownloadURL();
+
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final resp = await _client
+        .post(
+          Uri.parse(
+            '${Constants.functionsBaseUrl}${Constants.processAudioForSttEndpoint}',
+          ),
+          headers: {
+            'Content-Type': 'application/json',
+            if (token != null) 'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'uid': uid,
+            'sessionId': sessionId,
+            'audio_url': audioUrl,
+            'language': language,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    if (resp.statusCode != 200) {
+      throw Exception('Speech transcription failed (HTTP ${resp.statusCode}).');
+    }
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['transcript'] ?? '').toString().trim();
+  }
+
+  /// Loads rich syllabus topic chat messages (including diagrams & mastery checks).
+  Future<List<Map<String, dynamic>>> fetchRichTopicChatHistory({
+    required String userId,
+    required String syllabusId,
+    required String topicId,
+  }) async {
+    final safeId = topicId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    try {
+      final snap = await _userSyllabusesRef(userId)
+          .doc(syllabusId)
+          .collection('topic_chats')
+          .doc(safeId)
+          .get();
+      if (!snap.exists || snap.data() == null) return [];
+      final raw = (snap.data()!['messages'] as List<dynamic>?) ?? const [];
+      return raw
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .where((m) => (m['content']?.toString().isNotEmpty ?? false))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Saves rich syllabus topic chat messages (including diagrams & mastery checks).
+  Future<void> saveRichTopicChatHistory({
+    required String userId,
+    required String syllabusId,
+    required String topicId,
+    required List<Map<String, dynamic>> messages,
+  }) async {
+    final safeId = topicId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    try {
+      final trimmed =
+          messages.length > 40 ? messages.sublist(messages.length - 40) : messages;
+      await _userSyllabusesRef(userId)
+          .doc(syllabusId)
+          .collection('topic_chats')
+          .doc(safeId)
+          .set({
+        'topicId': topicId,
+        'messages': trimmed,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 }

@@ -7,6 +7,11 @@ const {
   fillTemplateLoose,
   callLLMGeneric,
 } = require("./utils/aiHandler");
+const {
+  OPTION_LETTERS,
+  assembleVerifiedMcq,
+  verifyMcqBatchBlindly,
+} = require("./utils/mcqIntegrity");
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
@@ -44,12 +49,16 @@ exports.examGenerateQuestions = onCall(
   { secrets: [openaiApiKey], cors: true, timeoutSeconds: 120, invoker: 'public' }, // Force Update
   async (request) => {
     try {
+      if (!request.auth || !request.auth.uid) {
+        throw new HttpsError("unauthenticated", "Authentication required");
+      }
+
       const data = request.data || {};
       const payload = data.data || data;
 
       const course = (payload.course || "").toString();
       const topics = (payload.topics || "").toString();
-      const count = Number(payload.question_count || 0);
+      const count = Math.min(Math.max(Number(payload.question_count || 5), 1), 30);
       const type = (payload.question_type || "MCQ").toString();
 
       if (!course || !topics) {
@@ -105,19 +114,54 @@ exports.examGenerateQuestions = onCall(
         const focusAreas = Array.isArray(parsed.focus_areas)
           ? parsed.focus_areas.map((s) => String(s))
           : [];
-        const questions = Array.isArray(parsed.questions)
-          ? parsed.questions.map((q) => ({
-            question: String(q.question || ""),
-            options:
-              q.options == null
-                ? null
-                : Array.isArray(q.options)
-                  ? q.options.map((o) => String(o))
-                  : null,
-            correct_option:
-              q.correct_option == null ? null : String(q.correct_option),
-          }))
-          : [];
+        const rawList = Array.isArray(parsed.questions) ? parsed.questions : [];
+        const prepared = rawList
+          .map((q) => {
+            const isTheory =
+              type.toLowerCase() === "theory" ||
+              (!q.correctOptionText && (!Array.isArray(q.options) || q.options.length < 2));
+            if (isTheory) {
+              return {
+                type: "theory",
+                question: String(q.question || "").trim(),
+                options: null,
+                correct_option: q.correct_option == null ? null : String(q.correct_option),
+              };
+            }
+            const mcq = assembleVerifiedMcq(q, { maxOptions: 4, shuffle: true });
+            if (!mcq) return null;
+            return {
+              type: "mcq",
+              question: mcq.question,
+              options: mcq.options,
+              correctAnswer: mcq.correctAnswer,
+              explanation: mcq.explanation,
+            };
+          })
+          .filter(Boolean);
+
+        const { questions: verified } = await verifyMcqBatchBlindly({
+          questions: prepared,
+          providerCfg,
+          subject: course,
+          examLabel: "Focus Drill",
+          callLLMGeneric,
+        });
+
+        const questions = verified.map((q) => {
+          if (q.type === "theory" || !Array.isArray(q.options)) {
+            return {
+              question: q.question,
+              options: null,
+              correct_option: q.correct_option ?? null,
+            };
+          }
+          return {
+            question: q.question,
+            options: q.options.map((o, i) => `${OPTION_LETTERS[i]}. ${o}`),
+            correct_option: q.correctAnswer || null,
+          };
+        });
         return { focus_areas: focusAreas, questions };
       }
 

@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/syllabus/syllabus.dart';
@@ -23,6 +24,70 @@ class SyllabusJourneyScreen extends StatefulWidget {
 class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
   final SyllabusService _syllabusService = SyllabusService();
   final String? _userId = FirebaseAuth.instance.currentUser?.uid;
+  bool _questView = true; // true = Quest Path (stars + Unit Boss), false = Compact List
+  bool _syncingPlanner = false;
+
+  Future<void> _syncToPlanner(Syllabus syllabus) async {
+    if (_userId == null || _syncingPlanner) return;
+    setState(() => _syncingPlanner = true);
+    try {
+      final count = await _syllabusService.syncSyllabusToStudyPlanner(
+        userId: _userId,
+        syllabus: syllabus,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            count > 0
+                ? 'Synced $count topics to your Study Planner!'
+                : 'All topics in this syllabus are already mastered!',
+          ),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not sync to Study Planner: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncingPlanner = false);
+    }
+  }
+
+  Future<void> _confirmDeleteSyllabus(Syllabus syllabus) async {
+    if (_userId == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Syllabus?'),
+        content: Text(
+          'Delete "${syllabus.subject}"? Your saved progress for this syllabus will be removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await _syllabusService.deleteSyllabus(_userId, syllabus.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Syllabus deleted')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -101,25 +166,103 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                       },
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.style_outlined),
-                    tooltip: 'Spaced-Repetition Flashcards',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const FlashcardsReviewScreen()),
+                  StreamBuilder<List<Map<String, dynamic>>>(
+                    stream: _syllabusService.streamFlashcards(_userId),
+                    builder: (ctx, fSnap) {
+                      final decks = fSnap.data ?? const [];
+                      final dueCount = decks.where((d) {
+                        final raw = d['nextReviewAt'];
+                        if (raw == null) return true;
+                        final dt = raw is Timestamp
+                            ? raw.toDate()
+                            : DateTime.tryParse(raw.toString());
+                        return dt == null || !dt.isAfter(DateTime.now());
+                      }).length;
+                      return IconButton(
+                        icon: Badge(
+                          isLabelVisible: dueCount > 0,
+                          label: Text('$dueCount'),
+                          child: const Icon(Icons.style_outlined),
+                        ),
+                        tooltip: 'Spaced-Repetition Flashcards',
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const FlashcardsReviewScreen(),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.swap_horiz_rounded),
-                    tooltip: 'Switch Syllabus',
-                    onPressed: () => _showSwitchSyllabusSheet(context, syllabuses, syllabus!.id, isDark),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.tune_rounded),
-                    tooltip: 'Syllabus Details',
-                    onPressed: () => _showSyllabusDetailsDialog(context, syllabus!, isDark),
+                  PopupMenuButton<String>(
+                    tooltip: 'Syllabus options',
+                    onSelected: (val) {
+                      if (val == 'switch') {
+                        _showSwitchSyllabusSheet(
+                          context,
+                          syllabuses,
+                          syllabus!.id,
+                          isDark,
+                        );
+                      } else if (val == 'sync') {
+                        _syncToPlanner(syllabus!);
+                      } else if (val == 'details') {
+                        _showSyllabusDetailsDialog(context, syllabus!, isDark);
+                      } else if (val == 'delete') {
+                        _confirmDeleteSyllabus(syllabus!);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'switch',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.swap_horiz_rounded, size: 19),
+                          title: Text('Switch Syllabus'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'sync',
+                        enabled: !_syncingPlanner,
+                        child: const ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.calendar_month_outlined, size: 19),
+                          title: Text('Sync to Study Planner'),
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'details',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.tune_rounded, size: 19),
+                          title: Text('Syllabus Details'),
+                        ),
+                      ),
+                      if (syllabus!.sourceType != 'school_term' &&
+                          syllabus.sourceType != 'parent_plan' &&
+                          syllabus.sourceType != 'sponsor_plan')
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              Icons.delete_outline,
+                              size: 19,
+                              color: Colors.red,
+                            ),
+                            title: Text(
+                              'Delete Syllabus',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -135,7 +278,39 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                       _buildHeroJourneyCard(syllabus, isDark),
                       _buildPacingBanner(syllabus, isDark),
                       _buildRevisionRadarBanner(syllabus, isDark),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Text(
+                            'Study Roadmap',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Spacer(),
+                          SegmentedButton<bool>(
+                            segments: const [
+                              ButtonSegment(
+                                value: true,
+                                label: Text('Quest'),
+                                icon: Icon(Icons.route_rounded, size: 15),
+                              ),
+                              ButtonSegment(
+                                value: false,
+                                label: Text('List'),
+                                icon: Icon(Icons.view_list_rounded, size: 15),
+                              ),
+                            ],
+                            selected: {_questView},
+                            onSelectionChanged: (s) =>
+                                setState(() => _questView = s.first),
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       _buildRoadmapPathway(syllabus, config, isDark),
                     ],
                   ),
@@ -158,21 +333,8 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isCompleted
-              ? const [Color(0xFF059669), Color(0xFF047857)]
-              : const [Color(0xFF0A66C2), Color(0xFF004182)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: (isCompleted ? const Color(0xFF059669) : const Color(0xFF0A66C2)).withAlpha(80),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        color: isCompleted ? const Color(0xFF0F766E) : const Color(0xFF005A9C),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,7 +357,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                           ),
                           child: Text(
                             (syllabus.term ?? syllabus.examType).toUpperCase(),
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -207,7 +369,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                           ),
                           child: Text(
                             syllabus.sourceLabel,
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 10),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -215,12 +377,12 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: Colors.orange.withAlpha(220),
+                              color: Color(0xFF005A9C).withAlpha(220),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
                               '$daysRemaining days left',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                             ),
                           ),
                       ],
@@ -268,7 +430,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                   const SizedBox(height: 6),
                   Text(
                     '${syllabus.masteredTopics}/${syllabus.totalTopics} Mastered',
-                    style: TextStyle(color: Colors.white.withAlpha(220), fontSize: 10, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: Colors.white.withAlpha(220), fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
@@ -295,11 +457,11 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.bolt, color: Colors.amberAccent, size: 14),
+                      const Icon(Icons.bolt, color: Color(0xFF005A9C), size: 14),
                       const SizedBox(width: 4),
                       Text(
                         'Up Next: ${syllabus.currentActiveTopic!.title}',
-                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -396,7 +558,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                       child: Text(
                         'Target: ${recommendation.recommendedTopicsPerWeek}/wk',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: accentColor,
                         ),
@@ -463,7 +625,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                 Text(
                   '${revisionTopics.length} topic${revisionTopics.length == 1 ? "" : "s"} flagged below your mastery pass mark. Tap on them to have AI Tutor explain your mistakes.',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.3,
                     color: isDark ? const Color(0xFFE9D5FF) : const Color(0xFF581C87),
                   ),
@@ -493,7 +655,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
             const Spacer(),
             Text(
               'Tap an unlocked node to study',
-              style: TextStyle(fontSize: 11, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+              style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
             ),
           ],
         ),
@@ -536,18 +698,109 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
               const Spacer(),
               Text(
                 '${module.masteredTopics}/${module.totalTopics} Mastered',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
               ),
             ],
           ),
         ),
 
-        // Sequential nodes in this module
-        ...List.generate(module.topics.length, (idx) {
-          final topic = module.topics[idx];
-          final isLastInModule = idx == module.topics.length - 1;
-          return _buildNodeItem(syllabus, module, topic, isLastInModule, config, isDark);
-        }),
+        // Sequential nodes (Quest Path) OR Compact List view
+        if (!_questView)
+          ...List.generate(module.topics.length, (idx) {
+            final topic = module.topics[idx];
+            final isLastInModule = idx == module.topics.length - 1;
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                onTap: () => _handleNodeTap(syllabus, module, topic, config),
+                leading: Icon(
+                  topic.isMastered
+                      ? Icons.check_circle_rounded
+                      : topic.isLocked
+                          ? Icons.lock_outline_rounded
+                          : Icons.play_circle_outline_rounded,
+                  color: topic.isMastered
+                      ? const Color(0xFF059669)
+                      : topic.isLocked
+                          ? Colors.grey
+                          : AppColors.primaryBlue,
+                ),
+                title: Text(
+                  topic.title,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  [
+                    if (topic.weekNumber != null) 'Week ${topic.weekNumber}',
+                    if (isLastInModule) 'Unit Boss Checkpoint',
+                    if (topic.isMastered) '${'★' * topic.questStars} Mastered',
+                  ].join(' · '),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: topic.mockScore != null
+                    ? Text(
+                        '${topic.mockScore}%',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      )
+                    : const Icon(Icons.chevron_right_rounded, size: 18),
+              ),
+            );
+          })
+        else
+          ...List.generate(module.topics.length, (idx) {
+            final topic = module.topics[idx];
+            final isLastInModule = idx == module.topics.length - 1;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (isLastInModule || topic.questStars > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 56, bottom: 4),
+                    child: Row(
+                      children: [
+                        if (isLastInModule)
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'UNIT BOSS CHECKPOINT',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF7C3AED),
+                              ),
+                            ),
+                          ),
+                        if (topic.questStars > 0)
+                          Text(
+                            '★' * topic.questStars + '☆' * (3 - topic.questStars),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFFD97706),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                _buildNodeItem(
+                  syllabus,
+                  module,
+                  topic,
+                  isLastInModule,
+                  config,
+                  isDark,
+                ),
+              ],
+            );
+          }),
       ],
     );
   }
@@ -575,7 +828,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
       nodeBorder = const Color(0xFF059669);
       nodeIcon = const Icon(Icons.check_rounded, color: Colors.white, size: 24);
     } else if (isNeedsRevision) {
-      nodeBg = isDark ? const Color(0xFF1E293B) : Colors.amber.shade50;
+      nodeBg = isDark ? const Color(0xFF1E293B) : Color(0xFF005A9C);
       nodeBorder = const Color(0xFFF59E0B);
       nodeIcon = const Icon(Icons.refresh_rounded, color: Color(0xFFF59E0B), size: 22);
     } else if (isCurrent) {
@@ -682,7 +935,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                                 child: const Text(
                                   '⚡ START HERE',
                                   style: TextStyle(
-                                    fontSize: 9,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: AppColors.primaryBlue,
                                   ),
@@ -693,13 +946,13 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 margin: const EdgeInsets.only(right: 6),
                                 decoration: BoxDecoration(
-                                  color: Colors.orange.withAlpha(25),
+                                  color: Color(0xFF005A9C).withAlpha(25),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: const Text(
                                   '🔥 High-Yield',
                                   style: TextStyle(
-                                    fontSize: 9,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.deepOrange,
                                   ),
@@ -716,7 +969,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                                 child: Text(
                                   '${topic.mockScore}% Score',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.green.shade800,
                                   ),
@@ -743,7 +996,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                         Text(
                           '${topic.objectives.length} objectives • ~${topic.estimatedHours} hrs study',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                           ),
                         ),
@@ -811,10 +1064,10 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.amber.withAlpha(30),
+                color: Color(0xFF005A9C).withAlpha(30),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.emoji_events_rounded, color: Colors.amber, size: 48),
+              child: const Icon(Icons.emoji_events_rounded, color: Color(0xFF005A9C), size: 48),
             ),
             const SizedBox(height: 16),
             const Text(
@@ -968,7 +1221,7 @@ class _SyllabusJourneyScreenState extends State<SyllabusJourneyScreen> {
                     if (mounted) setState(() {});
                   },
                 ),
-                icon: const Icon(Icons.auto_awesome, size: 18),
+                icon: const Icon(Icons.menu_book_rounded, size: 18),
                 label: const Text('Build / Paste Scheme or Official Template'),
               ),
               const SizedBox(height: 10),

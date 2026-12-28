@@ -139,7 +139,7 @@ class _OverviewTab extends StatelessWidget {
             const SizedBox(height: 16),
             _StatCard(title: 'Sessions Completed', value: sessionsCompleted.toString(), icon: Icons.event_available, color: Colors.purple),
             const SizedBox(height: 16),
-            _StatCard(title: 'Average Rating', value: rating.toStringAsFixed(1), icon: Icons.star, color: Colors.amber),
+            _StatCard(title: 'Average Rating', value: rating.toStringAsFixed(1), icon: Icons.star, color: Color(0xFF005A9C)),
             const SizedBox(height: 16),
             _StatCard(title: 'Total Reviews', value: reviews.toString(), icon: Icons.rate_review, color: Colors.green),
           ],
@@ -426,24 +426,24 @@ class _SessionsTab extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
+                  color: Color(0xFF005A9C),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange.shade200),
+                  border: Border.all(color: Color(0xFF005A9C)),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.pending_actions, color: Colors.orange.shade700),
+                    Icon(Icons.pending_actions, color: Color(0xFF005A9C)),
                     const SizedBox(width: 8),
                     Text(
                       'Pending Approvals (${pending.length})',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Colors.orange.shade900,
+                        color: Color(0xFF005A9C),
                       ),
                     ),
                     const Spacer(),
-                    Icon(Icons.arrow_forward, color: Colors.orange.shade700, size: 20),
+                    Icon(Icons.arrow_forward, color: Color(0xFF005A9C), size: 20),
                   ],
                 ),
               ),
@@ -539,7 +539,7 @@ class _SessionsTab extends StatelessWidget {
                         child: Text(
                           isUpcoming ? 'Upcoming' : 'Completed',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: isUpcoming ? Colors.green.shade700 : Colors.grey.shade700,
                           ),
                         ),
@@ -670,7 +670,7 @@ class _SessionsTab extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: Colors.orange.shade300, width: 2),
+            side: BorderSide(color: Color(0xFF005A9C), width: 2),
           ),
           child: InkWell(
             onTap: () {
@@ -695,10 +695,10 @@ class _SessionsTab extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.orange.shade100,
+                          color: Color(0xFF005A9C),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(Icons.schedule, color: Colors.orange.shade700),
+                        child: Icon(Icons.schedule, color: Color(0xFF005A9C)),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -737,7 +737,7 @@ class _SessionsTab extends StatelessWidget {
                           );
                         },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.orange,
+                          backgroundColor: Color(0xFF005A9C),
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8),
@@ -760,14 +760,14 @@ class _SessionsTab extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.orange.shade50,
+                          color: Color(0xFF005A9C),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           '${session.durationMinutes} min',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.orange.shade700,
+                            color: Color(0xFF005A9C),
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1095,7 +1095,7 @@ class _GoalsTab extends StatelessWidget {
                           Text(
                             'Completed',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: Colors.green.shade700,
                               fontWeight: FontWeight.bold,
                             ),
@@ -1160,7 +1160,7 @@ class _GoalsTab extends StatelessWidget {
       case 'academic':
         return Colors.purple;
       case 'skill':
-        return Colors.orange;
+        return Color(0xFF005A9C);
       case 'personal':
         return Colors.green;
       default:

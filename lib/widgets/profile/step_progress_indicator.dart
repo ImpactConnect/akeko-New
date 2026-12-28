@@ -61,7 +61,7 @@ class StepProgressIndicator extends StatelessWidget {
                   Text(
                     stepLabels[i],
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: i == currentStep ? FontWeight.bold : FontWeight.normal,
                       color: i <= currentStep
                           ? (isDark ? Colors.white : Colors.black87)

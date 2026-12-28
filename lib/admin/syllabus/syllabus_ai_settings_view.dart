@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'curriculum_templates_tab.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 /// Admin Settings View for AI Syllabus / Curriculum Generator & Learning Journey.
 /// Persists configuration to Firestore under `syllabus_ai/config`.
@@ -154,7 +154,7 @@ Respond EXCLUSIVELY with valid JSON:
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadSettings();
   }
 
@@ -236,7 +236,6 @@ Respond EXCLUSIVELY with valid JSON:
         'model': _modelCtrl.text.trim(),
         'temperature': _temperature,
         'max_tokens': int.tryParse(_maxTokensCtrl.text.trim()) ?? 3500,
-        if (_apiKeyCtrl.text.trim().isNotEmpty) 'api_key': _apiKeyCtrl.text.trim(),
         'supported_exams': _supportedExams,
         'default_mock_questions_count': _defaultMockQuestions.round(),
         'pass_mark_percentage': _passMarkPercentage.round(),
@@ -246,7 +245,20 @@ Respond EXCLUSIVELY with valid JSON:
         'visual_illustration_credit_cost': _visualCreditCost.round(),
         'visual_pro_daily_limit': _visualProDailyLimit.round(),
         'visual_provider': _visualProvider,
+        'api_key': FieldValue.delete(),
         'updated_at': FieldValue.serverTimestamp(),
+      };
+
+      final publicStatusData = {
+        'supported_exams': _supportedExams,
+        'default_mock_questions_count': _defaultMockQuestions.round(),
+        'pass_mark_percentage': _passMarkPercentage.round(),
+        'enable_document_ocr': _enableDocumentOcr,
+        'enable_voice_tutor_shortcut': _enableVoiceTutorShortcut,
+        'tier2_visuals_enabled': _tier2VisualsEnabled,
+        'visual_illustration_credit_cost': _visualCreditCost.round(),
+        'visual_pro_daily_limit': _visualProDailyLimit.round(),
+        'updatedAt': FieldValue.serverTimestamp(),
       };
 
       final promptsData = {
@@ -255,16 +267,36 @@ Respond EXCLUSIVELY with valid JSON:
         'generate_topic_quiz': _generateQuizPromptCtrl.text.trim(),
       };
 
-      // Save to main doc syllabus_ai/config
+      // Save to main doc syllabus_ai/config (Admin-only, zero plaintext API keys)
       await _db.doc('syllabus_ai/config').set({
         'general': generalData,
         'prompt_templates': promptsData,
+        'api_key': FieldValue.delete(),
+        'apiKey': FieldValue.delete(),
         'updated_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      // Also mirror to syllabus_ai/general and syllabus_ai/prompt_templates for backward compatibility
+      // Mirror sanitized public rules to syllabus_ai/public_status & syllabus_ai/general
+      await _db.doc('syllabus_ai/public_status').set(publicStatusData, SetOptions(merge: true));
       await _db.doc('syllabus_ai/general').set(generalData, SetOptions(merge: true));
       await _db.doc('syllabus_ai/prompt_templates').set(promptsData, SetOptions(merge: true));
+
+      // If Admin entered an API key override, store strictly in server-only vault via callable
+      final keyInput = _apiKeyCtrl.text.trim();
+      if (keyInput.isNotEmpty) {
+        try {
+          await FirebaseFunctions.instance
+              .httpsCallable('manageAiPlatformConfig')
+              .call({
+            'action': 'saveSyllabusSecuritySync',
+            'publicStatus': publicStatusData,
+            'secrets': {_activeProvider: keyInput},
+          });
+          _apiKeyCtrl.clear();
+        } catch (vaultErr) {
+          debugPrint('[SyllabusAI] Vault key rotation requires manageAiPlatformConfig deployed: $vaultErr');
+        }
+      }
 
       // Sync Tier 2 illustration credit cost to centralized app_config/credit_costs
       await _db.doc('app_config/credit_costs').set({
@@ -388,7 +420,6 @@ Respond EXCLUSIVELY with valid JSON:
                   Tab(icon: Icon(Icons.psychology_rounded), text: 'Model & Provider'),
                   Tab(icon: Icon(Icons.edit_note_rounded), text: 'System Prompts'),
                   Tab(icon: Icon(Icons.tune_rounded), text: 'Exams & Rules'),
-                  Tab(icon: Icon(Icons.library_books_rounded), text: 'Official Templates'),
                   Tab(icon: Icon(Icons.collections_outlined), text: 'Visual Library'),
                 ],
               ),
@@ -408,7 +439,6 @@ Respond EXCLUSIVELY with valid JSON:
                 _buildModelProviderTab(),
                 _buildPromptsTab(),
                 _buildExamsRulesTab(),
-                const CurriculumTemplatesTab(),
                 _buildVisualLibraryTab(),
               ],
             ),
@@ -537,7 +567,7 @@ Respond EXCLUSIVELY with valid JSON:
                             spacing: 6,
                             children: [
                               _buildQuickModelChip('gemini-2.5-flash'),
-                              _buildQuickModelChip('gemini-1.5-flash'),
+                              _buildQuickModelChip('gemini-2.5-pro'),
                               _buildQuickModelChip('gpt-4o-mini'),
                               _buildQuickModelChip('gpt-4o'),
                               _buildQuickModelChip('deepseek-chat'),

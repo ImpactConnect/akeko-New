@@ -206,9 +206,7 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
 
       final storageRef = FirebaseStorage.instance
           .ref()
-          .child('profile_pictures')
-          .child(uid)
-          .child('profile.jpg');
+          .child('user_avatars/avatar_${uid}_${DateTime.now().millisecondsSinceEpoch}.jpg');
 
       final uploadTask = storageRef.putData(
         Uint8List.fromList(compressed),
@@ -295,10 +293,11 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
       subjects.add(_otherSubjectController.text.trim());
     }
 
-    final data = {
+    final existingUser = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    final data = <String, dynamic>{
       'fullName': _nameController.text.trim(),
       'email': email,
-      'role': role,
+      if (!existingUser.exists) 'role': role == 'tutor' ? 'student' : role,
       'gender': _gender,
       'institution': _institutionController.text.trim().isEmpty
           ? null
@@ -307,10 +306,11 @@ class _ProfileCompletionTutorState extends State<ProfileCompletionTutor> {
       'bio': _bioController.text.trim().isEmpty
           ? null
           : _bioController.text.trim(),
-      'verified': false,
       'qualification': _qualification,
       'experienceRange': _experienceRange,
-      'createdAt': FieldValue.serverTimestamp(),
+      'profileCompleted': true,
+      if (!existingUser.exists) 'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
     };
 
     try {

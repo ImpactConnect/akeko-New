@@ -27,18 +27,38 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   String mode = 'Practice';
   String questionType = 'MCQ'; // MCQ or Theory
   String? selectedYear;
+  final TextEditingController _topicFilterCtrl = TextEditingController();
   int durationMinutes = 30; // Default exam duration
   final _service = ExamPrepService();
   List<String> _availableYears = [];
+  List<String> _theoryYears = [];
+  int _mcqCount = 0;
+  int _theoryCount = 0;
   bool _loadingYears = true;
   bool _starting = false;
 
-  final List<int> _durationOptions = [15, 30, 45, 60, 90, 120];
+  final List<int> _durationOptions = [10, 15, 30, 45, 60, 90, 120];
+
+  int _recommendedDurationMinutes() {
+    if (questionType == 'Theory') {
+      return (questionCount * 10).clamp(15, 120);
+    }
+    final secPerQ = widget.exam.toUpperCase() == 'JAMB' ? 42 : 60;
+    final mins = ((questionCount * secPerQ) / 60).ceil();
+    final rounded = ((mins / 5).round() * 5).clamp(10, 120);
+    return rounded;
+  }
 
   @override
   void initState() {
     super.initState();
     _fetchAvailableYears();
+  }
+
+  @override
+  void dispose() {
+    _topicFilterCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchAvailableYears() async {
@@ -48,10 +68,20 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
         'exam_type': widget.exam,
         'subject': widget.subject,
       });
-      final years = List<String>.from(result.data['years'] ?? []);
+      final data = Map<String, dynamic>.from(result.data as Map? ?? {});
+      final years = List<String>.from(data['years'] ?? []);
+      final theoryYears = List<String>.from(data['theoryYears'] ?? []);
+      final mcqCount = (data['mcqCount'] as num?)?.toInt() ?? 0;
+      final theoryCount = (data['theoryCount'] as num?)?.toInt() ?? 0;
       if (mounted) {
         setState(() {
           _availableYears = years;
+          _theoryYears = theoryYears;
+          _mcqCount = mcqCount;
+          _theoryCount = theoryCount;
+          if (theoryCount == 0 && mcqCount > 0 && questionType == 'Theory') {
+            questionType = 'MCQ';
+          }
           _loadingYears = false;
         });
       }
@@ -102,6 +132,27 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
             _buildSectionTitle('Year', Icons.calendar_today),
             const SizedBox(height: 12),
             _buildYearDropdown(colorScheme, isDark),
+            const SizedBox(height: 20),
+
+            // Optional Topic Filter
+            _buildSectionTitle('Focus Topic (Optional)', Icons.filter_alt_outlined),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _topicFilterCtrl,
+              decoration: InputDecoration(
+                hintText: 'Leave blank for all topics, or e.g. Quadratics',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                suffixIcon: _topicFilterCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () => setState(() => _topicFilterCtrl.clear()),
+                      )
+                    : null,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
             const SizedBox(height: 24),
 
             // Mode Selector
@@ -130,14 +181,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            colorScheme.primary.withOpacity(0.15),
-            colorScheme.primary.withOpacity(0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: colorScheme.primary.withOpacity(0.15),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colorScheme.primary.withOpacity(0.2)),
       ),
@@ -205,29 +249,65 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   }
 
   Widget _buildQuestionTypeSelector(ColorScheme colorScheme, bool isDark) {
-    return Row(
+    final bool theoryUnavailable = !_loadingYears && _theoryCount == 0 && _mcqCount > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: _buildTypeCard(
-            title: 'Objectives (MCQ)',
-            icon: Icons.check_circle_outline,
-            isSelected: questionType == 'MCQ',
-            onTap: () => setState(() => questionType = 'MCQ'),
-            colorScheme: colorScheme,
-            isDark: isDark,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: _buildTypeCard(
+                title: _mcqCount > 0 ? 'Objectives (MCQ · $_mcqCount)' : 'Objectives (MCQ)',
+                icon: Icons.check_circle_outline,
+                isSelected: questionType == 'MCQ',
+                onTap: () => setState(() {
+                  questionType = 'MCQ';
+                  selectedYear = null;
+                }),
+                colorScheme: colorScheme,
+                isDark: isDark,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Opacity(
+                opacity: theoryUnavailable ? 0.45 : 1.0,
+                child: _buildTypeCard(
+                  title: theoryUnavailable
+                      ? 'Theory (None)'
+                      : _theoryCount > 0
+                          ? 'Theory ($_theoryCount)'
+                          : 'Theory',
+                  icon: Icons.edit_note,
+                  isSelected: questionType == 'Theory',
+                  onTap: theoryUnavailable
+                      ? () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '${widget.exam} ${widget.subject} currently has MCQ past questions only.',
+                              ),
+                            ),
+                          );
+                        }
+                      : () => setState(() {
+                            questionType = 'Theory';
+                            selectedYear = null;
+                          }),
+                  colorScheme: colorScheme,
+                  isDark: isDark,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildTypeCard(
-            title: 'Theory',
-            icon: Icons.edit_note,
-            isSelected: questionType == 'Theory',
-            onTap: () => setState(() => questionType = 'Theory'),
-            colorScheme: colorScheme,
-            isDark: isDark,
+        if (theoryUnavailable) ...[
+          const SizedBox(height: 8),
+          Text(
+            '${widget.exam} ${widget.subject} currently has MCQ past questions only.',
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -319,7 +399,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
           if (ExamConstants.isStandardExam(widget.exam)) ...[
             const SizedBox(height: 10),
             ActionChip(
-              avatar: const Icon(Icons.star, size: 16, color: Colors.amber),
+              avatar: const Icon(Icons.star, size: 16, color: Color(0xFF005A9C)),
               label: Text(
                 'Standard ${widget.exam}: $recCount questions',
                 style: TextStyle(
@@ -369,6 +449,9 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   }
 
   Widget _buildYearDropdown(ColorScheme colorScheme, bool isDark) {
+    final yearsToShow =
+        (questionType == 'Theory' && _theoryYears.isNotEmpty) ? _theoryYears : _availableYears;
+    final effectiveValue = yearsToShow.contains(selectedYear) ? selectedYear : null;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
@@ -386,13 +469,13 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
           : DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 isExpanded: true,
-                value: selectedYear,
+                value: effectiveValue,
                 hint: const Text('All Years'),
                 icon: Icon(Icons.keyboard_arrow_down, color: colorScheme.primary),
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('All Years')),
-                  ..._availableYears.map((year) =>
+                  ...yearsToShow.map((year) =>
                     DropdownMenuItem(value: year, child: Text(year)),
                   ),
                 ],
@@ -436,7 +519,12 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   }) {
     final isSelected = mode == value;
     return GestureDetector(
-      onTap: () => setState(() => mode = value),
+      onTap: () => setState(() {
+        mode = value;
+        if (value == 'Exam') {
+          durationMinutes = _recommendedDurationMinutes();
+        }
+      }),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(16),
@@ -502,6 +590,7 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
   }
 
   Widget _buildDurationSelector(ColorScheme colorScheme, bool isDark) {
+    final recommended = _recommendedDurationMinutes();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -541,6 +630,12 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
               const SizedBox(width: 8),
               const Text('minutes', style: TextStyle(fontSize: 16)),
             ],
+          ),
+          const SizedBox(height: 8),
+          ActionChip(
+            avatar: Icon(Icons.speed, size: 16, color: colorScheme.primary),
+            label: Text('Board Pace: $recommended mins (${widget.exam})'),
+            onPressed: () => setState(() => durationMinutes = recommended),
           ),
           const SizedBox(height: 16),
           // Duration chips
@@ -678,6 +773,8 @@ class _ExamPrepSessionSetupPageState extends State<ExamPrepSessionSetupPage> {
           'mode': mode,
           'sessionId': sessionId,
           'year': selectedYear,
+          if (_topicFilterCtrl.text.trim().isNotEmpty)
+            'topic': _topicFilterCtrl.text.trim(),
           'questionType': questionType,
           'durationMinutes': mode == 'Exam' ? durationMinutes : null,
         },

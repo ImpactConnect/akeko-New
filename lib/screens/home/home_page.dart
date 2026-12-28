@@ -65,93 +65,93 @@ class _HomePageBodyState extends State<HomePageBody> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [const Color(0xFF0D0D15), const Color(0xFF1A1A2E)]
-              : [const Color(0xFFF8F9FC), const Color(0xFFFFFFFF)],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-      ),
+    return ColoredBox(
+      color: theme.scaffoldBackgroundColor,
       child: RefreshIndicator(
         onRefresh: _refresh,
         color: theme.colorScheme.primary,
-        child: ListView(
-          padding: EdgeInsets.zero,
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          children: [
-            // Alert banners (conditional)
-            ProfileIncompleteBanner(),
-            EmailVerificationBanner(),
-
-            SizedBox(height: 8),
-
-            // Welcome greeting
-            WelcomeHeader(),
-
-            SizedBox(height: 16),
-
-            // Featured content carousel
-            FeaturedCarousel(),
-
-            SizedBox(height: 16),
-
-            // Study Goals Summary with upcoming tasks
-            StudyGoalsSummaryWidget(),
-
-            // Quick actions grid (4 items, 2x2)
-            QuickActionsGrid(),
-
-            SizedBox(height: 16),
-
-            // Study Consistency Heatmap (cached data, no FutureBuilder)
-            Column(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: ListView(
+              padding: EdgeInsets.zero,
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
               children: [
-                SectionHeader(
-                  title: 'Study Consistency',
-                  icon: Icons.local_fire_department_rounded,
-                  iconColor: Colors.orange,
-                  iconBgColor: Colors.orange.withOpacity(0.1),
+                // Alert banners (conditional)
+                ProfileIncompleteBanner(),
+                EmailVerificationBanner(),
+
+                const SizedBox(height: 8),
+
+                // Welcome greeting + Integrated AI Progress Coach remark
+                const WelcomeHeader(),
+
+                const SizedBox(height: 12),
+
+                // Study Goals Summary with upcoming tasks
+                StudyGoalsSummaryWidget(),
+
+                // Responsive Quick Tools Grid
+                const QuickActionsGrid(),
+
+                const SizedBox(height: 16),
+
+                // Study Consistency Heatmap
+                Column(
+                  children: [
+                    SectionHeader(
+                      title: 'Study Consistency',
+                      icon: Icons.local_fire_department_rounded,
+                      iconColor: theme.colorScheme.primary,
+                      iconBgColor: theme.colorScheme.primary.withAlpha(24),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _heatmapLoading
+                          ? Container(
+                              height: 100,
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            )
+                          : StudyHeatmapWidget(
+                              activityData: _heatmapData,
+                              title: 'Study Consistency',
+                            ),
+                    ),
+                  ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _heatmapLoading
-                      ? const SizedBox(
-                          height: 100,
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      : StudyHeatmapWidget(
-                          activityData: _heatmapData,
-                          title: 'Study Consistency',
-                        ),
-                ),
+
+                const SizedBox(height: 16),
+
+                // Upcoming mentorship sessions (hidden when empty)
+                MentorshipSessionsWidget(),
+
+                // Weakness areas to improve (hidden when empty)
+                WeaknessAreasWidget(),
+
+                const SizedBox(height: 16),
+
+                // My Study Groups / Hubs
+                MyHubsWidget(),
+
+                const SizedBox(height: 16),
+
+                // Featured content carousel
+                FeaturedCarousel(),
+
+                const SizedBox(height: 16),
+
+                // Opportunities section
+                OpportunitiesSection(),
+
+                const SizedBox(height: 24),
               ],
             ),
-
-            SizedBox(height: 16),
-
-            // Upcoming mentorship sessions (hidden when empty)
-            MentorshipSessionsWidget(),
-
-            // Weakness areas to improve (hidden when empty)
-            WeaknessAreasWidget(),
-
-            SizedBox(height: 16),
-
-            // My Hubs
-            MyHubsWidget(),
-
-            SizedBox(height: 16),
-
-            // Opportunities section
-            OpportunitiesSection(),
-
-            SizedBox(height: 24),
-          ],
+          ),
         ),
       ),
     );

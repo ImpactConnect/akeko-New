@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Akeko+">
+  <rect width="64" height="64" rx="14" fill="#005A9C" />
+  <path d="M20 46L30 18h4l10 28h-4.6l-2.3-7H26.9l-2.3 7H20zm8.1-10.8h7.8L32 23.4l-3.9 11.8z" fill="#FFFFFF" />
+  <path d="M46 18v10m-5-5h10" stroke="#34D399" stroke-width="3.2" stroke-linecap="round" />
+</svg>

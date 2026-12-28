@@ -187,7 +187,7 @@ class _ResumeAuditorPageState extends State<ResumeAuditorPage> {
     
     Color scoreColor = Colors.red;
     if (score >= 80) scoreColor = Colors.green;
-    else if (score >= 50) scoreColor = Colors.orange;
+    else if (score >= 50) scoreColor = Color(0xFF005A9C);
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -363,7 +363,7 @@ class _ResumeAuditorPageState extends State<ResumeAuditorPage> {
               child: Row(
                 children: [
                   Icon(
-                    Icons.auto_awesome,
+                    Icons.menu_book_rounded,
                     color: Theme.of(context).colorScheme.primary,
                     size: 20,
                   ),

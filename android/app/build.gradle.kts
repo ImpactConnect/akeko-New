@@ -80,22 +80,24 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val alias = keystoreProperties.getProperty("keyAlias") ?: error("keyAlias not found in key.properties")
-            val keyPass = keystoreProperties.getProperty("keyPassword") ?: error("keyPassword not found in key.properties")
-            val storePass = keystoreProperties.getProperty("storePassword") ?: error("storePassword not found in key.properties")
-            val store = keystoreProperties.getProperty("storeFile") ?: error("storeFile not found in key.properties")
-            
-            keyAlias = alias
-            keyPassword = keyPass
-            storePassword = storePass
-            storeFile = store.let { file(it) }
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                val alias = keystoreProperties.getProperty("keyAlias") ?: error("keyAlias not found in key.properties")
+                val keyPass = keystoreProperties.getProperty("keyPassword") ?: error("keyPassword not found in key.properties")
+                val storePass = keystoreProperties.getProperty("storePassword") ?: error("storePassword not found in key.properties")
+                val store = keystoreProperties.getProperty("storeFile") ?: error("storeFile not found in key.properties")
+
+                keyAlias = alias
+                keyPassword = keyPass
+                storePassword = storePass
+                storeFile = store.let { file(it) }
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // Enable R8 code shrinking and obfuscation for release
             isMinifyEnabled = true
             isShrinkResources = true

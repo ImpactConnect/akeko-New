@@ -95,11 +95,7 @@ class _MentorshipDashboardScreenState extends State<MentorshipDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.deepPurple.shade700, Colors.deepPurple.shade500],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: Colors.deepPurple.shade700,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -349,14 +345,14 @@ class _MentorshipDashboardScreenState extends State<MentorshipDashboardScreen> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: isPending ? Colors.orange : Colors.blue,
+                  color: isPending ? Color(0xFF005A9C) : Colors.blue,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   isPending ? 'PENDING' : 'SCHEDULED',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

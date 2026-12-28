@@ -230,7 +230,7 @@ class _MentorsTab extends StatelessWidget {
                                   child: Text(
                                     'Active',
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       color: Colors.green.shade700,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -242,7 +242,7 @@ class _MentorsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(
                               Icons.rate_review,
-                              color: Colors.amber,
+                              color: Color(0xFF005A9C),
                             ),
                             tooltip: 'Rate Mentor',
                             onPressed: () {
@@ -450,15 +450,15 @@ class _SessionsTab extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
+                    color: Color(0xFF005A9C),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange.shade200),
+                    border: Border.all(color: Color(0xFF005A9C)),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         Icons.pending_actions,
-                        color: Colors.orange.shade700,
+                        color: Color(0xFF005A9C),
                         size: 20,
                       ),
                       const SizedBox(width: 8),
@@ -467,7 +467,7 @@ class _SessionsTab extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
-                          color: Colors.orange.shade900,
+                          color: Color(0xFF005A9C),
                         ),
                       ),
                     ],
@@ -488,15 +488,15 @@ class _SessionsTab extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
+                    color: Color(0xFF005A9C),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.amber.shade300),
+                    border: Border.all(color: Color(0xFF005A9C)),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         Icons.edit_note,
-                        color: Colors.amber.shade700,
+                        color: Color(0xFF005A9C),
                         size: 20,
                       ),
                       const SizedBox(width: 8),
@@ -505,7 +505,7 @@ class _SessionsTab extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
-                          color: Colors.amber.shade900,
+                          color: Color(0xFF005A9C),
                         ),
                       ),
                     ],
@@ -744,7 +744,7 @@ class _SessionsTab extends StatelessWidget {
                           child: Text(
                             '$durationMinutes min',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 12,
                               color: isDark
                                   ? Colors.grey[300]
                                   : Colors.grey[700],
@@ -771,7 +771,7 @@ class _SessionsTab extends StatelessWidget {
                   badgeText,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -872,7 +872,7 @@ class _SessionsTab extends StatelessWidget {
                     child: Text(
                       badgeText,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: badgeColor,
                         fontWeight: FontWeight.w600,
                       ),
@@ -993,9 +993,9 @@ class _SessionsTab extends StatelessWidget {
                                 icon: const Icon(Icons.edit),
                                 label: const Text('Edit'),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.amber,
+                                  foregroundColor: Color(0xFF005A9C),
                                   side: BorderSide(
-                                    color: Colors.amber.shade300,
+                                    color: Color(0xFF005A9C),
                                   ),
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 12,
@@ -1221,7 +1221,7 @@ class _TasksTab extends StatelessWidget {
                       child: Text(
                         'OVERDUE',
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 12,
                           color: Colors.red.shade700,
                           fontWeight: FontWeight.bold,
                         ),
@@ -1454,7 +1454,7 @@ class _GoalsTab extends StatelessWidget {
                         Text(
                           goal.category.toUpperCase(),
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: categoryColor,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1485,7 +1485,7 @@ class _GoalsTab extends StatelessWidget {
                           Text(
                             'Completed',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: Colors.green.shade700,
                               fontWeight: FontWeight.bold,
                             ),
@@ -1567,7 +1567,7 @@ class _GoalsTab extends StatelessWidget {
       case 'academic':
         return Colors.purple;
       case 'skill':
-        return Colors.orange;
+        return Color(0xFF005A9C);
       case 'personal':
         return Colors.green;
       default:

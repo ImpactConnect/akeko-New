@@ -172,8 +172,8 @@ class _OpportunitiesSectionState extends State<OpportunitiesSection>
         SectionHeader(
           title: 'Opportunities for You',
           icon: Icons.campaign_rounded,
-          iconColor: Colors.orange,
-          iconBgColor: Colors.orange.withOpacity(0.1),
+          iconColor: Color(0xFF005A9C),
+          iconBgColor: Color(0xFF005A9C).withOpacity(0.1),
           onViewAll: () => Navigator.pushNamed(context, '/scholarship/list'),
         ),
         !_prefsLoaded
@@ -454,7 +454,7 @@ class _OpportunityListCard extends StatelessWidget {
                                 child: Text(
                                   tag,
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 12,
                                     color: Theme.of(
                                       context,
                                     ).colorScheme.primary,
@@ -496,7 +496,7 @@ class _OpportunityListCard extends StatelessWidget {
                                       ? 'Today!'
                                       : '$daysLeft days',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: daysLeft < 7
                                         ? Colors.red[700]

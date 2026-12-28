@@ -8,39 +8,74 @@ import '../../services/syllabus_service.dart';
 import '../../widgets/math_markdown_body.dart';
 import '../tutoring/guided_tutor_session_screen.dart';
 import '../../widgets/common/gradient_scaffold.dart';
+import '../../widgets/exam/report_question_error_sheet.dart';
 
 class _ExamQ {
   final String id;
+  final String firestoreDocId;
+  final int questionNumber;
   final String subject;
   final String question;
   final List<String> options;
-  final String correctAnswer;
-  final String explanation;
-  final String topic;
+  String correctAnswer;
+  String explanation;
+  String topic;
+  final String instruction;
   final String passage;
   final String imageUrl;
+  final String stimulusId;
+  final String stimulusType;
   final String stimulusTitle;
+  final List<dynamic> precedingChain;
   final int groupIndex;
   final int groupSize;
 
   _ExamQ({
     required this.id,
+    this.firestoreDocId = '',
+    this.questionNumber = 1,
     required this.subject,
     required this.question,
     required this.options,
     required this.correctAnswer,
     required this.explanation,
     required this.topic,
+    this.instruction = '',
     this.passage = '',
     this.imageUrl = '',
+    this.stimulusId = '',
+    this.stimulusType = '',
     this.stimulusTitle = '',
+    this.precedingChain = const [],
     this.groupIndex = 0,
     this.groupSize = 0,
   });
 }
 
 String _stripOptPrefix(String raw) {
-  return raw.trim().replaceFirst(RegExp(r'^[A-Ea-e]\s*[.):\-]\s+'), '').trim();
+  return raw
+      .trim()
+      .replaceFirst(RegExp(r'^[A-Ea-e]\s*[.):]\s*'), '')
+      .replaceFirst(RegExp(r'^[A-Ea-e]\s+-\s+'), '')
+      .trim();
+}
+
+String _resolveOptionalMcqLetter(dynamic rawAns, List<String> cleanOpts) {
+  if (rawAns == null) return '';
+  final s = rawAns.toString().trim();
+  if (s.isEmpty) return '';
+  final upper = s.toUpperCase();
+  if (_optKeys.contains(upper)) return upper;
+
+  final prefixMatch = RegExp(r'^([A-Ea-e])\s*[.):]\s*').firstMatch(s);
+  if (prefixMatch != null) {
+    return prefixMatch.group(1)!.toUpperCase();
+  }
+
+  final strippedTarget = _stripOptPrefix(s).toLowerCase();
+  final idx = cleanOpts.indexWhere((o) => _stripOptPrefix(o).toLowerCase() == strippedTarget);
+  if (idx >= 0 && idx < _optKeys.length) return _optKeys[idx];
+  return '';
 }
 
 const List<String> _optKeys = ['A', 'B', 'C', 'D', 'E'];
@@ -67,6 +102,7 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
   // Setup state
   bool _loadingConfig = true;
   bool _starting = false;
+  bool _gradingPaper = false;
   String? _error;
 
   // JAMB Marathon setup
@@ -120,7 +156,10 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
       if (widget.isWeaknessDrill) {
         await _loadWeaknesses();
       } else {
-        final subjects = await _examService.getSubjectsForExam('JAMB');
+        final subjects = await _examService.getSubjectsForExam(
+          'JAMB',
+          hideEmptyForStudents: true,
+        );
         final list = subjects.isNotEmpty
             ? subjects
             : ['English', 'Mathematics', 'Physics', 'Chemistry', 'Biology'];
@@ -234,24 +273,32 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
               .map((o) => _stripOptPrefix(o.toString()))
               .toList();
           if (opts.length < 2) continue;
-          final rawAns =
-              (m['correct_answer'] ?? m['correctAnswer'] ?? m['answer'] ?? 'A')
-                  .toString()
-                  .trim()
-                  .toUpperCase();
-          final letter = rawAns.isNotEmpty ? rawAns[0] : 'A';
+          final resolvedLetter = _resolveOptionalMcqLetter(
+            m['correct_answer'] ??
+                m['correctAnswer'] ??
+                m['answer'] ??
+                m['ai_resolved_answer'],
+            opts,
+          );
+          final docIdStr = (m['id'] ?? '').toString();
           loaded.add(
             _ExamQ(
-              id: '${sub}_${m['id'] ?? j}',
+              id: '${sub}__${docIdStr.isNotEmpty ? docIdStr : j}',
+              firestoreDocId: docIdStr,
+              questionNumber: (m['question_number'] as num?)?.toInt() ?? (j + 1),
               subject: sub,
               question: (m['question'] ?? m['question_text'] ?? '').toString(),
               options: opts,
-              correctAnswer: _optKeys.contains(letter) ? letter : 'A',
-              explanation: (m['explanation'] ?? '').toString(),
-              topic: (m['topic'] ?? sub).toString(),
-              passage: (m['passage'] ?? '').toString(),
-              imageUrl: (m['image_url'] ?? m['imageUrl'] ?? '').toString(),
+              correctAnswer: resolvedLetter,
+              explanation: (m['explanation'] ?? m['ai_explanation'] ?? '').toString(),
+              topic: (m['topic'] ?? m['ai_topic'] ?? sub).toString(),
+              instruction: (m['instruction'] ?? m['context'] ?? '').toString(),
+              passage: (m['passage'] ?? m['passage_text'] ?? '').toString(),
+              imageUrl: (m['media_url'] ?? m['image_url'] ?? m['imageUrl'] ?? '').toString(),
+              stimulusId: (m['stimulus_id'] ?? m['passage_id'] ?? '').toString(),
+              stimulusType: (m['stimulus_type'] ?? '').toString(),
               stimulusTitle: (m['stimulus_title'] ?? m['stimulusTitle'] ?? '').toString(),
+              precedingChain: (m['preceding_chain'] as List?) ?? const [],
               groupIndex: (m['group_index'] as num?)?.toInt() ?? 0,
               groupSize: (m['group_size'] as num?)?.toInt() ?? 0,
             ),
@@ -348,9 +395,73 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
   }
 
   Future<void> _submitExam() async {
-    if (_submitted) return;
+    if (_submitted || _gradingPaper) return;
     _timer?.cancel();
+
+    final needsAiGrading =
+        !widget.isWeaknessDrill && _questions.any((q) => q.correctAnswer.trim().isEmpty);
+
+    if (needsAiGrading && _questions.isNotEmpty) {
+      setState(() {
+        _running = false;
+        _gradingPaper = true;
+      });
+      try {
+        final batchRes = await _aiService.evaluateExamBatch(
+          examType: 'JAMB',
+          persistCache: true,
+          items: _questions
+              .map(
+                (q) => <String, dynamic>{
+                  'id': q.id,
+                  if (q.firestoreDocId.isNotEmpty) 'firestoreDocId': q.firestoreDocId,
+                  'subject': q.subject,
+                  'questionNumber': q.questionNumber,
+                  'question': q.question,
+                  'options': q.options,
+                  'chosenLetter': _answers[q.id] ?? '',
+                  if (q.correctAnswer.isNotEmpty) 'correctAnswer': q.correctAnswer,
+                  if (q.explanation.isNotEmpty) 'explanation': q.explanation,
+                  if (q.topic.isNotEmpty) 'topic': q.topic,
+                  if (q.instruction.isNotEmpty) 'instruction': q.instruction,
+                  if (q.passage.isNotEmpty) 'passage': q.passage,
+                  if (q.imageUrl.isNotEmpty) 'mediaUrl': q.imageUrl,
+                  if (q.stimulusId.isNotEmpty) 'stimulusId': q.stimulusId,
+                  if (q.stimulusType.isNotEmpty) 'stimulusType': q.stimulusType,
+                  if (q.stimulusTitle.isNotEmpty) 'stimulusTitle': q.stimulusTitle,
+                  if (q.precedingChain.isNotEmpty) 'precedingChain': q.precedingChain,
+                },
+              )
+              .toList(),
+        );
+        final results = (batchRes['results'] as List?) ?? [];
+        final byId = <String, Map<String, dynamic>>{};
+        for (final item in results) {
+          if (item is Map && item['id'] != null) {
+            byId[item['id'].toString()] = Map<String, dynamic>.from(item);
+          }
+        }
+        for (final q in _questions) {
+          final r = byId[q.id];
+          if (r != null) {
+            final ans = (r['correctAnswer'] ?? '').toString().trim().toUpperCase();
+            if (ans.isNotEmpty) q.correctAnswer = ans;
+            final expl = (r['explanation'] ?? '').toString().trim();
+            if (expl.isNotEmpty) q.explanation = expl;
+            final top = (r['topic'] ?? '').toString().trim();
+            if ((q.topic.isEmpty || q.topic == q.subject) && top.isNotEmpty) {
+              q.topic = top;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('[JambMarathon] Context batch grading warning: $e');
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
+      _gradingPaper = false;
       _submitted = true;
       _running = false;
     });
@@ -362,7 +473,7 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
     try {
       if (widget.isWeaknessDrill) {
         final correct = _questions
-            .where((q) => _answers[q.id] == q.correctAnswer)
+            .where((q) => q.correctAnswer.isNotEmpty && _answers[q.id] == q.correctAnswer)
             .length;
         final sid = await _examService.startSession(
           uid: uid,
@@ -383,7 +494,7 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
           final subQs = _questions.where((q) => q.subject == sub).toList();
           if (subQs.isEmpty) continue;
           final correct = subQs
-              .where((q) => _answers[q.id] == q.correctAnswer)
+              .where((q) => q.correctAnswer.isNotEmpty && _answers[q.id] == q.correctAnswer)
               .length;
           final sid = await _examService.startSession(
             uid: uid,
@@ -647,7 +758,7 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.lightbulb_outline, color: Colors.amber),
+            const Icon(Icons.lightbulb_outline, color: Color(0xFF005A9C)),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -746,7 +857,7 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
                   decoration: BoxDecoration(
                     color: _secondsLeft <= 300
                         ? Colors.red.withAlpha(35)
-                        : Colors.amber.withAlpha(35),
+                        : Color(0xFF005A9C).withAlpha(35),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -755,7 +866,7 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
                       fontWeight: FontWeight.bold,
                       color: _secondsLeft <= 300
                           ? Colors.red
-                          : Colors.amber.shade800,
+                          : Color(0xFF005A9C),
                     ),
                   ),
                 ),
@@ -781,6 +892,28 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
                     SizedBox(height: 6),
                     Text(
                       'Preparing your exam room and questions. The clock starts on Question 1.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : _gradingPaper
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 16),
+                    Text(
+                      'AI Chief Examiner Grading...',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      'Evaluating your 4-subject UTME paper with full diagram, table, passage, and chain context.',
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -1091,14 +1224,35 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              Text(
-                q.question,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+              if (q.imageUrl.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 210),
+                    child: Image.network(
+                      q.imageUrl,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          const Text('Could not load reference diagram.'),
+                    ),
+                  ),
                 ),
-              ),
+              ],
+              if (q.instruction.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Color(0xFF005A9C).withAlpha(24),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Color(0xFF005A9C).withAlpha(80)),
+                  ),
+                  child: MathMarkdownBody(data: q.instruction),
+                ),
+              ],
+              const SizedBox(height: 12),
+              MathMarkdownBody(data: q.question),
               const SizedBox(height: 16),
               for (int i = 0; i < q.options.length; i++)
                 Padding(
@@ -1136,6 +1290,21 @@ class _JambMarathonScreenState extends State<JambMarathonScreen> {
                       onPressed: () => _openTutorPopup(q),
                       icon: const Icon(Icons.school_outlined, size: 18),
                       label: const Text('Study Topic with AI Tutor'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showReportQuestionErrorSheet(
+                        context,
+                        question: q.question,
+                        options: q.options,
+                        subject: q.subject,
+                        examType: widget.isWeaknessDrill ? 'Weakness Drill' : 'JAMB',
+                        questionId: q.firestoreDocId.isNotEmpty ? q.firestoreDocId : q.id,
+                        claimedCorrectAnswer: q.correctAnswer,
+                        studentSelectedAnswer: _answers[q.id],
+                        explanation: q.explanation,
+                      ),
+                      icon: const Icon(Icons.report_problem_outlined, size: 18),
+                      label: const Text('Report Error'),
                     ),
                   ],
                 ),

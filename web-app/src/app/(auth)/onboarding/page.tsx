@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import {
   GraduationCap,
@@ -10,7 +10,7 @@ import {
   Briefcase,
   ArrowRight,
   ArrowLeft,
-  Sparkles,
+  Check,
   Plus,
   X,
   CheckCircle2,
@@ -21,10 +21,19 @@ import {
   Building2,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/app-providers";
+import { RoleProfileOnboarding } from "@/components/onboarding/role-profile-onboarding";
 import { getFirebaseDb } from "@/lib/firebase/client";
 import { joinSchoolByCode } from "@/services/institution-web-service";
 import { redeemFamilyCode } from "@/services/parent-web-service";
-import type { AcademicStream, EducationLevel, PreferredLanguage } from "@/types/models";
+import { LEARNING_STYLE_OPTIONS } from "@/services/adaptive-learning-service";
+import type {
+  AcademicStream,
+  EducationLevel,
+  LearningStyleId,
+  PreferredLanguage,
+  StudyPaceId,
+  UserRole,
+} from "@/types/models";
 import {
   ACADEMIC_STREAMS,
   COUNTRIES,
@@ -53,21 +62,21 @@ const LEVEL_CARDS: Array<{
     id: "Secondary",
     title: "Secondary School",
     subtitle: "JSS1 – SS3 & WAEC / JAMB / NECO Candidates",
-    highlights: "CBT Mocks · Stream Subjects · Homework AI Tutor · Career Discovery",
+    highlights: "CBT Mocks | Stream Subjects | Homework AI Tutor | Career Discovery",
     icon: BookOpen,
   },
   {
     id: "Undergraduate",
     title: "Higher Education (Tertiary)",
     subtitle: "University, Polytechnic & College Students",
-    highlights: "Course Note AI Tutor · Internships & SIWES · Scholarships · Resume Studio",
+    highlights: "Course Note AI Tutor | Internships & SIWES | Scholarships | Resume Studio",
     icon: GraduationCap,
   },
   {
     id: "Graduate",
     title: "Graduate & Young Professional",
     subtitle: "NYSC, Job Seekers, MSc/PhD & Early Career",
-    highlights: "ATS Resume Auditor · Career Pivot Advisor · Global Fellowships · Mentors",
+    highlights: "ATS Resume Auditor | Career Pivot Advisor | Global Fellowships | Mentors",
     icon: Briefcase,
   },
 ];
@@ -80,75 +89,77 @@ const LANGUAGES: Array<{ code: PreferredLanguage; label: string }> = [
   { code: "pidgin", label: "Nigerian Pidgin" },
 ];
 
-export default function StudentOnboardingPage() {
+function OnboardingContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { firebaseUser, profile, loading } = useAuth();
+  const [forceStudentFlow, setForceStudentFlow] = useState(false);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Step 1: Education Level + Location + Language
+  // Step 1: Education Level + Location + Language (start empty)
   const [educationLevel, setEducationLevel] = useState<EducationLevel>("Secondary");
-  const [country, setCountry] = useState("Nigeria");
-  const [stateName, setStateName] = useState("Lagos");
+  const [country, setCountry] = useState("");
+  const [stateName, setStateName] = useState("");
   const [city, setCity] = useState("");
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>("en");
 
   // Step 2A: Secondary
-  const [currentClass, setCurrentClass] = useState("SS3");
-  const [academicStream, setAcademicStream] = useState<AcademicStream>("Science");
-  const [currentSubjects, setCurrentSubjects] = useState<string[]>([
-    "English",
-    "Mathematics",
-    "Physics",
-    "Chemistry",
-    "Biology",
-  ]);
+  const [currentClass, setCurrentClass] = useState("");
+  const [academicStream, setAcademicStream] = useState<AcademicStream>("" as AcademicStream);
+  const [currentSubjects, setCurrentSubjects] = useState<string[]>([]);
   const [customSubject, setCustomSubject] = useState("");
   const [careerPathChoice, setCareerPathChoice] = useState("");
-  const [targetExams, setTargetExams] = useState<string[]>(["JAMB", "WAEC"]);
-  const [targetExamYear, setTargetExamYear] = useState(String(new Date().getFullYear()));
+  const [targetExams, setTargetExams] = useState<string[]>([]);
+  const [targetExamYear, setTargetExamYear] = useState("");
 
   // Step 2B: Higher Education (Tertiary)
   const [institution, setInstitution] = useState("");
-  const [institutionType, setInstitutionType] = useState("University");
+  const [institutionType, setInstitutionType] = useState("");
   const [discipline, setDiscipline] = useState("");
-  const [currentLevel, setCurrentLevel] = useState("200 Level");
+  const [currentLevel, setCurrentLevel] = useState("");
   const [currentCourses, setCurrentCourses] = useState<string[]>([]);
   const [courseInput, setCourseInput] = useState("");
   const [specialization, setSpecialization] = useState("");
-  const [expectedGraduationYear, setExpectedGraduationYear] = useState("2028");
-  const [lookingFor, setLookingFor] = useState<string[]>([
-    "Internships / SIWES",
-    "Undergraduate Scholarships",
-  ]);
+  const [expectedGraduationYear, setExpectedGraduationYear] = useState("");
+  const [lookingFor, setLookingFor] = useState<string[]>([]);
 
   // Step 2C: Graduate
-  const [highestQualification, setHighestQualification] = useState("B.Sc / B.A / B.Eng / B.Tech");
-  const [primaryGoal, setPrimaryGoal] = useState("Land a High-Growth Job");
+  const [highestQualification, setHighestQualification] = useState("");
+  const [primaryGoal, setPrimaryGoal] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState("");
-  const [employmentStatus, setEmploymentStatus] = useState("Actively Job Seeking");
+  const [employmentStatus, setEmploymentStatus] = useState("");
   const [currentJobTitle, setCurrentJobTitle] = useState("");
   const [currentCompany, setCurrentCompany] = useState("");
-  const [yearsOfExperience, setYearsOfExperience] = useState("0 years (Fresh Graduate / NYSC)");
+  const [yearsOfExperience, setYearsOfExperience] = useState("");
   const [targetRole, setTargetRole] = useState("");
-  const [targetCountries, setTargetCountries] = useState<string[]>(["Nigeria", "United Kingdom"]);
+  const [targetCountries, setTargetCountries] = useState<string[]>([]);
 
-  // Step 3: Daily Study Goal + Optional Institution / Family Invite Code
+  // Step 3: Daily Study Goal + Learning Style DNA + Optional Invite Code
   const [dailyStudyGoalMins, setDailyStudyGoalMins] = useState(60);
+  const [learningStyle, setLearningStyle] = useState<LearningStyleId | "">("");
   const [inviteCode, setInviteCode] = useState("");
+  const hydratedProfileUidRef = useRef<string | null>(null);
 
-  // Pre-fill existing profile values if returning to edit
+  // Pre-fill existing profile values once per user so live snapshots don't overwrite typing
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || hydratedProfileUidRef.current === profile.uid) return;
+    hydratedProfileUidRef.current = profile.uid;
     if (profile.educationLevel) setEducationLevel(normalizeEducationLevel(profile.educationLevel));
     if (profile.country) setCountry(profile.country);
     if (profile.state) setStateName(profile.state);
     if (profile.city) setCity(profile.city);
     if (profile.preferredLanguage) {
       setPreferredLanguage(profile.preferredLanguage as PreferredLanguage);
+    }
+    if (profile.learningProfile?.learningStyle) {
+      setLearningStyle(profile.learningProfile.learningStyle);
+    }
+    if (profile.dailyStudyGoalMins) {
+      setDailyStudyGoalMins(profile.dailyStudyGoalMins);
     }
     if (profile.currentClass) setCurrentClass(profile.currentClass);
     if (profile.academicStream) setAcademicStream(profile.academicStream as AcademicStream);
@@ -212,19 +223,24 @@ export default function StudentOnboardingPage() {
   };
 
   const validateStep2 = (): string | null => {
+    if (!country.trim() || !stateName.trim() || !city.trim()) {
+      return "Please select your country, state, and city.";
+    }
     if (educationLevel === "Secondary") {
-      if (!stateName.trim() || !city.trim()) return "Please enter your state and city.";
+      if (!currentClass) return "Please select your current class.";
+      if (isSS && !academicStream) return "Please select your Senior Secondary academic stream.";
       if (currentSubjects.length === 0) return "Please select or add at least one subject you are taking.";
     } else if (educationLevel === "Undergraduate") {
-      if (!stateName.trim() || !city.trim()) return "Please enter your state and city.";
       if (!institution.trim()) return "Please enter your school / university / polytechnic name.";
       if (!discipline.trim()) return "Please enter your discipline or department.";
+      if (!currentLevel) return "Please select your current academic level (e.g. 100 Level, ND1).";
       if (currentCourses.length === 0) {
         return "Please add at least one course you are currently taking this semester.";
       }
     } else if (educationLevel === "Graduate") {
-      if (!stateName.trim() || !city.trim()) return "Please enter your state and city.";
       if (!discipline.trim()) return "Please enter your degree discipline.";
+      if (!highestQualification) return "Please select your highest qualification.";
+      if (!primaryGoal) return "Please choose your primary post-graduation goal.";
       if (skills.length === 0) return "Please add at least one skill to personalize your career tools.";
     }
     return null;
@@ -247,6 +263,13 @@ export default function StudentOnboardingPage() {
 
     try {
       const db = getFirebaseDb();
+      const derivedPace: StudyPaceId =
+        dailyStudyGoalMins <= 30
+          ? "bite_sized"
+          : dailyStudyGoalMins >= 90
+            ? "deep_focus"
+            : "balanced";
+
       const basePayload: Record<string, unknown> = {
         educationLevel,
         country: country.trim(),
@@ -254,6 +277,13 @@ export default function StudentOnboardingPage() {
         city: city.trim(),
         preferredLanguage,
         dailyStudyGoalMins,
+        learningProfile: {
+          learningStyle: learningStyle || "worked_examples",
+          studyPace: derivedPace,
+          dailyStudyMinutes: dailyStudyGoalMins,
+          preferredLanguage,
+          calibratedAt: new Date().toISOString(),
+        },
         onboardingCompleted: true,
         profileCompleted: true,
         registrationSchemaVersion: 2,
@@ -298,8 +328,6 @@ export default function StudentOnboardingPage() {
         });
       }
 
-      await setDoc(doc(db, "users", firebaseUser.uid), basePayload, { merge: true });
-
       const cleanInvite = inviteCode.trim().toUpperCase();
       if (cleanInvite) {
         if (cleanInvite.startsWith("FAM-")) {
@@ -308,6 +336,8 @@ export default function StudentOnboardingPage() {
           await joinSchoolByCode(cleanInvite);
         }
       }
+
+      await setDoc(doc(db, "users", firebaseUser.uid), basePayload, { merge: true });
 
       router.push("/dashboard");
     } catch (err: unknown) {
@@ -328,16 +358,16 @@ export default function StudentOnboardingPage() {
   if (!firebaseUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6">
-        <div className="max-w-md rounded-3xl border bg-card p-8 text-center space-y-4">
-          <h1 className="font-heading text-xl font-extrabold">Sign in to personalize your profile</h1>
+        <div className="max-w-md rounded-xl border bg-card p-8 text-center space-y-4">
+          <h1 className="font-heading text-xl font-bold">Sign in to personalize your profile</h1>
           <p className="text-xs text-muted-foreground">
-            Create an account or sign in to choose your Secondary, Higher Education, or Graduate track.
+            Create an account or sign in to choose your High School, Higher Education, or Graduate track.
           </p>
           <div className="flex justify-center gap-3">
-            <Link href="/sign-in" className="rounded-xl bg-brand px-5 py-2.5 text-xs font-bold text-white">
+            <Link href="/sign-in" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand px-5 py-2.5 text-xs font-semibold text-white">
               Sign In
             </Link>
-            <Link href="/sign-up" className="rounded-xl border px-5 py-2.5 text-xs font-bold">
+            <Link href="/sign-up" className="inline-flex min-h-[44px] items-center rounded-lg border px-5 py-2.5 text-xs font-semibold">
               Sign Up
             </Link>
           </div>
@@ -346,22 +376,46 @@ export default function StudentOnboardingPage() {
     );
   }
 
+  const roleParam = (searchParams.get("role") || "").toLowerCase();
+  const chooseRoleParam = searchParams.get("chooseRole") === "1";
+  const resolvedRole = (roleParam || profile?.role || "").toLowerCase() as UserRole;
+  const isNonStudentRole = ["parent", "institution_admin", "teacher", "sponsor", "mentor"].includes(
+    resolvedRole
+  );
+  const needsRoleSelection =
+    !forceStudentFlow &&
+    profile?.roleSelectedAtSignup !== true &&
+    (chooseRoleParam || (profile && profile.roleSelectedAtSignup === false));
+
+  if (firebaseUser && !forceStudentFlow && (needsRoleSelection || isNonStudentRole)) {
+    return (
+      <RoleProfileOnboarding
+        uid={firebaseUser.uid}
+        email={firebaseUser.email || profile?.email || ""}
+        profile={profile}
+        initialRole={needsRoleSelection && !roleParam ? null : resolvedRole || null}
+        allowRoleChange={chooseRoleParam || profile?.roleSelectedAtSignup === false}
+        onSelectStudentRole={() => setForceStudentFlow(true)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background px-4 py-10">
       <div className="mx-auto max-w-3xl space-y-6">
         {/* Brand Header */}
         <div className="flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center gap-2 font-heading text-xl font-extrabold">
-            <img src="/images/logo.png" alt="Akeko+" className="h-8 w-8 rounded-lg" />
-            Akeko<span className="ai-gradient-text">+</span>
+          <Link href="/" className="inline-flex items-center gap-2 font-heading text-xl font-bold text-foreground">
+            <img src="/images/logo.png" alt="Akeko+" width={32} height={32} className="h-8 w-8 rounded-lg object-contain" />
+            <span>Akeko<span className="text-brand dark:text-[#58b4ff]">+</span></span>
           </Link>
-          <span className="rounded-full bg-brand-light px-3 py-1 text-xs font-bold text-brand">
-            Step {step} of 3 · Personalize Your Experience
+          <span className="rounded-full bg-brand-light px-3 py-1 text-xs font-semibold text-brand dark:text-[#58b4ff] tabular-nums">
+            Step {step} of 3
           </span>
         </div>
 
         {/* Stepper */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {[
             { n: 1, label: "Education Level & Location" },
             { n: 2, label: `${educationLevel} Academic Profile` },
@@ -371,16 +425,16 @@ export default function StudentOnboardingPage() {
               key={item.n}
               type="button"
               onClick={() => setStep(item.n as 1 | 2 | 3)}
-              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+              className={`flex min-h-[44px] items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors ${
                 step === item.n
-                  ? "border-brand bg-brand-light text-brand"
+                  ? "border-brand bg-brand-light text-brand dark:text-[#58b4ff]"
                   : step > item.n
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    ? "border-[#0f766e]/35 bg-[#0f766e]/10 text-[#0f766e] dark:border-[#34d399]/35 dark:text-[#34d399]"
                     : "bg-card text-muted-foreground"
               }`}
             >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-background text-[10px]">
-                {step > item.n ? "✓" : item.n}
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-background font-mono text-xs">
+                {step > item.n ? <Check className="h-3.5 w-3.5" /> : item.n}
               </span>
               <span className="truncate">{item.label}</span>
             </button>
@@ -393,7 +447,7 @@ export default function StudentOnboardingPage() {
           </div>
         )}
 
-        <div className="rounded-3xl border bg-card p-6 sm:p-8 shadow-xl space-y-6">
+        <div className="rounded-xl border bg-card p-6 sm:p-8 space-y-6">
           {/* STEP 1: EDUCATION LEVEL + LOCATION + LANGUAGE */}
           {step === 1 && (
             <div className="space-y-6">
@@ -423,11 +477,11 @@ export default function StudentOnboardingPage() {
                       }`}
                     >
                       <Icon className={`h-6 w-6 ${active ? "text-brand" : "text-muted-foreground"}`} />
-                      <p className="mt-3 font-heading text-sm font-extrabold">{card.title}</p>
-                      <p className="mt-1 text-[11px] font-medium text-muted-foreground">
+                      <p className="mt-3 font-heading text-sm font-bold">{card.title}</p>
+                      <p className="mt-1 text-xs font-medium text-muted-foreground">
                         {card.subtitle}
                       </p>
-                      <p className="mt-3 border-t pt-2 text-[10px] leading-relaxed text-brand">
+                      <p className="mt-3 border-t pt-2 text-xs leading-relaxed text-brand">
                         {card.highlights}
                       </p>
                     </button>
@@ -442,12 +496,14 @@ export default function StudentOnboardingPage() {
                 </p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="text-[11px] font-semibold text-muted-foreground">Country</label>
+                    <label htmlFor="onb-country" className="text-xs font-semibold text-muted-foreground">Country</label>
                     <select
+                      id="onb-country"
                       value={country}
                       onChange={(e) => setCountry(e.target.value)}
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                      className="mt-1 min-h-[44px] w-full rounded-lg border bg-background px-3 py-2 text-xs font-semibold focus:border-brand focus:outline-none"
                     >
+                      <option value="">Select country</option>
                       {COUNTRIES.map((c) => (
                         <option key={c} value={c}>
                           {c}
@@ -457,13 +513,15 @@ export default function StudentOnboardingPage() {
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-muted-foreground">State / Region</label>
-                    {country === "Nigeria" ? (
+                    <label htmlFor="onb-state" className="text-xs font-semibold text-muted-foreground">State / Region</label>
+                    {!country || country === "Nigeria" ? (
                       <select
+                        id="onb-state"
                         value={stateName}
                         onChange={(e) => setStateName(e.target.value)}
-                        className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand"
+                        className="mt-1 min-h-[44px] w-full rounded-lg border bg-background px-3 py-2 text-xs font-semibold focus:border-brand focus:outline-none"
                       >
+                        <option value="">Select state</option>
                         {NIGERIA_STATES.map((st) => (
                           <option key={st} value={st}>
                             {st}
@@ -472,21 +530,23 @@ export default function StudentOnboardingPage() {
                       </select>
                     ) : (
                       <input
+                        id="onb-state"
                         value={stateName}
                         onChange={(e) => setStateName(e.target.value)}
                         placeholder="State / Province"
-                        className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-xs outline-none focus:border-brand"
+                        className="mt-1 min-h-[44px] w-full rounded-lg border bg-background px-3 py-2 text-xs focus:border-brand focus:outline-none"
                       />
                     )}
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-muted-foreground">City / Town</label>
+                    <label htmlFor="onb-city" className="text-xs font-semibold text-muted-foreground">City / Town</label>
                     <input
+                      id="onb-city"
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       placeholder="e.g. Kaduna, Ikeja, Ibadan"
-                      className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-xs outline-none focus:border-brand"
+                      className="mt-1 min-h-[44px] w-full rounded-lg border bg-background px-3 py-2 text-xs focus:border-brand focus:outline-none"
                     />
                   </div>
                 </div>
@@ -501,10 +561,10 @@ export default function StudentOnboardingPage() {
                       key={l.code}
                       type="button"
                       onClick={() => setPreferredLanguage(l.code)}
-                      className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                      className={`min-h-[44px] rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                         preferredLanguage === l.code
-                          ? "border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300"
-                          : "bg-background text-muted-foreground hover:border-cyan-500/40"
+                          ? "border-brand bg-brand-light text-brand"
+                          : "bg-background text-muted-foreground hover:border-brand/50"
                       }`}
                     >
                       {l.label}
@@ -515,16 +575,17 @@ export default function StudentOnboardingPage() {
 
               {/* Optional Institution / Family Invite Code */}
               <div className="space-y-2 border-t pt-4">
-                <label className="flex items-center gap-1.5 text-xs font-bold">
+                <label htmlFor="onb-invite-code" className="flex items-center gap-1.5 text-xs font-bold">
                   <Building2 className="h-3.5 w-3.5 text-brand" /> Institution Class or Family Invite Code (Optional)
                 </label>
                 <input
+                  id="onb-invite-code"
                   value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
                   placeholder="e.g. QAC-SS3A (School invite) or FAM-7K9Q2 (Parent invite)"
-                  className="w-full rounded-xl border bg-background px-3.5 py-2.5 font-mono text-xs uppercase outline-none focus:border-brand"
+                  className="min-h-[44px] w-full rounded-lg border bg-background px-3.5 py-2.5 font-mono text-xs uppercase focus:border-brand focus:outline-none"
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Invited by your school or parent? Paste your code here to join your class or family hub automatically.
                 </p>
               </div>
@@ -550,12 +611,13 @@ export default function StudentOnboardingPage() {
                     onChange={(e) => {
                       const nextClass = e.target.value;
                       setCurrentClass(nextClass);
-                      if (!isSeniorSecondary(nextClass)) {
+                      if (nextClass && !isSeniorSecondary(nextClass)) {
                         setCurrentSubjects(STREAM_SUBJECT_SUGGESTIONS.Junior.slice(0, 6));
                       }
                     }}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select class</option>
                     {SECONDARY_CLASSES.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -570,7 +632,7 @@ export default function StudentOnboardingPage() {
                     value={targetExamYear}
                     onChange={(e) => setTargetExamYear(e.target.value)}
                     placeholder="e.g. 2026"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -613,13 +675,17 @@ export default function StudentOnboardingPage() {
                         key={subj}
                         type="button"
                         onClick={() => toggleItem(currentSubjects, setCurrentSubjects, subj)}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                           active
                             ? "border-brand bg-brand-light text-brand"
                             : "bg-background text-muted-foreground hover:border-brand/40"
                         }`}
                       >
-                        {active ? "✓ " : "+ "}
+                        {active ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Plus className="h-3 w-3" />
+                        )}
                         {subj}
                       </button>
                     );
@@ -638,7 +704,7 @@ export default function StudentOnboardingPage() {
                       }
                     }}
                     placeholder="Add another subject (e.g. Data Processing, Technical Drawing)"
-                    className="flex-1 rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="flex-1 rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
@@ -680,18 +746,19 @@ export default function StudentOnboardingPage() {
 
               {/* Optional Career Path Choice for SS Students */}
               {isSS && (
-                <div className="space-y-2 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4">
-                  <label className="flex items-center gap-1.5 text-xs font-bold">
-                    <Compass className="h-4 w-4 text-amber-500" />
+                <div className="space-y-2 rounded-xl border border-brand/25 bg-brand-light/40 p-4">
+                  <label htmlFor="onb-career-choice" className="flex items-center gap-1.5 text-xs font-bold">
+                    <Compass className="h-4 w-4 text-brand" />
                     Career Path Choice (Optional)
                   </label>
                   <input
+                    id="onb-career-choice"
                     value={careerPathChoice}
                     onChange={(e) => setCareerPathChoice(e.target.value)}
                     placeholder="e.g. Medicine & Surgery, Software Engineering, Law, Accounting (or leave blank)"
-                    className="w-full rounded-xl border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-brand"
+                    className="min-h-[44px] w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm focus:border-brand focus:outline-none"
                   />
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Not decided yet? Leave this blank — Akeko+ will notify you on your dashboard to
                     take the AI Career Advisor and discover the best path for your{" "}
                     <strong>{academicStream}</strong> subjects.
@@ -719,7 +786,7 @@ export default function StudentOnboardingPage() {
                     value={institution}
                     onChange={(e) => setInstitution(e.target.value)}
                     placeholder="e.g. Ahmadu Bello University, Zaria"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -727,8 +794,9 @@ export default function StudentOnboardingPage() {
                   <select
                     value={institutionType}
                     onChange={(e) => setInstitutionType(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select institution type</option>
                     {TERTIARY_INSTITUTION_TYPES.map((t) => (
                       <option key={t} value={t}>
                         {t}
@@ -742,7 +810,7 @@ export default function StudentOnboardingPage() {
                     value={discipline}
                     onChange={(e) => setDiscipline(e.target.value)}
                     placeholder="e.g. Computer Science, Mechanical Engineering, Economics"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -750,8 +818,9 @@ export default function StudentOnboardingPage() {
                   <select
                     value={currentLevel}
                     onChange={(e) => setCurrentLevel(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select level</option>
                     {TERTIARY_LEVELS.map((lv) => (
                       <option key={lv} value={lv}>
                         {lv}
@@ -779,7 +848,7 @@ export default function StudentOnboardingPage() {
                       }
                     }}
                     placeholder="e.g. CSC 301 Data Structures, MTH 302 Numerical Analysis"
-                    className="flex-1 rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="flex-1 rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
@@ -823,9 +892,9 @@ export default function StudentOnboardingPage() {
                   value={specialization}
                   onChange={(e) => setSpecialization(e.target.value)}
                   placeholder="e.g. AI / Machine Learning, Corporate Law, Structural Engineering (or leave blank)"
-                  className="w-full rounded-xl border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-brand"
+                  className="w-full rounded-xl border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-brand"
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Don&apos;t have a specialization yet? Leave blank and Akeko+ will prompt you on
                   your dashboard to discover specializations within{" "}
                   <strong>{discipline || "your discipline"}</strong> using the AI Career Advisor.
@@ -839,7 +908,7 @@ export default function StudentOnboardingPage() {
                     value={expectedGraduationYear}
                     onChange={(e) => setExpectedGraduationYear(e.target.value)}
                     placeholder="e.g. 2028"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -852,7 +921,7 @@ export default function StudentOnboardingPage() {
                           key={item}
                           type="button"
                           onClick={() => toggleItem(lookingFor, setLookingFor, item)}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                          className={`min-h-[36px] rounded-md border px-2.5 py-1 text-xs font-semibold ${
                             active
                               ? "border-brand bg-brand-light text-brand"
                               : "bg-background text-muted-foreground"
@@ -888,7 +957,7 @@ export default function StudentOnboardingPage() {
                     value={discipline}
                     onChange={(e) => setDiscipline(e.target.value)}
                     placeholder="e.g. Electrical Engineering, Accounting, Biochemistry"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -896,8 +965,9 @@ export default function StudentOnboardingPage() {
                   <select
                     value={highestQualification}
                     onChange={(e) => setHighestQualification(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select qualification</option>
                     {GRADUATE_QUALIFICATIONS.map((q) => (
                       <option key={q} value={q}>
                         {q}
@@ -911,7 +981,7 @@ export default function StudentOnboardingPage() {
                     value={specialization}
                     onChange={(e) => setSpecialization(e.target.value)}
                     placeholder="e.g. Data Analytics, Public Health, Backend Engineering"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -919,8 +989,9 @@ export default function StudentOnboardingPage() {
                   <select
                     value={primaryGoal}
                     onChange={(e) => setPrimaryGoal(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select primary goal</option>
                     {GRADUATE_GOALS.map((g) => (
                       <option key={g} value={g}>
                         {g}
@@ -944,7 +1015,7 @@ export default function StudentOnboardingPage() {
                       }
                     }}
                     placeholder="Type a skill and press Enter (e.g. Python, Financial Modeling, Project Management)"
-                    className="flex-1 rounded-xl border bg-background px-3 py-2 text-xs outline-none focus:border-brand"
+                    className="flex-1 rounded-xl border bg-background px-3 py-2 text-xs focus:outline-none focus:border-brand"
                   />
                   <button
                     type="button"
@@ -983,8 +1054,9 @@ export default function StudentOnboardingPage() {
                   <select
                     value={employmentStatus}
                     onChange={(e) => setEmploymentStatus(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select status</option>
                     {GRADUATE_STATUSES.map((st) => (
                       <option key={st} value={st}>
                         {st}
@@ -997,8 +1069,9 @@ export default function StudentOnboardingPage() {
                   <select
                     value={yearsOfExperience}
                     onChange={(e) => setYearsOfExperience(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm font-semibold focus:outline-none focus:border-brand"
                   >
+                    <option value="">Select experience</option>
                     {GRADUATE_EXPERIENCE_BANDS.map((b) => (
                       <option key={b} value={b}>
                         {b}
@@ -1012,7 +1085,7 @@ export default function StudentOnboardingPage() {
                     value={currentJobTitle}
                     onChange={(e) => setCurrentJobTitle(e.target.value)}
                     placeholder="e.g. Junior Analyst, NYSC Teacher (leave blank if none)"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -1021,7 +1094,7 @@ export default function StudentOnboardingPage() {
                     value={currentCompany}
                     onChange={(e) => setCurrentCompany(e.target.value)}
                     placeholder="e.g. Company or PPA name"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -1033,7 +1106,7 @@ export default function StudentOnboardingPage() {
                     value={targetRole}
                     onChange={(e) => setTargetRole(e.target.value)}
                     placeholder="e.g. Product Manager, MSc Data Science"
-                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:border-brand"
+                    className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -1047,7 +1120,7 @@ export default function StudentOnboardingPage() {
                             key={c}
                             type="button"
                             onClick={() => toggleItem(targetCountries, setTargetCountries, c)}
-                            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                            className={`min-h-[36px] rounded-md border px-2.5 py-1 text-xs font-semibold ${
                               active
                                 ? "border-brand bg-brand-light text-brand"
                                 : "bg-background text-muted-foreground"
@@ -1076,7 +1149,7 @@ export default function StudentOnboardingPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
                   { mins: 30, label: "30 mins / day", desc: "Steady daily momentum" },
                   { mins: 60, label: "60 mins / day", desc: "Recommended target" },
@@ -1093,30 +1166,58 @@ export default function StudentOnboardingPage() {
                     }`}
                   >
                     <Clock className="h-4 w-4 text-brand" />
-                    <p className="mt-2 font-heading text-sm font-extrabold">{opt.label}</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{opt.desc}</p>
+                    <p className="mt-2 font-heading text-sm font-bold">{opt.label}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{opt.desc}</p>
                   </button>
                 ))}
               </div>
 
-              <div className="rounded-2xl border bg-background p-5 space-y-2 text-xs">
-                <p className="flex items-center gap-1.5 font-heading text-sm font-bold text-emerald-600 dark:text-emerald-400">
+              <div className="space-y-2.5">
+                <div>
+                  <label className="text-xs font-bold text-foreground">
+                    How Do You Learn Fastest? (Learning DNA)
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Akeko AI automatically adapts Tutor lessons and Voice explanations to fit how you learn best.
+                  </p>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {LEARNING_STYLE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setLearningStyle(opt.id)}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        learningStyle === opt.id
+                          ? "border-brand bg-brand-light/70 ring-1 ring-brand"
+                          : "bg-background hover:border-brand/40"
+                      }`}
+                    >
+                      <p className="text-xs font-bold text-foreground">{opt.label}</p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">{opt.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border bg-background p-5 space-y-2 text-xs">
+                <p className="flex items-center gap-1.5 font-heading text-sm font-bold text-highlight">
                   <CheckCircle2 className="h-4 w-4" /> Your Personalized Akeko+ Track Summary
                 </p>
                 <p>
-                  <strong>Education Level:</strong> {educationLevel} · {city ? `${city}, ` : ""}
-                  {stateName}, {country}
+                  <strong>Education Level:</strong> {educationLevel} ({city ? `${city}, ` : ""}
+                  {stateName}, {country})
                 </p>
                 {educationLevel === "Secondary" && (
                   <>
                     <p>
                       <strong>Class &amp; Stream:</strong> {currentClass}
-                      {isSS ? ` (${academicStream})` : ""} · <strong>Subjects:</strong>{" "}
+                      {isSS ? ` (${academicStream})` : ""} — <strong>Subjects:</strong>{" "}
                       {currentSubjects.join(", ")}
                     </p>
                     {isSS && !careerPathChoice.trim() && (
-                      <p className="text-amber-600 dark:text-amber-400">
-                        • Career path not set yet — we&apos;ll add a Career Advisor discovery card
+                      <p className="text-brand">
+                        Career path not set yet — we&apos;ll add a Career Advisor discovery card
                         to your Dashboard.
                       </p>
                     )}
@@ -1125,11 +1226,11 @@ export default function StudentOnboardingPage() {
                 {educationLevel === "Undergraduate" && (
                   <>
                     <p>
-                      <strong>Institution:</strong> {institution} ({currentLevel} · {discipline})
+                      <strong>Institution:</strong> {institution} ({currentLevel}, {discipline})
                     </p>
                     {!specialization.trim() && (
-                      <p className="text-cyan-600 dark:text-cyan-400">
-                        • Specialization not set yet — we&apos;ll prompt you on your Dashboard to
+                      <p className="text-brand">
+                        Specialization not set yet — we&apos;ll prompt you on your Dashboard to
                         discover your specialization in {discipline} via AI Career Advisor.
                       </p>
                     )}
@@ -1137,7 +1238,7 @@ export default function StudentOnboardingPage() {
                 )}
                 {educationLevel === "Graduate" && (
                   <p>
-                    <strong>Profile:</strong> {highestQualification} in {discipline} · Goal:{" "}
+                    <strong>Profile:</strong> {highestQualification} in {discipline} — Goal:{" "}
                     {primaryGoal}
                   </p>
                 )}
@@ -1154,7 +1255,7 @@ export default function StudentOnboardingPage() {
                 setError(null);
                 setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : s));
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-semibold disabled:opacity-40"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-4 py-2.5 text-xs font-semibold disabled:opacity-40"
             >
               <ArrowLeft className="h-4 w-4" /> Back
             </button>
@@ -1173,7 +1274,7 @@ export default function StudentOnboardingPage() {
                   }
                   setStep((s) => ((s + 1) as 1 | 2 | 3));
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-6 py-2.5 text-xs font-bold text-white hover:bg-brand-dark"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-brand px-6 py-2.5 text-xs font-semibold text-white hover:bg-brand-dark"
               >
                 Continue <ArrowRight className="h-4 w-4" />
               </button>
@@ -1182,9 +1283,9 @@ export default function StudentOnboardingPage() {
                 type="button"
                 disabled={saving}
                 onClick={handleComplete}
-                className="ai-gradient-bg inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-bold text-white shadow-md disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand px-6 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-50"
               >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 {saving ? "Saving Profile..." : "Launch My Personalized Workspace"}
               </button>
             )}
@@ -1192,5 +1293,19 @@ export default function StudentOnboardingPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function OnboardingPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-background">
+          <Loader2 className="h-6 w-6 animate-spin text-brand" />
+        </div>
+      }
+    >
+      <OnboardingContent />
+    </Suspense>
   );
 }

@@ -6,6 +6,7 @@ import {
   ArrowRight,
   BookmarkPlus,
   BookOpenCheck,
+  Check,
   CheckCircle2,
   Eye,
   FileSpreadsheet,
@@ -13,7 +14,7 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
-  Sparkles,
+  Layers,
   Target,
   X,
   XCircle,
@@ -191,7 +192,7 @@ export function ExamQuestionsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5">
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
         {/* Top Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
@@ -205,12 +206,12 @@ export function ExamQuestionsModal({
                   Exam-Style Practice: {pack?.focusLabel || conceptTitle}
                 </h3>
                 {pack?.examStandard && (
-                  <span className="rounded-md bg-brand/15 px-2 py-0.5 text-[10px] font-extrabold text-brand">
+                  <span className="rounded-md bg-brand/15 px-2 py-0.5 text-xs font-extrabold text-brand">
                     {pack.examStandard}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Direct &amp; applied exam questions grounded in this explanation — diagnose gaps
                 before moving on.
               </p>
@@ -222,7 +223,7 @@ export function ExamQuestionsModal({
               <button
                 type="button"
                 onClick={() => void loadQuestions(true)}
-                className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground hover:border-brand hover:text-brand"
+                className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:border-brand hover:text-brand"
                 title="Generate 4 brand-new exam questions"
               >
                 <RefreshCw className="h-3 w-3" /> New Set
@@ -272,9 +273,9 @@ export function ExamQuestionsModal({
               <button
                 type="button"
                 onClick={() => setStudyGuideMode((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                   studyGuideMode
-                    ? "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    ? "border-brand/40 bg-brand-light text-brand"
                     : "bg-background text-muted-foreground hover:border-brand hover:text-foreground"
                 }`}
               >
@@ -293,7 +294,7 @@ export function ExamQuestionsModal({
               <p className="mt-3 text-xs font-extrabold">
                 Crafting Direct &amp; Applied {level} exam questions from this explanation...
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Checking past question patterns &amp; common examiner traps
               </p>
             </div>
@@ -312,7 +313,7 @@ export function ExamQuestionsModal({
             /* ==================== TAB B: WAEC / UNIVERSITY THEORY MARKING SCHEME ==================== */
             <div className="space-y-4">
               <div className="rounded-2xl border border-brand/30 bg-background p-4">
-                <span className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-brand">
+                <span className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2.5 py-0.5 text-xs font-extrabold uppercase text-brand">
                   {pack.theoryPreview.examBoard}
                 </span>
                 <div className="mt-2.5 text-sm font-bold leading-relaxed">
@@ -321,7 +322,7 @@ export function ExamQuestionsModal({
               </div>
 
               <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
-                <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" /> Official Marking Scheme Breakdown
                 </h4>
                 <ul className="mt-2.5 space-y-2 text-xs">
@@ -330,7 +331,7 @@ export function ExamQuestionsModal({
                       key={i}
                       className="flex items-start gap-2 rounded-xl border bg-background/80 px-3 py-2"
                     >
-                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-300">
+                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-extrabold text-emerald-600 dark:text-emerald-300">
                         {i + 1}
                       </span>
                       <div className="flex-1">
@@ -341,8 +342,8 @@ export function ExamQuestionsModal({
                 </ul>
 
                 {pack.theoryPreview.examinerTip && (
-                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-brand/30 bg-brand-light p-3 text-xs text-brand">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
                     <div>
                       <span className="font-extrabold">Examiner&apos;s Tip: </span>
                       {pack.theoryPreview.examinerTip}
@@ -360,7 +361,7 @@ export function ExamQuestionsModal({
                   className={`rounded-2xl border p-4 ${
                     passed
                       ? "border-emerald-500/35 bg-emerald-500/10"
-                      : "border-amber-500/40 bg-amber-500/10"
+                      : "border-brand/40 bg-brand-light"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -369,7 +370,7 @@ export function ExamQuestionsModal({
                         {passed ? (
                           <CheckCircle2 className="h-5 w-5 text-emerald-500" />
                         ) : (
-                          <Target className="h-5 w-5 text-amber-500" />
+                          <Target className="h-5 w-5 text-brand" />
                         )}
                         <h4 className="font-heading text-sm font-extrabold">
                           {passed
@@ -388,7 +389,7 @@ export function ExamQuestionsModal({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 text-[11px] font-bold">
+                    <div className="flex items-center gap-2 text-xs font-bold">
                       <span className="rounded-lg border bg-background px-2.5 py-1">
                         Direct: {directCorrect}/{directQs.length}
                       </span>
@@ -407,9 +408,9 @@ export function ExamQuestionsModal({
                           onClose();
                           onRemediateGaps(items);
                         }}
-                        className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm"
+                        className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm"
                       >
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <Layers className="h-3.5 w-3.5" />
                         Re-Explain Only Missed Part{missedQuestions.length === 1 ? "" : "s"}{" "}
                         (Simpler &amp; Relatable) →
                       </button>
@@ -422,11 +423,13 @@ export function ExamQuestionsModal({
                       >
                         {savingFlashcards ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : savedFlashcards ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
                         ) : (
                           <BookmarkPlus className="h-3.5 w-3.5 text-brand" />
                         )}
                         {savedFlashcards
-                          ? "Saved to Flashcards ✓"
+                          ? "Saved to Flashcards"
                           : `Save ${missedQuestions.length} Missed to Flashcards`}
                       </button>
                     </div>
@@ -456,11 +459,11 @@ export function ExamQuestionsModal({
                       {/* Question Badges */}
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-md bg-brand/15 px-2 py-0.5 text-[10px] font-extrabold text-brand">
+                          <span className="rounded-md bg-brand/15 px-2 py-0.5 text-xs font-extrabold text-brand">
                             Q{idx + 1} · {q.sourceTag}
                           </span>
                           <span
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            className={`rounded-md px-2 py-0.5 text-xs font-bold uppercase ${
                               q.questionType === "direct"
                                 ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300"
                                 : "bg-purple-500/15 text-purple-700 dark:text-purple-300"
@@ -468,18 +471,18 @@ export function ExamQuestionsModal({
                           >
                             {q.questionType === "direct" ? "Direct" : "Applied Scenario"}
                           </span>
-                          <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                          <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
                             {q.conceptTag}
                           </span>
                         </div>
 
                         {submitted &&
                           (isRight ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-500">
+                            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-500">
                               <CheckCircle2 className="h-3.5 w-3.5" /> Correct
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-rose-500">
+                            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-500">
                               <XCircle className="h-3.5 w-3.5" /> Missed
                             </span>
                           ))}
@@ -538,8 +541,8 @@ export function ExamQuestionsModal({
                             <MathMarkdown content={q.explanation} className="inline" />
                           </div>
                           {q.examinerTrap && (
-                            <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-800 dark:text-amber-200">
-                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                            <div className="flex items-start gap-2 rounded-xl border border-brand/30 bg-brand-light px-3 py-2 text-[11.5px] text-brand">
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
                               <span>
                                 <strong>Examiner&apos;s Trap Alert:</strong> {q.examinerTrap}
                               </span>
@@ -558,7 +561,7 @@ export function ExamQuestionsModal({
         {/* Bottom Sticky Action Bar */}
         {!loading && !error && pack && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/15 px-5 py-3">
-            <span className="text-[11px] font-semibold text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground">
               {activeTab === "theory"
                 ? "Compare your written structure against each mark allocation above."
                 : submitted
@@ -574,7 +577,7 @@ export function ExamQuestionsModal({
                   type="button"
                   disabled={answeredCount < totalCount}
                   onClick={() => void handleCheckAnswers()}
-                  className="ai-gradient-bg inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+                  className="bg-brand hover:bg-brand-dark transition-colors inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" /> Check Answers &amp; Diagnose Gaps
                 </button>

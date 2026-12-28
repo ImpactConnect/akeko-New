@@ -460,7 +460,7 @@ class _ConfigureTasksScreenState extends State<ConfigureTasksScreen> {
                       }
                     });
                   },
-                  selectedColor: Colors.orange.withOpacity(0.3),
+                  selectedColor: Color(0xFF005A9C).withOpacity(0.3),
                 );
               }).toList(),
             ),

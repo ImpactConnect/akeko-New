@@ -272,7 +272,7 @@ class _ResumeGuidedFormPageState extends State<ResumeGuidedFormPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('AI optimization failed. Saving original version.'),
-              backgroundColor: Colors.orange,
+              backgroundColor: Color(0xFF005A9C),
             ),
           );
         }

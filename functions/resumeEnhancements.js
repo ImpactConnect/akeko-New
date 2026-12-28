@@ -2,6 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const cors = require('cors')({ origin: true });
 const { getResumeProviderConfig, callLLMGeneric } = require('./utils/aiHandler');
+const { verifyBearerToken, isAdminUser } = require('./utils/httpAuthGuard');
 
 /**
  * Analyze job description for keywords and compare with resume
@@ -12,6 +13,9 @@ exports.analyzeKeywords = functions.https.onRequest((req, res) => {
             if (req.method !== 'POST') {
                 return res.status(405).json({ error: 'Method not allowed' });
             }
+
+            const decoded = await verifyBearerToken(req, res);
+            if (!decoded) return;
 
             const { resumeId, jobDescription } = req.body || {};
             if (!resumeId || !jobDescription) {
@@ -26,6 +30,10 @@ exports.analyzeKeywords = functions.https.onRequest((req, res) => {
             }
 
             const resumeData = resumeDoc.data() || {};
+            const ownerId = resumeData.userId || resumeData.uid;
+            if (ownerId && ownerId !== decoded.uid && !(await isAdminUser(decoded, db))) {
+                return res.status(403).json({ error: 'You do not have permission to access this resume.' });
+            }
             const analysis = await extractAndCompareKeywords(resumeData, jobDescription);
 
             return res.status(200).json(analysis);
@@ -48,6 +56,9 @@ exports.generateCoverLetter = functions.https.onRequest((req, res) => {
             if (req.method !== 'POST') {
                 return res.status(405).json({ error: 'Method not allowed' });
             }
+
+            const decoded = await verifyBearerToken(req, res);
+            if (!decoded) return;
 
             const {
                 resumeId,
@@ -74,6 +85,10 @@ exports.generateCoverLetter = functions.https.onRequest((req, res) => {
             }
 
             const resumeData = resumeDoc.data() || {};
+            const ownerId = resumeData.userId || resumeData.uid;
+            if (ownerId && ownerId !== decoded.uid && !(await isAdminUser(decoded, db))) {
+                return res.status(403).json({ error: 'You do not have permission to access this resume.' });
+            }
             const coverLetter = await generateCoverLetterContent(
                 resumeData,
                 jobTitle,
@@ -129,7 +144,13 @@ Focus on:
 
     let extractedKeywords;
     try {
-        extractedKeywords = JSON.parse(keywordsJson);
+        const cleanedJson = String(keywordsJson || '')
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+        const start = cleanedJson.indexOf('{');
+        const end = cleanedJson.lastIndexOf('}');
+        extractedKeywords = JSON.parse(start >= 0 && end > start ? cleanedJson.slice(start, end + 1) : cleanedJson);
     } catch (e) {
         // Fallback basic extraction
         extractedKeywords = {
@@ -211,37 +232,62 @@ async function generateCoverLetterContent(resumeData, jobTitle, company, industr
 
     const toneGuidance = {
         formal: 'Use very formal, traditional business language. Address as "Dear Hiring Manager".',
-        professional: 'Use professional but warm language. Be conversational yet respectful.',
+        professional: 'Use professional, warm, executive language. Confident yet respectful.',
+        confident: 'Use bold, outcome-driven, executive language leading with measurable impact.',
+        enthusiastic: 'Use energetic, eager, growth-oriented language suited for internships, graduate trainee roles, and entry-level openings.',
+        academic: 'Use scholarly, purpose-driven language suited for scholarships, fellowships, and university admissions.',
         casual: 'Use friendly, approachable language while maintaining professionalism.'
     };
 
-    // Extract key qualifications and skills
-    const technicalSkills = (resumeData.skills?.technical || []).join(', ');
-    const softSkills = (resumeData.skills?.soft || []).join(', ');
+    // Extract key qualifications and skills (supports both Web array and Mobile object schemas)
+    const rawSkills = resumeData.skills;
+    const technicalSkills = Array.isArray(rawSkills)
+        ? rawSkills.filter(Boolean).join(', ')
+        : (rawSkills?.technical || []).join(', ');
+    const softSkills = Array.isArray(resumeData.softSkills)
+        ? resumeData.softSkills.filter(Boolean).join(', ')
+        : (rawSkills?.soft || []).join(', ');
 
-    // Extract education highlights
-    const education = resumeData.education || [];
-    const highestDegree = education.length > 0 ? education[0].degree + ' in ' + education[0].field : '';
+    // Extract education highlights (never output "in undefined")
+    const education = Array.isArray(resumeData.education) ? resumeData.education : [];
+    const firstEdu = education[0] || null;
+    const highestDegree = firstEdu
+        ? [
+            firstEdu.degree,
+            firstEdu.field ? `in ${firstEdu.field}` : '',
+            firstEdu.institution || firstEdu.school ? `at ${firstEdu.institution || firstEdu.school}` : '',
+            firstEdu.gpa ? `(${firstEdu.gpa})` : '',
+        ].filter(Boolean).join(' ')
+        : '';
 
-    // Extract top 3 experiences with achievements
-    const experiences = (resumeData.experience || []).slice(0, 3).map(exp => ({
-        title: exp.title,
-        company: exp.company,
-        achievements: exp.achievements || exp.responsibilities
+    // Extract top 3 experiences + projects
+    const experiences = (Array.isArray(resumeData.experience) ? resumeData.experience : []).slice(0, 3).map(exp => ({
+        title: exp.title || '',
+        company: exp.company || '',
+        achievements: Array.isArray(exp.bullets)
+            ? exp.bullets.join('; ')
+            : (exp.bullets || exp.achievements || exp.responsibilities || '')
     }));
+    const projects = (Array.isArray(resumeData.projects) ? resumeData.projects : []).slice(0, 3).map(p =>
+        `${p.name || p.title || 'Project'}: ${p.description || p.bullets || ''}`
+    );
+    const achievements = (Array.isArray(resumeData.achievements) ? resumeData.achievements : []).filter(Boolean);
 
-    const prompt = `You are a professional cover letter writer. Create a compelling, tailored cover letter for this job application.
+    const prompt = `You are a professional cover letter writer. Create a compelling, tailored cover letter for this application.
 
 CANDIDATE INFORMATION:
 Name: ${resumeData.fullName || resumeData.name || candidateInfo.name || '[Your Name]'}
+Headline: ${resumeData.headline || ''}
 Professional Summary: ${resumeData.summary || ''}
-Highest Education: ${highestDegree}
+Education: ${highestDegree}
 Technical Skills: ${technicalSkills}
 Soft Skills: ${softSkills}
+${projects.length > 0 ? `Key Projects:\n${projects.map((p, i) => `${i + 1}. ${p}`).join('\n')}` : ''}
+${achievements.length > 0 ? `Awards & Achievements: ${achievements.join('; ')}` : ''}
 
 RELEVANT EXPERIENCE:
-${experiences.map((exp, i) => `${i + 1}. ${exp.title} at ${exp.company}
-   Key Achievements: ${exp.achievements}`).join('\n\n')}
+${experiences.length > 0 ? experiences.map((exp, i) => `${i + 1}. ${exp.title} at ${exp.company}
+   Key Achievements: ${exp.achievements}`).join('\n\n') : 'Highlight academic projects, leadership, and transferable strengths.'}
 
 JOB APPLICATION:
 Position: ${jobTitle}
@@ -278,6 +324,7 @@ Return ONLY the letter body text (exclude addresses and dates - those will be ad
 
     return {
         fullText: coverLetterText.trim(),
+        coverLetter: coverLetterText.trim(),
         sections: {
             introduction: paragraphs[0] || '',
             body: paragraphs.slice(1, -1).join('\n\n') || '',

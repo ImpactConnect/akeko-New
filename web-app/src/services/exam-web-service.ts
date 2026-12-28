@@ -3,6 +3,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -15,6 +16,7 @@ import {
   type QueryConstraint,
 } from "firebase/firestore";
 import { callCloudFunction, getFirebaseDb } from "@/lib/firebase/client";
+import { awardMasteryXp } from "@/services/gamification-web-service";
 import type {
   ChallengeRules,
   ExamQuestionItem,
@@ -24,6 +26,34 @@ import type {
 
 export interface ExamConfigMap {
   [examType: string]: string[];
+}
+
+export interface SubjectExamMetadata {
+  years: string[];
+  theoryYears: string[];
+  mcqCount: number;
+  theoryCount: number;
+  totalCount: number;
+}
+
+export interface PersistedTheoryScriptQuestion {
+  id: string;
+  questionNumber: number;
+  question: string;
+  topic?: string;
+  studentAnswer: string;
+  partAnswers?: Record<string, string>;
+  evaluation?: RagEvaluation | null;
+  awarded: number;
+  maxMarks: number;
+}
+
+export interface PersistedTheoryEvaluation {
+  totalAwarded: number;
+  totalMax: number;
+  percentage: number;
+  weaknesses: string[];
+  questions: PersistedTheoryScriptQuestion[];
 }
 
 export interface ExamSessionHistoryItem {
@@ -39,6 +69,13 @@ export interface ExamSessionHistoryItem {
   questionType?: string;
   timeSpentSeconds?: number;
   updatedAtMs: number;
+  hasTheoryEvaluation?: boolean;
+}
+
+export interface WeaknessHistoryPoint {
+  scorePercent: number;
+  dateIso: string;
+  source?: string;
 }
 
 export interface StudentWeaknessItem {
@@ -46,10 +83,20 @@ export interface StudentWeaknessItem {
   subject: string;
   topic: string;
   scorePercent?: number;
+  lastSessionPercent?: number;
   status?: string;
   classification?: "strength" | "weakness";
+  gapType?: string;
   source?: string;
   attempts?: number;
+  totalQuestionsSeen?: number;
+  totalCorrect?: number;
+  syllabusId?: string;
+  topicId?: string;
+  history?: WeaknessHistoryPoint[];
+  trendDelta?: number | null;
+  daysSinceUpdated?: number;
+  retentionStatus?: "fresh" | "fading" | "stale";
   updatedAtMs?: number;
 }
 
@@ -60,7 +107,7 @@ export interface StudentStrengthWeaknessProfile {
 
 export interface ScopedExamBank {
   id: string;
-  scope: "institution" | "parent";
+  scope: "institution" | "parent" | "sponsor";
   sourceId: string;
   sourceName: string;
   title: string;
@@ -87,7 +134,7 @@ export interface ScheduledExamSubmission {
 
 export interface ScheduledExamItem {
   id: string;
-  sourceType: "institution" | "parent";
+  sourceType: "institution" | "parent" | "sponsor";
   sourceId: string;
   sourceLabel: string;
   creatorUid: string;
@@ -233,13 +280,39 @@ export interface OfflineExamPack {
   questions: ExamQuestionItem[];
 }
 
-const SUPPORTED_EXAM_ORDER = ["JAMB", "WAEC", "NECO"];
+const SUPPORTED_EXAM_ORDER = ["JAMB", "WAEC", "NECO", "GCE", "POST-UTME", "NABTEB", "BECE"];
 
 export function stripLeadingOptionLabel(opt: string): string {
   return String(opt || "")
     .trim()
-    .replace(/^[A-Ea-e]\s*[.):\-]\s+/, "")
+    .replace(/^[A-Ea-e]\s*[.):]\s*/, "")
+    .replace(/^[A-Ea-e]\s+-\s+/, "")
     .trim();
+}
+
+export function resolveNormalizedMcqAnswer(
+  rawAnswer: unknown,
+  cleanOptions: string[],
+  isTheory: boolean
+): string {
+  if (rawAnswer === undefined || rawAnswer === null) return "";
+  const raw = String(rawAnswer).trim();
+  if (!raw) return "";
+  if (isTheory) return raw;
+
+  const upper = raw.toUpperCase();
+  if (/^[A-E]$/.test(upper)) return upper;
+
+  const leadPrefix = raw.match(/^([A-Ea-e])\s*[.):]\s*(.+)$/);
+  if (leadPrefix) return leadPrefix[1].toUpperCase();
+
+  const strippedTarget = stripLeadingOptionLabel(raw).toLowerCase();
+  const letters = ["A", "B", "C", "D", "E"];
+  const idx = cleanOptions.findIndex(
+    (o) => stripLeadingOptionLabel(o).toLowerCase() === strippedTarget
+  );
+  if (idx >= 0 && idx < letters.length) return letters[idx];
+  return "";
 }
 
 export function normalizeCloudQuestion(
@@ -255,23 +328,29 @@ export function normalizeCloudQuestion(
         .map((v) => stripLeadingOptionLabel(String(v)));
 
   const rawType = String(raw.type || raw.question_type || "").toLowerCase();
-  const isTheory = rawType === "theory" || rawType === "essay" || rawOptions.length === 0;
   const rawSubs = Array.isArray(raw.sub_questions)
     ? raw.sub_questions
     : Array.isArray(raw.subQuestions)
       ? raw.subQuestions
-      : [];
+      : Array.isArray(raw.questions)
+        ? raw.questions
+        : [];
+  const isTheory = rawType === "theory" || rawType === "essay" || (rawOptions.length === 0 && rawSubs.length > 0) || rawOptions.length === 0;
   const subQuestions: TheorySubQuestion[] | undefined =
     rawSubs.length > 0
       ? rawSubs
           .filter((sq): sq is Record<string, unknown> => Boolean(sq && typeof sq === "object"))
           .map((sq, sIdx) => ({
-            id: String(sq.id || sq.label || `part_${sIdx + 1}`),
-            label: String(sq.label || `${String.fromCharCode(97 + sIdx)})`),
+            id: String(sq.id || sq.label || sq.part || `part_${sIdx + 1}`),
+            label: String(sq.label || sq.part || `${String.fromCharCode(97 + sIdx)})`),
             prompt: String(sq.prompt || sq.text || ""),
+            imageUrl:
+              sq.media_url || sq.image_url || sq.imageUrl
+                ? String(sq.media_url || sq.image_url || sq.imageUrl)
+                : undefined,
             maxMarks: Number(sq.maxMarks || sq.max_marks || 5),
-            markingPoints: Array.isArray(sq.markingPoints)
-              ? sq.markingPoints.map(String)
+            markingPoints: Array.isArray(sq.markingPoints || sq.marking_points)
+              ? ((sq.markingPoints || sq.marking_points) as unknown[]).map(String)
               : undefined,
           }))
       : undefined;
@@ -281,10 +360,47 @@ export function normalizeCloudQuestion(
     rawStimType === "cloze" ||
     rawStimType === "diagram" ||
     rawStimType === "table_chart" ||
+    rawStimType === "table" ||
     rawStimType === "case_study" ||
+    rawStimType === "chain" ||
     rawStimType === "passage"
       ? rawStimType
       : undefined;
+
+  const rawChain = Array.isArray(raw.preceding_chain)
+    ? raw.preceding_chain
+    : Array.isArray(raw.precedingChain)
+      ? raw.precedingChain
+      : undefined;
+  const precedingChain = rawChain
+    ? rawChain
+        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+        .map((c) => ({
+          question_number:
+            typeof c.question_number === "number"
+              ? c.question_number
+              : Number.parseInt(String(c.question_number || ""), 10) || undefined,
+          question_text: String(c.question_text || c.question || ""),
+          instruction: c.instruction ? String(c.instruction) : null,
+          options: Array.isArray(c.options) ? c.options.map(String) : undefined,
+        }))
+    : undefined;
+
+  const candidateAnswer =
+    raw.correct_answer ??
+    raw.correctAnswer ??
+    raw.correct_option ??
+    raw.answer ??
+    raw.ai_resolved_answer ??
+    "";
+
+  const resolvedTopic = String(raw.topic || "").trim();
+  const finalTopic =
+    resolvedTopic && resolvedTopic.toLowerCase() !== "general"
+      ? resolvedTopic
+      : raw.ai_topic
+        ? String(raw.ai_topic)
+        : resolvedTopic || undefined;
 
   return {
     id: String(raw.id || `q-${idx}`),
@@ -293,12 +409,18 @@ export function normalizeCloudQuestion(
         ? raw.question_number
         : Number.parseInt(String(raw.question_number || ""), 10) || idx + 1,
     question: String(raw.question_text || raw.question || raw.text || ""),
-    instruction: raw.instruction ? String(raw.instruction) : undefined,
+    instruction: raw.instruction
+      ? String(raw.instruction)
+      : raw.context
+        ? String(raw.context)
+        : undefined,
     passage: raw.passage
       ? String(raw.passage)
       : raw.passage_text
         ? String(raw.passage_text)
-        : undefined,
+        : raw.section_text
+          ? String(raw.section_text)
+          : undefined,
     passageId: raw.passage_id ? String(raw.passage_id) : undefined,
     stimulusId: raw.stimulus_id
       ? String(raw.stimulus_id)
@@ -315,20 +437,23 @@ export function normalizeCloudQuestion(
         : undefined,
     groupIndex: typeof raw.group_index === "number" ? raw.group_index : undefined,
     groupSize: typeof raw.group_size === "number" ? raw.group_size : undefined,
-    imageUrl: raw.image_url
-      ? String(raw.image_url)
-      : raw.imageUrl
-        ? String(raw.imageUrl)
-        : raw.media_url
-          ? String(raw.media_url)
+    precedingChain,
+    imageUrl: raw.media_url
+      ? String(raw.media_url)
+      : raw.image_url
+        ? String(raw.image_url)
+        : raw.imageUrl
+          ? String(raw.imageUrl)
           : undefined,
     type: isTheory ? "theory" : "mcq",
     options: rawOptions,
-    correctAnswer: String(
-      raw.correct_answer || raw.correctAnswer || raw.correct_option || raw.answer || ""
-    ).trim(),
-    explanation: raw.explanation ? String(raw.explanation) : undefined,
-    topic: raw.topic ? String(raw.topic) : undefined,
+    correctAnswer: resolveNormalizedMcqAnswer(candidateAnswer, rawOptions, isTheory),
+    explanation: raw.explanation
+      ? String(raw.explanation)
+      : raw.ai_explanation
+        ? String(raw.ai_explanation)
+        : undefined,
+    topic: finalTopic,
     year: raw.year ? String(raw.year) : undefined,
     difficulty:
       raw.difficulty === "easy" || raw.difficulty === "hard" || raw.difficulty === "medium"
@@ -345,53 +470,81 @@ export function normalizeCloudQuestion(
 export async function fetchExamConfigMap(): Promise<ExamConfigMap> {
   const db = getFirebaseDb();
   const snap = await getDocs(collection(db, "exam_config"));
-  const map: ExamConfigMap = {};
+  const rawEntries: Array<[string, string[]]> = [];
 
   snap.docs.forEach((d) => {
     const data = d.data();
+    if (data?.isActive === false) return;
+    const subjectMeta =
+      data?.subjectMeta && typeof data.subjectMeta === "object"
+        ? (data.subjectMeta as Record<string, { totalCount?: number }>)
+        : {};
     const subjects = Array.isArray(data?.subjects)
-      ? data.subjects.map((s) => String(s).trim()).filter(Boolean).sort()
+      ? data.subjects
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .filter((s) => {
+            const m = subjectMeta[s];
+            if (m && typeof m.totalCount === "number") {
+              return m.totalCount > 0;
+            }
+            return true;
+          })
+          .sort()
       : [];
-    if (subjects.length > 0 && SUPPORTED_EXAM_ORDER.includes(d.id.toUpperCase())) {
-      map[d.id] = subjects;
+    if (subjects.length > 0) {
+      rawEntries.push([d.id, subjects]);
     }
   });
 
-  // If exam_config uses non-uppercase keys or additional exams with subjects, keep them if map empty
-  if (Object.keys(map).length === 0) {
-    snap.docs.forEach((d) => {
-      const data = d.data();
-      const subjects = Array.isArray(data?.subjects)
-        ? data.subjects.map((s) => String(s).trim()).filter(Boolean).sort()
-        : [];
-      if (subjects.length > 0) {
-        map[d.id] = subjects;
-      }
-    });
-  }
+  rawEntries.sort(([a], [b]) => {
+    const ia = SUPPORTED_EXAM_ORDER.indexOf(a.toUpperCase());
+    const ib = SUPPORTED_EXAM_ORDER.indexOf(b.toUpperCase());
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
 
-  return map;
+  return Object.fromEntries(rawEntries);
 }
 
 /**
- * Fast 1-doc-per-subject probe to check which subjects actually have live questions
- * stored in `past_questions/{examType}/{subject}/questions/all_questions`.
+ * O(1) subject availability check via `exam_config/{examType}.subjectMeta`,
+ * falling back to a 1-doc probe on `past_questions/{examType}/{subject}` when metadata is absent.
  */
 export async function checkExamSubjectsAvailability(
   examType: string,
   subjects: string[]
 ): Promise<Record<string, boolean>> {
   const db = getFirebaseDb();
+  let subjectMeta: Record<string, { totalCount?: number }> = {};
+  try {
+    const cfgSnap = await getDoc(doc(db, "exam_config", examType));
+    if (cfgSnap.exists()) {
+      const d = cfgSnap.data();
+      if (d?.subjectMeta && typeof d.subjectMeta === "object") {
+        subjectMeta = d.subjectMeta as Record<string, { totalCount?: number }>;
+      }
+    }
+  } catch {
+    // Fall back to direct collection probes
+  }
+
   const entries = await Promise.all(
     subjects.map(async (sub) => {
+      const cached = subjectMeta[sub];
+      if (cached && typeof cached.totalCount === "number") {
+        return [sub, cached.totalCount > 0] as const;
+      }
       try {
         const snap = await getDocs(
-          query(
-            collection(db, "past_questions", examType, sub, "questions", "all_questions"),
-            limit(1)
-          )
+          query(collection(db, "past_questions", examType, sub), limit(3))
         );
-        return [sub, !snap.empty] as const;
+        const hasRealQuestion = snap.docs.some(
+          (d) => d.id !== "passages" && d.id !== "stimuli" && !d.id.startsWith("_")
+        );
+        return [sub, hasRealQuestion] as const;
       } catch {
         return [sub, false] as const;
       }
@@ -542,21 +695,128 @@ export async function loadRealExamQuestions(params: {
   return { questions: withPassages, source: "firestore" };
 }
 
+export function hasTheoryResponse(
+  q: ExamQuestionItem,
+  theoryAnswers: Record<string, string>,
+  theoryPartAnswers: Record<string, Record<string, string>>,
+  handwritingPreview?: Record<string, string>
+): boolean {
+  if ((theoryAnswers[q.id] || "").trim().length > 0) return true;
+  const partMap = theoryPartAnswers[q.id];
+  if (partMap && Object.values(partMap).some((v) => String(v || "").trim().length > 0)) {
+    return true;
+  }
+  if (handwritingPreview && handwritingPreview[q.id]) return true;
+  return false;
+}
+
+export function getTheoryQuestionMaxMarks(q: ExamQuestionItem): number {
+  if (q.subQuestions && q.subQuestions.length > 0) {
+    return q.subQuestions.reduce((sum, sq) => sum + Math.max(1, Number(sq.maxMarks || 5)), 0);
+  }
+  return 10;
+}
+
+export function computeTheoryMarks(
+  q: ExamQuestionItem,
+  rag?: RagEvaluation
+): { earned: number; max: number } {
+  if (rag && typeof rag.totalMax === "number" && rag.totalMax > 0) {
+    return {
+      earned: Math.max(0, Math.min(rag.totalMax, Math.round(Number(rag.totalAwarded ?? 0)))),
+      max: Math.round(rag.totalMax),
+    };
+  }
+  const fallbackMax = getTheoryQuestionMaxMarks(q);
+  return {
+    earned: rag?.is_correct ? fallbackMax : 0,
+    max: fallbackMax,
+  };
+}
+
+export function computeSessionWeightedScore(params: {
+  questions: ExamQuestionItem[];
+  mcqAnswers: Record<string, string>;
+  resolvedAnswerById?: Map<string, string>;
+  ragEvaluations: Record<string, RagEvaluation>;
+}): {
+  earnedMarks: number;
+  maxMarks: number;
+  scorePercent: number;
+  hasTheory: boolean;
+  mcqCorrect: number;
+  mcqTotal: number;
+  theoryEarned: number;
+  theoryMax: number;
+} {
+  let mcqCorrect = 0;
+  let mcqTotal = 0;
+  let theoryEarned = 0;
+  let theoryMax = 0;
+
+  params.questions.forEach((q) => {
+    if (q.type === "mcq") {
+      mcqTotal += 1;
+      const verified = (
+        params.resolvedAnswerById?.get(q.id) || q.correctAnswer || ""
+      )
+        .trim()
+        .toUpperCase();
+      const picked = (params.mcqAnswers[q.id] || "").trim().toUpperCase();
+      if (verified && picked === verified) {
+        mcqCorrect += 1;
+      }
+    } else {
+      const m = computeTheoryMarks(q, params.ragEvaluations[q.id]);
+      theoryEarned += m.earned;
+      theoryMax += m.max;
+    }
+  });
+
+  const hasTheory = theoryMax > 0;
+  const earnedMarks = mcqCorrect + theoryEarned;
+  const maxMarks = Math.max(1, mcqTotal + theoryMax);
+  const scorePercent = Math.round((earnedMarks / maxMarks) * 100);
+
+  return {
+    earnedMarks,
+    maxMarks,
+    scorePercent,
+    hasTheory,
+    mcqCorrect,
+    mcqTotal,
+    theoryEarned,
+    theoryMax,
+  };
+}
+
 /**
- * Directly queries available years from `past_questions/{examType}/{subject}` if callable fails.
+ * Fetches distinct years AND MCQ/Theory count breakdown for an exam board and subject.
  */
-export async function fetchYearsForSubject(
+export async function fetchSubjectExamMetadata(
   examType: string,
   subject: string
-): Promise<string[]> {
+): Promise<SubjectExamMetadata> {
   try {
     const fn = callCloudFunction<
       { exam_type: string; subject: string },
-      { years?: string[] }
+      {
+        years?: string[];
+        theoryYears?: string[];
+        mcqCount?: number;
+        theoryCount?: number;
+        totalCount?: number;
+      }
     >("getAvailableYears");
     const res = await fn({ exam_type: examType, subject });
-    if (Array.isArray(res.data?.years) && res.data.years.length > 0) {
-      return res.data.years;
+    if (res.data) {
+      return {
+        years: Array.isArray(res.data.years) ? res.data.years : [],
+        theoryYears: Array.isArray(res.data.theoryYears) ? res.data.theoryYears : [],
+        mcqCount: Number(res.data.mcqCount || 0),
+        theoryCount: Number(res.data.theoryCount || 0),
+        totalCount: Number(res.data.totalCount || 0),
+      };
     }
   } catch {
     // Fallback to direct Firestore scan of sample docs
@@ -568,14 +828,47 @@ export async function fetchYearsForSubject(
       query(collection(db, "past_questions", examType, subject), limit(150))
     );
     const years = new Set<string>();
+    const theoryYears = new Set<string>();
+    let mcqCount = 0;
+    let theoryCount = 0;
     snap.docs.forEach((d) => {
-      const y = d.data()?.year;
-      if (y) years.add(String(y));
+      if (d.id === "passages" || d.id.startsWith("_")) return;
+      const data = d.data() || {};
+      const rawType = String(data.type || "").toLowerCase();
+      const opts = Array.isArray(data.options) ? data.options : [];
+      const isTheory =
+        rawType === "theory" || rawType === "essay" || (rawType !== "mcq" && opts.length === 0);
+      if (isTheory) theoryCount += 1;
+      else mcqCount += 1;
+      if (data.year) {
+        const y = String(data.year);
+        years.add(y);
+        if (isTheory) theoryYears.add(y);
+      }
     });
-    return Array.from(years).sort((a, b) => Number.parseInt(b, 10) - Number.parseInt(a, 10));
+    const sortDesc = (s: Set<string>) =>
+      Array.from(s).sort((a, b) => Number.parseInt(b, 10) - Number.parseInt(a, 10));
+    return {
+      years: sortDesc(years),
+      theoryYears: sortDesc(theoryYears),
+      mcqCount,
+      theoryCount,
+      totalCount: mcqCount + theoryCount,
+    };
   } catch {
-    return [];
+    return { years: [], theoryYears: [], mcqCount: 0, theoryCount: 0, totalCount: 0 };
   }
+}
+
+/**
+ * Directly queries available years from `past_questions/{examType}/{subject}` if callable fails.
+ */
+export async function fetchYearsForSubject(
+  examType: string,
+  subject: string
+): Promise<string[]> {
+  const meta = await fetchSubjectExamMetadata(examType, subject);
+  return meta.years;
 }
 
 export async function createExamSessionRecord(params: {
@@ -610,11 +903,14 @@ export async function completeExamSessionRecord(params: {
   correct: number;
   total: number;
   timeSpentSeconds?: number;
+  uid?: string;
+  subject?: string;
+  theoryEvaluation?: PersistedTheoryEvaluation | null;
 }) {
   const db = getFirebaseDb();
   const safeTotal = Math.max(1, params.total);
   const scorePercent = Math.round((params.correct / safeTotal) * 100);
-  await updateDoc(doc(db, "exam_prep", "sessions", "items", params.sessionId), {
+  const patch: Record<string, unknown> = {
     status: "completed",
     score: params.correct,
     total: safeTotal,
@@ -624,7 +920,100 @@ export async function completeExamSessionRecord(params: {
       ? { time_spent_seconds: params.timeSpentSeconds }
       : {}),
     last_updated: serverTimestamp(),
-  });
+  };
+
+  if (params.theoryEvaluation) {
+    patch.theory_evaluation = params.theoryEvaluation;
+    patch.analysis_result = {
+      weaknesses: params.theoryEvaluation.weaknesses || [],
+      percentage: params.theoryEvaluation.percentage,
+      total_score: params.theoryEvaluation.totalAwarded,
+      max_total: params.theoryEvaluation.totalMax,
+    };
+  }
+
+  await updateDoc(doc(db, "exam_prep", "sessions", "items", params.sessionId), patch);
+
+  // Sync extracted Theory weak topics into users/{uid}/weakness_progress
+  if (
+    params.uid &&
+    params.theoryEvaluation &&
+    params.theoryEvaluation.weaknesses.length > 0
+  ) {
+    const subj = (params.subject || "General").trim();
+    const pct = params.theoryEvaluation.percentage;
+    await Promise.all(
+      params.theoryEvaluation.weaknesses.slice(0, 6).map((topic) => {
+        const cleanTopic = topic.trim();
+        if (!cleanTopic) return Promise.resolve();
+        const slug = `${subj}_${cleanTopic}`
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .slice(0, 80);
+        return setDoc(
+          doc(db, "users", params.uid!, "weakness_progress", slug),
+          {
+            subject: subj,
+            topic: cleanTopic,
+            focusLabel: cleanTopic,
+            scorePercent: pct,
+            status: pct >= 75 ? "mastered" : "needs_boost",
+            classification: pct >= 75 ? "strength" : "weakness",
+            source: "theory_rubric",
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      })
+    );
+  }
+
+  // Award Mastery XP & update Weekly League for completing an exam session
+  if (params.uid) {
+    const xpAmount = scorePercent >= 80 ? 50 : scorePercent >= 60 ? 35 : 25;
+    awardMasteryXp({
+      uid: params.uid,
+      amount: xpAmount,
+      source: "cbt_session",
+      idempotencyKey: `cbt_session_${params.sessionId}`,
+    }).catch(() => undefined);
+  }
+}
+
+export async function fetchExamSessionDetail(sessionId: string): Promise<{
+  id: string;
+  examType: string;
+  subject: string;
+  mode: string;
+  score: number;
+  total: number;
+  scorePercent: number;
+  theoryEvaluation?: PersistedTheoryEvaluation | null;
+} | null> {
+  if (!sessionId) return null;
+  const db = getFirebaseDb();
+  const snap = await getDoc(doc(db, "exam_prep", "sessions", "items", sessionId)).catch(
+    () => null
+  );
+  if (!snap || !snap.exists()) return null;
+  const data = snap.data() || {};
+  const total = Number(data.total || data.question_count || 1);
+  const score = Number(data.score || 0);
+  const scorePercent =
+    typeof data.score_percent === "number"
+      ? data.score_percent
+      : Math.round((score / Math.max(1, total)) * 100);
+  return {
+    id: snap.id,
+    examType: String(data.exam_type || "Theory"),
+    subject: String(data.subject || "General"),
+    mode: String(data.mode || "Practice"),
+    score,
+    total,
+    scorePercent,
+    theoryEvaluation:
+      (data.theory_evaluation as PersistedTheoryEvaluation | undefined) || null,
+  };
 }
 
 function parseTimestampMs(val: unknown): number {
@@ -678,6 +1067,7 @@ export async function fetchRecentExamSessions(uid: string): Promise<ExamSessionH
         timeSpentSeconds:
           typeof data.time_spent_seconds === "number" ? data.time_spent_seconds : undefined,
         updatedAtMs,
+        hasTheoryEvaluation: Boolean(data.theory_evaluation),
       };
     })
     .filter((s) => s.status === "completed" && s.total > 0)
@@ -705,7 +1095,15 @@ export async function fetchStudentStrengthsAndWeaknesses(
       if (!topic) return;
       const key = `${subject.toLowerCase()}::${topic.toLowerCase()}`;
       const scorePercent =
-        typeof data.scorePercent === "number" ? data.scorePercent : undefined;
+        typeof data.scorePercent === "number"
+          ? data.scorePercent
+          : typeof data.ewmaAccuracy === "number"
+            ? data.ewmaAccuracy
+            : typeof data.masteryPercent === "number"
+              ? data.masteryPercent
+              : typeof data.lastScorePercent === "number"
+                ? data.lastScorePercent
+                : undefined;
       const status = data.status ? String(data.status) : undefined;
       const explicitClass = data.classification ? String(data.classification) : undefined;
       const isStrength =
@@ -714,16 +1112,48 @@ export async function fetchStudentStrengthsAndWeaknesses(
         (status === "mastered" && (scorePercent === undefined || scorePercent >= 75)) ||
         (scorePercent !== undefined && scorePercent >= 75);
 
+      const updatedAtMs = parseTimestampMs(data.updatedAt);
+      const daysSinceUpdated =
+        updatedAtMs > 0 ? Math.max(0, Math.floor((Date.now() - updatedAtMs) / (24 * 60 * 60 * 1000))) : 0;
+      const retentionStatus: "fresh" | "fading" | "stale" =
+        daysSinceUpdated >= 30 ? "stale" : daysSinceUpdated >= 14 ? "fading" : "fresh";
+      const history: WeaknessHistoryPoint[] = Array.isArray(data.history)
+        ? data.history
+            .filter((h): h is Record<string, unknown> => Boolean(h && typeof h === "object"))
+            .map((h) => ({
+              scorePercent: Number(h.scorePercent ?? 0),
+              dateIso: String(h.dateIso || ""),
+              source: h.source ? String(h.source) : undefined,
+            }))
+            .slice(-8)
+        : [];
+      const trendDelta =
+        history.length >= 2
+          ? Math.round(history[history.length - 1].scorePercent - history[0].scorePercent)
+          : null;
+
       const item: StudentWeaknessItem = {
         id: d.id,
         subject,
         topic,
         scorePercent,
+        lastSessionPercent:
+          typeof data.lastSessionPercent === "number" ? data.lastSessionPercent : undefined,
         status: status || (isStrength ? "mastered" : "needs_boost"),
         classification: isStrength ? "strength" : "weakness",
+        gapType: data.gapType ? String(data.gapType) : undefined,
         source: data.source ? String(data.source) : undefined,
         attempts: typeof data.attempts === "number" ? data.attempts : undefined,
-        updatedAtMs: parseTimestampMs(data.updatedAt),
+        totalQuestionsSeen:
+          typeof data.totalQuestionsSeen === "number" ? data.totalQuestionsSeen : undefined,
+        totalCorrect: typeof data.totalCorrect === "number" ? data.totalCorrect : undefined,
+        syllabusId: data.syllabusId ? String(data.syllabusId) : undefined,
+        topicId: data.topicId ? String(data.topicId) : undefined,
+        history,
+        trendDelta,
+        daysSinceUpdated,
+        retentionStatus,
+        updatedAtMs,
       };
 
       if (isStrength) {
@@ -757,6 +1187,13 @@ export async function callExamPrepHint(payload: {
   topic?: string;
   examType?: string;
   options?: string[];
+  instruction?: string;
+  passage?: string;
+  imageUrl?: string;
+  questionNumber?: number;
+  stimulusTitle?: string;
+  stimulusType?: string;
+  precedingChain?: ExamQuestionItem["precedingChain"];
 }): Promise<string> {
   const fn = callCloudFunction<
     typeof payload & { action: "hint" },
@@ -791,6 +1228,8 @@ export interface PracticeAnswerCheckResult {
   canRetry: boolean;
   attemptNumber: number;
   resolvedCorrectLetter?: string;
+  resolvedExplanation?: string;
+  resolvedTopic?: string;
   headline: string;
   comment: string;
 }
@@ -798,12 +1237,22 @@ export interface PracticeAnswerCheckResult {
 export async function callCheckPracticeAnswer(payload: {
   question: string;
   subject: string;
+  examType?: string;
+  questionDocId?: string;
   topic?: string;
   options: string[];
   chosenLetter: string;
   correctLetter?: string;
   attemptNumber: number;
   explanation?: string;
+  instruction?: string;
+  passage?: string;
+  imageUrl?: string;
+  questionNumber?: number;
+  stimulusId?: string;
+  stimulusTitle?: string;
+  stimulusType?: string;
+  precedingChain?: ExamQuestionItem["precedingChain"];
 }): Promise<PracticeAnswerCheckResult> {
   const fn = callCloudFunction<
     typeof payload & { action: "check_practice_answer" },
@@ -815,8 +1264,43 @@ export async function callCheckPracticeAnswer(payload: {
     canRetry: res.data.canRetry,
     attemptNumber: res.data.attemptNumber,
     resolvedCorrectLetter: res.data.resolvedCorrectLetter,
+    resolvedExplanation: res.data.resolvedExplanation,
+    resolvedTopic: res.data.resolvedTopic,
     headline: res.data.headline,
     comment: res.data.comment,
+  };
+}
+
+export interface QuestionErrorReportResult {
+  reportId: string;
+  aiAudit: {
+    verifiedLetter: string;
+    agreedWithKey: boolean;
+    briefProof: string;
+  } | null;
+}
+
+export async function callReportQuestionError(payload: {
+  question: string;
+  subject: string;
+  examType?: string;
+  topic?: string;
+  questionDocId?: string;
+  options?: string[];
+  claimedCorrectAnswer?: string;
+  studentAnswer?: string;
+  explanation?: string;
+  studentNote?: string;
+  imageUrl?: string;
+}): Promise<QuestionErrorReportResult> {
+  const fn = callCloudFunction<
+    typeof payload & { action: "report_question_error" },
+    { ok: boolean; reportId: string; aiAudit: QuestionErrorReportResult["aiAudit"] }
+  >("examPrepAssistant");
+  const res = await fn({ action: "report_question_error", ...payload });
+  return {
+    reportId: res.data.reportId,
+    aiAudit: res.data.aiAudit || null,
   };
 }
 
@@ -826,6 +1310,13 @@ export async function callExamPrepEli10(payload: {
   topic?: string;
   correctAnswer?: string;
   revealAnswer?: boolean;
+  instruction?: string;
+  passage?: string;
+  imageUrl?: string;
+  questionNumber?: number;
+  stimulusTitle?: string;
+  stimulusType?: string;
+  precedingChain?: ExamQuestionItem["precedingChain"];
 }): Promise<string> {
   const fn = callCloudFunction<
     typeof payload & { action: "eli10" },
@@ -868,7 +1359,11 @@ export async function callGradeTheoryRubric(payload: {
   question: string;
   subject: string;
   examType: string;
+  instruction?: string;
   passage?: string;
+  imageUrl?: string;
+  stimulusTitle?: string;
+  precedingChain?: ExamQuestionItem["precedingChain"];
   subQuestions?: TheorySubQuestion[];
   answersByPart?: Record<string, string>;
   userAnswer?: string;
@@ -879,6 +1374,101 @@ export async function callGradeTheoryRubric(payload: {
   );
   const res = await fn({ action: "grade_theory_rubric", ...payload });
   return res.data;
+}
+
+export async function callGradeTheoryBatch(payload: {
+  subject: string;
+  examType: string;
+  items: Array<{
+    id: string;
+    question: string;
+    subject?: string;
+    examType?: string;
+    instruction?: string;
+    passage?: string;
+    imageUrl?: string;
+    stimulusTitle?: string;
+    precedingChain?: ExamQuestionItem["precedingChain"];
+    subQuestions?: TheorySubQuestion[];
+    answersByPart?: Record<string, string>;
+    userAnswer?: string;
+    handwritingImageDataUrl?: string;
+  }>;
+}): Promise<{
+  ok: boolean;
+  results: Record<string, RagEvaluation>;
+  weaknesses: string[];
+}> {
+  const fn = callCloudFunction<
+    typeof payload & { action: "grade_theory_batch" },
+    { ok: boolean; results: Record<string, RagEvaluation>; weaknesses: string[] }
+  >("examPrepAssistant");
+  const res = await fn({ action: "grade_theory_batch", ...payload });
+  return res.data;
+}
+
+export interface BatchEvaluatedQuestionResult {
+  id: string;
+  subject: string;
+  questionNumber: number;
+  chosenLetter: string | null;
+  correctAnswer: string;
+  isCorrect: boolean;
+  topic: string;
+  explanation: string;
+}
+
+export interface EvaluateExamBatchResponse {
+  results: BatchEvaluatedQuestionResult[];
+  resolvedByAiCount: number;
+  summary: {
+    totalCorrect: number;
+    totalQuestions: number;
+    scorePercent: number;
+    utmeScore400: number;
+    perSubject: Array<{
+      subject: string;
+      correct: number;
+      total: number;
+      scaled100: number;
+    }>;
+  };
+}
+
+export async function callEvaluateExamBatch(payload: {
+  examType: string;
+  subject?: string;
+  persistCache?: boolean;
+  items: Array<{
+    id: string;
+    firestoreDocId?: string;
+    subject?: string;
+    questionNumber?: number;
+    question: string;
+    options: string[];
+    chosenLetter?: string;
+    correctAnswer?: string;
+    explanation?: string;
+    topic?: string;
+    instruction?: string;
+    passage?: string;
+    mediaUrl?: string;
+    stimulusId?: string;
+    stimulusType?: string;
+    stimulusTitle?: string;
+    precedingChain?: ExamQuestionItem["precedingChain"];
+  }>;
+}): Promise<EvaluateExamBatchResponse> {
+  const fn = callCloudFunction<
+    typeof payload & { action: "evaluate_exam_batch" },
+    { ok: boolean } & EvaluateExamBatchResponse
+  >("examPrepAssistant");
+  const res = await fn({ action: "evaluate_exam_batch", ...payload });
+  return {
+    results: Array.isArray(res.data.results) ? res.data.results : [],
+    resolvedByAiCount: Number(res.data.resolvedByAiCount || 0),
+    summary: res.data.summary,
+  };
 }
 
 export async function callAdaptiveDiagnosticStep(payload: {
@@ -1205,14 +1795,6 @@ export async function callManagePeerChallenge(payload: {
   return res.data;
 }
 
-export async function callFetchAdminChallengeTargets(): Promise<AdminChallengeTargetData> {
-  const fn = callCloudFunction<Record<string, never>, AdminChallengeTargetData>(
-    "fetchAdminChallengeTargets"
-  );
-  const res = await fn({});
-  return res.data;
-}
-
 export async function callSubmitSponsorQuestionPack(payload: {
   title: string;
   examType: string;
@@ -1315,10 +1897,11 @@ export async function callParseExamPaper(payload: {
 }
 
 export async function callSaveScopedExamBank(payload: {
-  scope: "institution" | "parent";
+  scope: "institution" | "parent" | "sponsor";
   institutionId?: string;
   bankId?: string;
   childUids?: string[];
+  beneficiaryUids?: string[];
   classId?: string;
   title: string;
   subject: string;
@@ -1336,7 +1919,8 @@ export async function callSaveScopedExamBank(payload: {
 }
 
 export async function callPublishScheduledExam(payload: {
-  sourceType: "institution" | "parent";
+  scheduledExamId?: string;
+  sourceType: "institution" | "parent" | "sponsor";
   institutionId?: string;
   title: string;
   subject: string;
@@ -1355,10 +1939,10 @@ export async function callPublishScheduledExam(payload: {
   durationMinutes: number;
   questionCount?: number;
   questions?: ExamQuestionItem[];
-}): Promise<{ ok: boolean; scheduledExamId: string; targetCount: number }> {
+}): Promise<{ ok: boolean; scheduledExamId: string; targetCount: number; updated?: boolean }> {
   const fn = callCloudFunction<
     typeof payload,
-    { ok: boolean; scheduledExamId: string; targetCount: number }
+    { ok: boolean; scheduledExamId: string; targetCount: number; updated?: boolean }
   >("publishScheduledExam");
   const res = await fn(payload);
   return res.data;
@@ -1380,7 +1964,7 @@ export async function callRecordScheduledExamSubmission(payload: {
 
 function parseScopedBankDoc(
   id: string,
-  scope: "institution" | "parent",
+  scope: "institution" | "parent" | "sponsor",
   data: Record<string, unknown>
 ): ScopedExamBank {
   const rawQs = Array.isArray(data.questions)
@@ -1396,15 +1980,30 @@ function parseScopedBankDoc(
   return {
     id,
     scope,
-    sourceId: String(scope === "institution" ? data.institutionId || "" : data.parentUid || ""),
+    sourceId: String(
+      scope === "institution"
+        ? data.institutionId || ""
+        : scope === "sponsor"
+          ? data.sponsorUid || ""
+          : data.parentUid || ""
+    ),
     sourceName: String(
       scope === "institution"
         ? data.institutionName || "School"
-        : data.parentName || "Parent"
+        : scope === "sponsor"
+          ? data.sponsorName || "Sponsor"
+          : data.parentName || "Parent"
     ),
     title: String(data.title || "Uploaded Exam"),
     subject: String(data.subject || "General"),
-    term: String(data.term || (scope === "institution" ? "First Term" : "Parent Practice")),
+    term: String(
+      data.term ||
+        (scope === "institution"
+          ? "First Term"
+          : scope === "sponsor"
+            ? "Sponsor Assessment"
+            : "Parent Practice")
+    ),
     category,
     level: String(data.level || ""),
     classId: data.classId ? String(data.classId) : undefined,
@@ -1448,7 +2047,12 @@ function parseScheduledExamDoc(id: string, data: Record<string, unknown>): Sched
 
   return {
     id,
-    sourceType: String(data.sourceType) === "parent" ? "parent" : "institution",
+    sourceType:
+      String(data.sourceType) === "parent"
+        ? "parent"
+        : String(data.sourceType) === "sponsor"
+          ? "sponsor"
+          : "institution",
     sourceId: String(data.sourceId || ""),
     sourceLabel: String(data.sourceLabel || "Assigned Exam"),
     creatorUid: String(data.creatorUid || ""),
@@ -1596,6 +2200,55 @@ export async function fetchParentScheduledExams(
   return snap.docs
     .map((d) => parseScheduledExamDoc(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+export async function fetchSponsorExamBanks(sponsorUid: string): Promise<ScopedExamBank[]> {
+  const db = getFirebaseDb();
+  const snap = await getDocs(
+    query(collection(db, "sponsor_exams"), where("sponsorUid", "==", sponsorUid), limit(40))
+  ).catch(() => null);
+  if (!snap) return [];
+  return snap.docs
+    .map((d) => parseScopedBankDoc(d.id, "sponsor", d.data() as Record<string, unknown>))
+    .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+}
+
+export async function fetchSponsorScheduledExams(
+  sponsorUid: string
+): Promise<ScheduledExamItem[]> {
+  const db = getFirebaseDb();
+  const snap = await getDocs(
+    query(
+      collection(db, "scheduled_exams"),
+      where("sourceType", "==", "sponsor"),
+      where("creatorUid", "==", sponsorUid),
+      limit(40)
+    )
+  ).catch(() => null);
+  if (!snap) return [];
+  return snap.docs
+    .map((d) => parseScheduledExamDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+export async function deleteScopedExamBank(
+  scope: "institution" | "parent" | "sponsor",
+  bankId: string,
+  institutionId?: string
+): Promise<void> {
+  const db = getFirebaseDb();
+  if (scope === "institution" && institutionId) {
+    await deleteDoc(doc(db, "institutions", institutionId, "exam_banks", bankId));
+  } else if (scope === "sponsor") {
+    await deleteDoc(doc(db, "sponsor_exams", bankId));
+  } else {
+    await deleteDoc(doc(db, "parent_exams", bankId));
+  }
+}
+
+export async function deleteScheduledExamDoc(scheduledExamId: string): Promise<void> {
+  const db = getFirebaseDb();
+  await deleteDoc(doc(db, "scheduled_exams", scheduledExamId));
 }
 
 export async function saveMissedExamQuestionsDeck(params: {

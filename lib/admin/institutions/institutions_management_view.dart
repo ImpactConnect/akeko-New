@@ -1,25 +1,37 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:intl/intl.dart';
+import '../shared/admin_components.dart';
+import '../shared/admin_theme.dart';
 
-/// Super-Admin view for managing registered Schools & Institutions:
-/// - Verify pilot_active schools -> verified
-/// - Adjust seatLimit & creditPool (protected by Firestore rules for admins only)
-/// - Inspect classes/join codes, enrolled members, and CBT assignments
+/// Overhauled Schools & Institutions Management View:
+/// - Eliminates `build()` state mutation, adds `expired` & `suspended` filters,
+///   displays `subscriptionExpiresAt` and enrolled seat ratio, exposes `exam_banks`,
+///   and routes verification/quota updates through `manageAdminOperations`.
 class InstitutionsManagementView extends StatefulWidget {
   const InstitutionsManagementView({super.key});
 
   @override
-  State<InstitutionsManagementView> createState() =>
-      _InstitutionsManagementViewState();
+  State<InstitutionsManagementView> createState() => _InstitutionsManagementViewState();
 }
 
 class _InstitutionsManagementViewState extends State<InstitutionsManagementView> {
   final _db = FirebaseFirestore.instance;
+  final _functions = FirebaseFunctions.instanceFor(region: 'us-central1');
   final _searchCtrl = TextEditingController();
+
   String _searchQuery = '';
   String _statusFilter = 'All';
-  String? _selectedId;
-  Map<String, dynamic>? _selectedData;
+  String? _selectedInstId;
+
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _instStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _instStream = _db.collection('institutions').limit(120).snapshots();
+  }
 
   @override
   void dispose() {
@@ -27,416 +39,345 @@ class _InstitutionsManagementViewState extends State<InstitutionsManagementView>
     super.dispose();
   }
 
-  Future<void> _toggleVerification(String id, Map<String, dynamic> data) async {
-    final isVerified = data['verificationStatus'] == 'verified';
-    final nextStatus = isVerified ? 'pilot_active' : 'verified';
-    final currentSeats = (data['seatLimit'] is num) ? (data['seatLimit'] as num).toInt() : 25;
-    final nextSeats = (!isVerified && currentSeats < 100) ? 100 : currentSeats;
+  String _fmtDate(dynamic raw) {
+    if (raw is Timestamp) return DateFormat('MMM d, yyyy').format(raw.toDate());
+    return '—';
+  }
 
-    await _db.collection('institutions').doc(id).update({
-      'verificationStatus': nextStatus,
-      'seatLimit': nextSeats,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+  AdminBadgeTone _statusTone(String status) => switch (status) {
+        'verified' => AdminBadgeTone.positive,
+        'expired' || 'suspended' => AdminBadgeTone.danger,
+        _ => AdminBadgeTone.info,
+      };
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            nextStatus == 'verified'
-                ? 'Institution verified! Seat limit set to $nextSeats.'
-                : 'Institution reverted to pilot_active.',
-          ),
-          backgroundColor: nextStatus == 'verified' ? Colors.green : Colors.orange,
-        ),
-      );
+  Future<void> _updateInstitution({
+    required String instId,
+    String? verificationStatus,
+    int? seatLimit,
+    int? creditPool,
+  }) async {
+    try {
+      await _functions.httpsCallable('manageAdminOperations').call({
+        'action': 'update_institution_admin',
+        'instId': instId,
+        if (verificationStatus != null) 'verificationStatus': verificationStatus,
+        if (seatLimit != null) 'seatLimit': seatLimit,
+        if (creditPool != null) 'creditPool': creditPool,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Institution updated & audited.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Update failed: $e')),
+        );
+      }
     }
   }
 
-  Future<void> _showQuotaDialog(String id, Map<String, dynamic> data) async {
+  Future<void> _showQuotaDialog(String instId, Map<String, dynamic> data) async {
     final seatCtrl = TextEditingController(text: '${data['seatLimit'] ?? 25}');
     final poolCtrl = TextEditingController(text: '${data['creditPool'] ?? 0}');
+    String status = (data['verificationStatus'] ?? 'pilot_active').toString();
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Manage Seats & Credit Pool — ${data['name'] ?? 'School'}'),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: seatCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Student Seat Limit',
-                  helperText: 'Default pilot is 25; verified schools typically 100–1000+',
-                  border: OutlineInputBorder(),
-                ),
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            title: Text('Manage ${data['name'] ?? 'Institution'}'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: ['pilot_active', 'verified', 'expired', 'suspended'].contains(status)
+                        ? status
+                        : 'pilot_active',
+                    decoration: const InputDecoration(labelText: 'Verification Status'),
+                    items: const [
+                      DropdownMenuItem(value: 'pilot_active', child: Text('Pilot Active')),
+                      DropdownMenuItem(value: 'verified', child: Text('Verified')),
+                      DropdownMenuItem(value: 'expired', child: Text('Expired')),
+                      DropdownMenuItem(value: 'suspended', child: Text('Suspended')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => status = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: seatCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Student Seat Limit'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: poolCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Shared AI Credit Pool'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: poolCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Shared Institutional AI Credit Pool',
-                  helperText: 'Allocated by school admins to enrolled students',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save Changes')),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final seats = int.tryParse(seatCtrl.text.trim()) ?? 25;
-              final pool = int.tryParse(poolCtrl.text.trim()) ?? 0;
-              await _db.collection('institutions').doc(id).update({
-                'seatLimit': seats,
-                'creditPool': pool,
-                'updatedAt': FieldValue.serverTimestamp(),
-              });
-              if (ctx.mounted) Navigator.pop(ctx, true);
-            },
-            child: const Text('Save Quotas'),
-          ),
-        ],
-      ),
-    );
-
-    if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Updated school seats & credit pool.'),
-          backgroundColor: Colors.green,
-        ),
       );
+
+      if (saved == true) {
+        final seats = (int.tryParse(seatCtrl.text.trim()) ?? 25).clamp(1, 50000);
+        final pool = (int.tryParse(poolCtrl.text.trim()) ?? 0).clamp(0, 10000000);
+        await _updateInstitution(
+          instId: instId,
+          verificationStatus: status,
+          seatLimit: seats,
+          creditPool: pool,
+        );
+      }
+    } finally {
+      seatCtrl.dispose();
+      poolCtrl.dispose();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Row(
-        children: [
-          // Left list
-          Expanded(
-            flex: 2,
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  color: Colors.grey.shade100,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.apartment, size: 28, color: Colors.deepPurple),
-                          const SizedBox(width: 12),
-                          Text(
-                            'Schools & Institutions',
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: _searchCtrl,
-                              decoration: InputDecoration(
-                                hintText: 'Search school name, code, or state...',
-                                prefixIcon: const Icon(Icons.search),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                filled: true,
-                                fillColor: Colors.white,
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                              ),
-                              onChanged: (v) =>
-                                  setState(() => _searchQuery = v.toLowerCase()),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _statusFilter,
-                              decoration: InputDecoration(
-                                labelText: 'Status',
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                filled: true,
-                                fillColor: Colors.white,
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                              ),
-                              items: const [
-                                DropdownMenuItem(value: 'All', child: Text('All')),
-                                DropdownMenuItem(
-                                    value: 'pilot_active', child: Text('Pilot (Pending)')),
-                                DropdownMenuItem(value: 'verified', child: Text('Verified')),
-                              ],
-                              onChanged: (v) =>
-                                  setState(() => _statusFilter = v ?? 'All'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+    final cs = Theme.of(context).colorScheme;
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _instStream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load institutions: ${snap.error}'),
+          );
+        }
+
+        final allDocs = snap.data?.docs ?? [];
+        final filtered = allDocs.where((doc) {
+          final d = doc.data();
+          final st = (d['verificationStatus'] ?? 'pilot_active').toString();
+          if (_statusFilter != 'All' && st != _statusFilter) return false;
+          if (_searchQuery.isEmpty) return true;
+          final hay = [d['name'], d['shortCode'], d['state'], d['city'], doc.id]
+              .whereType<String>()
+              .join(' ')
+              .toLowerCase();
+          return hay.contains(_searchQuery);
+        }).toList();
+
+        final selectedDoc = allDocs.where((d) => d.id == _selectedInstId).firstOrNull;
+
+        final master = Column(
+          children: [
+            Container(
+              color: cs.surface,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                    decoration: const InputDecoration(
+                      hintText: 'Search school name, short code, or state...',
+                      prefixIcon: Icon(Icons.search, size: 18),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: StreamBuilder<QuerySnapshot>(
-                    stream: _db.collection('institutions').snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      final allDocs = snapshot.data?.docs ?? [];
-                      final filtered = allDocs.where((doc) {
-                        final d = doc.data() as Map<String, dynamic>;
-                        final name = (d['name'] ?? '').toString().toLowerCase();
-                        final code = (d['shortCode'] ?? '').toString().toLowerCase();
-                        final state = (d['state'] ?? '').toString().toLowerCase();
-                        final status = (d['verificationStatus'] ?? 'pilot_active').toString();
-
-                        if (_searchQuery.isNotEmpty &&
-                            !name.contains(_searchQuery) &&
-                            !code.contains(_searchQuery) &&
-                            !state.contains(_searchQuery)) {
-                          return false;
-                        }
-                        if (_statusFilter != 'All' && status != _statusFilter) {
-                          return false;
-                        }
-                        return true;
-                      }).toList();
-
-                      if (filtered.isEmpty) {
-                        return Center(
-                          child: Text(
-                            allDocs.isEmpty
-                                ? 'No schools registered yet.'
-                                : 'No institutions match your filter.',
-                            style: TextStyle(color: Colors.grey.shade600),
-                          ),
-                        );
-                      }
-
-                      return ListView.separated(
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (context, idx) {
-                          final doc = filtered[idx];
-                          final d = doc.data() as Map<String, dynamic>;
-                          final isSelected = _selectedId == doc.id;
-                          final isVerified = d['verificationStatus'] == 'verified';
-
-                          if (isSelected) {
-                            _selectedData = d;
-                          }
-
-                          return ListTile(
-                            selected: isSelected,
-                            selectedTileColor: Colors.deepPurple.shade50,
-                            leading: CircleAvatar(
-                              backgroundColor: isVerified
-                                  ? Colors.green.shade100
-                                  : Colors.amber.shade100,
-                              child: Icon(
-                                isVerified ? Icons.verified : Icons.pending_actions,
-                                color: isVerified
-                                    ? Colors.green.shade800
-                                    : Colors.amber.shade900,
-                                size: 20,
-                              ),
-                            ),
-                            title: Text(
-                              d['name']?.toString() ?? 'Untitled School',
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Text(
-                              '${d['institutionType'] ?? 'School'} • ${d['state'] ?? ''}, ${d['country'] ?? ''} • Seats: ${d['seatLimit'] ?? 25}',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            trailing: Chip(
-                              label: Text(
-                                d['shortCode']?.toString() ?? 'SCH',
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            onTap: () => setState(() {
-                              _selectedId = doc.id;
-                              _selectedData = d;
-                            }),
-                          );
-                        },
-                      );
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: _statusFilter,
+                    decoration: const InputDecoration(labelText: 'Status'),
+                    items: const [
+                      DropdownMenuItem(value: 'All', child: Text('All Statuses')),
+                      DropdownMenuItem(value: 'pilot_active', child: Text('Pilot Active')),
+                      DropdownMenuItem(value: 'verified', child: Text('Verified')),
+                      DropdownMenuItem(value: 'expired', child: Text('Expired')),
+                      DropdownMenuItem(value: 'suspended', child: Text('Suspended')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _statusFilter = v);
                     },
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const VerticalDivider(width: 1),
-          // Right Detail Pane
-          Expanded(
-            flex: 3,
-            child: _selectedId == null || _selectedData == null
-                ? Center(
-                    child: Text(
-                      'Select a school to verify, adjust seat limits, or inspect classes & students',
-                      style: TextStyle(color: Colors.grey.shade600),
+            Divider(height: 1, color: cs.outlineVariant),
+            Expanded(
+              child: filtered.isEmpty
+                  ? const AdminEmptyState(
+                      icon: Icons.apartment_outlined,
+                      title: 'No institutions found',
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (context, i) {
+                        final doc = filtered[i];
+                        final d = doc.data();
+                        final st = (d['verificationStatus'] ?? 'pilot_active').toString();
+                        final selected = doc.id == _selectedInstId;
+
+                        return InkWell(
+                          onTap: () => setState(() => _selectedInstId = doc.id),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: AdminTheme.cardDecoration(
+                              context,
+                              borderColor: selected ? cs.primary : null,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        (d['name'] ?? 'Unnamed School').toString(),
+                                        style: const TextStyle(fontWeight: FontWeight.w600),
+                                      ),
+                                      Text(
+                                        '${d['shortCode'] ?? '—'} · ${d['state'] ?? 'Nigeria'} · Seats: ${d['seatLimit'] ?? 25}',
+                                        style: Theme.of(context).textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                AdminStatusPill(label: st, tone: _statusTone(st)),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  )
-                : _buildDetailPane(_selectedId!, _selectedData!),
+            ),
+          ],
+        );
+
+        return AdminMasterDetailLayout(
+          master: master,
+          detail: selectedDoc == null
+              ? null
+              : _buildDetail(context, selectedDoc.id, selectedDoc.data()),
+          hasSelection: selectedDoc != null,
+          onClearSelection: () => setState(() => _selectedInstId = null),
+          emptyDetail: const AdminEmptyState(
+            icon: Icons.apartment_outlined,
+            title: 'Select an Institution',
+            message: 'Inspect rosters, classes, assignments, exam banks, and seat quotas.',
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildDetailPane(String instId, Map<String, dynamic> data) {
-    final isVerified = data['verificationStatus'] == 'verified';
-
+  Widget _buildDetail(BuildContext context, String instId, Map<String, dynamic> d) {
+    final cs = Theme.of(context).colorScheme;
+    final st = (d['verificationStatus'] ?? 'pilot_active').toString();
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.all(20),
-            color: Colors.white,
+            color: cs.surface,
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            data['name']?.toString() ?? 'Institution',
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              (d['name'] ?? 'Institution').toString(),
+                              style: AdminTheme.headingStyle(context, fontSize: 20),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${data['institutionType'] ?? ''} • ${data['city'] ?? ''}, ${data['state'] ?? ''}, ${data['country'] ?? ''}',
-                            style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Admin: ${data['adminName'] ?? ''} (${data['adminTitle'] ?? ''}) • ${data['officialEmail'] ?? ''} • ${data['phone'] ?? ''}',
-                            style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                          ),
-                        ],
-                      ),
+                            const SizedBox(width: 10),
+                            AdminStatusPill(label: st, tone: _statusTone(st)),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Code: ${d['shortCode'] ?? '—'} · Seat Cap: ${d['seatLimit'] ?? 25} · Pool: ${d['creditPool'] ?? 0} cr · Plan Expires: ${_fmtDate(d['subscriptionExpiresAt'])}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => _showQuotaDialog(instId, data),
-                      icon: const Icon(Icons.tune, size: 18),
-                      label: const Text('Seats & Pool'),
-                    ),
-                    const SizedBox(width: 8),
                     FilledButton.icon(
-                      onPressed: () => _toggleVerification(instId, data),
-                      icon: Icon(isVerified ? Icons.unpublished : Icons.verified, size: 18),
-                      label: Text(isVerified ? 'Revoke Verify' : 'Verify School'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: isVerified ? Colors.orange : Colors.green,
-                      ),
+                      onPressed: () => _showQuotaDialog(instId, d),
+                      icon: const Icon(Icons.tune_outlined, size: 16),
+                      label: const Text('Edit Status & Quotas'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 12,
-                  children: [
-                    Chip(
-                      label: Text('Status: ${isVerified ? 'Verified' : 'Pilot Active'}'),
-                      backgroundColor:
-                          isVerified ? Colors.green.shade50 : Colors.amber.shade50,
-                    ),
-                    Chip(label: Text('Seat Limit: ${data['seatLimit'] ?? 25}')),
-                    Chip(label: Text('AI Credit Pool: ${data['creditPool'] ?? 0}')),
-                    Chip(label: Text('Est. Students: ${data['estimatedStudents'] ?? 0}')),
+                const SizedBox(height: 12),
+                const TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [
+                    Tab(text: 'Members'),
+                    Tab(text: 'Classes'),
+                    Tab(text: 'Assignments'),
+                    Tab(text: 'Exam Banks'),
                   ],
                 ),
               ],
             ),
-          ),
-          const TabBar(
-            labelColor: Colors.deepPurple,
-            tabs: [
-              Tab(text: 'Members & Students'),
-              Tab(text: 'Classes & Join Codes'),
-              Tab(text: 'CBT Assignments'),
-            ],
           ),
           Expanded(
             child: TabBarView(
               children: [
-                _buildSubcollectionList(instId, 'members', (d) {
+                _buildSubcollectionList(instId, 'members', (doc) {
+                  final m = doc.data();
                   return ListTile(
-                    leading: CircleAvatar(
-                      child: Text(
-                        (d['fullName'] ?? 'U').toString().isNotEmpty
-                            ? (d['fullName'] ?? 'U').toString()[0].toUpperCase()
-                            : 'U',
-                      ),
-                    ),
-                    title: Text(d['fullName']?.toString() ?? 'Member'),
-                    subtitle: Text(
-                      '${d['role'] ?? 'student'} • ${d['className'] ?? 'No class'} • ${d['email'] ?? ''}',
-                    ),
-                    trailing: Chip(
-                      label: Text(d['status']?.toString() ?? 'active'),
+                    title: Text((m['name'] ?? m['fullName'] ?? m['email'] ?? doc.id).toString()),
+                    subtitle: Text((m['email'] ?? doc.id).toString()),
+                    trailing: AdminStatusPill(
+                      label: (m['role'] ?? 'student').toString(),
+                      tone: AdminBadgeTone.info,
                     ),
                   );
                 }),
-                _buildSubcollectionList(instId, 'classes', (d) {
+                _buildSubcollectionList(instId, 'classes', (doc) {
+                  final c = doc.data();
                   return ListTile(
-                    leading: const Icon(Icons.class_, color: Colors.deepPurple),
-                    title: Text(d['name']?.toString() ?? 'Class'),
-                    subtitle: Text(
-                      '${d['level'] ?? ''} ${d['stream'] ?? ''} • Teacher: ${d['teacherName'] ?? ''}',
-                    ),
-                    trailing: SelectableText(
-                      d['joinCode']?.toString() ?? '',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
+                    title: Text((c['name'] ?? doc.id).toString()),
+                    subtitle: Text('Join Code: ${c['joinCode'] ?? '—'} · Level: ${c['level'] ?? '—'}'),
                   );
                 }),
-                _buildSubcollectionList(instId, 'assignments', (d) {
+                _buildSubcollectionList(instId, 'assignments', (doc) {
+                  final a = doc.data();
                   return ListTile(
-                    leading: const Icon(Icons.assignment, color: Colors.indigo),
-                    title: Text(d['title']?.toString() ?? 'Assignment'),
-                    subtitle: Text(
-                      '${d['className'] ?? 'All'} • ${d['examType'] ?? ''} (${d['subject'] ?? ''}) • ${d['questionCount'] ?? 0} Qs',
-                    ),
-                    trailing: Chip(
-                      label: Text('${d['targetCount'] ?? 0} students'),
-                    ),
+                    title: Text((a['title'] ?? doc.id).toString()),
+                    subtitle: Text('${a['subject'] ?? 'General'} · Due: ${_fmtDate(a['dueDate'])}'),
+                  );
+                }),
+                _buildSubcollectionList(instId, 'exam_banks', (doc) {
+                  final e = doc.data();
+                  final qCount = ((e['questions'] as List?) ?? []).length;
+                  return ListTile(
+                    title: Text((e['title'] ?? doc.id).toString()),
+                    subtitle: Text('${e['subject'] ?? 'General'} · $qCount questions'),
                   );
                 }),
               ],
@@ -449,26 +390,33 @@ class _InstitutionsManagementViewState extends State<InstitutionsManagementView>
 
   Widget _buildSubcollectionList(
     String instId,
-    String sub,
-    Widget Function(Map<String, dynamic>) itemBuilder,
+    String subcollection,
+    Widget Function(QueryDocumentSnapshot<Map<String, dynamic>> doc) itemBuilder,
   ) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db.collection('institutions').doc(instId).collection(sub).snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+    return FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      future: _db.collection('institutions').doc(instId).collection(subcollection).limit(80).get(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-        final docs = snapshot.data?.docs ?? [];
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: AdminErrorBanner(message: 'Failed to load $subcollection: ${snap.error}'),
+          );
+        }
+        final docs = snap.data?.docs ?? [];
         if (docs.isEmpty) {
-          return Center(
-            child: Text('No $sub recorded yet.', style: TextStyle(color: Colors.grey.shade600)),
+          return AdminEmptyState(
+            icon: Icons.inbox_outlined,
+            title: 'No $subcollection yet',
           );
         }
         return ListView.separated(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           itemCount: docs.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (_, i) => itemBuilder(docs[i].data() as Map<String, dynamic>),
+          separatorBuilder: (_, __) => const Divider(height: 1),
+          itemBuilder: (_, i) => itemBuilder(docs[i]),
         );
       },
     );

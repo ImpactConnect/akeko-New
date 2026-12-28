@@ -180,7 +180,8 @@ export function PrintableCareerReport({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-extrabold text-slate-900">
-                  #{m.rank} {m.title} {m.isRecommended ? "★ RECOMMENDED" : ""}
+                  #{m.rank} {m.title}
+                  {m.isRecommended ? " (Recommended)" : ""}
                 </p>
                 <p className="font-bold text-blue-700">
                   {m.matchScore}% Fit · 5-Yr Relevance {m.relevance5YrScore}/100 · {m.salaryRange}
@@ -312,7 +313,7 @@ export function PrintableCareerReport({
                     key={`${cp.stageTitle}-${idx}`}
                     className="rounded-xl border border-slate-200 p-2.5 flex flex-wrap items-start justify-between gap-2"
                   >
-                    <div className="flex-1 min-w-[200px]">
+                    <div className="min-w-0 flex-1 sm:min-w-[200px]">
                       <p className="font-bold text-slate-900">
                         {cp.stageTitle} — {cp.roleTitle}
                       </p>

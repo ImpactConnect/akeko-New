@@ -34,7 +34,7 @@ class _AILoadingWidgetState extends State<AILoadingWidget>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 1),
-    )..repeat(reverse: true);
+    );
 
     _scaleAnimation = Tween<double>(
       begin: 0.95,
@@ -52,6 +52,17 @@ class _AILoadingWidgetState extends State<AILoadingWidget>
         });
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 0.0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
@@ -80,35 +91,26 @@ class _AILoadingWidgetState extends State<AILoadingWidget>
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
               margin: const EdgeInsets.symmetric(horizontal: 24),
               decoration: BoxDecoration(
-                color: theme.cardColor,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: theme.primaryColor.withValues(alpha: 0.15),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                    spreadRadius: 2,
-                  ),
-                ],
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: theme.primaryColor.withValues(alpha: 0.1),
-                  width: 1.5,
+                  color: theme.colorScheme.outlineVariant,
+                  width: 1,
                 ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Animated AI Icon (Pulse effect built-in to ScaleTransition)
                   Container(
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: theme.primaryColor.withValues(alpha: 0.1),
+                      color: theme.colorScheme.primary.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.auto_awesome,
-                      color: theme.primaryColor,
+                      Icons.menu_book_rounded,
+                      color: theme.colorScheme.primary,
                       size: 32,
                     ),
                   ),

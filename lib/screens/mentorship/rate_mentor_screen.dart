@@ -156,7 +156,7 @@ class _RateMentorScreenState extends State<RateMentorScreen> {
                     iconSize: 48,
                     icon: Icon(
                       index < _rating ? Icons.star : Icons.star_border,
-                      color: Colors.amber,
+                      color: Color(0xFF005A9C),
                     ),
                     onPressed: () => setState(() => _rating = index + 1),
                   );

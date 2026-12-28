@@ -12,6 +12,9 @@ import 'dart:convert';
 import 'dart:io';
 import '../../services/weakness_tracker_service.dart';
 import '../../routes/app_routes.dart';
+import '../../services/authenticated_http.dart';
+import '../../services/syllabus_service.dart';
+import '../tutoring/guided_tutor_session_screen.dart';
 import '../../utils/constants.dart';
 
 /// Detail page for a single learning gap with AI-powered guidance
@@ -85,17 +88,17 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
 
     // Fetch from Cloud Function if no cache
     try {
-      final response = await http.post(
+      final response = await AuthenticatedHttp.postJson(
         Uri.parse('${Constants.functionsBaseUrl}/generateLearningGapAnalysis'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+        {
           'topic': w.topic,
           'subject': w.subject,
           'occurrences': w.occurrences,
           'severity': w.severity,
           'userId': user?.uid,
-        }),
-      ).timeout(const Duration(seconds: 30));
+        },
+        timeout: const Duration(seconds: 30),
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -161,8 +164,8 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
     final severityColor = w.severity >= 0.7
         ? Colors.red
         : w.severity >= 0.4
-            ? Colors.orange
-            : Colors.amber;
+            ? Color(0xFF005A9C)
+            : Color(0xFF005A9C);
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF0D0D15) : const Color(0xFFF5F7FA),
@@ -184,18 +187,18 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.orange.withOpacity(0.1),
+                        color: Color(0xFF005A9C).withOpacity(0.1),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                        border: Border.all(color: Color(0xFF005A9C).withOpacity(0.3)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.info_outline, color: Colors.orange, size: 18),
+                          const Icon(Icons.info_outline, color: Color(0xFF005A9C), size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               _error!,
-                              style: TextStyle(fontSize: 12, color: Colors.orange.shade700),
+                              style: TextStyle(fontSize: 12, color: Color(0xFF005A9C)),
                             ),
                           ),
                         ],
@@ -277,14 +280,7 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            severityColor.withOpacity(0.15),
-            severityColor.withOpacity(0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: severityColor.withOpacity(0.15),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: severityColor.withOpacity(0.3)),
       ),
@@ -509,11 +505,7 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [theme.colorScheme.primary.withOpacity(0.1), theme.colorScheme.secondary.withOpacity(0.05)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: theme.colorScheme.primary.withOpacity(0.1),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: theme.colorScheme.primary.withOpacity(0.2)),
       ),
@@ -582,30 +574,36 @@ class _LearningGapDetailPageState extends State<LearningGapDetailPage> {
     if (user == null) return;
 
     final w = widget.weakness;
-    final sessionDoc = FirebaseFirestore.instance.collection('users').doc(user.uid).collection('tutor_sessions').doc();
-
     try {
-      await sessionDoc.set({
-        'subject': w.subject,
-        'topic': w.topic,
-        'level': 'Learning Gap Focus',
-        'mode': 'learning_gap_study',
-        'source': 'learning_gap_detail',
-        'created_at': FieldValue.serverTimestamp(),
-        'last_updated': FieldValue.serverTimestamp(),
-        'messages': [],
-      });
-
+      final res = await SyllabusService().startGuidedTutorSession(
+        mode: 'free_topic',
+        subject: w.subject,
+        topic: w.topic,
+        level: 'Learning Gap Focus',
+        studentName: user.displayName,
+      );
+      final sessionId = (res['sessionId'] ?? '').toString();
+      if (sessionId.isEmpty) throw Exception('Could not start guided session');
       if (!mounted) return;
-      Navigator.pushNamed(context, AppRoutes.aiTutorChat, arguments: {
-        'sessionId': sessionDoc.id,
-        'subject': w.subject,
-        'level': 'Learning Gap Focus',
-        'topic': w.topic,
-        'initialMessage': 'I need help understanding ${w.topic} in ${w.subject}. This is a learning gap I want to work on.',
-      });
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GuidedTutorSessionScreen(
+            sessionId: sessionId,
+            subject: w.subject,
+            topic: w.topic,
+            level: 'Learning Gap Focus',
+            mode: 'free_topic',
+          ),
+        ),
+      );
     } catch (e) {
       debugPrint('[LearningGapDetail] Error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start tutor session: $e')),
+        );
+      }
     }
   }
 

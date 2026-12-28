@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../../providers/theme_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../models/user_feedback.dart';
@@ -79,9 +80,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? const Color(0xFF0D0D15)
-          : const Color(0xFFF8F9FC),
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -305,15 +304,17 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
         if (!snapshot.hasData) return const SizedBox.shrink();
 
         final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
-        final credits = data['ai_credits'] ?? 0;
-        final isUnlimited = data['ai_unlimited'] == true;
+        final credits = ((data['ai_credits'] as num?)?.toInt() ?? 0) +
+            ((data['org_credits'] as num?)?.toInt() ?? 0);
+        final isUnlimited =
+            data['ai_unlimited'] == true || data['is_unlimited'] == true;
 
         return _SettingsSection(
           title: 'Subscription',
           isDark: isDark,
           children: [
             _SettingsTile(
-              icon: Icons.auto_awesome,
+              icon: Icons.menu_book_rounded,
               title: 'AI Access Plan',
               subtitle: isUnlimited
                   ? 'Pro Plan Active'
@@ -329,12 +330,12 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: isUnlimited
-                      ? Colors.amber.withValues(alpha: 0.2)
+                      ? Color(0xFF005A9C).withValues(alpha: 0.2)
                       : colors.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isUnlimited
-                        ? Colors.amber
+                        ? Color(0xFF005A9C)
                         : colors.primary.withValues(alpha: 0.3),
                   ),
                 ),
@@ -343,7 +344,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: isUnlimited ? Colors.amber[800] : colors.primary,
+                    color: isUnlimited ? Color(0xFF005A9C) : colors.primary,
                   ),
                 ),
               ),
@@ -486,38 +487,108 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   }
 
   void _showDeleteDataDialog(BuildContext context) {
+    final confirmCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    bool deleting = false;
+    String? errorMsg;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Account Data'),
-        content: const Text(
-          'This will permanently delete all your data including:\n\n'
-          '• Your profile information\n'
-          '• Saved resumes\n'
-          '• Assessment history\n'
-          '• Mentorship sessions\n\n'
-          'This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Data deletion request submitted. We\'ll process it within 30 days.',
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Permanently Delete Account (NDPR)'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Under NDPR / NDPA 2023 Right to Erasure, this permanently removes your profile, AI tutor sessions, syllabuses, exam history, saved resumes, uploaded files, and sign-in credentials. This action cannot be undone.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Optional reason for leaving',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
                 ),
-              );
-            },
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Request Deletion'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: confirmCtrl,
+                  onChanged: (_) => setDialogState(() => errorMsg = null),
+                  decoration: const InputDecoration(
+                    labelText: 'Type DELETE to confirm',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                if (errorMsg != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    errorMsg!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.pop(dialogCtx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: deleting || confirmCtrl.text.trim() != 'DELETE'
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        deleting = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        final fn = FirebaseFunctions.instance.httpsCallable(
+                          'deleteOwnAccount',
+                          options: HttpsCallableOptions(
+                            timeout: const Duration(seconds: 90),
+                          ),
+                        );
+                        await fn.call({
+                          'confirmation': 'DELETE',
+                          'reason': reasonCtrl.text.trim(),
+                        });
+                        await FirebaseAuth.instance.signOut();
+                        if (!context.mounted) return;
+                        Navigator.pop(dialogCtx);
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          AppRoutes.welcome,
+                          (route) => false,
+                        );
+                      } catch (e) {
+                        setDialogState(() {
+                          deleting = false;
+                          errorMsg = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: deleting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Delete Forever'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -917,7 +988,7 @@ Welcome to Akeko+! Here's how to get started:
 
                     // AI Tutor
                     _HelpSection(
-                      icon: Icons.auto_awesome,
+                      icon: Icons.menu_book_rounded,
                       title: 'AI Tutor',
                       content: '''
 Your personal AI learning companion:
@@ -1287,7 +1358,7 @@ Typically within 24-48 hours
               children: List.generate(
                 5,
                 (i) => IconButton(
-                  icon: const Icon(Icons.star, color: Colors.amber, size: 32),
+                  icon: const Icon(Icons.star, color: Color(0xFF005A9C), size: 32),
                   onPressed: () {
                     Navigator.pop(ctx);
                     _openUrl(

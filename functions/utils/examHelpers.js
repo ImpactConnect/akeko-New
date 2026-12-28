@@ -36,42 +36,40 @@ function tryParseJsonFromText(text, fallback = null) {
     clean = clean.replace(/```/g, '');
   }
 
-  const start = clean.indexOf('{');
-  const end = clean.lastIndexOf('}');
-  if (start >= 0 && end > start) {
-    const jsonStr = clean.slice(start, end + 1);
-    try {
-      return JSON.parse(jsonStr);
-    } catch (e1) {
-      // Repair trailing commas
-      try {
-        const repaired = jsonStr
-          .replace(/,\s*}/g, '}')
-          .replace(/,\s*]/g, ']');
-        return JSON.parse(repaired);
-      } catch (_) {
-        return fallback;
-      }
-    }
-  }
-
-  // Also support array output
+  const objStart = clean.indexOf('{');
+  const objEnd = clean.lastIndexOf('}');
   const arrStart = clean.indexOf('[');
   const arrEnd = clean.lastIndexOf(']');
-  if (arrStart >= 0 && arrEnd > arrStart) {
-    const jsonArrStr = clean.slice(arrStart, arrEnd + 1);
+
+  const parseWithRepair = (sliceStr) => {
     try {
-      return JSON.parse(jsonArrStr);
+      return JSON.parse(sliceStr);
     } catch (_) {
       try {
-        const repaired = jsonArrStr
+        const repaired = sliceStr
           .replace(/,\s*}/g, '}')
           .replace(/,\s*]/g, ']');
         return JSON.parse(repaired);
-      } catch (_) {
-        return fallback;
+      } catch (__) {
+        return undefined;
       }
     }
+  };
+
+  // If array bracket appears before object brace, try outer array first
+  if (arrStart >= 0 && arrEnd > arrStart && (objStart === -1 || arrStart < objStart)) {
+    const arrParsed = parseWithRepair(clean.slice(arrStart, arrEnd + 1));
+    if (arrParsed !== undefined) return arrParsed;
+  }
+
+  if (objStart >= 0 && objEnd > objStart) {
+    const objParsed = parseWithRepair(clean.slice(objStart, objEnd + 1));
+    if (objParsed !== undefined) return objParsed;
+  }
+
+  if (arrStart >= 0 && arrEnd > arrStart) {
+    const arrParsed = parseWithRepair(clean.slice(arrStart, arrEnd + 1));
+    if (arrParsed !== undefined) return arrParsed;
   }
 
   return fallback;

@@ -300,7 +300,8 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
       arguments: {
         'exam': widget.syllabus.examType,
         'subject': widget.syllabus.subject,
-        'mode': 'Topic Practice',
+        'mode': 'Exam',
+        'durationMinutes': questions.length.clamp(10, 45),
         'questionCount': questions.length,
         'questionType': 'MCQ',
         'questions': questions,
@@ -355,9 +356,9 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.orange.withAlpha(25),
+                    color: Color(0xFF005A9C).withAlpha(25),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange.shade300),
+                    border: Border.all(color: Color(0xFF005A9C)),
                   ),
                   child: Row(
                     children: [
@@ -397,7 +398,7 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
               const SizedBox(height: 12),
               const Text(
                 'Pro-Tip: Use "Study with AI Tutor" to generate detailed notes, sample calculations, and past exam tips on demand.',
-                style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Color(0xFF64748B)),
+                style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF64748B)),
               ),
             ],
           ),
@@ -458,7 +459,7 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
                     Text(
                       widget.module.title.toUpperCase(),
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: AppColors.primaryBlue,
                         letterSpacing: 0.5,
@@ -487,9 +488,9 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.orange.withAlpha(20),
+                color: Color(0xFF005A9C).withAlpha(20),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.shade300),
+                border: Border.all(color: Color(0xFF005A9C)),
               ),
               child: Row(
                 children: [
@@ -498,7 +499,7 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
                     child: Text(
                       widget.topic.highYieldNote ?? 'High-Yield Topic: Frequently tested in official exams.',
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: Colors.deepOrange,
                       ),
@@ -530,7 +531,7 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
                     Text(
                       '~${widget.topic.estimatedHours} hrs study',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                       ),
                     ),
@@ -581,18 +582,62 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
           const SizedBox(height: 10),
 
           // 1b. Prerequisite Rescue Bridge
+          if (widget.topic.subtopics.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: widget.topic.subtopics
+                  .take(8)
+                  .map(
+                    (s) => Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(s, style: const TextStyle(fontSize: 11.5)),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (widget.topic.examFocusNotes.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryBlue.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Exam Focus Notes',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryBlue,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final n in widget.topic.examFocusNotes.take(3))
+                    Text('• $n', style: const TextStyle(fontSize: 12)),
+                ],
+              ),
+            ),
+          ],
           SizedBox(
             width: double.infinity,
             height: 44,
             child: OutlinedButton.icon(
               onPressed: _isUpdating ? null : _launchPrerequisiteRescue,
-              icon: Icon(Icons.auto_fix_high_rounded, color: Colors.amber.shade800, size: 18),
+              icon: Icon(Icons.auto_fix_high_rounded, color: Color(0xFF005A9C), size: 18),
               label: Text(
                 'Prerequisite Rescue (Refresh Basics)',
-                style: TextStyle(color: Colors.amber.shade900, fontWeight: FontWeight.bold, fontSize: 13),
+                style: TextStyle(color: Color(0xFF005A9C), fontWeight: FontWeight.bold, fontSize: 13),
               ),
               style: OutlinedButton.styleFrom(
-                side: BorderSide(color: Colors.amber.shade600),
+                side: BorderSide(color: Color(0xFF005A9C)),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
@@ -679,8 +724,8 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
         icon = Icons.check_circle_rounded;
         break;
       case TopicStatus.needsRevision:
-        bg = Colors.amber.withAlpha(30);
-        fg = Colors.amber.shade800;
+        bg = Color(0xFF005A9C).withAlpha(30);
+        fg = Color(0xFF005A9C);
         label = 'Needs Revision';
         icon = Icons.refresh_rounded;
         break;
@@ -717,7 +762,7 @@ class _TopicActionBottomSheetState extends State<TopicActionBottomSheet> {
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 11),
+            style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 12),
           ),
         ],
       ),

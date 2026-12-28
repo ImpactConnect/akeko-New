@@ -457,6 +457,30 @@ export async function assignStudyGoalToChild(input: {
   subject?: string;
   deadlineDate: string;
 }): Promise<string> {
+  // Prefer Cloud Function so the child also receives an instant in-app notification
+  try {
+    const fn = callCloudFunction<
+      {
+        childUid: string;
+        title: string;
+        examType: string;
+        subject?: string;
+        deadlineDate: string;
+      },
+      { ok: boolean; goalId: string }
+    >("assignParentStudyGoal");
+    const res = await fn({
+      childUid: input.childUid,
+      title: input.title.trim(),
+      examType: input.examType.trim() || "Study Target",
+      subject: input.subject?.trim() || "",
+      deadlineDate: input.deadlineDate,
+    });
+    if (res.data?.goalId) return res.data.goalId;
+  } catch {
+    // Fallback to direct write
+  }
+
   const db = getFirebaseDb();
   const parsedDeadline = input.deadlineDate ? new Date(input.deadlineDate) : null;
   const deadline =
@@ -482,19 +506,119 @@ export async function assignStudyGoalToChild(input: {
   return ref.id;
 }
 
+export interface ExtendedChildGuardrails {
+  restrictCommunityDm: boolean;
+  weeklyCreditAllowance: number;
+  quietHoursStart?: string;
+  quietHoursEnd?: string;
+  examFocusMode?: boolean;
+  accountPaused?: boolean;
+}
+
 export async function updateChildGuardrails(
   linkId: string,
   updates: {
+    childUid?: string;
     permissions: ParentPermissions;
     weeklyCreditAllowance: number;
+    quietHoursStart?: string;
+    quietHoursEnd?: string;
+    examFocusMode?: boolean;
+    accountPaused?: boolean;
   }
 ): Promise<void> {
+  const childUid = updates.childUid || linkId.split("_")[1] || "";
+  if (childUid) {
+    try {
+      const fn = callCloudFunction<
+        {
+          childUid: string;
+          restrictCommunityDm: boolean;
+          weeklyCreditAllowance: number;
+          quietHoursStart?: string;
+          quietHoursEnd?: string;
+          examFocusMode?: boolean;
+          accountPaused?: boolean;
+        },
+        { ok: boolean }
+      >("updateChildGuardrails");
+      await fn({
+        childUid,
+        restrictCommunityDm: updates.permissions.restrictCommunityDm,
+        weeklyCreditAllowance: updates.weeklyCreditAllowance,
+        quietHoursStart: updates.quietHoursStart || "",
+        quietHoursEnd: updates.quietHoursEnd || "",
+        examFocusMode: Boolean(updates.examFocusMode),
+        accountPaused: Boolean(updates.accountPaused),
+      });
+      return;
+    } catch {
+      // Fallback to link doc update
+    }
+  }
+
   const db = getFirebaseDb();
   await updateDoc(doc(db, "parent_child_links", linkId), {
     permissions: updates.permissions,
     weeklyCreditAllowance: updates.weeklyCreditAllowance,
     updatedAt: serverTimestamp(),
   });
+}
+
+export async function updateManagedChildProfileCall(payload: {
+  childUid: string;
+  childName?: string;
+  educationLevel?: string;
+  currentClass?: string;
+  academicStream?: string;
+  currentSubjects?: string[];
+  dailyStudyGoalMins?: number;
+  preferredLanguage?: string;
+}): Promise<{ ok: boolean; childUid: string }> {
+  const fn = callCloudFunction<typeof payload, { ok: boolean; childUid: string }>(
+    "updateManagedChildProfile"
+  );
+  const res = await fn(payload);
+  return res.data;
+}
+
+export interface ChildActivitySummary {
+  ok: boolean;
+  tutorTopics: Array<{
+    id: string;
+    subject: string;
+    topic: string;
+    mode: string;
+    updatedAtMs: number;
+  }>;
+  mistakeStats: {
+    unresolved: number;
+    conquered: number;
+  };
+  schoolBridge: {
+    institutionId: string;
+    institutionName: string;
+    className: string;
+    status: string;
+    upcomingAssignments: Array<{
+      id: string;
+      title: string;
+      subject: string;
+      examType: string;
+      dueDateIso: string | null;
+    }>;
+  } | null;
+  guardrails: ExtendedChildGuardrails | null;
+}
+
+export async function fetchChildActivitySummary(
+  childUid: string
+): Promise<ChildActivitySummary> {
+  const fn = callCloudFunction<{ childUid: string }, ChildActivitySummary>(
+    "getParentChildActivitySummary"
+  );
+  const res = await fn({ childUid });
+  return res.data;
 }
 
 export async function revokeChildLink(linkId: string): Promise<void> {

@@ -7,7 +7,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Send,
-  Sparkles,
+  Layers,
   X,
 } from "lucide-react";
 import { MathMarkdown } from "@/components/ui/math-markdown";
@@ -62,16 +62,16 @@ export function CareerCoachDialog({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-3 sm:p-5 backdrop-blur-sm">
-      <div className="flex h-[84vh] max-h-[720px] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border bg-card shadow-2xl">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 sm:p-5">
+      <div className="flex h-[84vh] max-h-[720px] w-full max-w-3xl flex-col overflow-hidden rounded-xl border bg-card shadow-2xl">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-3 border-b bg-background/60 px-5 py-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-2xl border border-brand/30 bg-brand-light">
+            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-2xl border border-brand/30 bg-brand-light p-0.5">
               <img
-                src="/images/academic-coach-avatar.jpg"
+                src="/images/landing/tool-05-career-pathways.webp"
                 alt="Akeko AI Career Coach"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
               <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500" />
             </div>
@@ -81,7 +81,7 @@ export function CareerCoachDialog({
                   Akeko+ AI Career Coach
                 </h2>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                  className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
                     mode === "report"
                       ? "bg-brand-light text-brand"
                       : "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300"
@@ -90,7 +90,7 @@ export function CareerCoachDialog({
                   {mode === "report" ? "Report-Aware Coaching" : "General Career Q&A"}
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground truncate">
+              <p className="text-xs text-muted-foreground truncate">
                 {threadTitle ||
                   (mode === "report" && careerTitle
                     ? `Grounded in your Career Report & ${careerTitle}`
@@ -103,7 +103,7 @@ export function CareerCoachDialog({
             <button
               type="button"
               onClick={() => onNewThread(mode)}
-              className="inline-flex items-center gap-1 rounded-xl border bg-background px-2.5 py-1.5 text-[11px] font-bold hover:border-brand"
+              className="inline-flex items-center gap-1 rounded-xl border bg-background px-2.5 py-1.5 text-xs font-bold hover:border-brand"
             >
               <MessageSquarePlus className="h-3.5 w-3.5 text-brand" />
               <span className="hidden sm:inline">New Session</span>
@@ -122,7 +122,7 @@ export function CareerCoachDialog({
         {/* Optional compact Recent Sessions switcher bar */}
         {recentThreads.length > 0 && (
           <div className="flex items-center gap-2 overflow-x-auto border-b bg-background/40 px-5 py-2">
-            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-muted-foreground">
               <History className="h-3 w-3" /> Recent:
             </span>
             {recentThreads.slice(0, 5).map((t) => {
@@ -132,7 +132,7 @@ export function CareerCoachDialog({
                   key={t.id}
                   type="button"
                   onClick={() => onSelectThread(t)}
-                  className={`shrink-0 max-w-[190px] truncate rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${
+                  className={`shrink-0 max-w-[190px] truncate rounded-full border px-2.5 py-1 text-xs font-bold transition ${
                     active
                       ? "border-brand bg-brand-light text-brand"
                       : "bg-card text-muted-foreground hover:border-brand/50"
@@ -164,7 +164,7 @@ export function CareerCoachDialog({
               </div>
 
               <div className="space-y-2">
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground px-1">
+                <p className="text-xs font-extrabold text-muted-foreground px-1">
                   Quick Starter Prompts
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -219,7 +219,7 @@ export function CareerCoachDialog({
           }}
           className="flex items-center gap-2 border-t bg-background/50 p-3.5"
         >
-          <Sparkles className="hidden sm:block h-4 w-4 shrink-0 text-cyan-500 ml-1" />
+          <Layers className="hidden sm:block h-4 w-4 shrink-0 text-cyan-500 ml-1" />
           <input
             value={input}
             onChange={(e) => onInputChange(e.target.value)}
@@ -228,12 +228,12 @@ export function CareerCoachDialog({
                 ? `Ask about ${careerTitle}, compare paths, or plan next steps...`
                 : "Ask any career question (courses, streams, salaries, skills, CV, business)..."
             }
-            className="flex-1 rounded-xl border bg-background px-3.5 py-2.5 text-xs outline-none focus:border-brand"
+            className="flex-1 rounded-xl border bg-background px-3.5 py-2.5 text-xs focus:outline-none focus:border-brand"
           />
           <button
             type="submit"
             disabled={sending || !input.trim()}
-            className="ai-gradient-bg inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white disabled:opacity-50"
+            className="bg-brand hover:bg-brand-dark transition-colors inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Send</span>

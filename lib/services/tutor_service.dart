@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:http/http.dart' as http;
 import '../utils/constants.dart';
+import 'authenticated_http.dart';
 
 /**
  * TutorService
@@ -121,10 +121,9 @@ class TutorService {
     String? language,
   }) async {
     final url = Uri.parse('${Constants.functionsBaseUrl}${Constants.generateTutorResponseEndpoint}');
-    final response = await http.post(
+    final response = await AuthenticatedHttp.postJson(
       url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
+      {
         'uid': uid,
         'sessionId': sessionId,
         'text': text,
@@ -133,8 +132,9 @@ class TutorService {
         'level': level ?? 'SS2',
         'topic': topic ?? '',
         'language': language ?? 'en-US',
-      }),
-    ).timeout(const Duration(seconds: 45));
+      },
+      timeout: const Duration(seconds: 45),
+    );
 
     if (response.statusCode == 200) {
       return jsonDecode(response.body) as Map<String, dynamic>;

@@ -1,9 +1,12 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/syllabus/syllabus.dart';
 import '../../routes/app_routes.dart';
 import '../../services/syllabus_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/syllabus/add_syllabus_sheet.dart';
+import 'flashcards_review_screen.dart';
 
 class SyllabusLandingPage extends StatefulWidget {
   const SyllabusLandingPage({super.key});
@@ -52,6 +55,34 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         actions: [
+          StreamBuilder<List<Map<String, dynamic>>>(
+            stream: _syllabusService.streamFlashcards(_userId),
+            builder: (ctx, fSnap) {
+              final decks = fSnap.data ?? const [];
+              final dueCount = decks.where((d) {
+                final raw = d['nextReviewAt'];
+                if (raw == null) return true;
+                final dt = raw is Timestamp
+                    ? raw.toDate()
+                    : DateTime.tryParse(raw.toString());
+                return dt == null || !dt.isAfter(DateTime.now());
+              }).length;
+              return IconButton(
+                icon: Badge(
+                  isLabelVisible: dueCount > 0,
+                  label: Text('$dueCount'),
+                  child: const Icon(Icons.style_outlined),
+                ),
+                tooltip: 'Flashcards Vault',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const FlashcardsReviewScreen(),
+                  ),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.help_outline_rounded),
             tooltip: 'About Syllabus Journey',
@@ -76,11 +107,16 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.pushNamed(context, AppRoutes.syllabusWizard),
+        onPressed: () => AddSyllabusSheet.show(
+          context,
+          onCreated: () {
+            if (mounted) setState(() {});
+          },
+        ),
         backgroundColor: AppColors.primaryBlue,
         icon: const Icon(Icons.add, color: Colors.white),
         label: const Text(
-          'New Syllabus',
+          'Add Syllabus',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
       ),
@@ -96,11 +132,7 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
             width: double.infinity,
             padding: const EdgeInsets.all(28),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF0A66C2), Color(0xFF004182)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: Color(0xFF0A66C2),
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
@@ -175,10 +207,15 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton.icon(
-              onPressed: () => Navigator.pushNamed(context, AppRoutes.syllabusWizard),
-              icon: const Icon(Icons.auto_awesome, color: Colors.white),
+              onPressed: () => AddSyllabusSheet.show(
+                context,
+                onCreated: () {
+                  if (mounted) setState(() {});
+                },
+              ),
+              icon: const Icon(Icons.menu_book_rounded, color: Colors.white),
               label: const Text(
-                'Generate Your First Syllabus',
+                'Add or Browse Syllabuses',
                 style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
@@ -313,7 +350,7 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
                         style: const TextStyle(
                           color: AppColors.primaryBlue,
                           fontWeight: FontWeight.bold,
-                          fontSize: 11,
+                          fontSize: 12,
                         ),
                       ),
                     ),
@@ -322,7 +359,7 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.orange.withAlpha(25),
+                          color: Color(0xFF005A9C).withAlpha(25),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
@@ -330,7 +367,7 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
                           style: const TextStyle(
                             color: Colors.deepOrange,
                             fontWeight: FontWeight.w600,
-                            fontSize: 11,
+                            fontSize: 12,
                           ),
                         ),
                       ),
@@ -441,7 +478,7 @@ class _SyllabusLandingPageState extends State<SyllabusLandingPage> {
                         Icon(
                           activeTopic.isHighYield ? Icons.local_fire_department : Icons.play_arrow_rounded,
                           size: 18,
-                          color: activeTopic.isHighYield ? Colors.orange : AppColors.primaryBlue,
+                          color: activeTopic.isHighYield ? Color(0xFF005A9C) : AppColors.primaryBlue,
                         ),
                         const SizedBox(width: 8),
                         Expanded(

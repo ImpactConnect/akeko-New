@@ -230,14 +230,10 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isUrgent
-              ? [Colors.orange.shade400, Colors.red.shade400]
-              : [theme.colorScheme.primary, theme.colorScheme.secondary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
+        color: isUrgent
+            ? const Color(0xFFB91C1C)
+            : theme.colorScheme.primary,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [
@@ -286,7 +282,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
     return Row(
       children: [
         _buildStatCard(theme, isDark, Icons.local_fire_department, '$streak', 'Streak',
-            streak > 0 ? Colors.orange : Colors.grey),
+            streak > 0 ? Color(0xFF005A9C) : Colors.grey),
         const SizedBox(width: 12),
         _buildStatCard(theme, isDark, Icons.check_circle, '$daysStudied', 'Studied',
             Colors.green),
@@ -323,12 +319,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              theme.colorScheme.primary.withAlpha(25),
-              theme.colorScheme.secondary.withAlpha(25),
-            ],
-          ),
+          color: theme.colorScheme.primary.withAlpha(25),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: theme.colorScheme.primary.withAlpha(50)),
         ),
@@ -360,12 +351,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            theme.colorScheme.primary.withAlpha(25),
-            theme.colorScheme.secondary.withAlpha(25),
-          ],
-        ),
+        color: theme.colorScheme.primary.withAlpha(25),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: theme.colorScheme.primary.withAlpha(50)),
       ),
@@ -374,7 +360,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
         children: [
           Row(
             children: [
-              Icon(Icons.auto_awesome, color: theme.colorScheme.primary, size: 20),
+              Icon(Icons.menu_book_rounded, color: theme.colorScheme.primary, size: 20),
               const SizedBox(width: 8),
               Text('AI Weekly Insights', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
               const Spacer(),
@@ -416,9 +402,9 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
           if (focusAreas.isNotEmpty) ...[
             Row(
               children: [
-                const Icon(Icons.track_changes, size: 16, color: Colors.orange),
+                const Icon(Icons.track_changes, size: 16, color: Color(0xFF005A9C)),
                 const SizedBox(width: 6),
-                Text('Focus Areas', style: theme.textTheme.labelMedium?.copyWith(color: Colors.orange, fontWeight: FontWeight.bold)),
+                Text('Focus Areas', style: theme.textTheme.labelMedium?.copyWith(color: Color(0xFF005A9C), fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 4),
@@ -457,7 +443,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
               ...List.generate(5, (i) => Icon(
                 i < (motivationScore / 2).round() ? Icons.star : Icons.star_border,
                 size: 16,
-                color: Colors.amber,
+                color: Color(0xFF005A9C),
               )),
             ],
           ),
@@ -472,7 +458,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
       children: [
         Row(
           children: [
-            Icon(Icons.auto_awesome, color: theme.colorScheme.primary, size: 20),
+            Icon(Icons.menu_book_rounded, color: theme.colorScheme.primary, size: 20),
             const SizedBox(width: 8),
             Text('AI Insights', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
           ],
@@ -574,7 +560,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
     switch (task.taskType) {
       case StudyTaskType.topicStudy: taskColor = Colors.blue; taskIcon = Icons.school; break;
       case StudyTaskType.pastQuestions: taskColor = Colors.green; taskIcon = Icons.quiz; break;
-      case StudyTaskType.revision: taskColor = Colors.orange; taskIcon = Icons.replay; break;
+      case StudyTaskType.revision: taskColor = Color(0xFF005A9C); taskIcon = Icons.replay; break;
       case StudyTaskType.weaknessFocus: taskColor = Colors.red; taskIcon = Icons.track_changes; break;
       case StudyTaskType.mockExam: taskColor = Colors.purple; taskIcon = Icons.assignment; break;
       case StudyTaskType.notePractice: taskColor = Colors.teal; taskIcon = Icons.note_alt; break;
@@ -727,7 +713,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
                               child: Text(
                                 task.subject,
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   color: _getTaskColor(task.taskType),
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -752,7 +738,7 @@ class _StudyPlanDetailScreenState extends State<StudyPlanDetailScreen> with Auto
     switch (type) {
       case StudyTaskType.topicStudy: return Colors.blue;
       case StudyTaskType.pastQuestions: return Colors.green;
-      case StudyTaskType.revision: return Colors.orange;
+      case StudyTaskType.revision: return Color(0xFF005A9C);
       case StudyTaskType.weaknessFocus: return Colors.red;
       case StudyTaskType.mockExam: return Colors.purple;
       case StudyTaskType.notePractice: return Colors.teal;

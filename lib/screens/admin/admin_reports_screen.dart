@@ -4,8 +4,6 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../../models/moderation_report_model.dart';
 import '../../services/community_service.dart';
 
-import '../../widgets/common/gradient_scaffold.dart';
-
 class AdminReportsScreen extends StatefulWidget {
   const AdminReportsScreen({super.key});
 
@@ -32,7 +30,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen>
 
   @override
   Widget build(BuildContext context) {
-    return GradientScaffold(
+    return Scaffold(
       appBar: AppBar(
         title: const Text('Moderation Reports'),
         automaticallyImplyLeading: false,
@@ -118,6 +116,50 @@ class _ReportCard extends StatelessWidget {
     final adminId = FirebaseAuth.instance.currentUser?.uid;
     if (adminId == null) return;
 
+    final notesCtrl = TextEditingController(
+      text: action == 'dismiss' ? 'Dismissed by admin' : 'Content removed by admin',
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(action == 'delete' ? 'Delete Reported Content?' : 'Dismiss Report?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              action == 'delete'
+                  ? 'This will permanently remove the reported ${report.reportedType} and mark this report resolved.'
+                  : 'This will mark the report dismissed without removing the content.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: notesCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Resolution Note',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: action == 'delete'
+                ? FilledButton.styleFrom(backgroundColor: Colors.red)
+                : null,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action == 'delete' ? 'Delete Content' : 'Dismiss'),
+          ),
+        ],
+      ),
+    );
+    final notes = notesCtrl.text.trim();
+    notesCtrl.dispose();
+    if (confirmed != true) return;
+
     final communityService = CommunityService();
 
     try {
@@ -126,24 +168,22 @@ class _ReportCard extends StatelessWidget {
           report.id,
           'dismiss',
           adminId,
-          adminNotes: 'Dismissed by admin',
+          adminNotes: notes.isNotEmpty ? notes : 'Dismissed by admin',
         );
       } else if (action == 'delete') {
-        // Delete content AND resolve report
+        final hubId = report.contentSnapshot?['hubId']?.toString() ??
+            report.contentSnapshot?['communityHubId']?.toString();
         await communityService.adminDeleteContent(
           report.reportedType,
           report.reportedId,
-          // hubId is hard to get here unless we store it in Report or assume global
-          // For now, if reportedType is 'post', we try global delete or fail (PostCard report saves data)
-          // We can try to extract hubId from contentSnapshot if available
-          hubId: report.contentSnapshot?['hubId'],
+          hubId: hubId != null && hubId.isNotEmpty ? hubId : null,
         );
 
         await communityService.resolveReport(
           report.id,
           'delete',
           adminId,
-          adminNotes: 'Content deleted by admin',
+          adminNotes: notes.isNotEmpty ? notes : 'Content deleted by admin',
         );
       }
 

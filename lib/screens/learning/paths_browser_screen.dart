@@ -373,7 +373,7 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
         color = Colors.green;
         break;
       case 'intermediate':
-        color = Colors.orange;
+        color = Color(0xFF005A9C);
         break;
       case 'advanced':
         color = Colors.red;
@@ -391,7 +391,7 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
       ),
       child: Text(
         difficulty,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
       ),
     );
   }
@@ -405,7 +405,7 @@ class _PathsBrowserScreenState extends State<PathsBrowserScreen> {
       ),
       child: Text(
         category,
-        style: TextStyle(fontSize: 11, color: Colors.blue.shade700),
+        style: TextStyle(fontSize: 12, color: Colors.blue.shade700),
       ),
     );
   }

@@ -16,7 +16,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   final List<_OnboardingSlide> _slides = const [
     _OnboardingSlide(
-      icon: Icons.auto_awesome,
+      icon: Icons.menu_book_rounded,
       title: 'AI-Powered Learning',
       description:
           'Get personalized tutoring with our AI assistant. Ask questions, get explanations, and learn at your own pace.',
@@ -110,24 +110,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        // Icon with gradient background
                         Container(
-                          width: 140,
-                          height: 140,
+                          width: 120,
+                          height: 120,
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: slide.gradient,
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(35),
-                            boxShadow: [
-                              BoxShadow(
-                                color: slide.gradient[0].withOpacity(0.4),
-                                blurRadius: 30,
-                                offset: const Offset(0, 15),
-                              ),
-                            ],
+                            color: slide.gradient[0],
+                            borderRadius: BorderRadius.circular(18),
                           ),
                           child: Icon(
                             slide.icon,

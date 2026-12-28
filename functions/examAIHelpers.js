@@ -11,6 +11,11 @@ const {
     callLLMGeneric,
 } = require("./utils/aiHandler");
 const { tryParseJsonFromText, toProviderCfg } = require("./utils/examHelpers");
+const {
+    stripOptionPrefix,
+    resolveOptionalAnswerKey,
+} = require("./utils/questionIngestNormalizer");
+const { formatQuestionContextBlock } = require("./utils/examContextBuilder");
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
 
@@ -51,30 +56,54 @@ exports.examHint = onCall(
             throw new HttpsError("unauthenticated", "User must be logged in to use exam AI features.");
         }
 
-        const { question, options, subject, passage, imageUrl } = request.data;
+        const {
+            question,
+            options,
+            subject,
+            passage,
+            instruction,
+            imageUrl,
+            precedingChain,
+            questionNumber,
+            stimulusType,
+            stimulusTitle,
+        } = request.data || {};
 
         if (!question) {
             throw new HttpsError("invalid-argument", "question is required");
         }
 
+        const contextBlock = formatQuestionContextBlock({
+            passage,
+            instruction,
+            mediaUrl: imageUrl,
+            precedingChain,
+            questionNumber,
+            stimulusType,
+            stimulusTitle,
+        });
+
         // Try to load prompt from Firestore
         let firestorePrompt = await getPrompt("question_hint");
-        let systemPrompt = "You are Akeko+, a helpful exam tutor. Give hints that guide students WITHOUT revealing the answer directly. Be concise.";
+        let systemPrompt = "You are Akeko+, a helpful exam tutor. Give hints grounded in any attached diagram, table, passage, or chained context WITHOUT revealing the answer directly. Be concise.";
         let userPrompt = "";
+        const formattedOptions = Array.isArray(options) && options.length > 0
+            ? options.map((o, i) => `${String.fromCharCode(65 + i)}. ${stripOptionPrefix(o)}`).join("\n")
+            : "(No options provided)";
 
         if (firestorePrompt) {
             userPrompt = fillTemplate(firestorePrompt, {
                 subject: subject || "exam",
-                question: question,
-                options: options?.join("\n") || "(No options provided)",
+                question: contextBlock ? `${contextBlock}\n\nQuestion: ${question}` : question,
+                options: formattedOptions,
                 passage: passage || "",
             });
         } else {
             // Fallback to hardcoded prompt
             userPrompt = `Give a concise hint for this ${subject || "exam"} question WITHOUT revealing the answer.\n\n`;
-            if (passage) userPrompt += `Passage:\n${passage}\n\n`;
+            if (contextBlock) userPrompt += `${contextBlock}\n\n`;
             userPrompt += `Question: ${question}`;
-            if (options?.length) userPrompt += `\n\nOptions:\n${options.join("\n")}`;
+            if (options?.length) userPrompt += `\n\nOptions:\n${formattedOptions}`;
             userPrompt += `\n\nProvide a helpful hint in 2-3 sentences that guides the student toward the answer without directly stating it.`;
         }
 
@@ -148,27 +177,50 @@ exports.examEvaluate = onCall(
             throw new HttpsError("unauthenticated", "User must be logged in to use exam AI features.");
         }
 
-        const { question, options, correctAnswer, studentAnswer, subject, passage, explanation, imageUrl } = request.data;
+        const {
+            question,
+            options,
+            correctAnswer,
+            studentAnswer,
+            subject,
+            passage,
+            instruction,
+            explanation,
+            imageUrl,
+            precedingChain,
+            questionNumber,
+            stimulusType,
+            stimulusTitle,
+        } = request.data || {};
 
         if (!question || !studentAnswer) {
             throw new HttpsError("invalid-argument", "question and studentAnswer are required");
         }
 
-        // Determine correctness from stored answer if available
+        const cleanOptions = Array.isArray(options)
+            ? options.map((o) => stripOptionPrefix(o))
+            : [];
+        const isTheory = cleanOptions.length === 0;
+
+        // Determine correctness accurately whether options are prefixed or unprefixed
         let isCorrect = null;
-        if (correctAnswer) {
+        if (correctAnswer && !isTheory) {
+            const resolvedCorrectLetter = resolveOptionalAnswerKey(correctAnswer, cleanOptions, false);
+            const resolvedStudentLetter = resolveOptionalAnswerKey(studentAnswer, cleanOptions, false);
+            if (resolvedCorrectLetter && resolvedStudentLetter) {
+                isCorrect = resolvedCorrectLetter === resolvedStudentLetter;
+            } else {
+                const normalizedStudent = stripOptionPrefix(studentAnswer).toLowerCase();
+                const normalizedCorrect = stripOptionPrefix(correctAnswer).toLowerCase();
+                isCorrect = Boolean(normalizedStudent && normalizedStudent === normalizedCorrect);
+            }
+            console.log(
+                `[examEvaluate] Option resolution: correct="${correctAnswer}"->"${resolvedCorrectLetter}", student="${studentAnswer}"->"${resolvedStudentLetter}", isCorrect=${isCorrect}`
+            );
+        } else if (correctAnswer && isTheory) {
             const normalizedStudent = studentAnswer.toString().trim().toLowerCase();
             const normalizedCorrect = correctAnswer.toString().trim().toLowerCase();
-
-            const studentFirstPart = normalizedStudent.split(/[.)\s]/)[0];
-
-            isCorrect = normalizedStudent === normalizedCorrect ||
-                normalizedStudent.startsWith(normalizedCorrect + ".") ||
-                normalizedStudent.startsWith(normalizedCorrect + ")") ||
-                normalizedStudent.startsWith(normalizedCorrect + " ") ||
-                studentFirstPart === normalizedCorrect;
-
-            console.log(`[examEvaluate] Comparison: correct="${normalizedCorrect}", student="${normalizedStudent}", firstPart="${studentFirstPart}", isCorrect=${isCorrect}`);
+            if (normalizedStudent === normalizedCorrect) isCorrect = true;
         }
 
         // If we have stored explanation and known correctness, use it without AI
@@ -182,28 +234,41 @@ exports.examEvaluate = onCall(
             };
         }
 
+        const contextBlock = formatQuestionContextBlock({
+            passage,
+            instruction,
+            mediaUrl: imageUrl,
+            precedingChain,
+            questionNumber,
+            stimulusType,
+            stimulusTitle,
+        });
+        const formattedOptions = cleanOptions.length > 0
+            ? cleanOptions.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join("\n")
+            : "";
+
         // Try to load prompt from Firestore
         let firestorePrompt = await getPrompt("answer_evaluation");
-        let systemPrompt = "You are Akeko+, a helpful exam tutor. Evaluate answers and provide clear, educational feedback.";
+        let systemPrompt = "You are Akeko+, an authoritative exam examiner. Use ALL preceding context (attached diagrams, tables, chemical equations, passages, and chained questions) to deduce the right answer and evaluate the student's response.";
         let userPrompt = "";
 
         if (firestorePrompt) {
             userPrompt = fillTemplate(firestorePrompt, {
                 subject: subject || "exam",
-                question: question,
-                options: options?.join("\n") || "",
+                question: contextBlock ? `${contextBlock}\n\nQuestion: ${question}` : question,
+                options: formattedOptions,
                 passage: passage || "",
                 student_answer: studentAnswer,
                 correct_option: correctAnswer || "unknown",
                 correct_answer: correctAnswer || "unknown",
             });
         } else {
-            userPrompt = `Evaluate this ${subject || "exam"} answer.\n\n`;
-            if (passage) userPrompt += `Passage:\n${passage}\n\n`;
+            userPrompt = `Evaluate this ${subject || "exam"} answer using full preceding context.\n\n`;
+            if (contextBlock) userPrompt += `${contextBlock}\n\n`;
             userPrompt += `Question: ${question}`;
-            if (options?.length) userPrompt += `\nOptions:\n${options.join("\n")}`;
+            if (formattedOptions) userPrompt += `\nOptions:\n${formattedOptions}`;
             userPrompt += `\n\nStudent's Answer: ${studentAnswer}`;
-            if (correctAnswer) userPrompt += `\nCorrect Answer: ${correctAnswer}`;
+            if (correctAnswer) userPrompt += `\nReference Answer: ${correctAnswer}`;
         }
 
         if (imageUrl) {

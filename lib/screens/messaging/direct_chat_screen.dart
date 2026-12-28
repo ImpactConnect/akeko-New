@@ -289,7 +289,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   Text(
                                     timeStr,
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       color: isMe
                                           ? Colors.white70
                                           : Colors.grey[500],

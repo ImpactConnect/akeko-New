@@ -62,8 +62,8 @@ class _WeaknessAreasWidgetState extends State<WeaknessAreasWidget> with Automati
         SectionHeader(
           title: 'My Learning Gap',
           icon: Icons.lightbulb,
-          iconColor: Colors.orange.shade700,
-          iconBgColor: Colors.orange.shade600.withOpacity(0.15),
+          iconColor: Color(0xFF005A9C),
+          iconBgColor: Color(0xFF005A9C).withOpacity(0.15),
           onViewAll: () => Navigator.pushNamed(context, AppRoutes.weaknessAreas),
         ),
 
@@ -147,8 +147,8 @@ class _GapItemRowState extends State<_GapItemRow> {
     final severityColor = weakness.severity >= 0.7
         ? Colors.red
         : weakness.severity >= 0.4
-            ? Colors.orange
-            : Colors.amber;
+            ? Color(0xFF005A9C)
+            : Color(0xFF005A9C);
 
     // Check if text is long (more than ~50 chars typically wraps to 2+ lines)
     final isLongText = weakness.topic.length > 50;
@@ -240,7 +240,7 @@ class _GapItemRowState extends State<_GapItemRow> {
                 child: Text(
                   '${weakness.occurrences}x',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 12,
                     color: severityColor,
                     fontWeight: FontWeight.bold,
                   ),

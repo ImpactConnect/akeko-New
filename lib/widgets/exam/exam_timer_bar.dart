@@ -41,7 +41,7 @@ class ExamTimerBar extends StatelessWidget {
 
     final timerColor = isCriticalTime
         ? Colors.red
-        : (isLowTime ? Colors.amber[800]! : Theme.of(context).colorScheme.primary);
+        : (isLowTime ? Color(0xFF005A9C)! : Theme.of(context).colorScheme.primary);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
